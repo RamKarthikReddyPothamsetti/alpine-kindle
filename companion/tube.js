@@ -7,6 +7,12 @@ globalThis.alpineTube ??= (() => {
   player.replaceSync(`.YtmCommentRendererTitle { background: none !important; color: inherit !important; }
     html:not([alpine-dim]) :is(#player-container-id, #player) { background: #fff !important; }   /* beside a film that is narrower than the page */
     [alpine-dim] :is(#player-container-id, #player) { background: #0f0f0f !important; }
+    /* A thin line between the film and the page under it (his, 21 Dec 2026). It is the player's own edge, so it stands still with the film. */
+    html:has(ytm-watch) #player-container-id:not(:fullscreen, :fullscreen *) { border-bottom: 1.5px solid #000 !important; box-sizing: content-box !important; }
+    html[alpine-dim]:has(ytm-watch) #player-container-id:not(:fullscreen, :fullscreen *) { border-bottom-color: #fff !important; }
+    ytm-related-chip-cloud-renderer.chips-fixed-positioning::before { content: '' !important; display: block !important; position: absolute !important; left: 0 !important; right: 0 !important; top: 0 !important; height: 1.5px !important; background: #000 !important; z-index: 9 !important; }   /* while he scrolls, this row lies right under the film */
+    [alpine-dim] ytm-related-chip-cloud-renderer.chips-fixed-positioning::before { background: #fff !important; }
+    .watch-below-the-player::before, .watch-below-the-player::after { display: none !important; }   /* the black corners */
     .mobile-topbar-header-background { pointer-events: auto !important; }   /* so that page.js sees that it covers what is under it */
     [alpine-dusk] .mobile-topbar-header-background { background: #fff !important; opacity: 1 !important; }   /* YouTube's bar over a film is black on its light pages too */
     [alpine-dusk] ytm-mobile-topbar-renderer { filter: invert(1) brightness(1.25) !important; background: #000 !important; }   /* its own ground too, turned to white: beside a playlist the one behind it is see-through */

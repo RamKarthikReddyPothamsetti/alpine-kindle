@@ -58,7 +58,7 @@ class Run:
                 line = "dump " + dumps[-1]
             lines.append(line)
         full = dict(os.environ, SIM_ROOT=self.root, INK_SHELL_DIR=os.path.join(ROOT, "desk", "out"), INK_SHOT_DIR=self.root, INK_WEB_PORT=str(mac.port if mac else 1),
-                    INK_LIVE_PORT="1", SIM_SOCK_MS="25", SIM_TEMP="32", **(env or {}))
+                    **{"INK_LIVE_PORT": "1", "SIM_SOCK_MS": "25", "SIM_TEMP": "32", **(env or {})})
         full.pop("INK_BAR_STAYS", None)
         p = subprocess.Popen([SIM], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=full)
         try:
@@ -133,6 +133,44 @@ def standing():
     a, b = r.px[:2]
     check("standing: the rows above and below stay", rows(a, 0, 600) == rows(b, 0, 600) and rows(a, H - 200, H) == rows(b, H - 200, H))
     check("standing: the rows between go along", rows(a, 600, H - 200) != rows(b, 600, H - 200))
+
+
+@test
+def film_stays():
+    """A film on the rows that stand still: its last picture stays over a swipe (the page's own picture is something else there), until the film goes on or ends."""
+    import socket
+    import struct
+    import threading
+    if socket.socket.__module__ != "socket":
+        print("film stays: left out, test_web_lock.py has no line for a film: run test_web_new.py itself", flush=True)
+        return
+    ear, views = socket.create_server(("127.0.0.1", 0)), []
+
+    def film():   # live.py: one black picture for the first box, nothing for the next ones
+        try:
+            c, _ = ear.accept()
+            for l in c.makefile("rb"):
+                if not l.startswith(b"view 0 96"): continue
+                views.append(l)
+                if len(views) > 1: continue
+                c.sendall(b"M" + struct.pack("<I", 20) + struct.pack("<BBBBHHHHHHI", 1, 4, 1, 0, 0, 96, 1072, 604, 2100, 0, 60000))
+                for k in range(4): c.sendall(b"F" + struct.pack("<I", 8 + 20234) + struct.pack("<BBHI", 1, k, 0, 5 + 47 * k) + b"\xff" * 20234)
+        except OSError: pass
+    threading.Thread(target=film, daemon=True).start()
+
+    def answer(c, l):
+        if l.startswith("look"): c.line("still 702 0", "live 0 96 1072 604")
+        if l.startswith("tap"): c.line("live 0 0 0 0"); c.frame(0, 0, W, H, drawn(1, 0, 0, "2.0")); return True
+        return False
+    r = Run("film stays", "wait 4000\ndump\nswipe 500 1200 500 900 400\nwait 3000\ndump\nswipe 500 900 500 1300 400\nwait 3000\ndump\n" + "swipe 500 1250 500 950 150\nwait 150\n" * 2 + "wait 300\n" + "dump\nwait 200\n" * 8 + "tap 500 1100\nwait 1500\ndump", FakeMac(answer), env={"INK_LIVE_PORT": str(ear.getsockname()[1])})
+    ear.close()
+    black = bytes(W * 604)
+    check("film stays: it was there", rows(r.px[0], 96, 700) == black)
+    check("film stays: after a swipe its last picture is still there, and the page below has gone on", rows(r.px[1], 96, 700) == black and rows(r.px[1], 710, H) != rows(r.px[0], 710, H))
+    check("film stays: after a swipe back too", rows(r.px[2], 96, 700) == black)
+    check("film stays: it asks for the film at the same place again, also after the swipe back", len(views) > 2 and len(set(views)) == 1, views)
+    check("film stays: over two quick swipes that glide too, at each moment until the page rests", [rows(p, 96, 700) == black for p in r.px[3:11]] == [True] * 8, [rows(p, 96, 700) == black for p in r.px[3:11]])
+    check("film stays: it ends: the page is there again", rows(r.px[11], 96, 700) == rows(page(), 96, 700))
 
 
 @test

@@ -127,6 +127,29 @@ def pack(dots):   # one byte a dot (0 or 1) -> one bit a dot
     return n.to_bytes(len(dots), "big")[7::8]
 
 
+_BITREV = bytes(int(f"{i:08b}"[::-1], 2) for i in range(256))
+_TURN_MASKS = {}
+
+def turn(bits, w, h):
+    """Turn a packed picture a quarter round (page -> glass): glass x = h - 1 - page y, glass y = page x. Input w x h, output h x w; both multiples of 8."""
+    if w <= 0 or h <= 0 or w % 8 or h % 8 or len(bits) != w * h // 8: return b""
+    a, b = w // 8, h // 8
+    masks = _TURN_MASKS.get(b)
+    if masks is None:
+        rep = lambda v: int.from_bytes(v.to_bytes(8, "big") * b, "big")
+        masks = _TURN_MASKS[b] = (rep(0x00AA00AA00AA00AA), rep(0x0000CCCC0000CCCC), rep(0x00000000F0F0F0F0))
+        if len(_TURN_MASKS) > 8: _TURN_MASKS.pop(next(iter(_TURN_MASKS)))
+    out = [None] * w
+    for cx in range(a):
+        x = int.from_bytes(bits[cx::a], "big")   # one column of bytes, all blocks of 8 rows at once
+        t = (x ^ (x >> 7)) & masks[0]; x ^= t ^ (t << 7)
+        t = (x ^ (x >> 14)) & masks[1]; x ^= t ^ (t << 14)
+        t = (x ^ (x >> 28)) & masks[2]; x ^= t ^ (t << 28)
+        col = x.to_bytes(h, "big")
+        for k in range(8): out[cx * 8 + k] = col[k::8][::-1].translate(_BITREV)
+    return b"".join(out)
+
+
 def tone(sample, dark=DARK, light=LIGHT):
     """The greys of one picture -> greys that come out well as dots: its darkest to its lightest fill the whole range, and its middle
     becomes a middle grey. Both with limits: night stays darker than snow, and flat areas do not turn into noise."""

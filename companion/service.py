@@ -13,7 +13,7 @@ STOOD = 2                    # seconds that a film must have run at one place, a
 MOVES = ("swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "live": "live 1"}
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "live": "live 1"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
 def understand(line):
@@ -32,10 +32,11 @@ def line_of(word, text=""):
 class Client:
     """One app on the Kindle: what its screen shows, and a thread that sends. Nobody else ever waits for a slow Kindle."""
     def __init__(self, conn, w, h):
+        self.born = time.time()
         self.conn, self.w, self.h = conn, w, h
         self.cond, self.closed = threading.Condition(), False
         self.at = None
-        self.lines, self.told = [], {}                       # lines to send; the last state, url, title and field it was told
+        self.lines, self.told = [], {"side": line_of("side", "0")}   # lines to send; the last state, url, title and field it was told (a new link starts upright)
         self.want, self.have, self.full = None, None, True   # newest picture; the picture it has; send the whole view next
         self.field = ""                                      # the text field it knows of; "" = it was told nothing yet
         self.cleans, self.moves = [], None                   # boxes that get a clean refresh; the place where a picture plays
@@ -386,7 +387,16 @@ class Service:
             if page and not client: page.watch(False); self.due, self.peek, self.later = None, None, []
             return
         if not client: return
+        page = self.page
+        if word == "turn":
+            page.turned = parts[0] == "1"
+            his = time.time() - getattr(self.client, "born", 0) > 3   # right after connecting the app only tells where Rotate stands: no film goes to full screen for that
+            self.turn_by = time.time() + 6 if page.turned and his and not self.in_full(page) and not self.film_full(page) else 0   # the film may still wait for the Control Panel to go
+            self.soon(0, .2, .4, .7, 1, 1.5, 2, 2.5, 3, 4, 5)
+            return
         if word not in ("drag", "swipe"): page.held = None   # a drag is over unless this word is its drag/swipe
+        if getattr(page, "side", False) and word in ("drag", "swipe", "pinch"):
+            page.held = None; self.at = None; return   # sideways the page does not scroll
         if word == "hello":
             self.getting = None
             page.watch(True)
@@ -424,7 +434,11 @@ class Service:
         elif word == "page": page.turn(n[1], n[2], n[0] == "down")
         elif word == "forward": page.step(1)
         elif word == "back":
-            if not self.back(page): client.line("leave")   # nothing left to go back to: the app closes
+            if self.in_full(page):
+                if getattr(page, "side", False): page.side, page.bits = False, None; page.metrics(page.w)   # upright first: then the page measures itself the right way
+                try: page.js("document.exitFullscreen().then(() => 1)")
+                except (ChromeError, ChromeTimeout): pass   # leave the full screen and nothing else
+            elif not self.back(page): client.line("leave")   # nothing left to go back to: the app closes
         elif word == "go":
             what, text = browser.address(parts[0])
             if what == "say": self.say(text)
@@ -441,6 +455,23 @@ class Service:
         self.soon(0, 0.3, 1, 3)
 
     # ---- the reading view: his text settings, and Back after a link (page.js: STEPS, trail, exits) ----
+    def in_full(self, page):
+        """Is the page in full screen now: from the last look, or asked of the page at once?"""
+        if getattr(self, "last", {}).get("full"): return True
+        try: return bool(page.js("!!document.fullscreenElement"))
+        except (ChromeError, ChromeTimeout): return False
+
+    def film_full(self, page):
+        """A film plays in the page: ask its live.js half for full screen (with a user gesture, as Chrome wants)."""
+        live = getattr(self, "live", None)
+        if live is None: return False
+        try:
+            if hasattr(live, "playing") and not live.playing(): return False
+            if hasattr(live, "full"): return live.full()
+            if hasattr(live, "ask"): live.ask("full()"); return True
+        except Exception as e: self.log("full: %s" % type(e).__name__)
+        return False
+
     def steps_load(self):
         try:
             with open(self.steps_file) as f: s = json.load(f)
@@ -587,6 +618,9 @@ class Service:
         self.left(st)
         self.tell(client, st, {k: self.last.get(k) for k in ("reader", "canread", "title", "video")} if self.last.get("url") == st["url"] else {})
         page.edges, page.inline, keys = bool(client.ahead), client.live, client.keys
+        if getattr(self, "turn_by", 0):
+            if now > self.turn_by or not page.turned: self.turn_by = 0
+            elif self.film_full(page): self.turn_by = 0; self.soon(.1, .4)
         got = page.look()
         if not got: self.soon(0.1); return
         st = first if nav is not None and getattr(page, "nav", None) == nav else page.status()   # once more: it must belong to the page that was looked at
@@ -621,6 +655,7 @@ class Service:
     # ---- read ahead: the Kindle keeps rows of the page above and below its picture, so that a swipe is drawn from its own memory ----
     def where(self, client, page, got, st):
         """The `place` for the picture at rest: (V, P, L, T, B); None where the Kindle does not read ahead."""
+        if getattr(page, "side", False): return None   # no read ahead sideways
         if not client.ahead: return None
         h = client.h
         if not client.a: client.a = ahead.Ahead(client.w, h, lambda: next(self.vs))
@@ -633,7 +668,7 @@ class Service:
     def next_ahead(self):
         """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle."""
         c, page, now = self.client, self.page, time.time()
-        if self.box or not (c and page and c.a and c.a.plan()) or self.inbox or self.back_to or self.at or not c.free(): return None
+        if getattr(page, "side", False) or self.box or not (c and page and c.a and c.a.plan()) or self.inbox or self.back_to or self.at or not c.free(): return None
         if (self.due and self.due <= now) or any(t <= now for t in self.later): return None   # a look first
         return max(self.touched + .25, self.hold, page.arrived + 1.5 if page.loading else 0)
 
@@ -657,7 +692,7 @@ class Service:
 
     def next_move(self):   # when the picture that plays wants its next turn, or None
         page, client = self.page, self.client
-        when = page and client and client.free() and not self.back_to and page.moving.due()
+        when = page and client and client.free() and not self.back_to and page.moving.due() and not getattr(page, "side", False)
         return max(when, self.acted + moving.CALM) if when else None
 
     def move(self):
@@ -684,8 +719,10 @@ class Service:
         if page.moving.cleans: client.clean(page.moving.cleans); page.moving.cleans = []
 
     def tell(self, client, st, got):
+        side = bool(getattr(self.page, "side", False))
+        client.line("side", "1" if side else "0", once=True)
         client.line("state", self.state_line({**got, **st}, self.page.loading), once=True)
-        if "still" in got: client.line("still", "%d %d" % tuple(got["still"]), once=True)   # rows at the top and the bottom that do not go with his finger
+        if "still" in got: client.line("still", "%d %d" % ((client.h, 0) if side else tuple(got["still"])), once=True)   # rows at the top and the bottom that do not go with his finger
         if st["url"] == "about:blank": return   # nothing is open yet
         client.line("url", browser.START if st["url"] == browser.START_URL else st["url"], once=True)
         client.line("title", got.get("title") or st["title"], once=True)

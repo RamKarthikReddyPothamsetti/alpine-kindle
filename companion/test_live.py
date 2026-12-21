@@ -355,9 +355,31 @@ def part_below():   # captions: under the film in full screen on an upright scre
     mac.go("https://m.youtube.com/watch?v=aaaaaaaaaaa"); mac.li.words["aaaaaaaaaaa"] = [[0, 60000, "said in the film"]]
     line = "(d => d ? [d.textContent, Math.round(d.getBoundingClientRect().top), Math.round(document.querySelector('#v').getBoundingClientRect().bottom), getComputedStyle(d).color] : null)([...document.querySelectorAll('#box > div')].at(-1))"
     mac.js("document.querySelector('#v').play(), 1"); ok(a.until(running, 4), "it runs"); mac.js("alpineLive.words('aaaaaaaaaaa', [[0, 60000, 'said in the film']]), 1"); time.sleep(.5); ok(mac.js(line) is None, "in the page the words are in the picture")
-    mac.tap("#full"); ok(until(lambda: mac.js(line), 4), "in full screen they are a line of the page"); got = mac.js(line); ok(got and got[0] == "said in the film" and got[1] >= got[2] + 10 and got[3] == "rgb(0, 0, 0)", "under the film, black on white", got)
+    mac.tap("#full"); ok(until(lambda: mac.js(line), 4), "in full screen they are a line of the page"); until(lambda: mac.js(line)[1] >= mac.js(line)[2] + 10, 2); got = mac.js(line); ok(got and got[0] == "said in the film" and got[1] >= got[2] + 10 and got[3] == "rgb(0, 0, 0)", "under the film, black on white", got)
     mac.js("document.querySelector('#box').classList.add('ad-showing'), 1"); ok(until(lambda: mac.js(line)[0] == "", 3), "an advertisement has none", mac.js(line))
     mac.js("document.querySelector('#box').classList.remove('ad-showing'), 1"); ok(until(lambda: mac.js(line)[0] != "", 3), "the film has them again"); mac.js("document.exitFullscreen(), 1"); ok(until(lambda: mac.js(line) is None, 3), "out of full screen the line is gone"); mac.end()
+
+def part_side():   # Rotate is on: a film in full screen lies on its side, its top at the right edge of the glass; and upright again
+    f = film("w.mp4", 60); html = "<body style='margin:0;background:#fff'><div id=box style='background:#fff;display:flex;align-items:center;height:302px'>" + player("/w.mp4", "width:100%;height:auto") + "</div><button id=full style='font:40px Georgia' onclick='box.requestFullscreen()'>full</button><div id=corner></div>"
+    url = site("side.test", html, f); mac = Mac(); a = mac.app; mac.go(url); mac.page.turned = True
+    mac.js("document.querySelector('#v').play(), 1"); ok(a.until(running, 4), "it runs"); mac.page.look(); ok(not mac.page.side and mac.box[2] > mac.box[3], "in its page it stays upright", mac.box)
+    t = time.time(); mac.tap("#full"); ok(until(lambda: mac.js("!!document.fullscreenElement"), 3), "full screen"); until(lambda: mac.page.look() and mac.page.side, 3)
+    ok(mac.page.side and mac.js("[innerWidth, innerHeight]") == [H // 2, W // 2], "the page is as wide as the glass is high", mac.js("[innerWidth, innerHeight]"))
+    ok(a.until(lambda a: running(a, t) and a.m["h"] > a.m["w"] and len(a.pics) > 24, 6), "the film stands on its side", (mac.box, a.m)); ok(mac.box[3] == H and abs(mac.box[0] * 2 + mac.box[2] - W) < 34, "over the whole length, in the middle", mac.box)
+    def turned(p):   # the number of its picture, read the way he holds the Kindle: the top of the film is the right edge of the glass
+        w, h, n = a.m["w"] // 2, a.m["h"] // 2, 0
+        for i in range(BLOCKS):
+            x, rows = w - 1 - w // 10, range(int((i + .3) * h / BLOCKS), int((i + .7) * h / BLOCKS)); n = n * 2 + (sum(p[4][(y * w + x) // 8] >> (7 - (y * w + x) % 8) & 1 for y in rows) * 2 < len(rows))
+        return n
+    with a.cond: off = [abs(p[1] - turned(p) * 1000 / 30) for p in a.pics[8:]]
+    ok(off and max(off) < 60, "the right pictures, the right way round, on time", [round(x) for x in off[:12]]); w = a.m["w"]; print("  sideways %d x %d dots, %.1f fields a second, %d too late" % (w, a.m["h"], len(a.pics) / max(.1, a.pics[-1][0] - a.pics[0][0]), a.left))
+    mac.js("document.querySelector('#corner').style.cssText = '', (d => { d.style.cssText = 'position:absolute;left:0;top:0;width:60px;height:30px;background:#000'; document.fullscreenElement.append(d); })(document.createElement('div')), 1")
+    got = until(mac.page.look, 3); at = lambda x, y: got["bits"][(y * W + x) // 8] >> (7 - x % 8) & 1; ok(got and at(W - 20, 40) and not at(W - 100, 40) and not at(20, 40) and not at(W - 20, 300), "what lies at the page's top left lies at the glass's top right")
+    mac.js("(b => { b.id = 'hit'; b.style.cssText = 'position:absolute;left:200px;top:10px;width:80px;height:40px'; b.onclick = () => { document.title = 'hit'; }; document.fullscreenElement.append(b); })(document.createElement('button')), 1")
+    mac.page.tap(W - 1 - 60, 480); ok(until(lambda: mac.js("document.title") == "hit", 2), "a finger there hits what he sees there"); t = time.time()
+    mac.page.turned = False; until(lambda: mac.page.look() and not mac.page.side, 3); ok(a.until(lambda a: running(a, t) and a.m["w"] > a.m["h"], 5) and mac.js("innerWidth") == W // 2, "Rotate off: upright, still full screen", mac.box)
+    mac.page.turned = True; until(lambda: mac.page.look() and mac.page.side, 3); mac.js("document.exitFullscreen(), 1"); until(lambda: mac.page.look() and not mac.page.side, 3); ok(not mac.page.side and mac.js("innerWidth") == W // 2, "out of full screen: upright")
+    mac.js("globalThis.asked = 0, addEventListener('resize', () => asked++), 1"); mac.tap("#full"); time.sleep(1.2); n = mac.js("asked"); mac.js("document.exitFullscreen(), 1"); time.sleep(1.2); ok(mac.js("asked") >= n + 3, "the page's player is asked to measure itself again", (n, mac.js("asked"))); mac.end()
 
 def part_app():   # the app goes and comes; it was never there; its line is slow
     f = film("g.mp4", 60); url = site("app.test", "<body style='margin:0'>" + player("/g.mp4"), f); paused = lambda: mac.js("document.querySelector('#v').paused")

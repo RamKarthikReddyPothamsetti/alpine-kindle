@@ -291,6 +291,17 @@ class Live:
             try: self.page.chrome.send("Runtime.evaluate", {"expression": "globalThis.alpineLive?." + what, "contextId": key[1]}, key[0], then=lambda m: None)
             except Exception as e: self.log("live: %s" % type(e).__name__)   # Chrome is dead: the service finds out
 
+    def playing(self):
+        e = self.eyes.get(self.eye)
+        return bool(self.eye and self.page and e and self.runs(e))
+
+    def full(self):
+        """Ask the film that plays to go full screen (live.js full()); Chrome needs a user gesture for it."""
+        if not self.playing(): return False
+        try: self.page.chrome.send("Runtime.evaluate", {"expression": "alpineLive.full()", "contextId": self.eye[1], "userGesture": True}, self.eye[0], then=lambda m: None)
+        except Exception as e: self.log("live: %s" % type(e).__name__)
+        return True
+
     # ---- the engine ----
     def run(self):
         while True:
@@ -379,6 +390,7 @@ class Live:
         px, py, pw, ph = e["part"]
         part = [round(n, 3) for n in (px + (a[0] - x) / w * pw, py + (a[1] - y) / h * ph, (a[2] - a[0]) / w * pw, (a[3] - a[1]) / h * ph)]
         k = self.page.zoom * v[4]; l, t, r, b = ((a[0] - v[0]) * k, (a[1] - v[1]) * k, (a[2] - v[0]) * k, (a[3] - v[1]) * k)
+        if getattr(self.page, "side", False): l, t, r, b = self.page.w - b, l, self.page.w - t, r   # page -> glass
         X, Y = int(l + .5) // 8 * 8, int(t + .5)
         W, H = min(int(r - X + 15.5) // 16 * 16, (self.page.w - X) // 16 * 16), min(int(b - Y + 1.5) // 2 * 2, (self.page.h - Y) // 2 * 2)
         return ((X, Y, W, H), part) if W >= 96 and H >= 64 else None
@@ -428,7 +440,8 @@ class Live:
         if runs and e.get("tube"): self.speak(e["tube"])
         if not shown or not app or not app.view: return
         film = self.film
-        if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1]): self.hold(); film = None
+        side = bool(getattr(self.page, "side", False))
+        if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1] or getattr(film, "side", False) != side): self.hold(); film = None
         if film: self.beat(e, film, now)
         elif e["s"] != "seek" and app.view[2:4] == [box[2], box[3]]: self.begin(e, at[1])
 
@@ -442,11 +455,12 @@ class Live:
         rate, fields, w, h = max(4, min(rate or RATE, self.most, 30)), fields or FIELDS, W // dot // 16 * 16, H // dot // 2 * 2
         if w < 16 or h < 2: return
         pace = max(0.05, float(e.get("pace") or 0))
+        side = bool(getattr(self.page, "side", False))
         self.gen = (self.gen + 1) % 256
-        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part
+        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part; self.film.side = side
         self.app.forget()
         self.app.say(message(b"M", struct.pack("<BBBBHHHHHHI", self.gen, fields, dot, 0, X, Y, w, h, rate * 100, PAPER, min(2**31 - 1, round(e["ms"] / pace)))))
-        self.ask("take(%d, %d, %s, %r)" % (w, h, json.dumps(part), rate / pace))
+        self.ask("take(%d, %d, %s, %r, %s)" % (w, h, json.dumps(part), rate / pace, "true" if side else "false"))
         self.told = 0
 
     def hold(self):

@@ -78,6 +78,9 @@ globalThis.alpine ??= (() => {
 
   const reading = () => !!host && host.isConnected;
   const place = () => [visualViewport.pageLeft, visualViewport.pageTop, visualViewport.scale];
+  // Players measure themselves while the page is still changing (YouTube's film stayed too small or too low after full screen): they are asked again when it is done.
+  document.addEventListener('fullscreenchange', () => { for (const t of [60, 300, 900]) setTimeout(() => dispatchEvent(new Event('resize')), t); }, true);
+  const there = () => [...place(), !!document.fullscreenElement, innerWidth, innerHeight];   // the same before and after its photo, or the photo is of something in between
 
   // ---- read ahead (companion/SPEC.md section 2): the page is scrolled away for one picture and back at once; the page must not notice ----
   // A scroll event comes a frame or two after the scroll itself, so the quiet lasts a little longer than the scrolling (`quiet`: until then, performance.now()).
@@ -804,13 +807,15 @@ globalThis.alpine ??= (() => {
       if (!kind(active()) && ruler) { ruler.remove(); ruler = null; }
       const all = pictures(z);
       let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
-      return { still: stands(z, getBars), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      const film = globalThis.alpineLive?.eye();
+      return { still: stands(z, getBars), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.
     away: (y, z, live) => { quiet = performance.now() + 3000;
       try { const before = place(); scrollTo({ top: y, behavior: 'instant' }); const b = bars(z); return { before, at: scrollY, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
       catch (e) { quiet = performance.now() + 150; throw e; } },
+    there,
     back: y => { try { scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150; } },
     to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
     blur: () => active()?.blur?.(),

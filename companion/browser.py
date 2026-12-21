@@ -27,7 +27,7 @@ MODS = {"": 0, "a": 1, "m": 4}   # CDP modifiers: Alt 1, Meta 4
 HISTORY = {"undo": 4, "redo": 12}   # Cmd+Z, Cmd+Shift+Z as the keys they are: editors with a history of their own (X, Claude, Docs) take the key themselves
 POPUPS, CLICK = 3, 5.0             # pop-ups on top of the main tab; seconds after a click a pop-up may open
 TAB = ("frame", "frames", "worlds", "loading", "scale", "going", "opening", "failed", "rest", "nav", "field_at", "base", "leaving", "arrived",
-       "held", "backed", "bounced", "previews", "tones", "verdicts", "lit", "short", "moving", "bits", "shot", "quiet", "edges", "inline")
+       "held", "backed", "bounced", "previews", "tones", "verdicts", "lit", "short", "moving", "bits", "shot", "quiet", "edges", "inline", "side")
 WHY = {"NAME_NOT_RESOLVED": "address not found", "INTERNET_DISCONNECTED": "the Mac is offline", "CONNECTION_REFUSED": "the site refuses",
        "TIMED_OUT": "the site does not answer", "CONNECTION_TIMED_OUT": "the site does not answer", "ADDRESS_UNREACHABLE": "the site does not answer",
        "CERT": "its certificate is not valid", "SSL": "no safe connection"}
@@ -210,6 +210,7 @@ class Page:
         self.quiet, self.edges = 0.0, False   # no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         self.w, self.h, self.zoom = w, h, zoom
+        self.turned, self.side = False, False   # the Kindle's Rotate switch; the page lies sideways now
         self.clicked, self.stack = 0.0, []   # last tap; tabs from the main one to the pop-up in front
         self.script = "\n".join(open(os.path.join(HERE, name)).read() for name in ("tube.js", "page.js"))
         self.chrome = Chrome(profile, self.event, ["--window-size=%d,%d" % self.size(), *flags])
@@ -253,7 +254,7 @@ class Page:
         return {"target": target, "session": session, "frame": None, "frames": {}, "worlds": {}, "loading": False, "scale": 1.0, "going": 0,
                 "opening": None, "failed": False, "rest": [0, 0], "nav": 0, "field_at": None, "base": None, "leaving": False, "arrived": 0,
                 "held": None, "backed": None, "bounced": set(), "previews": {}, "tones": {}, "verdicts": picture.Verdicts(), "lit": False, "short": False, "moving": moving.Moving(),
-                "bits": None, "shot": None, "quiet": 0.0, "edges": False, "inline": False}
+                "bits": None, "shot": None, "quiet": 0.0, "edges": False, "inline": False, "side": False}
     def in_popup(self): return len(getattr(self, "stack", ())) > 1
     def hidden_tab(self, session):
         if not session or session == self.chrome.session: return None
@@ -265,8 +266,7 @@ class Page:
     def after_show(self, notify=True):   # the page behind a pop-up is in front again: its own size, previews and picture
         c = self.chrome
         try:
-            c.send("Emulation.setDeviceMetricsOverride", {"width": math.ceil(self.w / self.zoom), "height": self.size()[1],
-                   "deviceScaleFactor": self.zoom, "mobile": True}, self.chrome.session, then=lambda m: None)
+            c.send("Emulation.setDeviceMetricsOverride", self.shape(), self.chrome.session, then=lambda m: None)
             if self.watching: self.cast(True, self.chrome.session)
         except ChromeDead: pass
         if notify: self.notify("look")
@@ -287,8 +287,7 @@ class Page:
         for method, params in self.setup: c.send(method, params, s)
         for method, params in (("Log.enable", {}), ("Inspector.enable", {}), ("Emulation.setTouchEmulationEnabled", {"enabled": True}),
                                ("Page.setInterceptFileChooserDialog", {"enabled": True})): c.send(method, params, s)
-        c.send("Emulation.setDeviceMetricsOverride", {"width": math.ceil(self.w / self.zoom), "height": self.size()[1],
-               "deviceScaleFactor": self.zoom, "mobile": True}, s)
+        c.send("Emulation.setDeviceMetricsOverride", self.shape(), s)
         def frame(m):
             if not m or "result" not in m: return
             fid = m["result"]["frameTree"]["frame"]["id"]
@@ -499,32 +498,42 @@ class Page:
                 png = base64.b64decode(shot.get()["data"])
                 # Right after a swipe the page still tells its old place, and the picture has the new one already: the places of the pictures
                 # are then one step behind (a light drawing got dark strips at its top and bottom). So: asked again once the picture is there.
-                after = self.js("alpine.place()")
-                if after != got["place"]: got = self.js(ask); after = self.js("alpine.place()")
+                after = self.js("alpine.there()")
+                if after[:3] != got["there"][:3] and after[3:] == got["there"][3:]: got = self.js(ask); after = self.js("alpine.there()")
             except ChromeError: time.sleep(0.05); continue
-            if after == got["place"]: break   # else it goes on by itself: another picture
+            if after == got["there"]: break   # else it goes on by itself: another picture
         else: return None
+        want = bool(self.turned and got.get("full") and not self.base)
+        if want != self.side:   # a film in full screen lies sideways while Rotate is on: Chrome gets the turned shape, and the next look shows it
+            self.side, self.bits = want, None
+            self.metrics(self.w)
+            try: self.js("[80, 400, 1200].forEach(t => setTimeout(() => dispatchEvent(new Event('resize')), t)), 1")   # YouTube measures its film while the page is still turning, and leaves it too small
+            except (ChromeError, ChromeTimeout): pass
+            return None
         self.scale = after[2]
         for scheme in got["refused"]: self.refuse(scheme)
         self.short, self.verdicts.guess = got["short"], not got["thumbs"]
         if got["lit"] != self.lit: self.lit = got["lit"]; self.verdicts.clear(); self.tones.clear()   # the page was turned round: what was found out about its pictures is wrong now
         got["field"] = self.field(got["field"])
-        m, grey = self.moving, picture.greys(png, self.w, self.h)
-        m.w, m.h = self.w, self.h
+        m, (pw, ph) = self.moving, (self.h, self.w) if self.side else (self.w, self.h)
+        grey = picture.greys(png, pw, ph)
+        m.w, m.h = pw, ph
         shares, still = {p[4]: p[5] for p in got["pictures"]}, grey
-        mine = m.place(got["pictures"], got["over"])
+        mine = [] if self.side else m.place(got["pictures"], got["over"])   # sideways nothing but the film moves
         if mine:   # white for the others: else the dots of a picture around it would change with it
             still = bytearray(grey)
             for x, y, w, h in (i.at for i in mine):
-                for at in range(y * self.w + x, (y + h) * self.w, self.w): still[at:at + w] = b"\xff" * w
+                for at in range(y * pw + x, (y + h) * pw, pw): still[at:at + w] = b"\xff" * w
             still = bytes(still)
-        bits = picture.to_dots(still, self.w, self.h, [p for p in got["pictures"] if p[4] not in {i.name for i in mine}], self.tones, self.verdicts)   # one that shows less than 64 dots is not "mine" now: it stands
-        for i in mine: bits = picture.paste(bits, self.w, *i.dots) if i.dots else m.draw(i, grey, bits, shares[i.name], self.verdicts)
-        self.bits = got["bits"] = picture.sign(bits, self.w, self.h, got["signs"])
+        bits = picture.to_dots(still, pw, ph, [p for p in got["pictures"] if p[4] not in {i.name for i in mine}], self.tones, self.verdicts)   # one that shows less than 64 dots is not "mine" now: it stands
+        for i in mine: bits = picture.paste(bits, pw, *i.dots) if i.dots else m.draw(i, grey, bits, shares[i.name], self.verdicts)
+        bits = picture.sign(bits, pw, ph, got["signs"])
+        self.bits = got["bits"] = picture.turn(bits, pw, ph) if self.side else bits
         return got
 
     def frame_of(self, i, stop):
         """The next picture of the moving one: the view's dots with new ones in its place. None when stop() became true (a touch of his) or it is not where it was."""
+        if self.side: return None
         ask, c = "alpine.where(%s, %s)" % (json.dumps(i.name), self.zoom), self.chrome
         with self.looking:
             if self.shot: self.shot.done.wait(LIMIT)
@@ -587,8 +596,19 @@ class Page:
         self.w, self.h, self.zoom, self.bits = w, h, zoom, None
         self.metrics(w)
 
+    def shape(self, w=None, h=None, zoom=None, side=None):
+        """The parameters of Emulation.setDeviceMetricsOverride for a view w x h. Sideways: the page is h x w."""
+        w = self.w if w is None else w; h = self.h if h is None else h
+        zoom = self.zoom if zoom is None else zoom; side = self.side if side is None else side
+        width, height = math.ceil(w / zoom), math.ceil(h / zoom)
+        out = {"width": width, "height": height, "deviceScaleFactor": zoom, "mobile": True}
+        if side:
+            out["width"], out["height"] = height, width
+            out["screenOrientation"] = {"type": "landscapePrimary", "angle": 90}
+        return out
+
     def metrics(self, w):
-        self.chrome.call("Emulation.setDeviceMetricsOverride", {"width": math.ceil(w / self.zoom), "height": self.size()[1], "deviceScaleFactor": self.zoom, "mobile": True})
+        self.chrome.call("Emulation.setDeviceMetricsOverride", self.shape(w))
 
     def set_zoom(self, zoom):
         self.whole(); self.js("alpine.hold()"); self.resize(self.w, self.h, zoom); self.js("alpine.put()")
@@ -613,11 +633,13 @@ class Page:
             self.notify("look")
         self.chrome.send("Page.navigate", {"url": url}, then=answer)
 
-    def point(self, x, y): k = self.zoom * self.scale; return {"x": x / k, "y": y / k}   # a view dot as Chrome counts
+    def point(self, x, y):   # a view dot as Chrome counts
+        if self.side: x, y = y, self.w - 1 - x   # glass -> page
+        k = self.zoom * self.scale; return {"x": x / k, "y": y / k}
 
     def tap(self, x, y):
         self.clicked = time.time()
-        at, c, i = self.point(x, y), self.chrome, self.bits and self.moving.under(x, y)   # no bits: those are another page's
+        at, c, i = self.point(x, y), self.chrome, None if self.side else self.bits and self.moving.under(x, y)   # no bits: those are another page's; sideways nothing moves
         if i:   # it plays or rests, unless it is a link or has buttons: then the page gets the tap, and perhaps starts it
             if not self.js("alpine.button(%f, %f)" % (at["x"], at["y"])): self.moving.turn(i); return
             if i.state != "play": self.moving.play(i)
@@ -644,6 +666,7 @@ class Page:
 
     def pinch(self, x, y, f, dx, dy):
         """Two fingers that landed around this place have moved f thousandths as far apart, and dx, dy dots along: what was between them still is."""
+        if self.side: return
         left, top, was = self.js("alpine.place()")
         base = self.base or was
         new = min(base * MOST, was * f / 1000)
@@ -671,11 +694,15 @@ class Page:
         """The box (view dots, inside the view) of what a tap there would press, or None."""
         at = self.point(x, y); box = self.js("alpine.box(%f, %f, %s)" % (at["x"], at["y"], self.zoom))
         if not box: return None
-        l, t = max(0, box[0]), max(0, box[1]); r, b = min(self.w, box[0] + box[2]), min(self.h, box[1] + box[3])
-        return (l, t, r - l, b - t) if r > l and b > t else None
+        pw, ph = (self.h, self.w) if self.side else (self.w, self.h)
+        l, t = max(0, box[0]), max(0, box[1]); r, b = min(pw, box[0] + box[2]), min(ph, box[1] + box[3])
+        if r <= l or b <= t: return None
+        if self.side: return (ph - b, l, b - t, r - l)   # page -> glass
+        return (l, t, r - l, b - t)
 
     def drag(self, x, y, d, e=None):
         """The finger that landed there has moved d dots (down is more) and is still down: the page goes along. e: to the right, in a page he has zoomed into."""
+        if self.side: return
         if self.short: return   # a YouTube Short does not scroll: the swipe brings the next one when he lifts (swipe)
         e = e or 0 if self.base else 0
         if not self.held: self.held_at = x, y; self.held = [d, 0, self.js("alpine.place()"), self.more(x, y, "false" if d > 0 else "true"), 0]
@@ -698,6 +725,7 @@ class Page:
     def swipe(self, x, y, dots, flick=True, aside=0):
         """A swipe. Short ones move the page by what the finger did, so that he can place it; longer ones move it up to 1 + REACH times as far
         (his wish, 20 Dec 2026), but never over something he has not seen: one page at most, or the finger's own way if that is longer."""
+        if self.side: return
         if self.short and not self.held:
             if abs(dots) > 120:
                 key = {"key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40} if dots > 0 else {"key": "ArrowUp", "code": "ArrowUp", "windowsVirtualKeyCode": 38}
@@ -721,6 +749,9 @@ class Page:
 
     def turn(self, x, y, down):
         """A tap at the edge: on a button there it is a tap (cookie bars). Else one screen further, or a tap when there is nothing further."""
+        if self.side:
+            self.tap(*((x, y) if x is not None else (self.w / 2, self.h / 2)))
+            return
         at = self.point(*((x, y) if x is not None else (self.w / 2, self.h / 2)))
         there = self.js("alpine.press(%f, %f)" % (at["x"], at["y"])) if x is not None else None
         if there: k = self.zoom * self.scale; self.tap(there[0] * k, there[1] * k); return

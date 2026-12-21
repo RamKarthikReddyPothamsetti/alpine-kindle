@@ -144,8 +144,8 @@ globalThis.alpineLive ??= (() => {
   // A film in full screen on an upright Kindle has room under it: there the words lie on nothing (his, 21 Dec 2026). Else they are in the picture.
   let line = null;
   const below = (v, text) => {
-    const f = document.fullscreenElement, r = v.getBoundingClientRect(), room = f && innerHeight > innerWidth && f.contains(v) ? innerHeight - r.bottom : 0;
-    if (room < 90 || f === v) { line?.remove(); return false; }
+    const f = document.fullscreenElement, r = v.getBoundingClientRect(), room = f && f.contains(v) ? innerHeight - r.bottom : 0, tall = innerHeight > innerWidth;
+    if (room < (tall ? 90 : 58) || f === v) { line?.remove(); return false; }
     if (!line) {
       line = document.createElement('div');
       for (const [k, c] of Object.entries({ position: 'fixed', left: '4vw', width: '92vw', height: 'auto', margin: 0, padding: 0, 'z-index': 2147483000, 'pointer-events': 'none', background: 'none', 'text-align': 'center',
@@ -153,18 +153,20 @@ globalThis.alpineLive ??= (() => {
     }
     if (line.parentNode !== f) f.append(line);
     let c = '#fff'; for (let e = f; e; e = e.parentElement) { const g = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); if (g && g[3] !== '0') { c = +g[0] > 127 ? '#000' : '#fff'; break; } }
-    line.style.setProperty('color', c, 'important'); line.style.setProperty('top', Math.round(r.bottom + 14) + 'px', 'important');
+    line.style.setProperty('color', c, 'important'); line.style.setProperty('top', Math.round(r.bottom + (tall ? 14 : 4)) + 'px', 'important');
     text = text.replace(/\s+/g, ' ').trim(); if (line.textContent !== text) line.textContent = text;
     return true;
   };
-  const write = (x, w, h, text) => {
+  const write = (x, w, h, text, side) => {
     if (!text) { drawn = {}; return; }
     if (drawn.text !== text || drawn.w !== w || drawn.h !== h) {
       const px = Math.round(Math.max(18, Math.min(34, w / (h > w ? 26 : 33)))), high = Math.round(px * 1.25), c = new OffscreenCanvas(w, high * 3 + px), y = c.getContext('2d'), lines = [];
       y.font = `300 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; y.textAlign = 'center'; y.lineJoin = 'round'; y.lineWidth = px * .2;
       for (const word of text.split(/\s+/)) { const now = lines.at(-1); if (now !== undefined && y.measureText(now + ' ' + word).width < w * .92) lines[lines.length - 1] = now + ' ' + word; else lines.push(word); }
-      const three = lines.slice(-3), top = Math.round(h - h * .03 - high * three.length - px * .3), spot = new OffscreenCanvas(8, 2).getContext('2d', { willReadFrequently: true });
-      spot.drawImage(x.canvas, w * .1, top, w * .8, high * three.length, 0, 0, 8, 2);
+      const three = lines.slice(-3), top = Math.round(h - high * three.length - px * .1), spot = new OffscreenCanvas(8, 2).getContext('2d', { willReadFrequently: true });
+      const sx = w * .1, sy = top, sw = w * .8, sh = high * three.length;
+      if (side ?? (x.canvas.width !== w || x.canvas.height !== h)) spot.drawImage(x.canvas, x.canvas.width - sy - sh, sx, sh, sw, 0, 0, 8, 2);   // sideways: page rectangle -> glass canvas
+      else spot.drawImage(x.canvas, sx, sy, sw, sh, 0, 0, 8, 2);
       const g = spot.getImageData(0, 0, 8, 2).data, light = g.reduce((a, v, i) => i % 4 === 1 ? a + v : a, 0) / 16 > 170;   // on white paper: black with a white rim
       y.fillStyle = light ? '#000' : '#fff'; y.strokeStyle = light ? '#fff' : '#000';
       three.forEach((l, i) => { y.strokeText(l, w / 2, high * i + px * 1.1); y.fillText(l, w / 2, high * i + px * 1.1); });
@@ -204,10 +206,10 @@ globalThis.alpineLive ??= (() => {
 
   // ---- its pictures: w x h greys, at most `rate` in a second of the film ----
   const stop = () => { job = null; watch++; };
-  const take = (w, h, part, rate) => {
+  const take = (w, h, part, rate, side) => {
     if (!eye) return;
     const cv = new OffscreenCanvas(w, h), x = cv.getContext('2d', { willReadFrequently: true, alpha: false }); x.imageSmoothingQuality = 'medium';
-    const j = job = { v: eye, w, h, part, rate, x, grey: new Uint8Array(w * h), last: NaN, was: NaN, gap: .04, dark: 0 };
+    const j = job = { v: eye, w, h, part, rate, side: !!side, x, grey: new Uint8Array(w * h), last: NaN, was: NaN, gap: .04, dark: 0 };
     const next = (t, m) => { if (job !== j) return; j.v.requestVideoFrameCallback(next); shoot(j, m.mediaTime, m.expectedDisplayTime); };
     j.v.requestVideoFrameCallback(next);
     if (j.v.readyState >= 2) shoot(j, ...(last && Math.abs(last[0] - j.v.currentTime) < .3 ? last : [j.v.currentTime, now()]));   // the one that stands there: the next may take a while
@@ -219,9 +221,17 @@ globalThis.alpineLive ??= (() => {
     const k = Math.floor((at + Math.min(j.gap, 1 / j.rate) / 2) * j.rate);
     if (k === j.last) return;
     j.last = k;
-    const { w, h, x, grey, part } = j;
+    const { w, h, x, grey, part, side } = j;
     const fw = j.v.videoWidth, fh = j.v.videoHeight;
-    try { x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, w, h); const t = words(j.v, at); write(x, w, h, below(j.v, t) ? '' : t); } catch { return; }
+    const ww = side ? h : w, hh = side ? w : h;
+    try {
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      if (side) x.setTransform(0, 1, -1, 0, w, 0);
+      x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, ww, hh);
+      const t = words(j.v, at);
+      write(x, ww, hh, below(j.v, t) ? '' : t, side);
+      x.setTransform(1, 0, 0, 1, 0, 0);
+    } catch { x.setTransform(1, 0, 0, 1, 0, 0); return; }
     let d; try { d = new Uint32Array(x.getImageData(0, 0, w, h).data.buffer); } catch { return refuse('foreign'); }
     let light = 0;
     for (let i = 0; i < d.length; i++) { const p = d[i]; light |= p; grey[i] = ((p & 255) * 77 + (p >> 8 & 255) * 150 + (p >> 16 & 255) * 29) >> 8; }
@@ -233,7 +243,15 @@ globalThis.alpineLive ??= (() => {
   // Resume only the element we actually stopped, even if the player changed in the meantime.
   const pause = () => { if (eye && runs(eye)) { paused = eye; eye.pause(); } };
   const play = () => { if (paused && paused === eye && eye.isConnected) eye.play().catch(() => {}); paused = null; };
+  const full = () => {
+    if (!eye || eye.videoHeight > eye.videoWidth) return false;
+    if (tube) { const b = document.querySelector('.fullscreen-icon, .ytp-fullscreen-button, button[aria-label*="ull screen"], button[aria-label*="ullscreen"]'); if (b) { b.click(); return true; } }
+    const p = player(eye);
+    if (p?.requestFullscreen) p.requestFullscreen();
+    else eye.requestFullscreen?.();
+    return true;
+  };
   look(); setInterval(look, 1000);
-  return { take, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play,
+  return { take, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play, full,
     follow: function (name) { frames.set(name, this); timer ||= setInterval(see, 100); see(); }, sound: () => sound.get(eye), ctx: () => ctx, eye: () => eye };
 })();
