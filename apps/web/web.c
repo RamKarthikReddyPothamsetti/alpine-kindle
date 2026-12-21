@@ -1903,7 +1903,8 @@ static void on_event(const event *e) {
         fh_act a = fh_move(&eye, e->ux, e->uy, touched);
         if (a.what != FH_MOVED) {
             film_act(a, touched);
-            if (e->type == EV_TAP) film_act(fh_up(&eye, touched), touched), zone = Z_NONE, carry = 0;
+            /* its length by the panel's clock: a busy film makes the loop late, and 200 ms tell one tap from two */
+            if (e->type == EV_TAP) film_act(fh_up(&eye, ink_on && ink_held > 0 ? eye.t0 + ink_held : touched), touched), zone = Z_NONE, carry = 0;
             return;
         }
         /* Keep the landing and this move for the ordinary drag, even if the lift is already here. */

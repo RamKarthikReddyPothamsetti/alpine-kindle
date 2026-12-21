@@ -927,9 +927,11 @@ static int ink_slide_or_taps(double when) {
 }
 /* The app's finger ends: its tap, and a second one when it was two: only within fast typing, and when it took clearly longer than the
  * press before it. So slow presses stay one. */
+static double ink_held __attribute__((unused)); /* how long the last tap took, by the panel's clock (filmhand.h) */
 static void ink_push_key(double when) {
     static double one; /* how long the press before it took */
     double held = when - sh_at.when;
+    ink_held = held;
     ink_push_tap();
     if (!ink_typing() || sh_at.y0 < ink_kb_top || ink_in_synth) return;
     int two = held >= INK_TWICE_MS && held < INK_TWICE_MAX && held >= 1.4 * one && sh_at.when - ink_key_end <= INK_STREAK_MS

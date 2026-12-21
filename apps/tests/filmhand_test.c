@@ -14,4 +14,12 @@ int main(void) {
     f.rate = 100; fh_down(&f, 600, 700, 9000); fh_turn(&f, 9500); a = fh_move(&f, 600, 860, 9600); ok(a.value == 150, "sideways faster"); fh_up(&f, 9700);
     fh_box(&f, 0, 96, 1072, 604, 0); fh_down(&f, 900, 300, 20000); fh_up(&f, 20080); a = fh_down(&f, 900, 300, 20200); ok(a.what == FH_JUMP, "jump again"); fh_up(&f, 20280);
     a = fh_down(&f, 536, 300, 20400); ok(!a.what, "middle after a jump: no pause at the landing"); a = fh_up(&f, 20480); ok(a.what == FH_PRESS, "one pause at the lift"); a = fh_turn(&f, 21000); ok(!a.what, "and no second one");
+    double T = 30000; int one[] = {68, 90, 113, 135, 172}, two[] = {226, 248, 271, 295};
+    for (int i = 0; i < 5; i++, T += 2000) { fh_down(&f, 900, 300, T); a = fh_up(&f, T + one[i]); ok(!a.what, "a single tap waits"); a = fh_turn(&f, T + one[i] + 330); ok(a.what == FH_PRESS, "and pauses"); }
+    for (int i = 0; i < 4; i++, T += 2000) { fh_down(&f, 100, 300, T); a = fh_up(&f, T + two[i]); ok(a.what == FH_JUMP && a.value == -10, "two joined taps: back"); a = fh_turn(&f, T + two[i] + 330); ok(!a.what, "no pause after them"); }
+    fh_down(&f, 900, 300, T); fh_up(&f, T + 250); a = fh_down(&f, 900, 300, T + 400); ok(a.what == FH_JUMP, "a third tap: 10 more"); fh_up(&f, T + 480); fh_turn(&f, T + 900); T += 2000;
+    fh_down(&f, 536, 300, T); a = fh_up(&f, T + 250); ok(a.what == FH_PRESS, "in the middle a slow tap is a tap"); T += 2000;
+    fh_down(&f, 900, 300, T); fh_move(&f, 902, 301, T + 45); a = fh_move(&f, 940, 310, T + 90); ok(!a.what, "a hop waits"); fh_move(&f, 941, 311, T + 113); a = fh_up(&f, T + 160); ok(a.what == FH_JUMP, "a hop is a second tap"); fh_turn(&f, T + 600); T += 2000;
+    fh_down(&f, 900, 300, T); fh_move(&f, 902, 301, T + 45); fh_move(&f, 905, 335, T + 90); a = fh_move(&f, 908, 372, T + 113); ok(a.what == FH_MOVED, "a finger that goes on scrolls"); fh_up(&f, T + 160); T += 2000;
+    fh_down(&f, 900, 300, T); a = fh_move(&f, 905, 335, T + 40); ok(a.what == FH_MOVED, "a swipe sets out at once"); fh_up(&f, T + 100); T += 2000;
     printf(bad ? "%d failed\n" : "all ok\n", bad); return bad; }

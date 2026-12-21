@@ -8,6 +8,9 @@
 #include <math.h>
 #include <string.h>
 
+/* The panel joins two quick taps into one touch, without a lift (his typing, 20 Dec 2026): 226 to 295 ms long, his single taps 68 to 172. If the second
+ * tap lands a little beside the first, the finger hops there within one report, after a rest of 68 ms and more; his swipes set out after 49 at most. */
+enum { FH_JOINED = 200, FH_REST = 60, FH_STILL = 10, FH_HOP = 120 };
 enum { FH_DEAD = 24, FH_TWICE = 320, FH_HOLD = 450, FH_STEP = 80, FH_LEAST = 25, FH_MOST = 300, FH_BAND = 90 };
 /* dots a resting finger may tremble; ms between two taps; ms until it rests; dots of the finger for 25 percent; percent; rows of the bottom edge, at least */
 typedef enum {
@@ -25,6 +28,7 @@ typedef struct {
     int rate;                      /* its speed, percent */
     int down, x0, y0, mode;        /* the finger; where it landed; 0 undecided, 1 rests (speed), 2 no longer ours, 3 it was a jump */
     int from, part, waits;         /* the speed at the landing; -1 left, 0 middle, 1 right, 2 bottom edge; a single tap waits for a second one */
+    int hop, stray;                /* it hopped to a second tap; how far it had strayed before */
     double t0, up;                 /* landing, last lift */
 } film_hand;
 
@@ -40,15 +44,20 @@ static fh_act fh_down(film_hand *f, int x, int y, double now) {
     fh_act a = {FH_NONE, 0};
     int part = fh_part(f, x, y), again = f->waits && now - f->up <= FH_TWICE && part == f->part && (part == 1 || part == -1);
     if (f->waits && !again && f->mode != 4) a.what = FH_PRESS; /* the tap before was a single one, and not the end of a jump */
-    f->down = 1, f->x0 = x, f->y0 = y, f->t0 = now, f->part = part, f->from = f->rate, f->waits = 0, f->mode = again ? 3 : 0;
+    f->down = 1, f->x0 = x, f->y0 = y, f->t0 = now, f->part = part, f->from = f->rate, f->waits = f->hop = f->stray = 0, f->mode = again ? 3 : 0;
     if (again) a = (fh_act){FH_JUMP, part * 10};
     return a;
 }
 static fh_act fh_move(film_hand *f, int x, int y, double now) {
     int d = f->side ? y - f->y0 : x - f->x0; /* to his right is more */
-    (void)now;
     if (!f->down) return (fh_act){FH_NONE, 0};
-    if (!f->mode && hypot(x - f->x0, y - f->y0) >= FH_DEAD) { f->mode = 2; return (fh_act){FH_MOVED, 0}; }
+    int far = (int)hypot(x - f->x0, y - f->y0);
+    if (!f->mode && far >= FH_DEAD) {
+        if ((f->part == 1 || f->part == -1) && !f->hop && f->stray < FH_STILL && far <= FH_HOP && now - f->t0 >= FH_REST) { f->hop = 1, f->x0 = x, f->y0 = y; return (fh_act){FH_NONE, 0}; } /* what comes next tells: a scroll goes on */
+        f->mode = 2;
+        return (fh_act){FH_MOVED, 0};
+    }
+    if (far > f->stray) f->stray = far;
     if (f->mode == 1) {
         int r = f->from + (int)lround((double)d / FH_STEP) * 25;
         r = r < FH_LEAST ? FH_LEAST : r > FH_MOST ? FH_MOST : r;
@@ -66,6 +75,7 @@ static fh_act fh_up(film_hand *f, double now) {
     if (f->part == 2) return (fh_act){FH_CONTROLS, 0};
     if (!f->part) return (fh_act){FH_PRESS, 0}; /* the middle has no second tap: at once */
     f->waits = 1;
+    if (f->hop || now - f->t0 >= FH_JOINED) { f->mode = 4; return (fh_act){FH_JUMP, f->part * 10}; } /* two taps that the panel has joined */
     return (fh_act){FH_NONE, 0};
 }
 /* Call it with the clock: when a finger comes to rest, and when a single tap has waited long enough. */

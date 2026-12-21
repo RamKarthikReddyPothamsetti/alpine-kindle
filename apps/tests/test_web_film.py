@@ -193,6 +193,18 @@ def main():
     return bool(web.fails)
 
 
-TESTS = [plain, taps, speeds, scroll, signs, cancel, covers, fields]
+def joined():
+    """The panel joins two quick taps into one touch: 226 to 295 ms long, single ones 68 to 172 (his typing, 20 Dec 2026)."""
+    for side in (0, 1):
+        left, right, mid = ("500 400", "500 1050", "500 720") if side else ("150 400", "900 400", "536 400")
+        def press(at, ms): return f"down {at}\nwait {ms}\nup\nwait 700\n"
+        x, y = map(int, right.split())
+        script = (press(right, 90) + press(right, 160) + press(right, 235) + press(left, 270) + press(right, 295) + press(mid, 260)
+                  + f"down {right}\nwait 90\nmove {x + 20} {y + 25}\nwait 60\nup\nwait 700\n" + press(right, 240).replace("wait 700", "wait 120") + press(right, 80))
+        r = run("joined", script, film(side))
+        check(f"joined taps {side}", r.lines == ["film toggle", "film toggle", "film jump 10", "film jump -10", "film jump 10", "film toggle", "film jump 10", "film jump 10", "film jump 10"], r.lines)
+
+
+TESTS = [plain, taps, joined, speeds, scroll, signs, cancel, covers, fields]
 if __name__ == "__main__":
     sys.exit(main())
