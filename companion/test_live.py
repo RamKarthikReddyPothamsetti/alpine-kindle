@@ -381,6 +381,28 @@ def part_side():   # Rotate is on: a film in full screen lies on its side, its t
     mac.page.turned = True; until(lambda: mac.page.look() and mac.page.side, 3); mac.js("document.exitFullscreen(), 1"); until(lambda: mac.page.look() and not mac.page.side, 3); ok(not mac.page.side and mac.js("innerWidth") == W // 2, "out of full screen: upright")
     mac.js("globalThis.asked = 0, addEventListener('resize', () => asked++), 1"); mac.tap("#full"); time.sleep(1.2); n = mac.js("asked"); mac.js("document.exitFullscreen(), 1"); time.sleep(1.2); ok(mac.js("asked") >= n + 3, "the page's player is asked to measure itself again", (n, mac.js("asked"))); mac.end()
 
+def part_film():   # his fingers on a film: jumps, speed, pause, our own controls over its lower edge, the play head
+    f = film("w.mp4", 60); html = "<body style='margin:0;background:#fff'><div id=box style='background:#fff;display:flex;align-items:center;height:302px'>" + player("/w.mp4", "width:100%;height:auto") + "</div><button id=full style='font:40px Georgia' onclick='box.requestFullscreen()'>full</button>" + words(30)
+    mac = Mac(); a = mac.app; mac.go(site("film.test", html, f)); mac.js("document.querySelector('#v').play(), 1"); ok(a.until(running, 4), "it runs"); whole = mac.box
+    v = lambda what: mac.js("(v => %s)(document.querySelector('#v'))" % what); box = lambda act: mac.js("(e => { const r = e.getBoundingClientRect(); return e.checkVisibility() ? [r.left, r.top, r.width, r.height] : null; })(document.querySelector('[data-alpine=film-controls] %s'))" % act) if mac.js("!!document.querySelector('[data-alpine=film-controls]')") else None
+    def photo(name):
+        got = until(mac.page.look, 2); p = os.environ.get("PHOTOS")
+        if got and p: open("%s/%s.pbm" % (p, name), "wb").write(b"P4\n%d %d\n" % (W, H) + got["bits"])
+    was = v("v.currentTime"); mac.li.jump(10); mac.li.jump(10); ok(until(lambda: v("v.currentTime") > was + 19, 2) and v("v.currentTime") < was + 23, "two quick jumps: 20 seconds on", (was, v("v.currentTime")))
+    mac.li.speed(150); ok(until(lambda: v("v.playbackRate") == 1.5, 1) and v("v.preservesPitch"), "faster, the voices keep their pitch"); mac.li.speed(100); until(lambda: v("v.playbackRate") == 1, 1)
+    mac.li.toggle(); ok(until(lambda: v("v.paused"), 1), "pause"); mac.li.toggle(); ok(until(lambda: not v("v.paused"), 1), "and on")
+    t = time.time(); a.until(lambda a: running(a, t), 5); t = time.time(); mac.li.controls(); ok(until(lambda: box("[data-act=line]"), 1), "the controls come")
+    ok(until(lambda: 0 < mac.box[3] < whole[3] - 80, 3) and mac.box[:3] == whole[:3], "the film's box ends above them", (whole, mac.box)); ok(a.until(lambda a: running(a, t) and len(a.pics) > 12, 4), "the film goes on above them"); photo("strip")
+    mac.li.controls(); time.sleep(.1); x = []; end = time.time() + 3.2
+    while time.time() < end: x.append((time.time(), mac.js("parseFloat(document.querySelector('[data-act=line]').lastElementChild.style.left)"))); time.sleep(.05)
+    steps = [(q[0], q[1] - p[1]) for p, q in zip(x, x[1:]) if q[1] != p[1]]; gaps = [q[0] - p[0] for p, q in zip(steps, steps[1:])]
+    ok(len(steps) >= 3 and min(s[1] for s in steps) > 0 and max(s[1] for s in steps) - min(s[1] for s in steps) <= 1 and max(gaps) - min(gaps) < .25, "the play head goes on evenly", ([s[1] for s in steps], [round(g, 2) for g in gaps]))
+    mac.li.controls(); r = box("[data-act=line]"); mac.page.tap(int((r[0] + r[2] * .75) * 2), int((r[1] + r[3] / 2) * 2)); ok(until(lambda: 43 < v("v.currentTime") < 48, 2), "a press on the line goes there", v("v.currentTime"))
+    r = box("[data-act=toggle]"); mac.page.tap(int((r[0] + r[2] / 2) * 2), int((r[1] + r[3] / 2) * 2)); ok(until(lambda: v("v.paused"), 2), "its own button stops the film"); photo("paused"); mac.li.toggle(); until(lambda: not v("v.paused"), 1)
+    ok(until(lambda: not box("[data-act=line]"), 6), "they go by themselves"); ok(until(lambda: mac.box == whole, 4), "the film has its whole box again", mac.box)
+    mac.tap("#full"); until(lambda: mac.js("!!document.fullscreenElement"), 3); time.sleep(.8); mac.li.controls(); ok(until(lambda: box("[data-act=line]"), 2), "also in full screen"); time.sleep(.3); r, low = box("[data-act=line]"), v("v.getBoundingClientRect().bottom")
+    ok(r[1] >= low - 1, "there they stand under the film", (r, low)); photo("full"); mac.end()
+
 def part_app():   # the app goes and comes; it was never there; its line is slow
     f = film("g.mp4", 60); url = site("app.test", "<body style='margin:0'>" + player("/g.mp4"), f); paused = lambda: mac.js("document.querySelector('#v').paused")
     mac = Mac(app=False); mac.go(url); mac.js("document.querySelector('#v').play(), 1"); ok(until(paused, 1), "no app: the video waits at once"); ok(mac.box == live.NONE, "and nothing is told"); mac.join(); time.sleep(.6); ok(paused() or mac.app.until(running, 3), "an app comes")

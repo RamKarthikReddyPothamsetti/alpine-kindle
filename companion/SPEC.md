@@ -28,6 +28,8 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   `pinch X Y F DX DY` (two fingers landed around X Y, are F thousandths as far apart now, moved DX DY dots along, and one has lifted; the answer is `at end F`) | `page down X Y` | `page up X Y` (the place of the tap) | `back` | `forward` | `go TEXT` (address or search words) |
   `type TEXT` (into the field that has the focus; spaces count) | `key enter|delete|del|left|right|up|down|all|undo|redo` + ` a` or ` m` (the Mac's editing keys: a = with Option, by words; m = with Command, to the end of the line or the text; Chrome does the editing: `delete a` the word before, `delete m` to the line's start, `del a` the word after, `del m` to its end, `left a` `right a` by words, `left m` `right m` line start / end, `up m` `down m` text start / end; `all` selects the whole field, so that the next typing replaces it; `del` is the key that deletes forward; other pairs are ignored) | `blur` | `reader 0|1` | `zoom 2.0|2.5` | `turn 0|1` (where Rotate stands: a full-screen film lies sideways when 1)
   `save` (an article as an EPUB; on a video page a book of slides, made by `alpine slides`) | `stop` (loading) | `do side|new|chat|code` (only the Claude window, companion/appwin.py: its sidebar, a new chat, its two pages) | `look` (send the whole view again) | `shown N` (frame N is on the screen)
+  | `film jump -10|10` | `film toggle` (pause or go on) | `film speed N` (25 to 300, steps of 25) | `film controls` (show the controls).
+  What a finger means on a film is decided in one place, `apps/filmhand.h`: a tap that begins inside `eye` is handled there and no `touch`/`tap` line goes to the Mac for it, except while `controls 1`: a finger that lands in the bottom part (`fh_part() == 2`) is a plain finger as today (`touch`, `tap X Y`). A finger that moves off before it rests (`FH_MOVED`) is a plain finger from there on: upright the page scrolls as today, sideways nothing happens. An old Mac that sends no `eye`: everything as today.
 - Mac to Kindle:
   `frame N X Y W H CODE BYTES` + BYTES of data: 1 bit per dot, 1 = black, leftmost dot in the top bit, rows of W/8 bytes; X and W multiples of 8; CODE =
   `raw` or `pb` (PackBits over the whole data, Apple's rules, byte 128 is skipped). N counts up from 1.
@@ -39,6 +41,8 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   `at D F [E]` (the page has gone D dots (E to the right) with the finger: F = 1 in the frame that follows, 0 in the picture that is there; every `drag` gets one) |
   `at end F` (the same for the `swipe` after a drag: the picture stands where the page stands now) | `leave` (he went back and nothing was left to go back to: the app closes) |
   `clean X Y W H` (view dots, X and W multiples of 8: a moving picture came to rest here; one GC16 refresh of just this box. Sent after its last frame; for a film only if it ran there for 2 s and the page has not moved since)
+  `eye X Y W H` (where the film he watches stands on the glass, playing or paused; `eye 0 0 0 0`: none, or it is a YouTube Short, or less than 200 x 120 dots of it show; told once per change; same places as `live X Y W H`)
+  `speed N` (the film's speed in percent, told once per change; a new link knows 100) | `controls 0|1` (do our controls show in the page now; a new link knows 0)
 - Two fingers: the Kindle shows its own picture larger or smaller at once, the Mac then sends the sharp one. While `scale` is over 100 a finger moves the page in every
   direction and a swipe to the side is no Back (but one that lands within 100 dots of the left edge). Less than 108 % springs back to 100.
 - Back: the start page is always the first page of the history; a page that only sent him forward again is left out the next time. A swipe down of at least
@@ -90,6 +94,15 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   the same settings (the picture of the plain page is not sent first); a line from him cancels it.
 - `save`: the article as an EPUB in /mnt/us/documents on the Kindle (through the link's ssh, temporary name, then rename; never over an existing file: " 2"),
   name from the title without characters that FAT refuses.
+- Our controls (live.js, 21 Dec 2026): drawn by the Mac into the page, not by the Kindle and not the site's own: play/pause, the play head with its line,
+  "1:23 / 12:46", loudspeaker (mute), CC (our captions on or off: `words`), full screen (enter: `full()`; leave: `document.exitFullscreen()`). They stop there
+  (stopPropagation), so that the site does not act on them. A strip 52 px high over the film's bottom edge; in full screen, if there is room under the film,
+  right under it (the captions then stand above or under it, never on it); appended to the fullscreen element. Hidden 4 s after the last touch on it or the
+  last `film controls`; `controls 0|1` follows it. The play head is computed from currentTime every 500 ms, always a whole number of dots (zoom 2: half a px),
+  never backwards while the film plays, and does not wait for `timeupdate`; the time text changes once a second. While our controls show, the film goes on.
+  YouTube shows its own controls only after a tap on the page; he never taps the page there now; nothing of YouTube is hidden.
+  `film jump -10|10` adds to currentTime, kept inside 0..duration (several in a row add up); `film toggle` pauses or plays the film he watches as his own act
+  (not our pause for a sheet); `film speed N` sets playbackRate = N / 100, pitch kept, and stays for this film.
 - Private: web/profile is never read, copied or printed by our code. The log has addresses without query and fragment, no typed text, no field contents.
   Text typed into a password field is never kept anywhere. state.json: address and scroll place only; reader.json: the three steps of the text settings only.
 

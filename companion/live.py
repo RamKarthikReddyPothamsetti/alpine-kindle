@@ -180,9 +180,11 @@ class Live:
     """tell(box): what Web's own line says as `live X Y W H` (view dots; NONE: nothing moves). say(text): one plain sentence for him.
     The service calls open(page) with each new Chrome, here(True or False) when a Web app that can show this comes or goes; Chrome's thread calls event(m)."""
     SETUP = SETUP
-    def __init__(self, folder, tell=lambda box: None, say=lambda text: None, log=print):
+    def __init__(self, folder, tell=lambda box: None, say=lambda text: None, log=print, info=None):
         self.counted = None
         self.sock, self.tell, self.say, self.log = os.path.join(folder, "live.sock"), tell, say, log
+        self.info = info or (lambda what, text: None)
+        self.eye_out, self.speed_out, self.controls_out = NONE, 100, 0   # what the Kindle was told last
         self.cond, self.inbox, self.ending, self.news = threading.Condition(), collections.deque(), False, False
         self.page, self.app, self.web = None, None, False
         self.clear()
@@ -291,6 +293,19 @@ class Live:
             try: self.page.chrome.send("Runtime.evaluate", {"expression": "globalThis.alpineLive?." + what, "contextId": key[1]}, key[0], then=lambda m: None)
             except Exception as e: self.log("live: %s" % type(e).__name__)   # Chrome is dead: the service finds out
 
+    def jump(self, s): self.ask("jump(%d)" % s)
+    def toggle(self): self.ask("toggle()")
+    def speed(self, n): self.ask("speed(%d)" % n)
+    def controls(self): self.ask("controls()")
+
+    def announce(self, what, value):
+        """Tells the service one of the film's own lines when it changed (eye, speed, controls)."""
+        name = what + "_out"
+        if value == getattr(self, name, None): return
+        setattr(self, name, value)
+        info = getattr(self, "info", None)
+        if info: info(what, "%d %d %d %d" % tuple(value) if what == "eye" else str(value))
+
     def playing(self):
         e = self.eyes.get(self.eye)
         return bool(self.eye and self.page and e and self.runs(e))
@@ -371,12 +386,11 @@ class Live:
         if (key, o["id"], o["ms"]) != self.video: self.video, self.most = (key, o["id"], o["ms"]), 99
 
     # ---- where it is in the view ----
-    def place(self, e):
-        """(box in view dots, part of the film that it shows, in shares), or None: less than half of it is on the screen, or it is tiny. The box fits the steps of the line (8, 16, 2):
-        it may reach a few dots over the video's edge, never less far."""
+    def seen(self, e, strip=0):
+        """The part a of the film that is on the screen (in the top frame's view), that view v, and its rectangle x y w h there; None when nothing of it is."""
         (x, y, w, h), key = e["r"], self.eye
         if w <= 0 or h <= 0 or not e["film"][0]: return None   # it does not know its film yet
-        a = [x, y + e["over"][0], x + w, y + h - e["over"][1]]   # what is seen of it: [left, top, right, bottom]
+        a = [x, y + e["over"][0], x + w, y + h - max(e["over"][1], strip)]   # what is seen of it: [left, top, right, bottom]
         while True:
             v = self.holds[key]["view"] if key != self.eye else e["view"]
             a = [max(a[0], v[0]), max(a[1], v[1]), min(a[2], v[0] + v[2]), min(a[3], v[1] + v[3])]
@@ -386,14 +400,37 @@ class Live:
             fx, fy, fw, fh = self.holds[outer]["frames"][name]; k, key = fw / v[2], outer
             x, y, w, h = fx + x * k, fy + y * k, w * k, h * k
             a = [max(fx, fx + a[0] * k), max(fy, fy + a[1] * k), min(fx + fw, fx + a[2] * k), min(fy + fh, fy + a[3] * k)]
-        if a[2] <= a[0] or a[3] <= a[1] or (a[2] - a[0]) * (a[3] - a[1]) < w * h / 2: return None
-        px, py, pw, ph = e["part"]
-        part = [round(n, 3) for n in (px + (a[0] - x) / w * pw, py + (a[1] - y) / h * ph, (a[2] - a[0]) / w * pw, (a[3] - a[1]) / h * ph)]
+        if a[2] <= a[0] or a[3] <= a[1]: return None
+        return a, v, x, y, w, h
+
+    def glass(self, a, v):
+        """A visible rectangle a in the top frame's view, as glass dots (same steps as the live box)."""
         k = self.page.zoom * v[4]; l, t, r, b = ((a[0] - v[0]) * k, (a[1] - v[1]) * k, (a[2] - v[0]) * k, (a[3] - v[1]) * k)
         if getattr(self.page, "side", False): l, t, r, b = self.page.w - b, l, self.page.w - t, r   # page -> glass
         X, Y = int(l + .5) // 8 * 8, int(t + .5)
         W, H = min(int(r - X + 15.5) // 16 * 16, (self.page.w - X) // 16 * 16), min(int(b - Y + 1.5) // 2 * 2, (self.page.h - Y) // 2 * 2)
+        return X, Y, W, H, r - l, b - t
+
+    def place(self, e):
+        """(box in view dots, part of the film that it shows, in shares), or None: less than half of it is on the screen, or it is tiny. The box fits the steps of the line (8, 16, 2):
+        it may reach a few dots over the video's edge, never less far."""
+        got = self.seen(e, e.get("strip") or 0)   # our own controls lie over its lower edge: it goes on above them
+        if not got: return None
+        a, v, x, y, w, h = got
+        if (a[2] - a[0]) * (a[3] - a[1]) < w * h / 2: return None
+        px, py, pw, ph = e["part"]
+        part = [round(n, 3) for n in (px + (a[0] - x) / w * pw, py + (a[1] - y) / h * ph, (a[2] - a[0]) / w * pw, (a[3] - a[1]) / h * ph)]
+        X, Y, W, H, _, _ = self.glass(a, v)
         return ((X, Y, W, H), part) if W >= 96 and H >= 64 else None
+
+    def eye_box(self, e):
+        """Where the film he watches stands on the glass: playing or paused, also when place() would refuse it for playing; NONE for a Short or under 200 x 120 dots."""
+        if not e or getattr(self.page, "short", False) or e.get("short"): return NONE
+        got = self.seen(e)
+        if not got: return NONE
+        a, v, _, _, _, _ = got
+        X, Y, W, H, rw, rh = self.glass(a, v)
+        return (X, Y, W, H) if rw >= 200 and rh >= 120 and W >= 200 and H >= 120 else NONE
 
     def hang(self, key):
         """A video in a frame: finds the element of the page around it that holds the frame, and lets that page tell where it is; and so on to the top."""
@@ -419,12 +456,18 @@ class Live:
         now, e, app = time.monotonic(), self.eyes.get(self.eye), self.app
         if app and self.film and now - app.heard > 6: app.close(); return   # asleep, or out of the Wi-Fi: nobody tells its end
         runs = self.runs(e)
-        if runs and not e["top"] and self.eye not in self.up and now - self.asked.get(self.eye, 0) > 1:
+        if e and not e["top"] and self.eye not in self.up and now - self.asked.get(self.eye, 0) > 1:
             self.asked[self.eye] = now
             if not self.hang(self.eye): self.log("live: no way from the frame to its page")
         at = self.place(e) if e and (e["top"] or self.eye in self.up) else None
         if at != self.was: self.was, self.since = at, now if self.was else 0   # it moves: not before it stands still; where it is seen first, at once
         self.waits = (self.waits or now) if runs and e["s"] != "play" else None   # also a jump to where nothing has come yet
+        ctrls = bool(e and e.get("controls"))
+        eye = self.eye_box(e) if e and (e["top"] or self.eye in self.up) else NONE
+        self.announce("eye", eye)
+        pace = e.get("pace") if e else 1
+        self.announce("speed", int(round(pace * 100)) if pace and pace > 0 else 100)
+        self.announce("controls", 1 if ctrls else 0)
         shown = runs and self.web and at and not e["cover"] and e["over"][2] < .3 and not (self.waits and now - self.waits > STILL) and (now - self.since >= SETTLE or at[0] == self.box)
         box = at[0] if shown else NONE
         if box != self.box:

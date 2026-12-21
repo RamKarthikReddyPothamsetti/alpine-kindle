@@ -20,12 +20,12 @@ globalThis.alpineLive ??= (() => {
     const his = begins && now() - tapped < 2000;
     if (!watched(v) || (away.has(v) && !his) || (v !== eye && eye?.isConnected && runs(eye) && !his && size(v) < 2 * size(eye))) { if (v !== eye) hush(v); return; }
     away.delete(v);
-    if (v !== eye) { const old = eye; stop(); eye = v; seen(v, ++watch); if (old && runs(old)) hush(old); }
+    if (v !== eye) { const old = eye; if (ctrlShown) hideControls(false); stop(); eye = v; seen(v, ++watch); if (old && runs(old)) hush(old); }
     loud(v); hear(v);
     timer ||= setInterval(see, 100);
   };
   const seen = (v, n) => { last = null; const next = (t, m) => { if (n === watch) last = [m.mediaTime, m.expectedDisplayTime], v.requestVideoFrameCallback(next); }; v.requestVideoFrameCallback(next); };   // the picture that stands there now
-  const drop = () => { const v = eye; stop(); eye = null; told = ''; if (v) { away.add(v); if (runs(v)) hush(v); } };   // another frame has the one he watches
+  const drop = () => { const v = eye; if (ctrlShown) hideControls(false); stop(); eye = null; told = ''; if (v) { away.add(v); if (runs(v)) hush(v); } };   // another frame has the one he watches
 
   const heard = e => {
     const v = e.target, k = e.type;
@@ -34,9 +34,24 @@ globalThis.alpineLive ??= (() => {
     if (k === 'play' && v === eye) cover = null;   // it begins: at once, under the player's buttons or not
     if (k === 'volumechange' && !v.muted) hushed.delete(v);
     if (k !== 'pause' && k !== 'ended') choose(v, k === 'play');
-    if (v === eye) { see(); if (k === 'pause' || k === 'ended') rest(); }
+    if (v === eye) { if (k === 'seeked') lastHead = null; see(); if (k === 'pause' || k === 'ended') rest(); }
   };
-  const look = () => {   // what is inside open shadow roots tells the document nothing: they are looked for
+  // ---- what the film is made of (colours, sizes, SVG signs of our own controls: one place for the designer) ----
+  const look = {
+    ink: '#000', paper: '#fff', frame: '1.5px solid #000', high: 52, press: 44, pad: 4, gap: 4, z: 2147483000,
+    trackMin: 60, trackGap: 2,
+    font: '400 20px/1 "Helvetica Neue", Helvetica, Arial, sans-serif', sign: 26, line: 2, done: 6, head: 16, radius: 8, stroke: 2.4, view: '0 0 24 24',
+    signs: {
+      play: { d: 'M8 5v14l11-7z' }, pause: { d: 'M6 5h4v14H6zm8 0h4v14h-4z' },
+      sound: { d: 'M3 9h4l5-4v14l-5-4H3zM15 7.6l1.4-1.6a8 8 0 0 1 0 12L15 16.4a6 6 0 0 0 0-8.8z' },
+      mute: { d: 'M3 9h4l5-4v14l-5-4H3zM4 3.6l1.4-1.4 16 16-1.4 1.4z' },
+      cc: { d: 'M10 8.2a4 4 0 1 0 0 7.6M18 8.2a4 4 0 1 0 0 7.6', stroke: true },
+      ccOff: { d: 'M10 8.2a4 4 0 1 0 0 7.6M18 8.2a4 4 0 1 0 0 7.6M4 4l16 16', stroke: true },
+      full: { d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', stroke: true },
+      leave: { d: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', stroke: true }
+    }
+  };
+  const scan = () => {   // what is inside open shadow roots tells the document nothing: they are looked for
     for (const r of roots) if (r.host && !r.host.isConnected) roots.delete(r);
     const sig = () => [document.getElementsByTagName('*').length, document.getElementsByTagName('video').length, document.getElementsByTagName('audio').length, roots.size].join();
     if (sig() === lookSig) return;
@@ -99,7 +114,7 @@ globalThis.alpineLive ??= (() => {
       const a = x0 + (i + .5) * (x1 - x0) / 5, b = y0 + [.02, .25, .5, .75, .98][j] * (y1 - y0);
       for (const e of deep(a, b)) {
         if (e === v) break;
-        if (mine.has(e) || [...upward(e)].includes(box) || !paint(e) || !shows(e)) continue;
+        if (mine.has(e) || ctrl?.contains(e) || [...upward(e)].includes(box) || !paint(e) || !shows(e)) continue;
         const r = e.getBoundingClientRect(), bar = r.left <= x0 + 2 && r.right >= x1 - 2 && r.height < (y1 - y0) / 2;
         if (bar && r.top <= y0 + 1) top = Math.max(top, r.bottom - y); else if (bar && r.bottom >= y1 - 1) bottom = Math.max(bottom, y + h - r.top); else hit++;
         break;
@@ -114,6 +129,7 @@ globalThis.alpineLive ??= (() => {
   const buttons = v => { const p = v.getBoundingClientRect(); return [...player(v).querySelectorAll(BUTTONS)].filter(e => { const r = e.getBoundingClientRect();
     return r.width > 7 && r.height > 7 && r.left < p.right && r.right > p.left && r.top < p.bottom && r.bottom > p.top && shows(e); }).length; };
   addEventListener('pointerdown', e => {
+    if (ctrl && ctrl.contains?.(e.target)) return;   // our own controls: not a tap on the page
     tapped = now();
     if (!eye || !(job || cover)) return;
     const r = eye.getBoundingClientRect();
@@ -144,7 +160,9 @@ globalThis.alpineLive ??= (() => {
   // A film in full screen on an upright Kindle has room under it: there the words lie on nothing (his, 21 Dec 2026). Else they are in the picture.
   let line = null;
   const below = (v, text) => {
-    const f = document.fullscreenElement, r = v.getBoundingClientRect(), room = f && f.contains(v) ? innerHeight - r.bottom : 0, tall = innerHeight > innerWidth;
+    const f = document.fullscreenElement, r = v.getBoundingClientRect(), tall = innerHeight > innerWidth;
+    const used = ctrlShown && v === eye && ctrlUnder ? look.high : 0;   // our controls under the film: captions under them, or in the picture above them
+    const room = (f && f.contains(v) ? innerHeight - r.bottom : 0) - used;
     if (room < (tall ? 90 : 58) || f === v) { line?.remove(); return false; }
     if (!line) {
       line = document.createElement('div');
@@ -153,7 +171,7 @@ globalThis.alpineLive ??= (() => {
     }
     if (line.parentNode !== f) f.append(line);
     let c = '#fff'; for (let e = f; e; e = e.parentElement) { const g = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); if (g && g[3] !== '0') { c = +g[0] > 127 ? '#000' : '#fff'; break; } }
-    line.style.setProperty('color', c, 'important'); line.style.setProperty('top', Math.round(r.bottom + (tall ? 14 : 4)) + 'px', 'important');
+    line.style.setProperty('color', c, 'important'); line.style.setProperty('top', Math.round(r.bottom + used + (tall ? 14 : 4)) + 'px', 'important');
     text = text.replace(/\s+/g, ' ').trim(); if (line.textContent !== text) line.textContent = text;
     return true;
   };
@@ -175,6 +193,166 @@ globalThis.alpineLive ??= (() => {
     x.drawImage(drawn.c, 0, drawn.top);
   };
 
+  // ---- our own controls (contract): one fixed strip, made once; every colour, size and sign is in `look` above ----
+  const put = (e, css) => { for (const [k, v] of Object.entries(css)) e.style.setProperty(k, String(v), 'important'); return e; };
+  let ctrl = null, ui = null, ctrlShown = false, ctrlUnder = false, ctrlTop = 0, ctrlAt = '', hideAt = 0, hideTimer = 0, headTimer = 0, timeTimer = 0, lastHead = null, headWidth = 0, lastTimeText = '', downSeen = false, actedDown = false;
+  const fmt = t => { t = Math.max(0, Math.floor(Number.isFinite(t) ? t : 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  const makeIcon = name => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS ? document.createElementNS(ns, 'svg') : document.createElement('svg');
+    s.setAttribute('viewBox', look.view); s.setAttribute('width', look.sign + 'px'); s.setAttribute('height', look.sign + 'px'); s.setAttribute('aria-hidden', 'true');
+    put(s, { display: 'block', width: look.sign + 'px', height: look.sign + 'px', fill: look.ink });
+    const p = document.createElementNS ? document.createElementNS(ns, 'path') : document.createElement('path');
+    const set = n => {
+      const q = look.signs[n];
+      p.setAttribute('d', q.d);
+      if (q.stroke) { p.setAttribute('fill', 'none'); p.setAttribute('stroke', look.ink); p.setAttribute('stroke-width', String(look.stroke)); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round'); }
+      else { p.setAttribute('fill', look.ink); p.removeAttribute('stroke'); p.removeAttribute('stroke-width'); p.removeAttribute('stroke-linecap'); p.removeAttribute('stroke-linejoin'); }
+    };
+    set(name); s.append(p);
+    return { el: s, p, name, set };
+  };
+  const setSign = (icon, name) => { if (icon.name !== name) { icon.name = name; icon.set(name); } };
+  const armHide = () => {
+    hideAt = now() + 4000;
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { hideTimer = 0; hideControls(); }, 4000);
+  };
+  const makeControls = () => {
+    const root = document.createElement('div');
+    root.setAttribute('role', 'toolbar'); root.setAttribute('aria-label', 'Film controls'); root.setAttribute('data-alpine', 'film-controls');
+    put(root, { position: 'fixed', left: '0', top: '0', height: look.high + 'px', background: look.paper, 'border-top': look.frame, 'box-sizing': 'border-box', display: 'none', 'align-items': 'center', gap: look.gap + 'px',
+      padding: '0 ' + look.pad + 'px', color: look.ink, font: look.font, 'z-index': String(look.z), 'user-select': 'none', 'touch-action': 'manipulation', cursor: 'default', overflow: 'hidden' });
+    const button = (act, label, sign) => {
+      const b = document.createElement('button');
+      b.setAttribute('type', 'button'); b.setAttribute('data-act', act); b.setAttribute('aria-label', label);
+      put(b, { padding: '0', margin: '0', border: '0', background: 'none', color: look.ink, height: look.press + 'px', 'min-width': look.press + 'px', width: look.press + 'px', display: 'flex',
+        'align-items': 'center', 'justify-content': 'center', cursor: 'pointer', flex: '0 0 ' + look.press + 'px', 'box-sizing': 'border-box', font: 'inherit', 'line-height': '1' });
+      const icon = makeIcon(sign); b.append(icon.el);
+      return { btn: b, icon };
+    };
+    const play = button('toggle', 'Play', 'play');
+    const track = document.createElement('div');
+    track.setAttribute('data-act', 'line'); track.setAttribute('role', 'slider'); track.setAttribute('aria-label', 'Play head'); track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100');
+    put(track, { position: 'relative', flex: '1 1 auto', 'min-width': look.trackMin + 'px', height: look.press + 'px', margin: '0 ' + look.trackGap + 'px', cursor: 'pointer', background: 'none', 'box-sizing': 'border-box' });
+    const lineEl = document.createElement('div'), doneEl = document.createElement('div'), headEl = document.createElement('div');
+    put(lineEl, { position: 'absolute', left: '0', right: '0', top: ((look.press - look.line) / 2) + 'px', height: look.line + 'px', background: look.ink });
+    put(doneEl, { position: 'absolute', left: '0', top: ((look.press - look.done) / 2) + 'px', height: look.done + 'px', background: look.ink, width: '0px' });
+    put(headEl, { position: 'absolute', left: '0', top: ((look.press - look.head) / 2) + 'px', width: look.head + 'px', height: look.head + 'px', 'margin-left': (-look.head / 2) + 'px', 'border-radius': (look.head / 2) + 'px', background: look.ink });
+    track.append(lineEl, doneEl, headEl);
+    const time = document.createElement('span');
+    put(time, { color: look.ink, font: look.font, 'white-space': 'nowrap', flex: '0 0 auto', 'font-variant-numeric': 'tabular-nums', 'pointer-events': 'none' });
+    time.textContent = '0:00 / 0:00';
+    const mute = button('mute', 'Mute', 'sound'), cc = button('cc', 'Captions', 'cc'), fullBtn = button('full', 'Full screen', 'full');
+    root.append(play.btn, track, time, mute.btn, cc.btn, fullBtn.btn);
+    const stop = e => { e.stopPropagation?.(); e.stopImmediatePropagation?.(); e.preventDefault?.(); };
+    const actOn = e => {
+      const t = e.target?.closest?.('[data-act]');
+      if (!t) return;
+      const act = t.getAttribute('data-act');
+      if (act === 'toggle') { toggle(); syncSigns(); }
+      else if (act === 'mute') toggleMute();
+      else if (act === 'cc') toggleCC();
+      else if (act === 'full') toggleFull();
+      else if (act === 'line') {
+        const v = eye; if (!v || !Number.isFinite(v.duration) || v.duration <= 0) return;
+        const r = track.getBoundingClientRect(), f = r.width > 0 ? Math.max(0, Math.min(.999, (e.clientX - r.left) / r.width)) : 0;
+        v.currentTime = f * v.duration;
+        lastHead = null; updateHead(true); updateTime(); see();
+      }
+    };
+    for (const k of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) root.addEventListener(k, e => {
+      stop(e);
+      if (ctrlShown) armHide();
+      if (k === 'pointerdown') { downSeen = true; actedDown = true; actOn(e); }
+      else if (k === 'mousedown' || k === 'touchstart') { if (!downSeen) { actedDown = true; actOn(e); } }
+      else if (k === 'click') { if (actedDown) actedDown = false; else actOn(e); }
+    }, false);
+    ui = { root, play, track, time, mute, cc, full: fullBtn, line: lineEl, done: doneEl, head: headEl };
+    return ui;
+  };
+  const toggleMute = () => {
+    const v = eye; if (!v) return;
+    v.muted = !v.muted;
+    if (v.muted) { if (tube) pressed.add(v.currentSrc || v.src); } else hushed.delete(v);
+    syncSigns(); see();
+  };
+  const toggleCC = () => { spoken = !spoken; drawn = {}; syncSigns(); };
+  const toggleFull = () => {
+    if (document.fullscreenElement) { try { document.exitFullscreen?.(); } catch {} }
+    else full();
+    syncSigns();
+  };
+  const syncSigns = () => {
+    if (!ui || !eye) return;
+    const playing = runs(eye);
+    setSign(ui.play.icon, playing ? 'pause' : 'play'); ui.play.btn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    setSign(ui.mute.icon, eye.muted ? 'mute' : 'sound'); ui.mute.btn.setAttribute('aria-label', eye.muted ? 'Unmute' : 'Mute');
+    setSign(ui.cc.icon, spoken ? 'cc' : 'ccOff');
+    const fs = !!document.fullscreenElement;
+    setSign(ui.full.icon, fs ? 'leave' : 'full'); ui.full.btn.setAttribute('aria-label', fs ? 'Leave full screen' : 'Full screen');
+  };
+  const updateHead = force => {
+    if (!ctrlShown || !ui || !eye) return;
+    const v = eye, d = v.duration, w = ui.track.getBoundingClientRect().width || ui.track.clientWidth || ui.track.offsetWidth || 100;
+    if (w !== headWidth) { lastHead = null; headWidth = w; }
+    let x = 0;
+    if (Number.isFinite(d) && d > 0) x = Math.max(0, Math.min(1, (v.currentTime || 0) / d)) * w;
+    x = Math.round(x * 2) / 2;   // whole dots at zoom 2: half a px
+    if (!force && runs(v) && !v.seeking && lastHead !== null) x = Math.max(x, lastHead);
+    lastHead = x;
+    ui.done.style.setProperty('width', x + 'px', 'important');
+    ui.head.style.setProperty('left', x + 'px', 'important');
+    ui.track.setAttribute('aria-valuenow', String(Number.isFinite(d) && d > 0 ? Math.round(x / w * 1000) / 10 : 0));
+  };
+  const updateTime = () => {
+    if (!ctrlShown || !ui || !eye) return;
+    const v = eye, d = Number.isFinite(v.duration) ? v.duration : 0, text = fmt(v.currentTime) + ' / ' + fmt(d);
+    if (text !== lastTimeText) { lastTimeText = text; ui.time.textContent = text; }
+  };
+  const whereNow = r => [r.left, r.bottom, r.width, innerHeight].map(Math.round).join();
+  const placeControls = () => {
+    if (!ctrl || !ui || !eye) return;
+    const f = document.fullscreenElement, r = eye.getBoundingClientRect();
+    const room = f && f !== eye && f.contains(eye) ? innerHeight - r.bottom : 0;
+    ctrlUnder = room >= look.high; ctrlTop = Math.round(ctrlUnder ? r.bottom : r.bottom - look.high); ctrlAt = whereNow(r);
+    put(ctrl, { top: ctrlTop + 'px', left: Math.round(r.left) + 'px', width: Math.round(r.width) + 'px', height: look.high + 'px' });
+    if (line?.isConnected) below(eye, line.textContent);
+  };
+  const hideControls = (report = true) => {
+    if (!ctrlShown) return;
+    ctrlShown = false;
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+    if (headTimer) { clearInterval(headTimer); headTimer = 0; }
+    if (timeTimer) { clearInterval(timeTimer); timeTimer = 0; }
+    if (ctrl) ctrl.style.setProperty('display', 'none', 'important');
+    lastHead = null; headWidth = 0;
+    if (line?.isConnected && eye) below(eye, line.textContent);
+    if (report) see();
+  };
+  const showControls = () => {
+    if (!eye || !eye.isConnected) return;
+    if (!ctrl) ctrl = makeControls().root;
+    ctrlShown = true;
+    const target = document.fullscreenElement || document.body || document.documentElement;
+    if (ctrl.parentNode !== target) target.append(ctrl);
+    placeControls();
+    ctrl.style.setProperty('display', 'flex', 'important');
+    armHide(); syncSigns(); updateHead(true); updateTime();
+    if (!headTimer) headTimer = setInterval(() => {
+      if (!ctrlShown) return;
+      if (now() >= hideAt) { hideControls(); return; }
+      updateHead(); syncSigns();
+    }, 500);
+    if (!timeTimer) timeTimer = setInterval(() => {
+      if (!ctrlShown) return;
+      if (now() >= hideAt) { hideControls(); return; }
+      updateTime();
+    }, 1000);
+    see();
+  };
+  const controls = () => { if (eye && eye.isConnected) showControls(); };
+
   // ---- everything that live.py has to know; told when it has changed ----
   const state = v => v.ended ? 'end' : v.paused ? 'pause' : v.seeking ? 'seek' : v.readyState < 3 ? 'wait' : 'play';
   const round = a => a.map(n => Math.round(n * 100) / 100);
@@ -190,19 +368,28 @@ globalThis.alpineLive ??= (() => {
     for (const [name, e] of frames) if (!e.isConnected) frames.delete(name);
     const f = frames.size ? JSON.stringify({ frames: Object.fromEntries([...frames].map(([name, e]) => [name, round(inner(e))])), view: view() }) : '';
     if (f !== toldFrames) { toldFrames = f; tell(f || { frames: {}, view: view() }); }
+    if (ctrlShown && (!eye || !eye.isConnected || now() >= hideAt)) hideControls(false);
     if (!eye) { if (!frames.size && timer) { clearInterval(timer); timer = 0; } return; }
     if (!eye.isConnected) { stop(); eye = null; told = ''; tell({ gone: 1 }); return; }
     voice(eye); if (line?.isConnected) below(eye, line.textContent);
+    if (ctrlShown) { if (whereNow(eye.getBoundingClientRect()) !== ctrlAt) placeControls(); syncSigns(); }   // the page moves: the strip goes with the film
     const [r, part] = place(eye), s = state(eye);
     if (s === 'play' && now() - overAt > 1000) overAt = now(), over = round(covers(eye, r));
     ids.get(eye) ?? ids.set(eye, ++count);
     const o = JSON.stringify({ id: ids.get(eye), s, r: round(r), part: part.map(n => Math.round(n * 1e4) / 1e4), view: round(view()), over, cover: covered(), film: [eye.videoWidth, eye.videoHeight], ms: Number.isFinite(eye.duration) ? Math.round(eye.duration * 1000) : 0,
-      pace: eye.playbackRate, sound: sound.get(eye) ? 'late' : 'own', his: now() - tapped < 2000, host: location.hostname, tube: tubeId(), top: self === top });
+      pace: eye.playbackRate, sound: sound.get(eye) ? 'late' : 'own', his: now() - tapped < 2000, host: location.hostname, tube: tubeId(), top: self === top, controls: ctrlShown ? 1 : 0,
+      strip: ctrlShown && !ctrlUnder ? Math.max(0, Math.round(r[1] + r[3] - ctrlTop)) : 0 });   // so many px of the picture's lower edge lie under our strip: the film goes on above it
     if (o !== told) tell(told = o);
   };
   const moved = () => { if (eye || frames.size) { overAt = -1e9; see(); } };
-  addEventListener('scroll', moved, true); addEventListener('resize', moved); document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) line?.remove(); moved(); }); visualViewport.addEventListener('scroll', moved); visualViewport.addEventListener('resize', moved);
-  addEventListener('pagehide', () => { clearInterval(timer); timer = 0; stop(); eye = null; told = ''; tell({ gone: 1 }); });
+  addEventListener('scroll', moved, true); addEventListener('resize', moved);
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) line?.remove();
+    if (ctrl && ctrlShown) { const t = document.fullscreenElement || document.body || document.documentElement; if (ctrl.parentNode !== t) t.append(ctrl); placeControls(); syncSigns(); }
+    moved();
+  });
+  visualViewport.addEventListener('scroll', moved); visualViewport.addEventListener('resize', moved);
+  addEventListener('pagehide', () => { if (ctrlShown) hideControls(false); clearInterval(timer); timer = 0; stop(); eye = null; told = ''; tell({ gone: 1 }); });
 
   // ---- its pictures: w x h greys, at most `rate` in a second of the film ----
   const stop = () => { job = null; watch++; };
@@ -243,6 +430,27 @@ globalThis.alpineLive ??= (() => {
   // Resume only the element we actually stopped, even if the player changed in the meantime.
   const pause = () => { if (eye && runs(eye)) { paused = eye; eye.pause(); } };
   const play = () => { if (paused && paused === eye && eye.isConnected) eye.play().catch(() => {}); paused = null; };
+  const jump = s => {
+    const v = eye; if (!v) return;
+    const d = v.duration, to = Math.max(0, (v.currentTime || 0) + s);
+    v.currentTime = Number.isFinite(d) ? Math.min(d, to) : to;
+    lastHead = null; if (ctrlShown) { updateHead(true); updateTime(); }
+    see();
+  };
+  const toggle = () => {   // his own pause or play: never our pause for a sheet (paused)
+    const v = eye; if (!v) return;
+    tapped = now();
+    if (runs(v)) { if (paused === v) paused = null; v.pause(); }
+    else if (v.isConnected !== false) { paused = null; const p = v.play(); p?.catch?.(() => {}); }
+    if (ctrlShown) syncSigns();
+    see();
+  };
+  const speed = n => {
+    const v = eye, rate = Number(n) / 100; if (!v || !(rate > 0)) return;
+    v.preservesPitch = true; v.mozPreservesPitch = true; v.webkitPreservesPitch = true;
+    v.playbackRate = rate;
+    see();
+  };
   const full = () => {
     if (!eye || eye.videoHeight > eye.videoWidth) return false;
     if (tube) { const b = document.querySelector('.fullscreen-icon, .ytp-fullscreen-button, button[aria-label*="ull screen"], button[aria-label*="ullscreen"]'); if (b) { b.click(); return true; } }
@@ -251,7 +459,7 @@ globalThis.alpineLive ??= (() => {
     else eye.requestFullscreen?.();
     return true;
   };
-  look(); setInterval(look, 1000);
-  return { take, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play, full,
+  scan(); setInterval(scan, 1000);
+  return { take, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play, full, jump, toggle, speed, controls,
     follow: function (name) { frames.set(name, this); timer ||= setInterval(see, 100); see(); }, sound: () => sound.get(eye), ctx: () => ctx, eye: () => eye };
 })();

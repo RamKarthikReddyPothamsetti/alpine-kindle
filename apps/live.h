@@ -42,6 +42,7 @@ static double live_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,
 static int live_fd = -1, live_joining, live_on, live_tries; /* the line to the Mac; not there yet; the app wants one; failed tries in a row */
 static double live_try;
 static struct { int x, y, w, h; } live_place;   /* the box, in the app's px; w 0: none */
+static rect live_hole;                         /* the app's sign, in app px. Keep the film current behind it in live_mem only. */
 static int live_rests, live_covered;            /* the app has stopped it; something lies over the page */
 static struct { int gen, fields, dot, x, y, w, h, rate; } live_m; /* M, in real rows */
 static int live_have, live_size, live_row, live_rows; /* there is an M; bytes of one field, of one of its rows, and how many rows */
@@ -145,12 +146,21 @@ static unsigned char *live_glass(int y) { return fb + ((long)live_m.y + y - ink_
 static void live_dots(const unsigned char *s, int k) {
     static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};
     int dot = live_m.dot;
+    int width = live_m.w * dot, left = live_hole.x - live_m.x, right = left + live_hole.w;
+    int top = live_hole.y + ink_off - live_m.y;
+    if (left < 0) left = 0;
+    if (right > width) right = width;
     for (int r = 0; r < live_rows; r++, s += live_row) {
         int y = live_m.fields == 4 ? r * 2 + FY[k] : r, off = live_m.fields == 1 ? 0 : live_m.fields == 2 ? (y + k) & 1 : FX[k], by = off * dot * 8;
         uint32_t *o = (uint32_t *)(void *)(live_mem + (size_t)y * live_mem_row);
         for (int g = 0; g < live_row; g++, o += live_words)
             for (int z = 0; z < live_words; z++) o[z] = (o[z] & ~(live_mask[z] << by)) | live_wide[s[g]][z] << by; /* a dot and its gap lie in one word */
-        for (int z = 0; z < dot; z++) memcpy(live_glass(y * dot + z), live_mem + (size_t)y * live_mem_row, live_m.w * dot);
+        for (int z = 0; z < dot; z++) {
+            int row = y * dot + z;
+            unsigned char *to = live_glass(row), *from = live_mem + (size_t)y * live_mem_row;
+            if (left >= right || row < top || row >= top + live_hole.h) memcpy(to, from, width);
+            else memcpy(to, from, left), memcpy(to + right, from + right, width - right);
+        }
     }
 }
 static void live_refresh(int k) { /* past panel.h, which would follow every dot */

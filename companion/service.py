@@ -13,7 +13,8 @@ STOOD = 2                    # seconds that a film must have run at one place, a
 MOVES = ("swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "live": "live 1"}
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "live": "live 1",
+         "film": r"film (jump -?10|toggle|speed (?:25|50|75|100|125|150|175|200|225|250|275|300)|controls)"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
 def understand(line):
@@ -36,7 +37,7 @@ class Client:
         self.conn, self.w, self.h = conn, w, h
         self.cond, self.closed = threading.Condition(), False
         self.at = None
-        self.lines, self.told = [], {"side": line_of("side", "0")}   # lines to send; the last state, url, title and field it was told (a new link starts upright)
+        self.lines, self.told = [], {"side": line_of("side", "0"), "eye": line_of("eye", "0 0 0 0"), "speed": line_of("speed", "100"), "controls": line_of("controls", "0")}   # lines to send; the last state, url, title and field it was told (a new link starts upright, no eye, speed 100, no controls)
         self.want, self.have, self.full = None, None, True   # newest picture; the picture it has; send the whole view next
         self.field = ""                                      # the text field it knows of; "" = it was told nothing yet
         self.cleans, self.moves = [], None                   # boxes that get a clean refresh; the place where a picture plays
@@ -171,7 +172,7 @@ class Service:
         except FileNotFoundError: pass
         self.ear = socket.socket(socket.AF_UNIX)
         self.ear.bind(self.sock); os.chmod(self.sock, 0o600)
-        self.live = live.Live(os.path.dirname(self.sock), self.live_box, self.say, self.log)
+        self.live = live.Live(os.path.dirname(self.sock), self.live_box, self.say, self.log, self.live_film)
         self.live.start()
         self.ear.listen(8)
         threading.Thread(target=self.listen, daemon=True).start()
@@ -402,6 +403,7 @@ class Service:
             page.watch(True)
             if (client.w, client.h) != (page.w, page.h): page.resize(client.w, client.h, self.zoom)
             self.trail, self.exit, self.reopen = [], None, None   # a new app: nothing of the last one's reading is to come back
+            self.live_state(client)
             self.acted = time.time(); self.soon(0); return
         if word == "again": self.soon(0, 1, 3); return
         n = [int(p) if p and re.fullmatch(r"-?\d+", p) else p for p in parts]
@@ -432,6 +434,7 @@ class Service:
             if page.pulled(*n[:4]): page.reload(); self.say("Loading again")
             else: page.swipe(n[0], n[1], n[1] - n[3], n[4] is None or n[4] < browser.FLICK, n[0] - n[2])
         elif word == "page": page.turn(n[1], n[2], n[0] == "down")
+        elif word == "film": self.film_do(parts, client)
         elif word == "forward": page.step(1)
         elif word == "back":
             if self.in_full(page):
@@ -530,6 +533,40 @@ class Service:
         if moved and waited < 10: self.soon(0.05); return True
         if moved is not None and page.loading and waited < 10: self.soon(0.3); return False   # more of the page may come, and move it
         return done()
+
+    # ---- what the film he watches is told (live.py): eye, speed, controls ----
+    def live_film(self, what, text):   # from the film thread: one line to the app, at once
+        with self.cond:
+            c = self.client
+            if not c: return
+            c.line(what, text, once=True)
+            if what == "controls" and text == "1" and hasattr(self, "soon"): self.soon(*[.5 * i for i in range(1, 10)])   # keep the page picture fresh while the controls show
+            self.cond.notify()
+
+    def live_state(self, client):   # a new link learns where the film is now
+        lv = getattr(self, "live", None)
+        if lv is None: return
+        if hasattr(lv, "eye_out"): client.line("eye", "%d %d %d %d" % tuple(lv.eye_out), once=True)
+        if hasattr(lv, "speed_out"): client.line("speed", str(lv.speed_out), once=True)
+        if hasattr(lv, "controls_out"): client.line("controls", str(lv.controls_out), once=True)
+
+    def film_do(self, action, client):
+        """A line from the film's fingers: ask live.js in the frame of the film he watches."""
+        lv = getattr(self, "live", None)
+        if lv is None: return
+        raw = action if isinstance(action, (tuple, list)) else (action,)
+        bits = " ".join(str(a) for a in raw if a is not None).split()
+        name = bits[0] if bits else ""
+        if name in ("toggle", "controls"):
+            fn = getattr(lv, name, None)
+            if fn: fn()
+            elif hasattr(lv, "ask"): lv.ask(name + "()")
+            return
+        if name not in ("jump", "speed") or len(bits) < 2: return
+        n = int(bits[1])
+        fn = getattr(lv, name, None)
+        if fn: fn(n)
+        elif hasattr(lv, "ask"): lv.ask("%s(%d)" % (name, n))
 
     # ---- a video on a page: the Video app plays it ----
     def visited(self, tube, client):
@@ -726,6 +763,7 @@ class Service:
         if st["url"] == "about:blank": return   # nothing is open yet
         client.line("url", browser.START if st["url"] == browser.START_URL else st["url"], once=True)
         client.line("title", got.get("title") or st["title"], once=True)
+        self.live_state(client)
 
     # ---- the last page: its address and the scroll place, nothing else ----
     def load(self):

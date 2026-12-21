@@ -8,6 +8,7 @@
 #include "hand.h"
 #include "handui.h"
 #include "live.h"
+#include "filmhand.h"
 #include "kbd.h"
 #include "web/link.h"
 #include "suggest.h"
@@ -86,8 +87,17 @@ static double last_try, next_try, heard, looked, asked; /* looked: an answer to 
 static int slept;
 
 static kbd_finger held;
-enum { Z_NONE, Z_VIEW, Z_TOOLS, Z_KEYS, Z_OFFLINE };
+enum { Z_NONE, Z_VIEW, Z_FILM, Z_TOOLS, Z_KEYS, Z_OFFLINE };
 static int zone, screens, zone_screen; /* where the finger landed, and on which screen: what it meant is gone with that screen */
+static film_hand eye = {.rate = 100};
+static int controls, on_controls;
+static double rate_due;
+static int rate_pending;
+static void film_hide(int cancel);
+static void film_cancel(void) {
+    if (zone == Z_FILM) zone = Z_NONE;
+    fh_forget(&eye), rate_pending = 0, film_hide(1);
+}
 static int land_x, land_y;
 static double land_at;
 static int stopped; /* the finger that is down has stopped a gliding page: it is no tap */
@@ -171,7 +181,10 @@ static void busy_rest(void) { if (playing()) view_busy = fmax(view_busy, now_ms(
 static rect kept;
 static int film_stands(void);
 static int around_video(int x, int y, int w, int h, int wf);
-static void video_close(void) { busy_rest(), live_close(), vid.w = kept.w = 0; }
+static void video_close(void) {
+    busy_rest(), live_close(), vid.w = kept.w = 0;
+    film_cancel(), eye = (film_hand){.rate = 100}, controls = 0, rate_due = 0;
+}
 static int video_fits(void) {
     return vid.w && have && !offline && !drag.on && !drag.left && !ink_pinch.on && !ink_pinch.ended && !mark.on &&
         !sh_sheet_up() && (!sh_peek_until || vid.y - lift + VIEW_Y >= INK_BAR) && vid.y - lift >= view_top() && vid.y + vid.h <= view_end() + lift &&
@@ -263,6 +276,74 @@ static void favs_make(void) {
 }
 
 static void ink_center(font *f, int px, int cx, int y, const char *t, unsigned char ink, int pale) { kbd_ink(f, px, cx - text_width(f, px, t) / 2, y, t, ink, pale); }
+
+/* The sign is drawn as he holds it. Only the copy onto the glass turns. */
+enum { FILM_W = 220, FILM_H = 90 };
+static unsigned char film_art[FILM_H][FILM_W];
+static double film_until;
+static int film_jump;
+static void film_put(void) {
+    rect b = live_hole;
+    for (int j = 0; j < b.h; j++) {
+        unsigned char *d = fb + (b.y + j) * PITCH + b.x;
+        if (!eye.side) memcpy(d, film_art[j], b.w);
+        else for (int i = 0; i < b.w; i++) d[i] = film_art[b.w - 1 - i][j];
+    }
+}
+static void film_hide(int cancel) {
+    rect b = live_hole;
+    live_hole.w = film_jump = 0, film_until = 0;
+    if (!b.w) return;
+    /* The fields fill their own part. Elsewhere take the latest page, including any changes under the sign. */
+    rect parts[4] = {b};
+    int n = 1;
+    if (live_have && !live_paused) {
+        rect m = {live_m.x, live_m.y - ink_off, live_m.w * live_m.dot, live_m.h * live_m.dot};
+        n = tones_cut(parts, 0, b, m);
+        if (cancel) { /* A sheet or a drag may stop the fields before another one comes. */
+            int l = b.x > m.x ? b.x : m.x, r = b.x + b.w < m.x + m.w ? b.x + b.w : m.x + m.w;
+            int t = b.y > m.y ? b.y : m.y, end = b.y + b.h < m.y + m.h ? b.y + b.h : m.y + m.h;
+            if (l < r && t < end) {
+                for (int y = t; y < end; y++)
+                    memcpy(fb + y * PITCH + l, live_mem + (y - m.y) / live_m.dot * live_mem_row + (l - m.x), r - l);
+                ink_dark_off_for_this(1), refresh(l, t, r - l, end - t, WF_A2, 0, 0), ink_dark_off_for_this(0);
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        rect r = parts[i];
+        for (int y = r.y; y < r.y + r.h; y++) {
+            const unsigned char *row = view + y * (link_w / 8);
+            for (int x = r.x; x < r.x + r.w; x++) fb[y * PITCH + x] = row[x / 8] & (0x80 >> (x & 7)) ? BLACK : WHITE;
+        }
+        view_refresh(r.x, r.y, r.w, r.h, WF_A2, 0);
+    }
+}
+static void film_show(int rate, int jump, double now) {
+    int wide = eye.side ? eye.h : eye.w, high = eye.side ? eye.w : eye.h;
+    int w = wide < FILM_W ? wide : FILM_W, h = FILM_H;
+    if (w < 120 || high < h) return;
+    int u = jump ? (wide - w) * (jump < 0 ? 1 : 5) / 6 : (wide - w) / 2;
+    int v = (high - h) / (jump ? 2 : 5);
+    rect b = eye.side ? (rect){eye.x + high - v - h, eye.y + u, h, w} : (rect){eye.x + u, eye.y + v, w, h};
+    if (live_hole.w && (live_hole.x != b.x || live_hole.y != b.y)) film_hide(0);
+    char text[32];
+    if (jump) {
+        film_jump += jump, film_until = now + 700;
+        snprintf(text, sizeof text, "%+d s", film_jump);
+    } else {
+        film_jump = 0, film_until = 0;
+        snprintf(text, sizeof text, "%d.%02dx", rate / 100, rate % 100);
+    }
+    unsigned char *was = fb;
+    int sw = W, sh = H, pitch = PITCH;
+    fb = film_art[0], W = w, H = h, PITCH = FILM_W;
+    fill(0, 0, w, h, BLACK), fill(3, 3, w - 6, h - 6, WHITE);
+    ink_center(&f_ui_bold, 48, w / 2, (h - 48) / 2, text, BLACK, 0);
+    fb = was, W = sw, H = sh, PITCH = pitch;
+    live_hole = b, film_put();
+    ink_dark_off_for_this(1), refresh(b.x, b.y, b.w, b.h, WF_A2, 0, 0), ink_dark_off_for_this(0);
+}
 /* Bytes from..to-1 of a row of dots onto the screen; outside the row it is white. */
 static void dots_draw(unsigned char *d, const unsigned char *s, int from, int to) {
     static unsigned char dots[256][8];
@@ -273,7 +354,10 @@ static void dots_draw(unsigned char *d, const unsigned char *s, int from, int to
 }
 /* The view's dots inside the box (x and w in whole bytes), as far as nothing lies over them. */
 static void view_draw(int x, int y, int w, int h) {
+    rect b = live_hole;
+    int under = b.w && x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y;
     for (int end = view_end() + lift; h > 0 && y < end && y < link_h; h--, y++) if (y - lift >= view_top()) dots_draw(fb + (y - lift + VIEW_Y) * PITCH + x, page_dots() + y * (link_w / 8), x / 8, (x + w) / 8);
+    if (under) film_put();
     again.due = again.on; /* its grey is no part of the page: sign_turn puts it back */
     if (!have) ink_center(&f_ui, 36, W / 2, VIEW_Y + link_h / 3, "Waiting for the first picture from the Mac", BLACK, 0);
 }
@@ -453,6 +537,7 @@ static void drag_up(int d, int a) {
 }
 /* The finger goes up or down: from now on the page goes along. */
 static void drag_start(void) {
+    film_cancel();
     if (!film_stands()) kept.w = 0;
     else if (playing()) kept = vid;
     busy_rest();
@@ -949,6 +1034,26 @@ __attribute__((format(printf, 1, 2))) static void tell(const char *fmt, ...) {
     if (!asked) asked = now_ms();
 }
 static void look(void) { link_send("look\n"), looked = now_ms(); }
+
+static void film_speed(int rate, double now) {
+    tell("film speed %d\n", rate), rate_due = now + 150, rate_pending = 0;
+}
+static void film_act(fh_act a, double now) {
+    switch (a.what) {
+    case FH_PRESS: tell("film toggle\n"); break;
+    case FH_CONTROLS: tell("film controls\n"); break;
+    case FH_JUMP: tell("film jump %d\n", a.value), film_show(0, a.value, now); break;
+    case FH_RATE:
+        film_show(a.value, 0, now);
+        if (now < rate_due) rate_pending = 1;
+        else film_speed(a.value, now);
+        break;
+    case FH_RATE_END:
+        film_speed(a.value, now), film_until = now + 1000;
+        break;
+    default: break;
+    }
+}
 /* Only the Mac knows if there is a page to go back to. Without it there is none. */
 static void go_back(void) { if (link_st != LINK_ON || offline) exit(0); tell("back\n"); }
 /* Where Rotate stands, once after the Mac's ok and at each change, not while a sheet is up. */
@@ -972,6 +1077,7 @@ static void letter_hide(void) { if (clear_at >= 0) typed[clear_at] = '*', clear_
 
 static void keys_open(int which) {
     if (side) return;
+    film_cancel();
     int bar = bar_on;
     busy_rest(), screen_new();
     keys = which, secret = which == KEYS_FIELD && focus_secret, area = which == KEYS_FIELD && focus_area;
@@ -1243,7 +1349,7 @@ static const char *after(const char *s, const char *word) {
     return strncmp(s, word, n) ? 0 : s[n] == ' ' ? s + n + 1 : s[n] ? 0 : s + n;
 }
 static void state_line(const char *s) {
-    int zoom = page.zoom25, scale = page.scale;
+    int zoom = page.zoom25, scale = page.scale, loading = page.loading;
     static const struct { const char *word; int *what, to; } is[] = {
         {"back=0", &page.back, 0}, {"back=1", &page.back, 1}, {"forward=0", &page.forward, 0}, {"forward=1", &page.forward, 1},
         {"canread=0", &page.canread, 0}, {"canread=1", &page.canread, 1},
@@ -1256,6 +1362,7 @@ static void state_line(const char *s) {
         for (unsigned i = 0; i < sizeof is / sizeof *is; i++) if ((int)strlen(is[i].word) == n && !strncmp(s, is[i].word, n)) *is[i].what = is[i].to;
     }
     if (zoom != page.zoom25 || scale != page.scale) ah_drop(); /* other letters, other places: the rows sent before do not fit */
+    if (!loading && page.loading) film_cancel();
 }
 /* "X Y W H". One that does not fit is ignored, as every line that makes no sense. Two that wait become one box around both. */
 /* The picture in `view` stands where the last `at` said. */
@@ -1284,13 +1391,19 @@ static void at_now(void) {
         drag.waits = 0, drag.told = 1;
     }
 }
-static void box_line(const char *s, int video) {
+enum { BOX_CLEAN, BOX_LIVE, BOX_EYE };
+static void box_line(const char *s, int kind) {
     int v[4];
     for (int i = 0; i < 4; i++) if ((v[i] = link_num(&s)) < 0) return;
     int x = v[0], y = v[1], w = v[2], h = v[3];
-    if (*s || x % 8 || w % 8 || x > link_w - w || y > link_h - h) return;
-    if (video) {
-        if ((!w || !h) && (x || y || w || h)) return;
+    if (*s || x > link_w - w || y > link_h - h || ((!w || !h) && (x || y || w || h))) return;
+    if (kind == BOX_EYE) {
+        if (eye.x != x || eye.y != y || eye.w != w || eye.h != h) film_cancel();
+        fh_box(&eye, x, y, w, h, side);
+        return;
+    }
+    if (x % 8 || w % 8) return;
+    if (kind == BOX_LIVE) {
         int was_playing = playing();
         if (w) still.w = 0, still_tones = 0; /* the box is now a still picture, or a film plays elsewhere */
         else if (vid.w) still = vid, still_tones = was_playing ? 1 : vid_tones;
@@ -1408,14 +1521,27 @@ static void mac_says(const char *s) {
         if (mark.down && !mark.w && sscanf(t, "%d %d %d %d", &x, &y, &w, &h) == 4 && x >= 0 && y >= 0 && w > 0 && h > 0 && x <= link_w - w && y <= link_h - h && y + h > view_top()) mark.x = x, mark.y = y > view_top() ? y : view_top(), mark.w = w, mark.h = y + h - mark.y;
     }
     else if ((t = after(s, "url"))) {
-        if (strcmp(url, t)) { still.w = 0; if (!swiped) other = 1; }
+        if (strcmp(url, t)) {
+            still.w = 0;
+            if (!swiped) {
+                other = 1;
+                if (*url) film_cancel(), eye.w = 0;
+            }
+        }
         keep(url, sizeof url, t), bar_dirty = 1;
         if (wanted && strncmp(url, wanted, strlen(wanted))) tell("go %s\n", wanted); /* not when he is there already: it would load again */
         wanted = 0;
     }
     else if ((t = after(s, "title"))) keep(title, sizeof title, t), bar_dirty = 1;
-    else if ((t = after(s, "clean"))) box_line(t, 0);
-    else if ((t = after(s, "live"))) box_line(t, 1);
+    else if ((t = after(s, "clean"))) box_line(t, BOX_CLEAN);
+    else if ((t = after(s, "live"))) box_line(t, BOX_LIVE);
+    else if ((t = after(s, "eye"))) box_line(t, BOX_EYE);
+    else if ((t = after(s, "speed"))) {
+        int rate = link_num(&t);
+        /* An echo may be several moves behind the finger. */
+        if (!*t && rate >= FH_LEAST && rate <= FH_MOST && !(eye.down && eye.mode == 1)) eye.rate = rate;
+    }
+    else if ((t = after(s, "controls"))) { if (!strcmp(t, "0") || !strcmp(t, "1")) controls = *t - '0'; }
     else if ((t = after(s, "film"))) film_line(t);
     else if ((t = after(s, "caret"))) {
         caret c = {0};
@@ -1637,6 +1763,7 @@ static void tool_tap(int i) {
 /* A tap in the top rows: our bar comes, or goes and leaves the page's rows. */
 static void bar_turn(void) {
     if (side) return;
+    film_cancel();
     busy_rest(), bar_on = !bar_on;
     if (bar_on) { tools_show(); return; }
     press_forget();
@@ -1684,7 +1811,7 @@ static void view_lift(const event *e) {
         /* First the blur, then the tap: the other way round, the field he taps would lose the focus again. One write. */
         tell("%stap %d %d\n", focus ? "blur\n" : "", x, y), focus = 0;
         keys_close();
-    } else if (hit(vid, x, y)) tell("tap %d %d\n", x, y);
+    } else if (on_controls || hit(vid, x, y)) tell("tap %d %d\n", x, y);
     else if (y >= link_h - EDGE) tell("page down %d %d\n", x, y);
     else if (y < view_top() + EDGE) tell("page up %d %d\n", x, y);
     else tell("tap %d %d\n", x, y);
@@ -1706,6 +1833,7 @@ static void offline_lift(const event *e) {
 
 /* The shell's edge and two-finger gestures (desk/SPEC-shell2.md, 5 and 6). */
 static int web_gesture(const event *e) {
+    film_cancel();
     if (e->type == EV_BACK) { go_back(); return 1; }
     if (e->type == EV_NEXT) { web_forward(); return 1; }
     if (e->type == EV_SEND) { if (favs_on) return 0; web_send_to_mac(); return 1; } /* the favourites are drawn here, the Mac has no picture of them: the shell sends the screen */
@@ -1717,6 +1845,7 @@ static void on_event(const event *e) {
     if (e->type == EV_POWER) {
         if (!ink_on) exit(0); /* without the bar this is the only way out, as in Inkwell's apps */
         sleep_web();
+        return;
     } else if (e->type == EV_DOWN) {
         /* A finger that was down before this screen came up (the shell hands held ones over at their lift) means nothing here.
          * 3 s: a wall clock that was set back must not block the touch. */
@@ -1728,6 +1857,17 @@ static void on_event(const event *e) {
         stopped = stops;
         zone_screen = screens, land_x = e->x, land_y = e->y, land_at = now_ms();
         mark_off(1);
+        on_controls = 0;
+        if (zone == Z_VIEW && !keys && !bar_on && !favs_on && !side_wait && !sh_sheet_up() && have && link_st == LINK_ON && !stopped && fh_in(&eye, land_x, land_y)) {
+            on_controls = controls && fh_part(&eye, land_x, land_y) == 2;
+            if (!on_controls) {
+                zone = Z_FILM;
+                /* The shell waited for a second finger. Count that time towards the hold. */
+                double age = ink_on ? sh_dev_wall_ms() - sh_at.when : 0;
+                film_act(fh_down(&eye, land_x, land_y, touched - (age > 0 && age < 3000 ? age : 0)), touched);
+                return;
+            }
+        }
         if (side && zone == Z_VIEW) {
             if (!keys && have && link_st == LINK_ON && !stopped) {
                 mark.down = 1, mark.land = now_ms();
@@ -1741,7 +1881,7 @@ static void on_event(const event *e) {
                 if (mark.y < view_top()) mark.h -= view_top() - mark.y, mark.y = view_top();
                 if (mark.h > 0) mark_on(); else memset(&mark, 0, sizeof mark);
             }
-        } else if (zone == Z_VIEW && !keys && have && link_st == LINK_ON && !stopped && !hit(vid, e->x, e->y - VIEW_Y)) mark.down = 1, mark.land = now_ms(), link_send("touch %d %d\n", clamp(e->x, link_w), clamp(e->y - VIEW_Y, link_h));
+        } else if (zone == Z_VIEW && !keys && have && link_st == LINK_ON && !stopped && (on_controls || !hit(vid, e->x, e->y - VIEW_Y))) mark.down = 1, mark.land = now_ms(), link_send("touch %d %d\n", clamp(e->x, link_w), clamp(e->y - VIEW_Y, link_h));
         if (zone != Z_NONE && quick_event(e, &q)) {
             zone = Z_KEYS;
             kbd_stop(&held), sug_path_stop(&sug);
@@ -1755,8 +1895,21 @@ static void on_event(const event *e) {
             else if (hit(try_btn, e->x, e->y)) press_on(try_btn);
             else if (i >= 0) press_on(shelf_row(i));
         }
-    } else if (zone == Z_NONE || zone_screen != screens) return;
-    else if (zone == Z_KEYS && quick_event(e, &q)) {
+        return;
+    }
+    if (zone == Z_NONE || zone_screen != screens) return;
+    if (zone == Z_FILM && (e->type == EV_MOVE || e->type == EV_TAP)) {
+        if (e->x < 0) { film_cancel(); return; }
+        fh_act a = fh_move(&eye, e->ux, e->uy, touched);
+        if (a.what != FH_MOVED) {
+            film_act(a, touched);
+            if (e->type == EV_TAP) film_act(fh_up(&eye, touched), touched), zone = Z_NONE, carry = 0;
+            return;
+        }
+        /* Keep the landing and this move for the ordinary drag, even if the lift is already here. */
+        fh_forget(&eye), zone = Z_VIEW, stopped = 1;
+    }
+    if (zone == Z_KEYS && quick_event(e, &q)) {
         if (e->type == EV_TAP) zone = Z_NONE;
         if (q) quick_typed();
     }
@@ -1860,6 +2013,7 @@ static void web_wheel(int dy, int x, int y) {
 static void side_change(int on) {
     on = !!on;
     if (on == side) return;
+    film_cancel(), eye.side = on;
     ink_side(on);
     side = on, side_wait = 1;
     if (on) {
@@ -1986,6 +2140,11 @@ static void turn(void) {
     if (mark.on && !mark.down) wait = sooner(wait, mark.off, now);
     if (say[0]) wait = sooner(wait, say_until, now);
     if (wheel.on) wait = sooner(wait, wheel.last + WHEEL_END, now);
+    /* A possible second tap has already landed while the shell checks for a second finger. */
+    int hand_wait = ink_start.n && eye.waits ? -1 : fh_wait(&eye, now);
+    if (hand_wait >= 0 && hand_wait < wait) wait = hand_wait;
+    if (rate_pending) wait = sooner(wait, rate_due, now);
+    if (film_until) wait = sooner(wait, film_until, now);
     if (again.on) wait = sooner(wait, again.due && !drag.on && !ink_pinch.on && !offline && keys != KEYS_ADDRESS ? fmin(view_free(), again.since + SIGN_MS) : again.ended ? again.end + SIGN_LATE : again.since + SIGN_MS, now);
     if (clear_at >= 0) wait = sooner(wait, clear_until, now);
     if (line_dirty) wait = sooner(wait, line_busy, now);
@@ -2020,6 +2179,12 @@ static void turn(void) {
         if (link_st == LINK_OFF) offline_turn();
     }
     turn_tell();
+    if (sh_sheet_up() || ink_pinch.two || ink_pinch.on || ink_pinch.ended || sh_fingers.done || keys || favs_on || offline || bar_on) film_cancel();
+    else {
+        if (!ink_start.n || !eye.waits) film_act(fh_turn(&eye, now), now);
+        if (rate_pending && now >= rate_due) film_speed(eye.rate, now);
+        if (film_until && now >= film_until) film_hide(0);
+    }
     if (frame_waits && (drag.on || now >= view_busy)) frame_show(); /* on the way it only goes into the rows */
     else if (now >= clean_when()) clean_show(); /* a new picture goes first: it can be the answer to a touch */
     drag_turn(now), pinch_turn(now), mark_turn(now), sign_turn(now);
