@@ -1,0 +1,507 @@
+--- a/src/ui/settings.c	2026-12-21 07:43:43
++++ b/src/ui/settings.c	2026-12-21 08:14:41
+@@ -1,149 +1,412 @@
+-/* settings: restart, power off, the stock Kindle UI, a graph of the battery
+- * over the last day (own-init logs it every ten minutes), and an About card
+- * with what the device is doing. Exits 10, 11 or 12 to ask home (and through it
+- * own-init) for the Kindle UI, a reboot or power off. */
++/* settings: three pages of the InkOS look: Settings (Wi-Fi, Battery and This
++ * Kindle rows, Restart and Power off), Battery (the state and a drawn graph
++ * of the last day), and This Kindle (what the device is doing). Exits 10, 11
++ * or 12 to ask home (and through it own-init) for the Kindle UI, a reboot or
++ * power off, or hands on exit codes 10..13 from Wi-Fi. */
+ #include "ui.h"
++#include "gest.h"
++#include <signal.h>
+ #include <sys/statvfs.h>
+ #include <sys/sysinfo.h>
+-#include <sys/utsname.h>
++#include <sys/wait.h>
+ #include <time.h>
+ 
+ #define BATTERY "/sys/class/power_supply/max77696-battery/"
+ #define BATTERY_LOG "/mnt/us/linux/battery.log"
+ #define DAY (24 * 3600)
++#define SURE_MS 5000
++#define SURE_MIN 500 /* a double tap is not an answer */
+ 
++enum { PAGE_SETTINGS, PAGE_BATTERY, PAGE_KINDLE };
++static int page;
++
+ static void read_str(const char *path, char *out, int n) {
+     FILE *f = fopen(path, "r");
+     out[0] = 0;
+     if (f) { if (fgets(out, n, f)) out[strcspn(out, "\n")] = 0; fclose(f); }
+ }
+ 
+-static rect restart_btn, off_btn, kindle_btn;
++static rect restart_btn, off_btn, kindle_btn, start_btn, wifi_row, battery_row, this_row;
++enum { ARM_NONE, ARM_RESTART, ARM_OFF, ARM_KINDLE, ARM_START };
++static int notice; /* a toast is up: redraw the page at the next touch */
++static int armed;
++static long long armed_at;
+ 
+-static void about_row(int *y, const char *k, const char *v) {
++static long long now_ms(void) {
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
++}
++
++static rect arm_rect(int which) {
++    return which == ARM_RESTART ? restart_btn : which == ARM_OFF ? off_btn : which == ARM_KINDLE ? kindle_btn : start_btn;
++}
++static const char *arm_label(int which) {
++    return which == ARM_RESTART ? "Restart" : which == ARM_OFF ? "Power off" : which == ARM_KINDLE ? "Open the old Kindle screen once" : "Start Inkwell";
++}
++static void arm_draw(int which, int sure) {
++    rect r = arm_rect(which);
++    fill(r.x, r.y, r.w, r.h, WHITE);
++    pill(r, sure ? "Sure?" : arm_label(which), sure);
++    refresh(r.x, r.y, r.w, r.h, WF_GL16, 0, 0);
++}
++static void disarm(void) {
++    if (!armed) return;
++    rect r = arm_rect(armed);
++    /* Drop any press snapshot on this button so lift does not repaint "Sure?". */
++    if (pressed.px && pressed_r.x == r.x && pressed_r.y == r.y) press_forget();
++    int old = armed;
++    armed = ARM_NONE;
++    arm_draw(old, 0);
++}
++static void arm(int which) {
++    press_forget();
++    if (armed && armed != which) disarm();
++    armed = which;
++    armed_at = now_ms();
++    arm_draw(which, 1);
++}
++
++/* The second tap on the button that asks "Sure?". */
++static int sure(int which) { return armed == which && now_ms() - armed_at >= SURE_MIN; }
++
++static int run_prog(const char *cmd, int need) {
++    if (need && access(cmd, F_OK) != 0) return -2;
++    pid_t pid = fork();
++    if (pid == 0) {
++        execl(cmd, cmd, (char *)0);
++        _exit(127);
++    }
++    int st = 0;
++    if (pid > 0) while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
++    sh_dark_reload(); /* the child may have switched dark mode in its Control Panel */
++    input_drain();
++    touch_load();
++    idle_touch();
++    return pid > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
++}
++static int run_wifi(void) {
++    const char *cmd = access("/root/apps/wifi", X_OK) == 0 ? "/root/apps/wifi" : "/usr/local/bin/wifi";
++    return run_prog(cmd, 0);
++}
++static int run_inkwell_once(void) { return run_prog("/root/desk/inkwell-once", 1); }
++
++/* Plain letters with their baseline at y, as the drawings place them. */
++static void base_left(font *f, int px, int x, int y, const char *t, unsigned char ink) {
++    text(f, px, x, y - font_ascent(f, px), t, ink);
++}
++static void base_right(font *f, int px, int rx, int y, const char *t, unsigned char ink) {
++    text_right(f, px, rx, y - font_ascent(f, px), t, ink);
++}
++static void base_center(font *f, int px, int cx, int y, const char *t, unsigned char ink) {
++    text_center(f, px, cx, y - font_ascent(f, px), t, ink);
++}
++
++/* The connected network's name, as wpa_supplicant tells it (one second at most), without quotes. */
++static void wifi_name(char *out, int n) {
++    out[0] = 0;
++#ifdef WIFI_NAME_FILE /* the Mac's stand-in has no wpa_supplicant: the first network in its file */
++    FILE *f = fopen("/mnt/us/linux/wifi.conf", "r");
++#else
++    FILE *f = popen("timeout 1 wpa_cli -i wlan0 status 2>/dev/null", "r");
++#endif
++    char line[256];
++    while (f && fgets(line, sizeof line, f)) {
++        char *p = line;
++        while (*p == ' ' || *p == '\t') p++;
++        if (strncmp(p, "ssid=", 5)) continue;
++        p += 5;
++        p[strcspn(p, "\r\n")] = 0;
++        int l = (int)strlen(p);
++        if (l >= 2 && p[0] == '"' && p[l - 1] == '"') p[l - 1] = 0, p++;
++        char *q = out;
++        for (; *p && q < out + n - 1; p++) {
++            if (*p == '\\' && p[1]) {
++                p++;
++                if (*p == 'x' && p[1] && p[2]) {
++                    char hex[3] = {p[1], p[2], 0};
++                    *q++ = (char)strtol(hex, 0, 16);
++                    p += 2;
++                    continue;
++                }
++            }
++            *q++ = *p;
++        }
++        *q = 0;
++        break;
++    }
++#ifdef WIFI_NAME_FILE
++    if (f) fclose(f);
++#else
++    if (f) pclose(f);
++#endif
++    if (!out[0] && n > 12) strcpy(out, "Not connected");
++}
++
++static void battery_pct(char *out, int n) {
++    char a[32];
++    read_str(BATTERY "capacity", a, sizeof a);
++    snprintf(out, n, "%s %%", a[0] ? a : "?");
++}
++static int charging_now(void) {
++    char st[32];
++    read_str(BATTERY "status", st, sizeof st);
++    return !strcmp(st, "Charging") || !strcmp(st, "Full");
++}
++
++static void free_space(char *out, int n) {
++    struct statvfs vs;
++    if (statvfs("/mnt/us", &vs) != 0) { snprintf(out, n, "?"); return; }
++    unsigned long long bytes = (unsigned long long)vs.f_bavail * vs.f_frsize;
++    if (bytes >= (1ULL << 30)) snprintf(out, n, "%.1f GB free", bytes / 1073741824.0);
++    else snprintf(out, n, "%llu MB free", bytes >> 20);
++}
++
++/* The user storage as one line: used / total GB. */
++static void used_space(char *out, int n) {
++    struct statvfs vs;
++    if (statvfs("/mnt/us", &vs) != 0) { snprintf(out, n, "?"); return; }
++    double total = (double)vs.f_blocks * vs.f_frsize / 1073741824.0;
++    double used = (double)(vs.f_blocks - vs.f_bfree) * vs.f_frsize / 1073741824.0;
++    snprintf(out, n, "%.1f / %.1f GB used", used, total);
++}
++
++static void uptime_str(char *out, int n, long up) {
++    long days = up / 86400, hours = up % 86400 / 3600;
++    if (days > 0) snprintf(out, n, "%ld day%s %ld h", days, days == 1 ? "" : "s", hours);
++    else snprintf(out, n, "%ldh %02ldm", up / 3600, up / 60 % 60);
++}
++
++/* One row of Settings: icon, name by hand, value in plain letters, arrow at the right. */
++static void settings_row(int y, const hand_pic *icon, const char *name, const char *value) {
+     char fit[120];
+-    text(&f_ui, 30, MARGIN + 30, *y, k, 0x60);
+-    text_fit(&f_ui_bold, 30, v, W - 2 * MARGIN - 330, fit, sizeof fit);
+-    text_right(&f_ui_bold, 30, W - MARGIN - 30, *y, fit, BLACK);
+-    *y += 50;
++    hand_put(icon, 104, y + 75);
++    hand_write(name, 180, y + 93, 2.7f, 0, 1);
++    int room = 970 - (180 + hand_width(name, 2.7f) + 36);
++    if (room < 48) room = 48;
++    text_fit(&f_ui, 30, value, room, fit, sizeof fit);
++    base_right(&f_ui, 30, 970, y + 87, fit, BLACK);
++    hand_arrow(1000, y + 75);
+ }
+ 
+-/* The battery over the last 24 hours, with charging shaded. */
+-static void battery_graph(int x, int y, int w, int h) {
++/* The battery over the last 24 hours, drawn by hand on two axes. */
++static void battery_graph(void) {
+     static long t[2000];
+-    static int pct[2000], chg[2000];
++    static int pct[2000];
++    const int X = 140, Y = 944, GW = 868, GH = 380;
+     int n = 0;
+-    long now = (long)time(0);
++    long now = (long)time(0), tt;
++    int pp;
+     char st[32];
+     FILE *f = fopen(BATTERY_LOG, "r");
+-    while (f && n < 2000 && fscanf(f, "%ld %d %31s", &t[n], &pct[n], st) == 3) {
+-        chg[n] = !strcmp(st, "Charging") || !strcmp(st, "Full");
+-        if (t[n] > now - DAY && t[n] <= now) n++;
++    while (f && n < 2000 && fscanf(f, "%ld %d %31s", &tt, &pp, st) == 3) {
++        if (pp < 0 || pp > 100) continue; /* skip corrupt rows */
++        if (tt > now - DAY && tt <= now) t[n] = tt, pct[n] = pp, n++;
+     }
+     if (f) fclose(f);
+-    rrect_line(x, y, w, h, 18, 3, BLACK);
+-    int gx = x + 70, gw = w - 100, gy = y + 24, gh = h - 74;
+-    for (int k = 0; k <= 4; k++) {
+-        int yy = gy + gh - gh * k / 4;
+-        fill(gx, yy, gw, 1, k == 0 ? 0x60 : 0xC8);
+-        if (k % 2 == 0) {
+-            char l[8];
+-            snprintf(l, sizeof l, "%d", k * 25);
+-            text_right(&f_ui, 22, gx - 10, yy - 13, l, 0x60);
+-        }
++
++    /* Two axes, then the dotted lines at 100 and 50 and their numbers. */
++    hand_on(), pen_seed(520);
++    pen_line(PEN_P({(float)X, (float)(Y - GH)}, {(float)X, (float)Y}, {(float)X, (float)Y}, {(float)(X + GW), (float)Y}), 5.5f, 1.3f, 1);
++    for (int v = 50; v <= 100; v += 50) {
++        int yy = Y - GH * v / 100;
++        for (int x = X + 8; x < X + GW; x += 9) fill(x, yy, 2, 1, BLACK);
++        char l[8];
++        snprintf(l, sizeof l, "%d", v);
++        base_right(&f_ui, 28, X - 20, yy + 10, l, BLACK);
+     }
+-    static const char *ticks[] = {"24h ago", "18h", "12h", "6h", "now"};
+-    for (int k = 0; k <= 4; k++) {
+-        int xx = gx + gw * k / 4;
+-        fill(xx, gy + gh, 1, 8, 0x60);
+-        int tw = text_width(&f_ui, 22, ticks[k]);
+-        text(&f_ui, 22, k == 0 ? xx : k == 4 ? xx - tw : xx - tw / 2, gy + gh + 12, ticks[k], 0x60);
+-    }
++    base_left(&f_ui, 28, X, Y + 48, "24 hours ago", BLACK);
++    base_right(&f_ui, 28, X + GW, Y + 48, "now", BLACK);
++
+     if (n < 2) {
+-        const char *msg = "The graph fills in over the next few hours.";
+-        int mw = text_width(&f_ui, 28, msg);
+-        fill(gx + gw / 2 - mw / 2 - 16, gy + gh / 2 - 26, mw + 32, 56, WHITE);
+-        text_center(&f_ui, 28, gx + gw / 2, gy + gh / 2 - 16, msg, 0x60);
++        base_center(&f_ui, 28, X + GW / 2, (Y - GH + Y - GH / 2) / 2 + 10,
++                    "The graph fills in over the next few hours.", BLACK);
+         return;
+     }
+-    for (int i = 1; i < n; i++) {
+-        float x0 = gx + gw * (float)(t[i - 1] - (now - DAY)) / DAY, x1 = gx + gw * (float)(t[i] - (now - DAY)) / DAY;
+-        float y0 = gy + gh - gh * pct[i - 1] / 100.0f, y1 = gy + gh - gh * pct[i] / 100.0f;
+-        if (t[i] - t[i - 1] > 1800) continue; /* the Kindle was off or asleep: leave a gap */
+-        if (chg[i]) fill((int)x0, (int)fminf(y0, y1), (int)(x1 - x0) + 1, gy + gh - (int)fminf(y0, y1), 0xD8);
+-        line(x0, y0, x1, y1, 4, BLACK);
++    /* pen_line through the points of each stretch; a long pause leaves a gap. */
++    pen_pt pts[2000];
++    int m = 0, run = 0;
++    for (int i = 0; i < n; i++) {
++        if (i && t[i] - t[i - 1] > 1800) {
++            if (m >= 2) hand_on(), pen_seed(521 + run++), pen_line(pts, m, 8, 1.3f, 1);
++            m = 0;
++        }
++        float x = X + GW * (float)(t[i] - (now - DAY)) / DAY;
++        float y = Y - GH * (float)pct[i] / 100.0f;
++        if (x < X) x = X; else if (x > X + GW) x = X + GW;
++        if (y < Y - GH) y = Y - GH; else if (y > Y) y = Y;
++        pts[m++] = (pen_pt){x, y};
+     }
++    if (m >= 2) hand_on(), pen_seed(521 + run), pen_line(pts, m, 8, 1.3f, 1);
+ }
+ 
+-static void draw(void) {
+-    char buf[160], a[64], b[64];
+-    header("Settings");
+-    int bw = (W - 2 * MARGIN - 40) / 2;
+-    restart_btn = (rect){MARGIN, 210, bw, 110};
+-    off_btn = (rect){MARGIN + bw + 40, 210, bw, 110};
+-    kindle_btn = (rect){MARGIN, 350, W - 2 * MARGIN, 110};
++static void draw_settings(void) {
++    char wifi[96], bat[32], space[48];
++    hand_page("Settings");
++    wifi_name(wifi, sizeof wifi);
++    battery_pct(bat, sizeof bat);
++    free_space(space, sizeof space);
++    wifi_row = (rect){56, 196, W - 112, 150};
++    battery_row = (rect){56, 346, W - 112, 150};
++    this_row = (rect){56, 496, W - 112, 150};
++    settings_row(196, &thing_wifi, "Wi-Fi", wifi);
++    hand_rule(56, W - 56, 346, 2.6f);
++    settings_row(346, &thing_battery, "Battery", bat);
++    hand_rule(56, W - 56, 496, 2.6f);
++    settings_row(496, &thing_kindle, "This Kindle", space);
++    restart_btn = (rect){56, 706, 464, 88};
++    off_btn = (rect){552, 706, 464, 88};
+     pill(restart_btn, "Restart", 0);
+     pill(off_btn, "Power off", 0);
+-    pill(kindle_btn, "Open the stock Kindle UI once", 0);
++    flip();
++}
+ 
+-    text(&f_serif_bold, 52, MARGIN, 490, "Battery", BLACK);
+-    battery_graph(MARGIN, 566, W - 2 * MARGIN, 270);
+-    int y = 870;
+-    text(&f_serif_bold, 52, MARGIN, y, "About this Kindle", BLACK);
+-    y += 90;
+-    rrect_line(MARGIN, y - 20, W - 2 * MARGIN, 50 * 8 + 24, 24, 3, BLACK);
+-    struct utsname u;
+-    uname(&u);
+-    read_str("/etc/alpine-release", a, sizeof a);
+-    snprintf(buf, sizeof buf, "Inkwell on Alpine %s", a);
+-    about_row(&y, "System", buf);
+-    about_row(&y, "Kernel", u.release);
++static void draw_battery(void) {
++    char pct[32];
++    hand_page("Battery");
++    battery_pct(pct, sizeof pct);
++    hand_write(pct, 60, 334, 6.6f, 0, 1);
++    base_left(&f_ui, 32, 64, 400, charging_now() ? "charging" : "not charging", BLACK);
++    battery_graph();
++    flip();
++}
++
++static void kindle_row(int y, const char *k, const char *v) {
++    char fit[160];
++    int kw = text_width(&f_ui, 34, k);
++    int room = 1012 - (60 + kw + 40);
++    if (room < 48) room = 48;
++    base_left(&f_ui, 34, 60, y, k, BLACK);
++    text_fit(&f_ui_bold, 34, v, room, fit, sizeof fit);
++    base_right(&f_ui_bold, 34, 1012, y, fit, BLACK);
++}
++
++static void draw_kindle(void) {
++    char buf[160], a[64];
++    hand_page("This Kindle");
+     struct sysinfo si;
+     sysinfo(&si);
++    read_str("/etc/alpine-release", a, sizeof a);
++    if (a[0]) snprintf(buf, sizeof buf, "InkOS on Alpine %s", a);
++    else snprintf(buf, sizeof buf, "InkOS on Alpine");
++    kindle_row(258, "System", buf);
++    hand_rule(56, W - 56, 304, 2.6f);
++    used_space(buf, sizeof buf);
++    kindle_row(374, "Storage", buf);
++    hand_rule(56, W - 56, 420, 2.6f);
+     snprintf(buf, sizeof buf, "%lu of %lu MB used", (si.totalram - si.freeram - si.bufferram) * si.mem_unit >> 20, si.totalram * si.mem_unit >> 20);
+-    about_row(&y, "Memory", buf);
+-    struct statvfs vs;
+-    if (statvfs("/mnt/us", &vs) == 0) {
+-        snprintf(buf, sizeof buf, "%llu MB free", (unsigned long long)vs.f_bavail * vs.f_frsize >> 20);
+-        about_row(&y, "Storage", buf);
+-    }
+-    snprintf(buf, sizeof buf, "%ldh %02ldm", si.uptime / 3600, si.uptime / 60 % 60);
+-    about_row(&y, "Up for", buf);
+-    read_str(BATTERY "capacity", a, sizeof a);
+-    read_str(BATTERY "status", b, sizeof b);
+-    snprintf(buf, sizeof buf, "%s%%, %s", a, b);
+-    about_row(&y, "Battery", buf);
++    kindle_row(490, "Memory", buf);
++    hand_rule(56, W - 56, 536, 2.6f);
++    uptime_str(buf, sizeof buf, si.uptime);
++    kindle_row(606, "Up for", buf);
++    hand_rule(56, W - 56, 652, 2.6f);
+     read_str(BATTERY "cycle_count", a, sizeof a);
+     snprintf(buf, sizeof buf, "%s cycles", a[0] ? a : "?");
+-    about_row(&y, "Battery age", buf);
+-    read_str("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", a, sizeof a);
+-    snprintf(buf, sizeof buf, "i.MX6 SoloLite, %s", a);
+-    about_row(&y, "Processor", buf);
+-
+-    text_center(&f_hand, 40, W / 2, H - 66, "everything on this screen is yours", 0x60);
++    kindle_row(722, "Battery age", buf);
++    kindle_btn = (rect){56, 864, W - 112, 88};
++    pill(kindle_btn, "Open the old Kindle screen once", 0);
++    start_btn = (rect){56, 976, W - 112, 88};
++    pill(start_btn, "Start Inkwell", 0);
+     flip();
+ }
+ 
++static void draw(void) {
++    if (page == PAGE_BATTERY) draw_battery();
++    else if (page == PAGE_KINDLE) draw_kindle();
++    else draw_settings();
++}
++
++static void open_page(int p) {
++    press_forget();
++    armed = ARM_NONE;
++    page = p;
++    draw();
++}
++
+ int main(void) {
++    signal(SIGCHLD, SIG_DFL);
+     if (fb_open() || fonts_load()) return 1;
+     input_open();
+     draw();
+     for (;;) {
+-        event e = input_wait(-1);
++        int timeout = -1;
++        if (armed) {
++            long long left = armed_at + SURE_MS - now_ms();
++            if (left <= 0) disarm();
++            else timeout = left > 200 ? 200 : (int)left; /* short slice: wake/bar touches must not stretch 5 s */
++        }
++        unsigned ep = ink_epoch;
++        event e = input_wait(timeout);
++        if (armed && (ink_epoch != ep || now_ms() - armed_at >= SURE_MS)) disarm();
++        if (e.type == EV_NONE) continue;
++        if (notice) { notice = 0; draw(); }
+         if (e.type == EV_POWER) return 0;
+         if (e.type == EV_DOWN) {
+             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+-            else if (hit(restart_btn, e.x, e.y)) press_on(restart_btn);
+-            else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
+-            else if (hit(kindle_btn, e.x, e.y)) press_on(kindle_btn);
++            else if (page == PAGE_SETTINGS) {
++                if (hit(restart_btn, e.x, e.y)) press_on(restart_btn);
++                else if (hit(off_btn, e.x, e.y)) press_on(off_btn);
++                else if (hit(wifi_row, e.x, e.y)) press_on(wifi_row);
++                else if (hit(battery_row, e.x, e.y)) press_on(battery_row);
++                else if (hit(this_row, e.x, e.y)) press_on(this_row);
++            } else if (page == PAGE_KINDLE) {
++                if (hit(kindle_btn, e.x, e.y)) press_on(kindle_btn);
++                else if (hit(start_btn, e.x, e.y)) press_on(start_btn);
++            }
+             continue;
+         }
+         if (e.type != EV_TAP) continue;
+-        press_forget();
+-        if (hit(back_btn, e.x, e.y)) return 0;
+-        if (hit(restart_btn, e.x, e.y)) return 11;
+-        if (hit(off_btn, e.x, e.y)) return 12;
+-        if (hit(kindle_btn, e.x, e.y)) return 10;
++        /* Swipe right from the left edge (and an Esc the Mac sends as one) is Back. */
++        if (gest_nav(&e) == 1) {
++            press_forget();
++            armed = ARM_NONE;
++            if (page == PAGE_SETTINGS) return 0;
++            page = PAGE_SETTINGS;
++            draw();
++            continue;
++        }
++        if (gest_moved(&e)) { press_off(); continue; }
++        if (hit(back_btn, e.x, e.y)) {
++            press_forget();
++            armed = ARM_NONE;
++            if (page == PAGE_SETTINGS) return 0;
++            page = PAGE_SETTINGS;
++            draw();
++            continue;
++        }
++        if (page == PAGE_SETTINGS) {
++            if (hit(restart_btn, e.x, e.y)) { if (sure(ARM_RESTART)) { press_forget(); return 11; } arm(ARM_RESTART); continue; }
++            if (hit(off_btn, e.x, e.y)) { if (sure(ARM_OFF)) { press_forget(); return 12; } arm(ARM_OFF); continue; }
++            if (hit(battery_row, e.x, e.y)) { open_page(PAGE_BATTERY); continue; }
++            if (hit(this_row, e.x, e.y)) { open_page(PAGE_KINDLE); continue; }
++            if (hit(wifi_row, e.x, e.y)) {
++                press_forget();
++                armed = ARM_NONE;
++                int rc = run_wifi();
++                if (rc >= 10 && rc <= 13) return rc;
++                if (ink_on) { ink_bar(); ink_send(0, INK_BAR - 1, WF_GC16, 0, 0); } /* an unpatched wifi overwrites the bar */
++                draw();
++                continue;
++            }
++        } else if (page == PAGE_KINDLE) {
++            if (hit(kindle_btn, e.x, e.y)) { if (sure(ARM_KINDLE)) { press_forget(); return 10; } arm(ARM_KINDLE); continue; }
++            if (hit(start_btn, e.x, e.y)) {
++                if (sure(ARM_START)) {
++                    press_forget();
++                    armed = ARM_NONE;
++                    arm_draw(ARM_START, 0);
++                    int rc = run_inkwell_once();
++                    if (rc >= 10 && rc <= 13) return rc;
++                    if (rc == -2 || rc == 127) { toast("Not set up"); notice = 1; continue; }
++                    if (ink_on) { ink_bar(); ink_send(0, INK_BAR - 1, WF_GC16, 0, 0); }
++                    draw();
++                    continue;
++                }
++                arm(ARM_START);
++                continue;
++            }
++        }
+         press_off();
++        if (e.x >= 0) disarm();
+     }
+ }

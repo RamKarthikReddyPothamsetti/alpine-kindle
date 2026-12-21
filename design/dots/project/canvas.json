@@ -1,0 +1,302 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-18T10:58:26Z"
+ },
+ "title": "Alpine Kindle interface",
+ "launch": {
+  "view": "canvas",
+  "page": "retro"
+ },
+ "pages": [
+  {
+   "id": "retro",
+   "name": "New: retro screens"
+  },
+  {
+   "id": "inspo",
+   "name": "Inspiration: mark these"
+  },
+  {
+   "id": "dots",
+   "name": "Drawn in dots"
+  },
+  {
+   "id": "paper",
+   "name": "Earlier: paper terminal"
+  }
+ ],
+ "boards": {
+  "Sleep.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Asleep",
+   "page": "dots"
+  },
+  "Wake.dc.html": {
+   "x": 616,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Waking up",
+   "page": "dots"
+  },
+  "Desk.dc.html": {
+   "x": 1232,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Home: desk (tap Dark)",
+   "page": "dots",
+   "is_interactive": true
+  },
+  "DeskDark.dc.html": {
+   "x": 1848,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Home: desk, dark",
+   "page": "dots"
+  },
+  "Things.dc.html": {
+   "x": 2464,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Home: things on the desk",
+   "page": "dots"
+  },
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Asleep",
+   "page": "paper"
+  },
+  "Waking.dc.html": {
+   "x": 616,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Waking",
+   "page": "paper"
+  },
+  "HomeGrid.dc.html": {
+   "x": 1232,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Home: grid",
+   "page": "paper",
+   "is_interactive": true
+  },
+  "HomeIndex.dc.html": {
+   "x": 1848,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Home: index",
+   "page": "paper",
+   "is_interactive": true
+  },
+  "HomeGridDark.dc.html": {
+   "x": 2464,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Dark mode",
+   "page": "paper",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 3080,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Settings",
+   "page": "paper",
+   "is_interactive": true
+  },
+  "InspoA.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1600,
+   "h": 1212,
+   "title": "A \u00b7 Old Mac and its world (1 to 11)",
+   "page": "inspo"
+  },
+  "InspoB.dc.html": {
+   "x": 1680,
+   "y": 0,
+   "w": 1600,
+   "h": 1212,
+   "title": "B \u00b7 Black and white, made today (12 to 22)",
+   "page": "inspo"
+  },
+  "InspoC.dc.html": {
+   "x": 3360,
+   "y": 0,
+   "w": 1600,
+   "h": 856,
+   "title": "C \u00b7 Real handhelds (23 to 30)",
+   "page": "inspo"
+  },
+  "InspoD.dc.html": {
+   "x": 5040,
+   "y": 0,
+   "w": 1600,
+   "h": 856,
+   "title": "D \u00b7 Print, hardware, other systems (31 to 38)",
+   "page": "inspo"
+  },
+  "RetroHome.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Home, afternoon",
+   "page": "retro"
+  },
+  "RetroNews.dc.html": {
+   "x": 616,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "News",
+   "page": "retro"
+  },
+  "RetroTable.dc.html": {
+   "x": 1232,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Table (placeholder, dt is changing)",
+   "page": "retro"
+  },
+  "RetroNote.dc.html": {
+   "x": 1848,
+   "y": 0,
+   "w": 536,
+   "h": 724,
+   "title": "Note",
+   "page": "retro"
+  },
+  "RetroHomeMorning.dc.html": {
+   "x": 0,
+   "y": 844,
+   "w": 536,
+   "h": 724,
+   "title": "Home, morning",
+   "page": "retro"
+  },
+  "RetroHomeEvening.dc.html": {
+   "x": 616,
+   "y": 844,
+   "w": 536,
+   "h": 724,
+   "title": "Home, evening",
+   "page": "retro"
+  },
+  "RetroHomeNight.dc.html": {
+   "x": 1232,
+   "y": 844,
+   "w": 536,
+   "h": 724,
+   "title": "Home, night",
+   "page": "retro"
+  },
+  "RetroControls.dc.html": {
+   "x": 0,
+   "y": 2532,
+   "w": 536,
+   "h": 724,
+   "title": "Control Panel over Home",
+   "page": "retro"
+  },
+  "RetroControlsNight.dc.html": {
+   "x": 616,
+   "y": 2532,
+   "w": 536,
+   "h": 724,
+   "title": "Control Panel: dim, Wi-Fi off",
+   "page": "retro"
+  },
+  "RetroControlsArmed.dc.html": {
+   "x": 1232,
+   "y": 2532,
+   "w": 536,
+   "h": 724,
+   "title": "Control Panel: Restart asks Sure?",
+   "page": "retro"
+  },
+  "RetroControlsNews.dc.html": {
+   "x": 1848,
+   "y": 2532,
+   "w": 536,
+   "h": 724,
+   "title": "Control Panel over the News page",
+   "page": "retro"
+  },
+  "RetroHomeRoster.dc.html": {
+   "x": 0,
+   "y": 1688,
+   "w": 536,
+   "h": 724,
+   "title": "New top bar: Home with the Table roster (my pick)",
+   "page": "retro"
+  },
+  "RetroHomeCalendar.dc.html": {
+   "x": 616,
+   "y": 1688,
+   "w": 536,
+   "h": 724,
+   "title": "New top bar: Home with a month calendar",
+   "page": "retro"
+  },
+  "RetroNewsBar.dc.html": {
+   "x": 1232,
+   "y": 1688,
+   "w": 536,
+   "h": 724,
+   "title": "New top bar on a page (News)",
+   "page": "retro"
+  }
+ },
+ "order": [
+  "RetroHome.dc.html",
+  "RetroNews.dc.html",
+  "RetroTable.dc.html",
+  "RetroNote.dc.html",
+  "RetroHomeMorning.dc.html",
+  "RetroHomeEvening.dc.html",
+  "RetroHomeNight.dc.html",
+  "InspoA.dc.html",
+  "InspoB.dc.html",
+  "InspoC.dc.html",
+  "InspoD.dc.html",
+  "Sleep.dc.html",
+  "Wake.dc.html",
+  "Desk.dc.html",
+  "DeskDark.dc.html",
+  "Things.dc.html",
+  "Main.dc.html",
+  "Waking.dc.html",
+  "HomeGrid.dc.html",
+  "HomeIndex.dc.html",
+  "HomeGridDark.dc.html",
+  "Settings.dc.html",
+  "RetroControls.dc.html",
+  "RetroControlsNight.dc.html",
+  "RetroControlsArmed.dc.html",
+  "RetroControlsNews.dc.html",
+  "RetroHomeRoster.dc.html",
+  "RetroHomeCalendar.dc.html",
+  "RetroNewsBar.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

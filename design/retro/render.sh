@@ -1,0 +1,3 @@
+#!/bin/bash
+# Draws the screens: out/NAME@2x.png is exactly what the Kindle shows (1072 x 1448), out/NAME.png is half size.
+cd "$(dirname "$0")"; for s in "${@:-home}"; do ( "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --no-first-run --user-data-dir="${TMPDIR:-/tmp}/retro-chrome-$s" --force-device-scale-factor=1 --hide-scrollbars --window-size=1072,1448 --virtual-time-budget=20000 --screenshot="out/$s@2x.png" "file://${PWD// /%20}/index.html?s=$s" >/dev/null 2>&1; ffmpeg -v error -y -i "out/$s@2x.png" -vf "scale=iw/2:ih/2:flags=neighbor" "out/$s.png" ) & done; wait

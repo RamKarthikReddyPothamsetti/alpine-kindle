@@ -1,0 +1,420 @@
+--- a/src/ui/term.c
++++ b/src/ui/term.c
+@@ -6,8 +6,13 @@
+  * Ctrl, arrows and the symbols a shell needs) sits above the keyboard, and
+  * the keyboard can be hidden to see the whole screen. */
+ #include "ui.h"
++#include "editkeys.h"
+ #include "slide.h"
+ #include "session.h"
++#include "realkeys.h"
++#define KB_BORDER (KB_TOP - 22)
++#include "kbd.h"
++#include "quick.h"
+ #include <errno.h>
+ #include <pty.h>
+ #include <signal.h>
+@@ -32,7 +37,7 @@
+ static int top_m, bot_m; /* scroll region, inclusive */
+ static int save_cx, save_cy, save_attr;
+ static int alt_on, alt_cx, alt_cy;
+-static int cursor_on = 1, app_cursor;
++static int cursor_on = 1, app_cursor, bracketed; /* bracketed: the program asked for pastes in ESC[200~ ... ESC[201~ (mode 2004) */
+ static unsigned char dirty_row[MAXR];
+ static int show_kb = 1;
+ 
+@@ -125,7 +130,7 @@
+ }
+ 
+ static void reset_term(void) {
+-    attr = 0; top_m = 0; bot_m = rows - 1; cursor_on = 1; app_cursor = 0;
++    attr = 0; top_m = 0; bot_m = rows - 1; cursor_on = 1; app_cursor = 0; bracketed = 0;
+     clear_rows(0, MAXR);
+     move_to(0, 0);
+ }
+@@ -145,6 +150,7 @@
+         int m = i < nparam ? param[i] : 0;
+         if (!priv) continue;
+         if (m == 1) app_cursor = on;
++        else if (m == 2004) bracketed = on;
+         else if (m == 25) { cursor_on = on; dirty_row[cy] = 1; }
+         else if (m == 47 || m == 1047 || m == 1049) {
+             if (on == alt_on) continue;
+@@ -344,31 +350,22 @@
+ /* ---- the extra keys and the top bar ------------------------------------------ */
+ 
+ enum { X_ESC = 1000, X_TAB, X_CTRL, X_LEFT, X_DOWN, X_UP, X_RIGHT };
+-static const struct { int code; const char *label; } extra_def[] = {
+-    {X_ESC, "esc"}, {X_TAB, "tab"}, {X_CTRL, "ctrl"}, {'~', "~"}, {'`', "`"}, {'<', "<"}, {'>', ">"},
+-    {X_LEFT, "\xE2\x86\x90"}, {X_DOWN, "\xE2\x86\x93"}, {X_UP, "\xE2\x86\x91"}, {X_RIGHT, "\xE2\x86\x92"},
++static quick_item extra_def[] = {
++    {X_ESC, "esc", -1}, {X_TAB, "tab", -1}, {X_CTRL, "ctrl", -1},
++    {'|', "|", 0}, {'/', "/", 1}, {'~', "~", 2}, {'-', "-", 3}, {'`', "`", 4}, {'<', "<", 5}, {'>', ">", 6},
++    {X_LEFT, "\xE2\x86\x90", -1}, {X_DOWN, "\xE2\x86\x93", -1}, {X_UP, "\xE2\x86\x91", -1}, {X_RIGHT, "\xE2\x86\x92", -1},
+ };
+ #define NEXTRA (int)(sizeof extra_def / sizeof extra_def[0])
+-static rect extra_r[NEXTRA];
++#define extra_r quick_r /* sim-term lists the same rectangles */
++static kbd_finger held;
+ static int ctrl_on;
+ static const rect back_r = {0, 0, 160, TOP_H};
+ static rect kb_btn;
+ 
+-static int extra_y(void) { return KB_TOP - 22 - EXTRA_H; }
+-
++static int extra_y(void) { return KB_BORDER - QUICK_H; }
+ static void draw_extra(void) {
+-    int y = extra_y(), gap = 8, kw = (W - 44 - (NEXTRA - 1) * gap) / NEXTRA;
+-    fill(0, y, W, EXTRA_H, 0xE8);
+-    for (int i = 0; i < NEXTRA; i++) {
+-        rect r = {22 + i * (kw + gap), y + 10, kw, EXTRA_H - 16};
+-        extra_r[i] = r;
+-        int on = extra_def[i].code == X_CTRL && ctrl_on;
+-        rrect_fill(r.x, r.y + 4, r.w, r.h, 12, 0xA8);
+-        rrect_fill(r.x, r.y, r.w, r.h, 12, on ? BLACK : WHITE);
+-        int px = strlen(extra_def[i].label) > 1 && extra_def[i].code < X_LEFT ? 28 : 40;
+-        text_center(&f_ui_bold, px, r.x + r.w / 2, r.y + (r.h - px) / 2 - 4, extra_def[i].label, on ? WHITE : BLACK);
+-    }
+-    key_dots(fb, PITCH, 0, y, W, EXTRA_H);
++    quick_selected = ctrl_on ? X_CTRL : 0;
++    quick_draw();
+ }
+ 
+ /* While the view is scrolled back, a small reverse-video tag left of the
+@@ -476,6 +473,31 @@
+     return 0;
+ }
+ 
++/* Everything for the shell goes through here, in order: a shell that reads slowly must not make us lose a pasted block
++ * (the pty takes what it takes and says EAGAIN). The Mac's keys stop being read while the bytes wait (apps/SPEC-mackeys.md). */
++static unsigned char tx[8192];
++static int tx_n;
++#define TX_ROOM ((int)sizeof tx - tx_n >= 72) /* the most one key makes is far less */
++
++static void shell_flush(void) {
++    if (master < 0) tx_n = 0;
++    while (tx_n > 0) {
++        ssize_t w = write(master, tx, tx_n);
++        if (w > 0) { memmove(tx, tx + w, tx_n - w); tx_n -= (int)w; continue; }
++        if (w < 0 && errno == EINTR) continue;
++        if (w < 0 && errno != EAGAIN) tx_n = 0; /* the shell is gone: shell_read says so */
++        break;
++    }
++}
++
++static void shell_put(const void *b, int n) {
++    if (master < 0) return;
++    if (n > (int)sizeof tx - tx_n) n = (int)sizeof tx - tx_n;
++    memcpy(tx + tx_n, b, n);
++    tx_n += n;
++    shell_flush();
++}
++
+ static void send_key(int c) {
+     if (exited) {
+         if (c == K_ENTER) { reset_term(); start_shell(); }
+@@ -500,26 +522,13 @@
+         }
+         b[n++] = (char)c;
+     }
+-    if (seq) write(master, seq, strlen(seq));
+-    else if (n) write(master, b, n);
++    if (seq) shell_put(seq, (int)strlen(seq));
++    else if (n) shell_put(b, n);
+ }
+ 
+ /* The space-bar 2D trackpad (slide.h), and the keys that a tap opens and closes (apps/SPEC-keys.md). */
+ #define KB_EDGE 24   /* a tap this close above the keys is a missed key, not a tap beside them */
+ 
+-/* On the key with this code, or at most `by` pixels beside it. */
+-static int on_key(int code, int x, int y, int by) {
+-    for (int i = 0; i < kb_nkeys; i++) {
+-        rect r = kb_keys[i].r;
+-        if (kb_keys[i].code == code) return hit((rect){r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by}, x, y);
+-    }
+-    return 0;
+-}
+-
+-/* Holding "del" (apps/SPEC-keys.md section 5). */
+-#define DEL_WAIT 0.4  /* s until the first delete */
+-#define DEL_STEP 0.08 /* s between the next ones */
+-
+ /* Sends one write of at most SLIDE_MAX cursor keys for n steps from slide_step(). */
+ static void slide_send(int n, int horiz) {
+     if (!n || exited || master < 0) return;
+@@ -528,7 +537,7 @@
+     if (k > SLIDE_MAX) k = SLIDE_MAX;
+     char b[SLIDE_MAX * 3];
+     for (int i = 0; i < k; i++) memcpy(b + 3 * i, seq, 3);
+-    write(master, b, 3 * k);
++    shell_put(b, 3 * k);
+ }
+ 
+ /* A tap beside the keys: above them it closes them, where they would be it opens them. */
+@@ -539,7 +548,10 @@
+ 
+ static void set_kb(int open) {
+     press_forget();
++    kbd_stop(&held);
+     show_kb = open;
++    if (open) quick_open_items(QUICK_TERM, extra_def, NEXTRA);
++    else quick_close();
+     ink_keyboard(show_kb, extra_y());
+     set_geometry();
+     draw_all();
+@@ -603,23 +615,85 @@
+     if (ctrl_on) {
+         ctrl_on = 0;
+         draw_extra();
+-        refresh(0, extra_y(), W, EXTRA_H, WF_DU, 0, 0);
++        refresh(0, extra_y(), W, QUICK_H, WF_DU, 0, 0);
+     }
+     if (exited) flush();
+ }
+ 
++/* Sends the text of an editable quick key, with ctrl on its first letter only. */
++static void type_quick(const char *label) {
++    sb_bottom();
++    if (!exited) {
++        char b[QUICK_BYTES];
++        int n = snprintf(b, sizeof b, "%s", label);
++        if (ctrl_on && n > 0) {
++            int c = (unsigned char)b[0];
++            if (c >= 'a' && c <= 'z') b[0] = (char)(c - 96);
++            else if (c >= '@' && c <= '_') b[0] = (char)(c - 64);
++            else if (c == ' ') b[0] = 0;
++        }
++        if (n > 0) shell_put(b, n);
++    }
++    if (ctrl_on) {
++        ctrl_on = 0;
++        draw_extra();
++        refresh(0, extra_y(), W, QUICK_H, WF_DU, 0, 0);
++    }
++    if (exited) flush();
++}
++
+ /* The finger, from its landing to its lift. */
+ static int drag, dragging, drag_x, drag_y;         /* it landed in the text area */
+-static int space_on, sliding, slide_ax, slide_ay;  /* ...on the space bar */
+-static int del_on, del_sent;                       /* ...on "del"; it has deleted while held */
+-static double del_at;                              /* when the held key deletes next; 0: not any more */
++/* The Mac's keyboard (apps/SPEC-mackeys.md, realkeys.h): inkshell.h reads the pipe and hands each key here; it goes to the shell as a
++ * real terminal's bytes. It reads only while there is room for them (ink_key_room). */
++static int paste_on; /* between the Mac half's marks of a paste */
++static void paste_end(void) {
++    if (paste_on && bracketed) shell_put("\033[201~", 6);
++    paste_on = 0;
++}
++static int mac_event(const rk_event *ev) {
++    if (ev->type == RK_ON || ev->type == RK_OFF) paste_end(); /* the line broke inside a paste: the program must not stay in it */
++    if (ev->type == RK_ON) { if (show_kb) set_kb(0); return 1; } /* the on-screen keys give way; after "off" they stay closed until he taps */
++    if (ev->type != RK_TEXT && ev->type != RK_KEY) return 1;
++    if (exited) {
++        if (ev->type == RK_KEY && ev->key == RK_K_ENTER) { reset_term(); start_shell(); }
++        return 1;
++    }
++    char b[72];
++    if (ev->type == RK_KEY && ev->key == RK_K_V && (ev->mods & RK_MOD_CMD)) { /* the Mac half's marks around a paste (Cmd+V: the start; Ctrl+Cmd+V: the end) */
++        if (ev->mods & RK_MOD_CTRL) paste_end();
++        else if (!paste_on) { paste_on = 1; if (bracketed) shell_put("\033[200~", 6); }
++        return 1;
++    }
++    int n = ek_term_bytes(ev, b, sizeof b);    /* Option+Backspace, Cmd+Backspace, Option+Left ... (editkeys.h) */
++    if (n <= 0) n = rk_bytes(ev, b, sizeof b, app_cursor);
++    if (n <= 0) return 1;
++    sb_bottom(); /* as for a typed key: back to the live screen */
++    shell_put(b, n);
++    return 1;
++}
++static int mac_room(void) { return TX_ROOM; }
+ 
++/* The mouse's wheel: the scrollback, as a finger's drag in the text area does (drawn by the loop, at most once per refresh). Positive: the content moves up. */
++static int wheel_px;
++static void term_wheel(int dy, int x, int y) {
++    (void)x;
++    if (alt_on || y < term_y || y >= term_y + rows * lh) return;
++    if ((wheel_px > 0) != (dy > 0)) wheel_px = 0; /* the other way: what was left over is forgotten */
++    wheel_px += dy;
++    int lines = wheel_px / lh;
++    wheel_px -= lines * lh;
++    if (lines) sb_want = sb_clamp((sb_want >= 0 ? sb_want : sb_off) - lines);
++}
++
+ /* What session.h asks: the Terminal goes on, hidden, when he leaves it, and comes back as it was. */
+ static int session_app_fd(void) { return master; }
+ static void session_app_read(void) { shell_read(); }
+ static void session_app_shown(void) {
+     press_forget();
+-    drag = dragging = space_on = sliding = del_on = del_sent = 0; del_at = 0;
++    drag = dragging = 0;
++    kbd_stop(&held);
++    quick_stop();
+     if (sb_want >= 0) { sb_off = sb_want; sb_want = -1; }
+     a2_count = 0;
+     draw_all();
+@@ -630,6 +704,7 @@
+     session_begin("term");
+     if (fb_open() || fonts_load()) { session_hide(1); return 1; }
+     input_open();
++    ink_key = mac_event, ink_key_room = mac_room, ink_wheel = term_wheel;
+     want_moves = 1; /* a drag in the text area scrolls */
+     ink_keyboard(show_kb, extra_y());
+     signal(SIGPIPE, SIG_IGN);
+@@ -639,6 +714,7 @@
+     say("\033[1mInkwell terminal\033[0m\r\n"
+         "ssh you@192.168.15.201 reaches the computer on the USB cable.\r\n\r\n");
+     start_shell();
++    quick_open_items(QUICK_TERM, extra_def, NEXTRA);
+     draw_all();
+     flip_flash();
+ 
+@@ -658,14 +734,13 @@
+                 else if (wait * 1000 < timeout) timeout = (int)(wait * 1000) + 1;
+             }
+             if (evq_head != evq_tail) timeout = 0; /* draw_view read the panel */
+-            if (del_at) {
+-                double wait = del_at - now_s();
+-                if (wait * 1000 < timeout) timeout = wait > 0 ? (int)(wait * 1000) + 1 : 0;
+-            }
+-            struct pollfd p[3] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {master, POLLIN, 0}};
++            double now = quick_now_ms();
++            timeout = quick_wait(now, kbd_wait(&held, now, timeout));
++            /* The shell is watched for room while bytes wait for it (the Mac's pipe is read inside poll(), only while there is room). */
++            struct pollfd p[3] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {master, POLLIN | (tx_n ? POLLOUT : 0), 0}};
+             int got = poll(p, 3, timeout), out = 0;
+             if (got > 0 && (p[0].revents || p[1].revents)) input_read();
+-            if (got > 0 && p[2].revents && shell_read()) {
++            if (got > 0 && (p[2].revents & ~POLLOUT) && shell_read()) {
+                 idle_touch(); /* a program printing counts as activity */
+                 out = 1;
+                 if (!dirty_since) dirty_since = now_s();
+@@ -675,14 +750,15 @@
+             pending = 0;
+             for (int r = 0; r < rows; r++) pending |= dirty_row[r];
+             if (pending && (!out || now_s() - dirty_since > 0.12)) { flush(); dirty_since = 0; }
++            shell_flush();
+             if (got == 0) idle_check();
+             /* Only when no newer record of the finger waits, so nothing is deleted after the lift. */
+-            if (del_at && evq_head == evq_tail && now_s() >= del_at) {
+-                del_sent = 1; del_at = now_s() + DEL_STEP;
++            if (evq_head == evq_tail && kbd_due(&held, quick_now_ms())) {
+                 idle_touch();
+-                type_key(K_BACK);
++                if (!quick_edit_key(K_BACK)) type_key(K_BACK);
+             }
+-            if (got == 0 && !pending && !del_at && a2_count && now_s() - last_clean > 2) {
++            if (evq_head == evq_tail && quick_due(quick_now_ms())) idle_touch();
++            if (got == 0 && !pending && !held.due && a2_count && now_s() - last_clean > 2) {
+                 /* A calm GC16 pass clears the ghosting A2 leaves behind. */
+                 refresh(0, term_y, W, rows * lh, WF_GC16, 0, 0);
+                 a2_count = 0;
+@@ -691,56 +767,55 @@
+         }
+         event e = input_wait(0);
+         if (e.type == EV_NONE) continue;
+-        if (e.type == EV_POWER) { if (session_hide(0)) continue; break; }
++        if (e.type == EV_TAP && !quick_editing() && gest_nav(&e) == 1) {
++            kbd_stop(&held);
++            quick_stop();
++            quick_cancel_edit();
++            press_forget();
++            drag = dragging = 0;
++            if (session_hide(0)) continue;
++            break;
++        }
++        if (e.type == EV_POWER) {
++            kbd_stop(&held);
++            quick_stop();
++            quick_cancel_edit();
++            if (session_hide(0)) continue;
++            break;
++        }
++        const char *q = NULL;
++        if (quick_event(&e, &q)) {
++            if (q) type_quick(q);
++            else if (quick_action == X_CTRL) {
++                ctrl_on = !ctrl_on;
++                draw_extra();
++                quick_refresh();
++            } else if (quick_action) type_key(quick_action);
++            continue;
++        }
+         if (e.type == EV_DOWN) {
+             drag = e.y >= term_y && e.y < term_y + rows * lh;
+             dragging = 0; drag_x = e.x; drag_y = e.y;
+             drag_off = sb_want >= 0 ? sb_want : sb_off;
+-            space_on = show_kb && on_key(K_SPACE, e.x, e.y, 0);
+-            del_on = show_kb && on_key(K_BACK, e.x, e.y, 0);
+-            del_sent = 0; del_at = del_on ? now_s() + DEL_WAIT : 0;
+-            sliding = 0; slide_ax = e.x; slide_ay = e.y;
+             if (hit(back_r, e.x, e.y)) press_on((rect){18, 18, 100, 76});
+             else if (hit(kb_btn, e.x, e.y)) press_on(kb_btn);
+             else if (sb_off && hit(sb_r, e.x, e.y)) press_on(sb_r);
+-            else if (show_kb) {
+-                for (int i = 0; i < NEXTRA; i++) if (hit(extra_r[i], e.x, e.y)) press_on(extra_r[i]);
+-                kb_down(e.x, e.y);
+-            }
++            else if (show_kb) kbd_down(&held, &e, quick_now_ms());
+             continue;
+         }
+         /* A finger that moves DRAG_MIN pixels from where it landed is a drag,
+          * never a tap. The text follows it in whole lines: down shows older. */
+         if (e.type == EV_MOVE) {
+-            if (del_on) {
+-                if (!on_key(K_BACK, e.x, e.y, DRAG_MIN - 1)) del_at = 0;
++            if (held.code) {
++                int horiz = 0, n = kbd_move(&held, &e, &horiz);
++                if (n) slide_send(n, horiz);
+                 continue;
+             }
+-            if (space_on) {
+-                /* Only the newest place of a read counts, and none that comes with the lift: a finger rolls as it lifts. */
+-                if (evq_head == evq_tail || (evq[evq_head].type != EV_MOVE && (evq[evq_head].type != EV_TAP || ink_late_move))) {
+-                    int horiz = 0, n = slide_step(&slide_ax, &slide_ay, e.x, e.y, &horiz);
+-                    if (n) { sliding = 1; slide_send(n, horiz); }
+-                }
+-                continue;
+-            }
+             if (drag && (abs(e.x - drag_x) >= DRAG_MIN || abs(e.y - drag_y) >= DRAG_MIN)) dragging = 1;
+             if (dragging && !alt_on) sb_want = sb_clamp(drag_off + (e.y - drag_y) / lh);
+             continue;
+         }
+         if (e.type != EV_TAP) continue;
+-        del_at = 0;
+-        if (del_on) {
+-            del_on = 0;
+-            if (del_sent) { press_off(); continue; }
+-        }
+-        if (space_on) {
+-            /* A place first seen at the lift starts the slide (no space) but sends no key. */
+-            int ax = slide_ax, ay = slide_ay;
+-            int slid = sliding || slide_step(&ax, &ay, e.ux, e.uy, 0) != 0;
+-            space_on = sliding = 0;
+-            if (slid) { press_off(); continue; }
+-        }
+         if (drag) {
+             drag = 0;
+             /* The lift point counts too, in case no move was reported. */
+@@ -756,19 +831,8 @@
+             continue;
+         }
+         if (!show_kb) continue;
+-        int code = K_NONE;
+-        for (int i = 0; i < NEXTRA; i++)
+-            if (hit(extra_r[i], e.x, e.y)) code = extra_def[i].code;
+-        if (code == X_CTRL) {
+-            press_forget();
+-            ctrl_on = !ctrl_on;
+-            draw_extra();
+-            refresh(0, extra_y(), W, EXTRA_H, WF_DU, 0, 0);
+-            continue;
+-        }
+-        if (code != K_NONE) press_off();
+-        else code = kb_tap(e.x, e.y);
+-        if (code == K_NONE) continue;
++        int code = kbd_up(&held, &e);
++        if (code == K_NONE || quick_edit_key(code)) continue;
+         type_key(code);
+     }
+     if (child > 0 && !exited) { kill(child, SIGHUP); waitpid(child, 0, 0); }

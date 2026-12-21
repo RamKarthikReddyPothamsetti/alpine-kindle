@@ -1,0 +1,21 @@
+{
+  "note": "SAMPLE DATA. Every headline, source and agent here is invented.",
+  "now": "2026-12-20T18:44:00+05:30",
+  "as_of": "2026-12-20T18:42:00+05:30",
+  "news": [
+    { "title": "Pocket e-paper screens now refresh fast enough for typing", "source": "Panel Weekly", "age": "40 min" },
+    { "title": "Students map every banyan tree in Goa with old phones", "source": "Hill Courier", "age": "2 h" },
+    { "title": "A chess engine that fits on one floppy beats its makers", "source": "Kernel Post", "age": "3 h" },
+    { "title": "Night trains return to the Konkan coast from January", "source": "Rail Gazette", "age": "5 h" },
+    { "title": "Small telescope finds a comet that the big ones missed", "source": "Orbit Daily", "age": "8 h" }
+  ],
+  "table": {
+    "agents": [
+      { "state": "working", "name": "Planner", "status": "splits the job into parts" },
+      { "state": "waiting", "name": "Reviewer", "status": "asks: keep the old icons?" },
+      { "state": "working", "name": "Builder", "status": "builds the Terminal, 12 min" },
+      { "state": "done", "name": "Tester", "status": "44 tests passed" }
+    ],
+    "counts": { "working": 2, "waiting": 1, "done": 1 }
+  }
+}

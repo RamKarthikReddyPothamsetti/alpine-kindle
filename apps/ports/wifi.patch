@@ -1,0 +1,1360 @@
+--- a/src/ui/wifi.c
++++ b/src/ui/wifi.c
+@@ -1,60 +1,238 @@
+ /* wifi: scans for networks, joins them with a password typed on the
+  * on-screen keyboard, forgets them, and turns Wi-Fi on or off. It drives the
+  * wpa_supplicant that own-init starts, and wpa_supplicant saves joined
+- * networks to /mnt/us/linux/wifi.conf. */
++ * networks to /mnt/us/linux/wifi.conf. A second page keeps the settings of
++ * campus.py, which logs in to a campus Wi-Fi's login page by itself. */
+ #include "ui.h"
++#include "hand.h"
++#include "handui.h"
++#include "list.h"
++#include <ctype.h>
+ #include <signal.h>
++#include <sys/file.h>
++#include <sys/socket.h>
++#include <sys/un.h>
+ #include <sys/wait.h>
+ #include <time.h>
+ 
+ #define OFF_FLAG "/mnt/us/linux/wifi.off"
+ #define UDHCPC_PID "/run/udhcpc.wlan0.pid"
++#define HELPER_MS 2000
++#define DHCP_MS 15000
++#define CAMPUS_CONF "/root/.campus.conf"
++#define CAMPUS_STATE "/run/own/campus"
++#define CAMPUS_HOST "fw.example"
+ 
+-/* Runs argv and collects its standard output. No shell, so SSIDs and
+- * passwords never need quoting. */
+-static int run(char *const argv[], char *out, int n) {
+-    int p[2];
+-    if (pipe(p)) return -1;
+-    pid_t pid = fork();
+-    if (pid == 0) {
+-        dup2(p[1], 1);
++/* The stand-in's own output lines, for its tests: never a secret. */
++#ifdef SH_STANDIN
++#define say(...) sim_out(__VA_ARGS__)
++#else
++#define say(...) ((void)0)
++#endif
++
++static int wifi_off, leaving = -1, restoring, updating;
++static pid_t child;
++
++/* The panel can call exit() inside poll. Only ever signal our own child. */
++static void stop_child(void) {
++    if (child <= 0) return;
++    kill(child, SIGKILL);
++    while (waitpid(child, 0, 0) < 0 && errno == EINTR) {}
++    child = 0;
++}
++
++static int interrupted(void) {
++    return !restoring && (leaving >= 0 || wifi_off != (access(OFF_FLAG, F_OK) == 0));
++}
++
++/* Wait for a reply or a timer, keeping the bar, Back and sleep live. */
++static int wait_io(int fd, long long end) {
++    long long start = kb_now_ms();
++    struct pollfd p[] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {fd, POLLIN, 0}};
++    while (!interrupted()) {
++        int ms = (int)(end - kb_now_ms());
++        if (ms <= 0) return 0;
++        /* Notice a change to wifi.off even if the helper hangs. */
++        int slice = kb_now_ms() - start < 250 ? 5 : 40;
++        if (fd >= 0 && ms > slice) ms = slice;
++        int r = poll(p, fd < 0 ? 2 : 3, evq_head != evq_tail ? 0 : ms);
++        if (r < 0 && errno != EINTR) break;
++        /* A background status check must not eat a list gesture. */
++        if (updating && (evq_head != evq_tail || p[0].revents || p[1].revents)) return -1;
++        event e = input_wait(0);
++        if (e.type == EV_POWER) { press_off(); sleep_now(); }
++        if (e.type == EV_DOWN && hit(back_btn, e.x, e.y)) press_on(back_btn);
++        if (e.type == EV_TAP) {
++            press_off();
++            if ((gest_nav(&e) == 1 || (!gest_moved(&e) && hit(back_btn, e.x, e.y))) && leaving < 0) leaving = 0;
++        }
++        if (r > 0 && fd >= 0 && p[2].revents && !interrupted()) return 1;
++    }
++    return -1;
++}
++
++static int wait_back(int ms) { return wait_io(-1, kb_now_ms() + ms) < 0; }
++
++/* A socketpair lets the same poll watch the helper and both input devices. */
++static int run(char *const argv[], char *out, int n, int timeout) {
++    int p[2], st = 0, len = 0;
++    if (interrupted() || socketpair(AF_UNIX, SOCK_STREAM, 0, p)) return -1;
++    child = fork();
++    if (child == 0) {
+         close(p[0]);
+-        int null = open("/dev/null", O_WRONLY);
+-        dup2(null, 2);
++        int null = open("/dev/null", O_RDWR);
++        if (null < 0 || dup2(null, 0) < 0 || dup2(null, 2) < 0 || dup2(p[1], 1) < 0) _exit(127);
++        close(null);
++        close(p[1]);
+         execvp(argv[0], argv);
+         _exit(127);
+     }
+     close(p[1]);
+-    int len = 0, r;
+-    while ((r = read(p[0], out + len, n - 1 - len)) > 0 && len < n - 1) len += r;
+-    out[len] = 0;
++    long long end = kb_now_ms() + (restoring ? 500 : timeout);
++    int rc = -1;
++    while (child > 0 && wait_io(p[0], end) == 1) {
++        int r = recv(p[0], out + len, n - len, MSG_DONTWAIT);
++        if (r < 0 && (errno == EINTR || errno == EAGAIN)) continue;
++        if (r < 0 || len + r >= n) break;
++        if (r > 0) { len += r; continue; }
++        /* stdout can close before the process exits. */
++        pid_t done = waitpid(child, &st, WNOHANG);
++        if (done == child) {
++            child = 0;
++            if (WIFEXITED(st)) rc = WEXITSTATUS(st);
++            break;
++        }
++        if (done < 0 && errno != EINTR) { child = 0; break; }
++        if (wait_back(5)) break;
++    }
+     close(p[0]);
+-    int st;
+-    waitpid(pid, &st, 0);
+-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
++    stop_child();
++    if (rc >= 10 && rc <= 13) leaving = rc;
++    if (memchr(out, 0, len)) return -1;
++    if (len && out[len - 1] == '\n') len--;
++    out[len] = 0;
++    return rc;
+ }
+ 
+ static char wpa_out[16384];
+ 
+ /* wpa_cli on wlan0 with up to four arguments. Returns its output. */
+-static const char *wpa(const char *a, const char *b, const char *c, const char *d) {
++static char *wpa(const char *a, const char *b, const char *c, const char *d) {
+     char *argv[] = {"wpa_cli", "-p", "/run/wpa_supplicant", "-i", "wlan0", (char *)a, (char *)b, (char *)c, (char *)d, 0};
+-    if (run(argv, wpa_out, sizeof wpa_out) < 0) wpa_out[0] = 0;
++    if (run(argv, wpa_out, sizeof wpa_out, HELPER_MS) != 0) wpa_out[0] = 0;
+     return wpa_out;
+ }
+ 
++static int ok(const char *a, const char *b, const char *c, const char *d) {
++    return !strcmp(wpa(a, b, c, d), "OK");
++}
++
++static int control_socket(void) {
++#ifdef SH_STANDIN
++    const char *fd = getenv("SIM_WPA_FD");
++    return fd ? dup((int)strtol(fd, 0, 10)) : -1;
++#else
++    struct sockaddr_un local = {.sun_family = AF_UNIX};
++    struct sockaddr_un peer = {.sun_family = AF_UNIX, .sun_path = "/run/wpa_supplicant/wlan0"};
++    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0);
++    if (fd < 0) return -1;
++    /* Linux picks a reply address that goes away on close. */
++    if (!bind(fd, (struct sockaddr *)&local, sizeof local.sun_family) &&
++        !connect(fd, (struct sockaddr *)&peer, sizeof peer)) return fd;
++    close(fd);
++    return -1;
++#endif
++}
++
++/* SET_NETWORK takes a quoted string literally, from the first to the last quote mark: a " or a \\ inside needs no escape
++ * (wpa_supplicant's wpa_config_parse_string; only P"..." knows escapes). No shell, command history or process arguments see the password. */
++static int set_field(const char *id, const char *key, const char *val, int quoted) {
++    int fd = control_socket();
++    if (fd < 0) return 0;
++    char buf[192];
++    int n = snprintf(buf, sizeof buf, quoted ? "SET_NETWORK %s %s \"%s\"" : "SET_NETWORK %s %s %s", id, key, val);
++    int sent = n > 0 && n < (int)sizeof buf && !interrupted() && send(fd, buf, n, MSG_DONTWAIT) == n;
++    mem_wipe(buf, sizeof buf);
++    int good = sent && wait_io(fd, kb_now_ms() + HELPER_MS) == 1 &&
++               recv(fd, buf, sizeof buf, MSG_DONTWAIT) == 3 && !memcmp(buf, "OK\n", 3);
++    close(fd);
++    return good;
++}
++
++/* md4 begin: the tests compile this part alone. MD4 (RFC 1320) of n < 440 bytes. */
++#define ROL(x, k) (((x) << (k)) | ((x) >> (32 - (k))))
++static void md4(const unsigned char *in, size_t n, unsigned char out[16]) {
++    static const unsigned char sh[3][4] = {{3, 7, 11, 19}, {3, 5, 9, 13}, {3, 9, 11, 15}};
++    static const unsigned char o3[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
++    unsigned char m[512] = {0};
++    unsigned s[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476}, x[16];
++    size_t total = (n + 8) / 64 * 64 + 64;
++    memcpy(m, in, n);
++    m[n] = 0x80;
++    for (int i = 0; i < 8; i++) m[total - 8 + i] = (unsigned char)(((unsigned long long)n * 8) >> (8 * i));
++    for (size_t off = 0; off < total; off += 64) {
++        for (int i = 0; i < 16; i++)
++            x[i] = m[off + 4 * i] | m[off + 4 * i + 1] << 8 | m[off + 4 * i + 2] << 16 | (unsigned)m[off + 4 * i + 3] << 24;
++        unsigned a = s[0], b = s[1], c = s[2], d = s[3];
++        for (int i = 0; i < 48; i++) {
++            int r = i / 16, j = i % 16;
++            unsigned f = r == 0 ? (b & c) | (~b & d) : r == 1 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
++            unsigned k = r == 0 ? (unsigned)j : r == 1 ? (unsigned)(j % 4 * 4 + j / 4) : o3[j];
++            unsigned t = ROL(a + f + x[k] + (r == 1 ? 0x5a827999 : r == 2 ? 0x6ed9eba1 : 0), sh[r][j % 4]);
++            a = d, d = c, c = b, b = t;
++        }
++        s[0] += a, s[1] += b, s[2] += c, s[3] += d;
++    }
++    for (int i = 0; i < 16; i++) out[i] = (unsigned char)(s[i / 4] >> (8 * (i % 4)));
++}
++
++/* The NT hash MSCHAPV2 wants: MD4 of the password as UTF-16LE, as 32 hex digits. 0 if it is not UTF-8. */
++static int nt_hash(const char *pw, char hex[33]) {
++    unsigned char u[256], h[16];
++    size_t n = 0;
++    for (const unsigned char *p = (const unsigned char *)pw; *p;) {
++        unsigned cp = *p;
++        int len = cp < 0x80 ? 1 : (cp & 0xe0) == 0xc0 ? 2 : (cp & 0xf0) == 0xe0 ? 3 : (cp & 0xf8) == 0xf0 ? 4 : 0;
++        if (!len) return 0;
++        if (len > 1) cp &= 0x7f >> len;
++        for (int i = 1; i < len; i++) {
++            if ((p[i] & 0xc0) != 0x80) return 0;
++            cp = cp << 6 | (p[i] & 0x3f);
++        }
++        p += len;
++        if (cp > 0x10ffff || (cp >= 0xd800 && cp < 0xe000) || n + 4 > sizeof u) return 0;
++        for (int w = cp >= 0x10000 ? 2 : 1; w--;) {
++            unsigned c = cp >= 0x10000 ? (w ? 0xd800 + ((cp - 0x10000) >> 10) : 0xdc00 + ((cp - 0x10000) & 0x3ff)) : cp;
++            u[n++] = (unsigned char)c, u[n++] = (unsigned char)(c >> 8);
++        }
++    }
++    md4(u, n, h);
++    mem_wipe(u, sizeof u);
++    for (int i = 0; i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", h[i]);
++    return 1;
++}
++/* md4 end */
++
++/* No signs, prefixes, overflow or trailing junk. Zero is a real network. */
++static int parse_id(const char *s) {
++    if (!*s || strlen(s) > 6 || strspn(s, "0123456789") != strlen(s)) return -1;
++    return (int)strtol(s, 0, 10);
++}
++
+ /* Undoes wpa_cli's printf escaping of SSIDs (\xNN, \\, \", \e, \n, \r, \t). */
+-static void ssid_decode(const char *in, char *out, int n) {
++static int ssid_decode(const char *in, char *out, int n) {
+     int o = 0;
+     while (*in && o < n - 1) {
+-        if (in[0] == '\\' && in[1]) {
++        if (in[0] == '\\') {
+             char c = in[1];
+-            if (c == 'x' && in[2] && in[3]) {
++            if (c == 'x') {
++                if (strspn(in + 2, "0123456789abcdefABCDEF") < 2) return -1;
+                 char hex[3] = {in[2], in[3], 0};
+                 out[o++] = (char)strtol(hex, 0, 16);
+                 in += 4;
+                 continue;
+             }
++            if (!c || !strchr("ntre\\\"", c)) return -1;
+             out[o++] = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == 'e' ? 27 : c;
+             in += 2;
+         } else {
+@@ -62,6 +240,7 @@
+         }
+     }
+     out[o] = 0;
++    return *in ? -1 : o;
+ }
+ 
+ /* Looks up "key=value" in wpa_cli status output. */
+@@ -79,29 +258,52 @@
+     }
+ }
+ 
+-typedef struct { char ssid[96]; int signal, secure, saved_id; } net;
+-static net nets[32];
++/* Keep the escaped name for comparisons, including any embedded zero. */
++typedef struct { char ssid[129], name[33]; int signal, secure, eap, saved_id; } net;
++static net nets[64];
+ static int nnets;
+-static int wifi_off;
++static struct { int id, disabled; char ssid[129]; } saved[256];
++static int nsaved;
+ 
+ static int saved_id(const char *ssid) {
+-    char line[512], name[96];
++    for (int i = 0; i < nsaved; i++)
++        if (!strcmp(saved[i].ssid, ssid)) return saved[i].id;
++    return -1;
++}
++
++static int known(int id) {
++    for (int i = 0; i < nsaved; i++) if (saved[i].id == id) return 1;
++    return 0;
++}
++
++/* One snapshot, including saved networks that aren't in range. */
++static int read_saved(void) {
++    char *p = wpa("list_networks", 0, 0, 0);
++    nsaved = 0;
++    if (strncmp(strsep(&p, "\n"), "network id /", 12)) return 0;
++    while (p) {
++        char *line = strsep(&p, "\n");
++        int id = parse_id(strsep(&line, "\t"));
++        if (id < 0 || known(id) || !line || nsaved == (int)(sizeof saved / sizeof *saved)) return 0;
++        char *ssid = strsep(&line, "\t");
++        if (!line || strlen(ssid) >= sizeof saved[0].ssid) return 0;
++        saved[nsaved].id = id;
++        saved[nsaved].disabled = strstr(line, "[DISABLED]") != 0;
++        strcpy(saved[nsaved++].ssid, ssid);
++    }
++    return 1;
++}
++
++/* SAVE_CONFIG replaces the whole file. Don't commit a partial daemon list. */
++static int intact(int forgotten) {
+     const char *p = wpa("list_networks", 0, 0, 0);
+-    p = strchr(p, '\n'); /* skip the column header */
+-    while (p && *++p) {
+-        int i = 0;
+-        while (p[i] && p[i] != '\n' && i < (int)sizeof line - 1) { line[i] = p[i]; i++; }
+-        line[i] = 0;
+-        char *t1 = strchr(line, '\t');
+-        if (t1) {
+-            char *t2 = strchr(t1 + 1, '\t');
+-            if (t2) *t2 = 0;
+-            ssid_decode(t1 + 1, name, sizeof name);
+-            if (strcmp(name, ssid) == 0) return atoi(line);
+-        }
+-        p = strchr(p, '\n');
++    if (strncmp(p, "network id /", 12)) return 0;
++    for (int i = 0; i < nsaved; i++) {
++        char row[160];
++        snprintf(row, sizeof row, "\n%d\t%s\t", saved[i].id, saved[i].ssid);
++        if (!!strstr(p, row) != (saved[i].id != forgotten)) return 0;
+     }
+-    return -1;
++    return 1;
+ }
+ 
+ static int by_signal(const void *a, const void *b) { return ((const net *)b)->signal - ((const net *)a)->signal; }
+@@ -120,98 +322,193 @@
+         int nf = 1;
+         for (char *q = line; *q && nf < 5; q++) if (*q == '\t') { *q = 0; f[nf++] = q + 1; }
+         if (nf < 5 || !f[4][0]) continue;
+-        net n;
+-        ssid_decode(f[4], n.ssid, sizeof n.ssid);
+-        n.signal = atoi(f[2]);
++        net n = {0};
++        if (strlen(f[4]) >= sizeof n.ssid || ssid_decode(f[4], n.name, sizeof n.name) <= 0) continue;
++        strcpy(n.ssid, f[4]);
++        long level = strtol(f[2], 0, 10);
++        if (level < -255 || level > 255) continue;
++        n.signal = (int)level;
+         n.secure = strstr(f[3], "WPA") || strstr(f[3], "WEP");
++        /* A network that takes either a password or a login is joined with the password. */
++        n.eap = strstr(f[3], "EAP") && !strstr(f[3], "PSK") && !strstr(f[3], "SAE");
+         int dup = 0;
+         for (int k = 0; k < nnets; k++)
+             if (strcmp(nets[k].ssid, n.ssid) == 0) { dup = 1; if (n.signal > nets[k].signal) nets[k].signal = n.signal; }
+         if (!dup) nets[nnets++] = n;
+     }
+     qsort(nets, nnets, sizeof *nets, by_signal);
+-    for (int k = 0; k < nnets; k++) nets[k].saved_id = saved_id(nets[k].ssid);
++    int valid = read_saved();
++    for (int k = 0; k < nnets; k++) nets[k].saved_id = valid ? saved_id(nets[k].ssid) : -1;
+ }
+ 
+ /* ---- drawing ---------------------------------------------------------------- */
+ 
+-#define STATUS_Y 178
+-#define TOOLS_Y 262
+-#define TOOLS_H 96
+-#define LIST_Y 400
+-#define ROW_H 112
++#define STATUS_BASE 224
++#define STATUS_Y 190
++#define STATUS_H 52
++#define TOOLS_Y 260
++#define TOOLS_H 82
++#define LIST_Y 384
++#define ROW_H 140
+ 
+-static rect scan_btn, forget_btn, power_btn;
+-static char cur_ssid[96], cur_ip[32], cur_state[32];
++static rect scan_btn, forget_btn, power_btn, campus_btn;
++static char cur_ssid[130], cur_name[33], cur_ip[32], cur_state[32];
++static int cur_id;
+ 
++/* Plain text on the squared paper: clear the squares under the line first, then draw with the squares off
++ * (hand_words after drawing can take an isolated dot of a letter that happens to stand on a grid place). */
++static void paper_text(font *f, int px, int x, int y, const char *t, unsigned char ink) {
++    if (hand_paper) {
++        int w = text_width(f, px, t), q = hand_quiet;
++        hand_quiet = 1;
++        fill(x - 7, y + px / 8 - 7, w + 14, px + 14, WHITE);
++        hand_quiet = q;
++    }
++    int hp = hand_paper;
++    hand_paper = 0;
++    text(f, px, x, y, t, ink);
++    hand_paper = hp;
++}
++/* Plain text with its baseline at y, as the design gives it. */
++static void text_base(font *f, int px, int x, int y, const char *t, unsigned char ink) {
++    paper_text(f, px, x, y - font_ascent(f, px), t, ink);
++}
++static void text_base_right(font *f, int px, int rx, int y, const char *t, unsigned char ink) {
++    paper_text(f, px, rx - text_width(f, px, t), y - font_ascent(f, px), t, ink);
++}
++static void text_base_center(font *f, int px, int cx, int y, const char *t, unsigned char ink) {
++    paper_text(f, px, cx - text_width(f, px, t) / 2, y - font_ascent(f, px), t, ink);
++}
++
++/* The title line with the person of the room at x (handui.h keeps one place for every other page). */
++static void wifi_header(const char *title, int person_x) {
++    char fit[96];
++    fill(0, 0, W, H, WHITE);
++    hand_paper = 1, hand_y0 = hand_y1 = 0, hand_grid(0, 0, W, H);
++    hand_back(50, 84);
++    hand_fit(title, 3.7f, W - 170 - 60, fit, sizeof fit);
++    hand_write(fit, 152, 110, 3.7f, 0, 1);
++    hand_on(), pen_seed(95);
++    pen_lines(PEN_P({0, HEADER_H - 1.f}, {400, HEADER_H - 3.f}, {(float)W, HEADER_H - 1.f}), 5.5f, 1.3f, 1);
++    if (person_x) hand_put(&who_WiFi, person_x, HEADER_H - 5);
++}
++
+ static void read_status(void) {
+     const char *s = wpa("status", 0, 0, 0);
+-    char raw[128];
++    if (updating && !*s) return;
++    char id[32];
+     kv(s, "wpa_state", cur_state, sizeof cur_state);
+-    kv(s, "ssid", raw, sizeof raw);
+-    ssid_decode(raw, cur_ssid, sizeof cur_ssid);
++    kv(s, "ssid", cur_ssid, sizeof cur_ssid);
++    if (ssid_decode(cur_ssid, cur_name, sizeof cur_name) < 0) cur_name[0] = 0;
+     kv(s, "ip_address", cur_ip, sizeof cur_ip);
++    kv(s, "id", id, sizeof id);
++    cur_id = parse_id(id);
++    if (*id && cur_id < 0) cur_id = -2;
+ }
+ 
++/* Never forget an ambiguous name or an id that now belongs to another network. */
++static int current_saved(void) {
++    int id = -1;
++    if (strcmp(cur_state, "COMPLETED") || (cur_id < 0 && !*cur_ssid)) return -1;
++    for (int i = 0; i < nsaved; i++) {
++        if (cur_id != -1 && cur_id != saved[i].id) continue;
++        if (*cur_ssid && strcmp(cur_ssid, saved[i].ssid)) continue;
++        if (id >= 0) return -1;
++        id = saved[i].id;
++    }
++    return id;
++}
++
+ static void draw_status(void) {
+     char line[200], fit[200];
+     if (wifi_off) snprintf(line, sizeof line, "Wi-Fi is off");
+     else if (strcmp(cur_state, "COMPLETED") == 0)
+-        snprintf(line, sizeof line, "Connected to %s%s%s", cur_ssid, cur_ip[0] ? "   " : "", cur_ip);
++        snprintf(line, sizeof line, "Connected to %s%s%s", cur_name, cur_ip[0] ? "   " : "", cur_ip);
+     else if (cur_state[0] == 0) snprintf(line, sizeof line, "Wi-Fi isn't running");
+     else snprintf(line, sizeof line, "Not connected");
+-    fill(0, STATUS_Y, W, 60, WHITE);
+-    text_fit(&f_ui, 38, line, W - 2 * MARGIN, fit, sizeof fit);
+-    text(&f_ui, 38, MARGIN, STATUS_Y, fit, BLACK);
++    fill(0, STATUS_Y, W, STATUS_H, WHITE);
++    text_fit(&f_ui_bold, 34, line, W - 2 * 60, fit, sizeof fit);
++    text_base(&f_ui_bold, 34, 60, STATUS_BASE, fit, BLACK);
+ }
+ 
+ static void draw_buttons(void) {
+-    int bw = (W - 2 * MARGIN - 2 * 24) / 3;
+-    scan_btn = (rect){MARGIN, TOOLS_Y, bw, TOOLS_H};
+-    forget_btn = (rect){MARGIN + bw + 24, TOOLS_Y, bw, TOOLS_H};
+-    power_btn = (rect){MARGIN + 2 * (bw + 24), TOOLS_Y, bw, TOOLS_H};
++    scan_btn = (rect){56, TOOLS_Y, 304, TOOLS_H};
++    forget_btn = (rect){384, TOOLS_Y, 304, TOOLS_H};
++    power_btn = (rect){712, TOOLS_Y, 304, TOOLS_H};
+     pill(scan_btn, "Scan", 0);
+     pill(forget_btn, "Forget", 0);
+     pill(power_btn, wifi_off ? "Turn on" : "Turn off", 0);
+ }
+ 
+-static int list_rows(void) { return (H - LIST_Y - 40) / ROW_H; }
++static rect row_rect(int y) { return (rect){MARGIN, y, W - 2 * MARGIN, ROW_H}; }
+ 
+-static rect row_rect(int i) { return (rect){MARGIN, LIST_Y + i * ROW_H, W - 2 * MARGIN, ROW_H}; }
++/* Four drawn bars, the first n filled. */
++static void draw_bars(int x, int y, int n) {
++    hand_on();
++    for (int k = 0; k < 4; k++) {
++        int bx = x + k * 17, by = y - 12 - k * 11, bh = 12 + k * 11;
++        pen_seed(400 + y * 3 + k * 7);
++        pen_box((float)bx, (float)by, 10.f, (float)bh, 3.f, k < n ? 1 : 0);
++    }
++}
+ 
++static void draw_row(void *what, int i, int y);
++static list rows = {.top = LIST_Y, .row_h = ROW_H, .draw = draw_row};
++
++static void draw_row(void *what, int i, int y) {
++    (void)what;
++    rect r = row_rect(y);
++    char fit[120];
++    int bars = nets[i].signal > -55 ? 4 : nets[i].signal > -65 ? 3 : nets[i].signal > -75 ? 2 : 1;
++    int current = strcmp(cur_state, "COMPLETED") == 0 && strcmp(cur_ssid, nets[i].ssid) == 0;
++    const char *right = current ? "connected" : nets[i].eap ? "user name" : nets[i].secure ? "locked" : "open";
++    int rw = text_width(&f_ui, 28, right);
++    int name_room = 910 - rw - 30 - 60;
++    if (name_room < 120) name_room = 120;
++    text_fit(current ? &f_ui_bold : &f_ui, 38, nets[i].name, name_room, fit, sizeof fit);
++    text_base(current ? &f_ui_bold : &f_ui, 38, 60, y + 84, fit, BLACK);
++    text_base_right(&f_ui, 28, 910, y + 82, right, BLACK);
++    draw_bars(944, y + 84, bars);
++    if (i < rows.n - 1) hand_rule(56, W - 56, y + 138, 2.6f);
++    (void)r;
++}
++
+ static void draw_list(const char *note) {
++    rows.n = note ? 0 : nnets;
+     fill(0, LIST_Y - 20, W, H - LIST_Y + 20, WHITE);
+-    if (note) { text_center(&f_ui, 40, W / 2, LIST_Y + 60, note, 0x40); return; }
+-    if (!nnets) { text_center(&f_ui, 40, W / 2, LIST_Y + 60, "No networks found", 0x40); return; }
+-    for (int i = 0; i < nnets && i < list_rows(); i++) {
+-        rect r = row_rect(i);
+-        char name[120], fit[120], right[64];
+-        int bars = nets[i].signal > -55 ? 4 : nets[i].signal > -65 ? 3 : nets[i].signal > -75 ? 2 : 1;
+-        int current = strcmp(cur_state, "COMPLETED") == 0 && strcmp(cur_ssid, nets[i].ssid) == 0;
+-        snprintf(right, sizeof right, "%s%s", current ? "connected   " : nets[i].saved_id >= 0 ? "saved   " : "", nets[i].secure ? "locked" : "open");
+-        int bx = r.x + r.w - 52, by = r.y + 74;
+-        for (int k = 0; k < 4; k++) rrect_fill(bx + k * 13, by - 10 - k * 8, 9, 10 + k * 8, 2, k < bars ? BLACK : 0xC8);
+-        int rw = text_width(&f_ui, 30, right);
+-        snprintf(name, sizeof name, "%s", nets[i].ssid);
+-        text_fit(current ? &f_ui_bold : &f_ui, 44, name, r.w - rw - 110, fit, sizeof fit);
+-        text(current ? &f_ui_bold : &f_ui, 44, r.x + 8, r.y + 30, fit, BLACK);
+-        text(&f_ui, 30, bx - 24 - rw, r.y + 40, right, 0x50);
+-        fill(r.x, r.y + r.h - 2, r.w, 2, 0xA0);
+-    }
++    if (note) { text_base_center(&f_ui_bold, 38, W / 2, LIST_Y + 96, note, BLACK); return; }
++    if (!nnets) { text_base_center(&f_ui_bold, 38, W / 2, LIST_Y + 96, "No networks found", BLACK); return; }
++    list_draw(&rows);
+ }
+ 
++static int sync_wifi_off(void) {
++    int off = access(OFF_FLAG, F_OK) == 0;
++    if (off == wifi_off) return 0;
++    wifi_off = off;
++    nnets = 0;
++    cur_state[0] = cur_ssid[0] = cur_ip[0] = 0;
++    if (!off) { read_scan(); read_status(); }
++    return 1;
++}
++
+ static void draw_page(const char *note) {
+-    header("Wi-Fi");
++    sync_wifi_off();
++    press_forget();
++    wifi_header("Wi-Fi", 600);
++    campus_btn = (rect){710, 34, 306, 86};
++    pill(campus_btn, "Campus login", 0);
+     draw_status();
+     draw_buttons();
+-    draw_list(note);
++    draw_list(wifi_off ? "Wi-Fi is off" : note);
+     flip();
+ }
+ 
+-static void update_status(void) {
+-    read_status();
+-    draw_status();
+-    refresh(0, STATUS_Y, W, 60, WF_GC16, 0, 0);
++static void message(const char *s) {
++    draw_page(0);
++    if (wifi_off || leaving >= 0) return;
++    toast(s);
++    wait_back(2000);
++    if (leaving < 0) draw_page(0);
+ }
+ 
+ /* ---- actions ------------------------------------------------------------------ */
+@@ -221,144 +518,682 @@
+     draw_list("Scanning...");
+     refresh(0, LIST_Y - 20, W, H - LIST_Y + 20, WF_GC16, 0, 0);
+     wpa("scan", 0, 0, 0);
+-    for (int i = 0; i < 8; i++) { usleep(500000); if (i >= 3) { read_scan(); if (nnets) break; } }
+-    read_scan();
+-    read_status();
+-    draw_status();
+-    draw_list(0);
+-    refresh(0, STATUS_Y, W, H - STATUS_Y, WF_GC16, 0, 0);
++    for (int i = 0; i < 8 && !wait_back(500); i++) {
++        if (i >= 2) { read_scan(); if (nnets) break; }
++    }
++    if (leaving < 0) { read_status(); draw_page(0); }
+ }
+ 
+-static void renew_dhcp(void) {
++static char added[16], previous[16];
++static int moved_on;   /* the address was given up for another network */
++
++/* Signal own-init's client. Only a one-shot client we start can be killed.
++ * A renewal alone keeps the old network's address, so for another network
++ * (fresh) the client first gives it up and then asks again. */
++static int renew_dhcp(int fresh) {
+     FILE *f = fopen(UDHCPC_PID, "r");
+-    int pid = 0;
+-    if (f) { if (fscanf(f, "%d", &pid) != 1) pid = 0; fclose(f); }
+-    if (pid > 0) kill(pid, SIGUSR1);
++    if (!f) {
++        char *argv[] = {"udhcpc", "-f", "-n", "-q", "-i", "wlan0", 0};
++        int missing = errno == ENOENT;
++        if (!fresh && *cur_ip) return 1;
++        cur_ip[0] = 0;
++        return missing && run(argv, wpa_out, sizeof wpa_out, DHCP_MS) == 0;
++    }
++    char path[64], name[32];
++    int pid = fscanf(f, "%31s", name) == 1 ? parse_id(name) : -1;
++    fclose(f);
++    if (pid <= 1) return 0;
++    snprintf(path, sizeof path, "/proc/%d/comm", pid);
++    if ((f = fopen(path, "r"))) {
++        if (fgets(name, sizeof name, f) && !strcmp(name, "udhcpc\n")) {
++            if (fresh) {
++                kill(pid, SIGUSR2);
++                if (wait_back(200) || interrupted()) return 0; /* interruptible wait: no sleep in the event loop */
++                cur_ip[0] = 0;
++                moved_on = 1;
++            }
++            kill(pid, SIGUSR1);
++        }
++        fclose(f);
++    }
++    return 1;
+ }
+ 
+-/* Waits for the link and an address, showing progress. Returns 1 when connected. */
+-static int wait_connected(const char *ssid) {
++static int connected(const net *n, int id) {
++    if (strcmp(cur_state, "COMPLETED")) return 0;
++    if (cur_id == -1) return !strcmp(cur_ssid, n->ssid);
++    return cur_id == id && (!*cur_ssid || !strcmp(cur_ssid, n->ssid));
++}
++
++static int wait_connected(const net *n, int id) {
+     char msg[160];
+-    snprintf(msg, sizeof msg, "Connecting to %s...", ssid);
++    snprintf(msg, sizeof msg, "Connecting to %s...", n->name);
+     toast(msg);
+-    for (int i = 0; i < 40; i++) {
+-        usleep(500000);
++    long long end = kb_now_ms() + 20000;
++    int linked = 0;
++    while (kb_now_ms() < end && !wait_back(500)) {
+         read_status();
+-        if (strcmp(cur_state, "COMPLETED") == 0) break;
++        if (interrupted()) break;
++        if (!connected(n, id)) {
++            if (linked) break;
++            continue;
++        }
++        if (!linked) {
++            linked = 1;
++            end = kb_now_ms() + DHCP_MS;
++            if (!cur_ip[0]) toast("Getting an address...");
++            if (!renew_dhcp(!*previous || parse_id(previous) != id)) break;
++        }
++        if (cur_ip[0]) return 1;
+     }
+-    if (strcmp(cur_state, "COMPLETED") != 0) return 0;
+-    toast("Getting an address...");
+-    renew_dhcp();
+-    for (int i = 0; i < 30 && !cur_ip[0]; i++) { usleep(500000); read_status(); }
+-    return 1;
++    return 0;
+ }
+ 
+-static void connect_to(net *n) {
+-    char psk[128] = "", arg[160], hex[200], id[16];
+-    int fresh = n->saved_id < 0;
+-    if (fresh && n->secure) {
+-        char prompt[160];
+-        snprintf(prompt, sizeof prompt, "Password for %s", n->ssid);
+-        if (!text_entry("Wi-Fi password", prompt, psk, sizeof psk, 1)) return;
+-        if (strlen(psk) < 8) { draw_page(0); toast("Passwords are at least 8 characters"); sleep(2); draw_page(0); return; }
++/* select_network disables the other networks; turn them all back on.
++ * list_networks marks daemon-disabled ones like a user's choice, so never re-disable them here. */
++static int enable_others(int selected) {
++    (void)selected;
++    return ok("enable_network", "all", 0, 0);
++}
++
++static int selected, forgetting;
++
++static void rollback(void) {
++    restoring = 1;
++    if (forgetting || (*added && !ok("remove_network", added, 0, 0))) {
++        wpa("reconfigure", 0, 0, 0);
++    } else if (selected) {
++        int off = access(OFF_FLAG, F_OK) == 0;
++        if (*previous && !off) wpa("select_network", previous, 0, 0);
++        if (moved_on) renew_dhcp(1);
++        enable_others(-1);
++        if (off) wpa("disconnect", 0, 0, 0);
+     }
+-    draw_page(0);
+-    if (fresh) {
+-        const char *r = wpa("add_network", 0, 0, 0);
+-        snprintf(id, sizeof id, "%d", atoi(r));
+-        int k = 0;
+-        for (const unsigned char *s = (const unsigned char *)n->ssid; *s && k < (int)sizeof hex - 3; s++) k += sprintf(hex + k, "%02x", *s);
+-        wpa("set_network", id, "ssid", hex);
+-        if (n->secure) {
+-            snprintf(arg, sizeof arg, "\"%s\"", psk);
+-            wpa("set_network", id, "psk", arg);
+-        } else {
+-            wpa("set_network", id, "key_mgmt", "NONE");
+-        }
+-        memset(psk, 0, sizeof psk);
+-        memset(arg, 0, sizeof arg);
+-    } else {
+-        snprintf(id, sizeof id, "%d", n->saved_id);
+-    }
+-    wpa("select_network", id, 0, 0);
+-    int ok = wait_connected(n->ssid);
+-    if (ok) {
+-        wpa("enable_network", "all", 0, 0); /* select_network disables the others */
+-        wpa("save_config", 0, 0, 0);
+-    } else if (fresh) {
+-        wpa("remove_network", id, 0, 0);
+-        wpa("enable_network", "all", 0, 0);
++    forgetting = selected = restoring = moved_on = 0;
++    added[0] = 0;
++}
++
++static void cleanup(void) {
++    stop_child();
++    if (!restoring) rollback();
++}
++
++/* PEAP with MSCHAPV2, no certificate check (the page says so). The login and the hash go over the control socket too. */
++static int set_eap(const char *id, const char *user, const char *nt) {
++    return ok("set_network", id, "key_mgmt", "WPA-EAP") && ok("set_network", id, "eap", "PEAP") &&
++           ok("set_network", id, "phase2", "\"auth=MSCHAPV2\"") && set_field(id, "identity", user, 1) && set_field(id, "password", nt, 0);
++}
++
++static void connect_to(net *n) {
++    char psk[128] = "", user[64] = "", nt[40] = "hash:", hex[65], id[16];
++    const char *error = "Couldn't read saved networks";
++    if (n->saved_id < 0 && n->secure) {
++        char prompt[160], fit[160];
++        if (n->eap) {
++            snprintf(prompt, sizeof prompt, "Certificate can't be checked. Network: %s", n->name);
++            text_fit(&f_ui, 38, prompt, W - 2 * MARGIN, fit, sizeof fit);
++            say("prompt %s", fit);
++            if (!text_entry("User name", fit, user, sizeof user, 0)) { error = 0; goto done; }
++            if (!*user) { error = "Enter a user name"; goto done; }
++        }
++        snprintf(prompt, sizeof prompt, "Password for %s", n->name);
++        if (!text_entry(n->eap ? "Password" : "Wi-Fi password", prompt, psk, sizeof psk, 1)) { error = 0; goto done; }
++        if (n->eap) {
++            if (!*psk || !nt_hash(psk, nt + 5)) { error = "This password can't be used"; goto done; }
++            mem_wipe(psk, sizeof psk);
++        } else if (strlen(psk) < 8 || strlen(psk) > 63) {
++            error = "Use 8 to 63 characters";
++            goto done;
++        }
++        draw_page(0);
+     }
+-    read_scan();
+-    draw_page(0);
+-    if (!ok) { toast(fresh && n->secure ? "Couldn't connect. Wrong password?" : "Couldn't connect"); sleep(2); draw_page(0); }
++    if (wifi_off || interrupted() || !read_saved()) goto done;
++    int target = saved_id(n->ssid);
++    if (target != n->saved_id) { error = "Networks changed. Scan again."; goto done; }
++    read_status();
++    if (!cur_state[0]) { error = "Wi-Fi isn't running"; goto done; }
++    previous[0] = 0;
++    int old = current_saved();
++    if (old >= 0) snprintf(previous, sizeof previous, "%d", old);
++    if (target < 0) {
++        error = "Couldn't add network. Nothing saved.";
++        target = parse_id(wpa("add_network", 0, 0, 0));
++        if (target < 0 || known(target)) goto done;
++        snprintf(added, sizeof added, "%d", target);
++        char bytes[33];
++        int len = ssid_decode(n->ssid, bytes, sizeof bytes);
++        if (len <= 0) goto done;
++        for (int i = 0; i < len; i++) snprintf(hex + 2 * i, 3, "%02x", (unsigned char)bytes[i]);
++        if (!ok("set_network", added, "ssid", hex)) goto done;
++        if (n->eap ? !set_eap(added, user, nt) : n->secure ? !set_field(added, "psk", psk, 1) : !ok("set_network", added, "key_mgmt", "NONE")) goto done;
++        mem_wipe(psk, sizeof psk);
++        mem_wipe(nt, sizeof nt);
++    }
++    snprintf(id, sizeof id, "%d", target);
++    error = "Couldn't connect";
++    selected = 1;
++    if (!ok("select_network", id, 0, 0) || !wait_connected(n, target)) goto done;
++    (void)enable_others(target); /* best effort: the link is up and checked just below */
++    if (*added) {
++        /* Only our new entry must still be there; another client may change the rest. */
++        char row[32];
++        snprintf(row, sizeof row, "\n%s\t", added);
++        if (!strstr(wpa("list_networks", 0, 0, 0), row)) { error = "Saved networks changed. Nothing saved."; goto done; }
++    }
++    /* Re-enabling other networks can change the association. */
++    read_status();
++    if (!connected(n, target) || !cur_ip[0] || interrupted()) goto done;
++    error = "Couldn't save network";
++    if (*added && !ok("save_config", 0, 0, 0)) goto done;
++    n->saved_id = target;
++    selected = moved_on = 0;
++    added[0] = 0;
++    error = 0;
++done:
++    mem_wipe(psk, sizeof psk);
++    mem_wipe(nt, sizeof nt);
++    if (*added || selected) { rollback(); read_status(); }
++    if (leaving >= 0) return;
++    if (error) message(error);
++    else draw_page(0);
+ }
+ 
+ static void forget_current(void) {
+-    if (strcmp(cur_state, "COMPLETED") != 0) { toast("Not connected to anything"); sleep(1); draw_page(0); return; }
+-    int id = saved_id(cur_ssid);
+-    if (id >= 0) {
+-        char s[16];
+-        snprintf(s, sizeof s, "%d", id);
+-        wpa("remove_network", s, 0, 0);
+-        wpa("save_config", 0, 0, 0);
+-    }
+-    usleep(500000);
++    if (wifi_off) return;
++    if (!read_saved()) { message("Couldn't read saved networks"); return; }
+     read_status();
+-    read_scan();
++    int id = current_saved();
++    if (id < 0) { message("No matching saved network"); return; }
++    char s[16];
++    snprintf(s, sizeof s, "%d", id);
++    forgetting = 1;
++    if (!ok("remove_network", s, 0, 0) || !intact(id) || !ok("save_config", 0, 0, 0)) {
++        rollback();
++        message("Couldn't forget network");
++        return;
++    }
++    forgetting = 0;
++    if (!wait_back(500)) { read_status(); read_scan(); }
+     draw_page(0);
+ }
+ 
+ static void toggle_power(void) {
+-    wifi_off = !wifi_off;
+-    if (wifi_off) {
+-        FILE *f = fopen(OFF_FLAG, "w");
+-        if (f) fclose(f);
+-        wpa("disconnect", 0, 0, 0);
++    if (!wifi_off) {
++        mkdir("/mnt/us/linux", 0755);
++        const char *tmp = "/mnt/us/linux/.wifi.off.tmp";
++        int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
++        if (fd < 0) return;
++        if (close(fd) || rename(tmp, OFF_FLAG)) { unlink(tmp); return; }
++        wifi_off = 1;
+         nnets = 0;
++        wpa("disconnect", 0, 0, 0);
+     } else {
+-        unlink(OFF_FLAG);
++        if (unlink(OFF_FLAG)) return;
++        wifi_off = 0;
+         wpa("reconnect", 0, 0, 0);
+     }
+-    sync();
+-    read_status();
+-    draw_page(wifi_off ? "Wi-Fi is off" : 0);
++    draw_page(0);
+     if (!wifi_off) do_scan();
++}
++
++/* ---- campus login --------------------------------------------------------------
++ * The page for campus.py (work/p-campus/CONTRACT.md): its settings in CAMPUS_CONF, what it says in CAMPUS_STATE. The
++ * password lives there in plain text (his decision); it is never in an argument, a log or the state. */
++
++static struct { int on, bad; char ssid[130], user[128], pass[128], host[128], pin[72]; } cc;
++static char cstate[96];
++static int cp_conn, cp_x0, cp_y0;
++static time_t cp_since; /* when we last asked for the service to run: after 10 s without a state it is not coming */
++static char cp_shown[100]; /* the state line on the screen */
++
++static const char *json_ws(const char *p) {
++    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
++    return p;
++}
++
++/* A JSON string into out, or 0 if it is cut, too long, has a raw control byte or a lone surrogate. */
++static const char *json_str(const char *p, char *out, int n) {
++    int o = 0;
++    if (*p++ != '"') return 0;
++    while (*p != '"') {
++        unsigned cp = (unsigned char)*p++;
++        if (cp < 32) return 0;
++        if (cp != '\\') {
++            if (o + 1 >= n) return 0;
++            out[o++] = (char)cp;
++            continue;
++        }
++        cp = (unsigned char)*p++;
++        if (cp == 'u') {
++            if (strspn(p, "0123456789abcdefABCDEF") < 4 || sscanf(p, "%4x", &cp) != 1) return 0;
++            p += 4;
++            if (cp >= 0xdc00 && cp < 0xe000) return 0;
++            if (cp >= 0xd800 && cp < 0xdc00) {
++                unsigned lo;
++                if (p[0] != '\\' || p[1] != 'u' || strspn(p + 2, "0123456789abcdefABCDEF") < 4 || sscanf(p + 2, "%4x", &lo) != 1 ||
++                    lo < 0xdc00 || lo >= 0xe000) return 0;
++                p += 6;
++                cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
++            }
++            if (!cp) return 0;
++        } else if (!cp || !strchr("\"\\/bfnrt", (int)cp)) {
++            return 0;
++        } else {
++            cp = cp == 'n' ? '\n' : cp == 't' ? '\t' : cp == 'r' ? '\r' : cp == 'b' ? 8 : cp == 'f' ? 12 : cp;
++        }
++        if (o + 4 >= n) return 0;
++        if (cp < 0x80) out[o++] = (char)cp;
++        else if (cp < 0x800) out[o++] = (char)(0xc0 | cp >> 6), out[o++] = (char)(0x80 | (cp & 0x3f));
++        else if (cp < 0x10000) out[o++] = (char)(0xe0 | cp >> 12), out[o++] = (char)(0x80 | (cp >> 6 & 0x3f)), out[o++] = (char)(0x80 | (cp & 0x3f));
++        else out[o++] = (char)(0xf0 | cp >> 18), out[o++] = (char)(0x80 | (cp >> 12 & 0x3f)), out[o++] = (char)(0x80 | (cp >> 6 & 0x3f)), out[o++] = (char)(0x80 | (cp & 0x3f));
++    }
++    out[o] = 0;
++    return p + 1;
++}
++
++/* One flat object of strings and true/false; other keys are skipped. Anything else is "broken". */
++static int conf_parse(const char *s) {
++    char key[32], val[256];
++    s = json_ws(s);
++    if (*s++ != '{') return 0;
++    for (s = json_ws(s); *s != '}';) {
++        if (!(s = json_str(s, key, sizeof key))) return 0;
++        s = json_ws(s);
++        if (*s++ != ':') return 0;
++        s = json_ws(s);
++        char *dst = !strcmp(key, "ssid") ? cc.ssid : !strcmp(key, "user") ? cc.user : !strcmp(key, "password") ? cc.pass :
++                    !strcmp(key, "host") ? cc.host : !strcmp(key, "pin") ? cc.pin : 0;
++        int room = dst == cc.ssid ? sizeof cc.ssid : dst == cc.pin ? sizeof cc.pin : sizeof cc.user;
++        if (*s == '"') {
++            if (!(s = json_str(s, val, sizeof val)) || (dst && (int)strlen(val) >= room)) return 0;
++            if (dst) strcpy(dst, val);
++        } else if (!strncmp(s, "true", 4) || !strncmp(s, "false", 5)) {
++            if (!strcmp(key, "on")) cc.on = *s == 't';
++            s += *s == 't' ? 4 : 5;
++        } else if (!strncmp(s, "null", 4)) {
++            s += 4;
++        } else if (strspn(s, "-+.0123456789eE")) {
++            s += strspn(s, "-+.0123456789eE");
++        } else {
++            return 0;
++        }
++        s = json_ws(s);
++        if (*s == ',') {
++            s = json_ws(s + 1);
++            if (*s == '}') return 0;
++        } else if (*s != '}') {
++            return 0;
++        }
++    }
++    return !*json_ws(s + 1);
++}
++
++static void conf_defaults(void) {
++    memset(&cc, 0, sizeof cc);
++    strcpy(cc.host, CAMPUS_HOST);
++}
++
++/* A missing file is the default; a broken one is the default too, and is kept as .bad when we write. */
++static void conf_load(void) {
++    char buf[2048];
++    conf_defaults();
++    FILE *f = fopen(CAMPUS_CONF, "r");
++    if (!f) { cc.bad = errno != ENOENT; return; }
++    size_t n = fread(buf, 1, sizeof buf - 1, f);
++    int big = fgetc(f) != EOF;
++    fclose(f);
++    buf[n] = 0;
++    if (big || strlen(buf) != n || !conf_parse(buf)) { conf_defaults(); cc.bad = 1; }
++    mem_wipe(buf, sizeof buf);
++}
++
++static char *json_put(char *o, const char *s) {
++    *o++ = '"';
++    for (; *s; s++) {
++        if (*s == '"' || *s == '\\') *o++ = '\\', *o++ = *s;
++        else if ((unsigned char)*s < 32) o += snprintf(o, 7, "\\u%04x", *s);
++        else *o++ = *s;
++    }
++    *o++ = '"';
++    return o;
++}
++
++/* Temporary file, fsync, rename: a power cut leaves the old file or the new one. */
++static int conf_save(void) {
++    char out[4608], *o = out, bad[64];
++    const char *tmp = CAMPUS_CONF ".tmp";
++    if (cc.bad) {
++        snprintf(bad, sizeof bad, "%s.bad", CAMPUS_CONF);
++        if (access(bad, F_OK) == 0) snprintf(bad, sizeof bad, "%s.bad.%lld", CAMPUS_CONF, (long long)time(0));
++        if (rename(CAMPUS_CONF, bad) && errno != ENOENT) return 0;
++        cc.bad = 0;
++    }
++    o = stpcpy(o, cc.on ? "{\"on\": true, \"ssid\": " : "{\"on\": false, \"ssid\": ");
++    o = json_put(o, cc.ssid), o = stpcpy(o, ", \"user\": ");
++    o = json_put(o, cc.user), o = stpcpy(o, ", \"password\": ");
++    o = json_put(o, cc.pass), o = stpcpy(o, ", \"host\": ");
++    o = json_put(o, cc.host), o = stpcpy(o, ", \"pin\": ");
++    o = json_put(o, cc.pin), o = stpcpy(o, "}\n");
++    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600), good = fd >= 0 && fchmod(fd, 0600) == 0;
++    for (char *w = out; good && w < o;) {
++        ssize_t k = write(fd, w, o - w);
++        if (k > 0) w += k;
++        else if (k < 0 && errno == EINTR) continue;
++        else good = 0;
++    }
++    good = good && fsync(fd) == 0;
++    if (fd >= 0 && close(fd)) good = 0;
++    mem_wipe(out, sizeof out);
++    if (good && !rename(tmp, CAMPUS_CONF)) return 1;
++    unlink(tmp);
++    return 0;
++}
++
++/* Starts campus.py on its own (own session, no file of ours) unless a copy holds its lock. Never waits for it. */
++static int campus_running(void) {
++    int fd = open(CAMPUS_STATE ".lock", O_RDONLY), held = 0;
++    if (fd >= 0) {
++        held = flock(fd, LOCK_SH | LOCK_NB) < 0 && errno == EWOULDBLOCK;
++        close(fd);
++    }
++    return held;
++}
++
++static void campus_start(void) {
++    cp_since = time(0);
++    if (campus_running()) return;
++    pid_t pid = fork();
++    if (pid == 0) {
++        if (setsid() < 0 || (pid = fork()) < 0) _exit(127);
++        if (pid) _exit(0);
++        for (int i = 3; i < 256; i++) close(i);
++        int null = open("/dev/null", O_RDWR);
++        if (null < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0) _exit(127);
++        if (null > 2) close(null);
++        char *argv[] = {"python3", "/root/apps/campus.py", "--config", CAMPUS_CONF, "--state", CAMPUS_STATE, "--log", "/var/log/campus.log", 0};
++        execvp("python3", argv);
++        _exit(127);
++    }
++    if (pid > 0) waitpid(pid, 0, 0);
+ }
+ 
++/* The state file's one line, kept as it is. Returns 1 if it changed. */
++static int read_cstate(void) {
++    char line[sizeof cstate] = "";
++    FILE *f = fopen(CAMPUS_STATE, "r");
++    if (f) {
++        if (!fgets(line, sizeof line, f)) line[0] = 0;
++        fclose(f);
++    }
++    line[strcspn(line, "\r\n")] = 0;
++    if (!strcmp(line, cstate)) return 0;
++    strcpy(cstate, line);
++    return 1;
++}
++
++/* The fingerprint of "badcert", if it is a SHA-256 in lower-case hex. */
++static const char *cp_badcert(void) {
++    return !strncmp(cstate, "badcert ", 8) && strlen(cstate + 8) == 64 && strspn(cstate + 8, "0123456789abcdef") == 64 ? cstate + 8 : 0;
++}
++
++static const char *state_words(char *out, int n) {
++    char word[32] = "";
++    long long until = 0;
++    sscanf(cstate, "%31s %lld", word, &until);
++    if (!cc.on) return "Off";
++    if (!*word || !strcmp(word, "off")) return time(0) - cp_since >= 10 && !campus_running() ? "The service did not start" : "Starting...";
++    if (!strcmp(word, "away")) return "Not on this network";
++    if (!strcmp(word, "online")) return "Online, not logged in by the Kindle";
++    if (!strcmp(word, "trying")) return "Logging in...";
++    if (!strcmp(word, "refused")) return "Refused, trying again";
++    if (!strcmp(word, "stopped")) return "Stopped: check the password";
++    if (!strcmp(word, "unclear")) return "The login page was not understood";
++    if (!strcmp(word, "badcert")) return "The certificate is not valid";
++    if (!strcmp(word, "noanswer")) return "No answer";
++    if (strcmp(word, "in")) return "Unknown state";
++    time_t t = (time_t)(until + 60LL * sh_tz());
++    struct tm *g = gmtime(&t);
++    if (until <= 0 || !g) return "Logged in";
++    snprintf(out, n, "Logged in until %02d:%02d", g->tm_hour, g->tm_min);
++    return out;
++}
++
++#define CP_Y 360
++#define CP_H 112
++#define CP_STATUS_BASE 204
++static rect cp_row(int i) { return (rect){MARGIN, CP_Y + i * CP_H, W - 2 * MARGIN, CP_H}; }
++static rect cp_btn(int k) { return (rect){k ? 552 : 56, 226, 464, 88}; }
++
++static void cp_status(void) {
++    char words[64], fit[100];
++    const char *line = state_words(words, sizeof words);
++    fill(0, 172, W, 44, WHITE);
++    text_fit(&f_ui_bold, 34, line, W - 2 * 60, fit, sizeof fit);
++    text_base(&f_ui_bold, 34, 60, CP_STATUS_BASE, fit, BLACK);
++    snprintf(cp_shown, sizeof cp_shown, "%s", line);
++    say("campus state %s", fit);
++}
++
++static void cp_draw(void) {
++    char name[130], dots[64] = "", line[200], fit[200];
++    const char *label[] = {"", "Network", "User name", "Password", "Login server"}, *value[5];
++    if (ssid_decode(cc.ssid, name, sizeof name) < 0) snprintf(name, sizeof name, "%s", cc.ssid);
++    wifi_header("Campus login", 900);
++    cp_status();
++    for (int i = 0, n = (int)strlen(cc.pass) < 12 ? (int)strlen(cc.pass) : 12; i < n; i++) strcat(dots, "\xe2\x80\xa2");
++    value[1] = *cc.ssid ? name : "";
++    value[2] = cc.user;
++    value[3] = dots;
++    value[4] = cc.host;
++    pill(cp_btn(0), "Log in now", 0);
++    if (cp_badcert()) {
++        char fp[40];
++        pill(cp_btn(1), "Accept this one", 0);
++        snprintf(fp, sizeof fp, "SHA-256 %.24s...", cp_badcert());
++        text_base(&f_ui, 28, 60, 344, fp, 0x40);
++    }
++    for (int i = 0; i < 5; i++) {
++        rect r = cp_row(i);
++        hand_rule(56, W - 56, r.y + r.h - 4, 2.6f);
++        if (!i) {
++            text_base(&f_ui, 38, 60, r.y + 66, "Log in by itself", BLACK);
++            hand_toggle(916, r.y + 56, cc.on, 0, 2.5f);
++            continue;
++        }
++        text_base(&f_ui, 28, 60, r.y + 32, label[i], BLACK);
++        snprintf(line, sizeof line, "%s%s", *value[i] ? value[i] : "Not set", i == 1 && *value[1] && cp_conn ? "   (connected)" : "");
++        text_fit(&f_ui, 40, line, r.w - 16, fit, sizeof fit);
++        text_base(&f_ui, 40, 60, r.y + 80, fit, *value[i] ? BLACK : 0x40);
++    }
++    mem_wipe(dots, sizeof dots);
++    text_base(&f_ui, 28, 60, 948, "The password stays on this Kindle, in plain text.", 0x40);
++}
++
++static void cp_message(const char *s) {
++    toast(s);
++    say("campus message %s", s);
++    wait_back(1800);
++    if (leaving < 0) { cp_draw(); flip(); }
++}
++
++/* The actions of the page. Each returns a short message for him, or 0. */
++static const char *cp_toggle(void) {
++    const char *why = cc.on ? 0 : !*cc.ssid ? "Choose the network first" : !*cc.user ? "Enter the user name first" :
++                      !*cc.pass ? "Enter the password first" : !*cc.host || !strcmp(cc.host, CAMPUS_HOST) ? "Set the login server first" : 0;
++    if (why) return why;
++    cc.on = !cc.on;
++    if (!conf_save()) return cc.on = !cc.on, "Couldn't save";
++    if (cc.on) campus_start();
++    return 0;
++}
++
++static const char *cp_network(void) {
++    read_status();
++    if (strcmp(cur_state, "COMPLETED") || !*cur_ssid || strlen(cur_ssid) >= sizeof cc.ssid) return "Join the campus Wi-Fi first";
++    if (!strcmp(cc.ssid, cur_ssid)) return 0;
++    char old[sizeof cc.ssid];
++    strcpy(old, cc.ssid);
++    strcpy(cc.ssid, cur_ssid);
++    if (conf_save()) return 0;
++    return strcpy(cc.ssid, old), "Couldn't save";
++}
++
++/* One text of the config on the keyboard page. The server name is a plain host name. */
++static const char *cp_edit(char *field, const char *title, const char *prompt, int secret) {
++    char buf[128], old[128];
++    const char *msg = 0;
++    snprintf(buf, sizeof buf, "%s", field == cc.host && !strcmp(field, CAMPUS_HOST) ? "" : field); /* the placeholder is not text to edit */
++    strcpy(old, field);
++    if (text_entry(title, prompt, buf, sizeof buf, secret) && strcmp(buf, field)) {
++        if (field == cc.host)
++            for (char *c = buf; *c; c++) *c = (char)tolower((unsigned char)*c);
++        if (field == cc.host && (!*buf || strspn(buf, "abcdefghijklmnopqrstuvwxyz0123456789.-") != strlen(buf))) {
++            msg = "Use a name like fw.example";
++        } else {
++            strcpy(field, buf);
++            if (field == cc.host) cc.pin[0] = 0; /* a pin belongs to one server's certificate */
++            if (!conf_save()) strcpy(field, old), msg = "Couldn't save";
++        }
++    }
++    mem_wipe(buf, sizeof buf);
++    mem_wipe(old, sizeof old);
++    return msg;
++}
++
++static const char *cp_now(void) {
++    if (!cc.on) return "Switch it on first";
++    mkdir("/run/own", 0755);
++    int fd = open(CAMPUS_STATE ".now", O_WRONLY | O_CREAT, 0600);
++    if (fd < 0) return "Couldn't ask for a login";
++    close(fd);
++    campus_start(); /* in case it ended */
++    return "Logging in...";
++}
++
++static const char *cp_accept(void) {
++    const char *fp = cp_badcert();
++    if (!fp) return 0;
++    char old[sizeof cc.pin];
++    strcpy(old, cc.pin);
++    snprintf(cc.pin, sizeof cc.pin, "%s", fp);
++    if (conf_save()) return "Certificate accepted";
++    return strcpy(cc.pin, old), "Couldn't save";
++}
++
++static void campus_page(void) {
++    int moved = 0;
++    conf_load();
++    read_cstate();
++    read_status();
++    cp_conn = !strcmp(cur_state, "COMPLETED") && *cc.ssid && !strcmp(cur_ssid, cc.ssid);
++    cp_since = time(0);
++    say("campus page");
++    cp_draw();
++    flip();
++    time_t last = time(0);
++    while (leaving < 0) {
++        event e = input_wait(500);
++        if (e.type == EV_POWER) { press_off(); sleep_now(); continue; }
++        if (e.type == EV_NONE) {
++            if (time(0) - last < 2) continue;
++            last = time(0);
++            updating = 1;
++            read_status();
++            updating = 0;
++            int conn = !strcmp(cur_state, "COMPLETED") && *cc.ssid && !strcmp(cur_ssid, cc.ssid), had = cp_badcert() != 0, redraw = conn != cp_conn;
++            cp_conn = conn;
++            char words[64];
++            int changed = read_cstate();
++            if (changed || redraw || strcmp(cp_shown, state_words(words, sizeof words))) { /* the last one: the 10 s ran out */
++                if (redraw || had != (cp_badcert() != 0)) { cp_draw(); flip(); }
++                else { cp_status(); refresh(0, 172, W, 44, WF_GL16, 0, 0); }
++            }
++            continue;
++        }
++        rect hits[] = {back_btn, cp_row(0), cp_row(1), cp_row(2), cp_row(3), cp_row(4), cp_btn(0), cp_btn(1)};
++        int n = cp_badcert() ? 8 : 7, k = -1;
++        for (int i = 0; i < n; i++) if (hit(hits[i], e.x, e.y)) k = i;
++        if (e.type == EV_DOWN) {
++            moved = 0;
++            cp_x0 = e.x, cp_y0 = e.y;
++            if (k >= 0) press_on(hits[k]);
++            continue;
++        }
++        if (e.type == EV_MOVE && (abs(e.x - cp_x0) >= GEST_DEAD || abs(e.y - cp_y0) >= GEST_DEAD)) { press_off(); moved = 1; }
++        if (e.type != EV_TAP) continue;
++        press_off();
++        if (gest_nav(&e) == 1) return;
++        if (moved || gest_moved(&e) || k < 0) continue;
++        if (k == 0) return;
++        const char *msg = k == 1 ? cp_toggle() : k == 2 ? cp_network() :
++            k == 3 ? cp_edit(cc.user, "User name", "For the campus login page", 0) :
++            k == 4 ? cp_edit(cc.pass, "Password", "For the campus login page", 1) :
++            k == 5 ? cp_edit(cc.host, "Login server", "Its name, like fw.example", 0) : k == 6 ? cp_now() : cp_accept();
++        if (leaving >= 0) return;
++        read_cstate();
++        cp_conn = !strcmp(cur_state, "COMPLETED") && *cc.ssid && !strcmp(cur_ssid, cc.ssid);
++        cp_draw();
++        flip();
++        if (msg) cp_message(msg);
++    }
++}
++
+ int main(void) {
+     if (fb_open() || fonts_load()) return 1;
+     input_open();
++    want_moves = 1;
++    atexit(cleanup);
++    rows.bottom = H;
+     wifi_off = access(OFF_FLAG, F_OK) == 0;
+-    read_status();
+-    read_scan(); /* whatever wpa_supplicant already knows, so the page isn't empty */
+-    draw_page(wifi_off ? "Wi-Fi is off" : nnets ? 0 : "Scanning...");
++    if (!wifi_off) {
++        read_status();
++        read_scan();
++    }
++    draw_page(nnets ? 0 : "Scanning...");
+     if (!wifi_off) do_scan();
+     time_t last = time(0);
+-    for (;;) {
+-        event e = input_wait(5000);
+-        if (e.type == EV_POWER) return 0;
++    int moved = 0;
++    while (leaving < 0) {
++        event e = list_wait(&rows, 500);
++        if (e.type == EV_POWER) { press_off(); sleep_now(); continue; }
++        if (sync_wifi_off()) { draw_page(0); moved = 1; }
+         if (e.type == EV_NONE) {
+-            if (time(0) - last >= 5) { update_status(); last = time(0); }
++            if (!wifi_off && time(0) - last >= 5) {
++                updating = 1;
++                read_status();
++                updating = 0;
++                if (sync_wifi_off()) draw_page(0);
++                else { draw_status(); refresh(0, STATUS_Y, W, STATUS_H, WF_GC16, 0, 0); }
++                last = time(0);
++            }
+             continue;
+         }
++        int i = list_at(&rows, e.y);
++        rect row = row_rect(list_row(&rows, i));
+         if (e.type == EV_DOWN) {
++            moved = 0;
+             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+             else if (hit(scan_btn, e.x, e.y)) press_on(scan_btn);
+             else if (hit(forget_btn, e.x, e.y)) press_on(forget_btn);
+             else if (hit(power_btn, e.x, e.y)) press_on(power_btn);
+-            else for (int i = 0; i < nnets && i < list_rows(); i++)
+-                if (!wifi_off && hit(row_rect(i), e.x, e.y)) press_on(row_rect(i));
++            else if (hit(campus_btn, e.x, e.y)) press_on(campus_btn);
++            else if (i >= 0 && hit(row, e.x, e.y)) press_on(list_clip(&rows, row));
+             continue;
+         }
++        if (e.type == EV_MOVE && (abs(e.x - rows.x0) >= GEST_DEAD || abs(e.y - rows.y0) >= GEST_DEAD)) {
++            press_off();
++            moved = 1;
++        }
+         if (e.type != EV_TAP) continue;
+-        if (hit(back_btn, e.x, e.y)) { press_forget(); return 0; }
+-        if (hit(scan_btn, e.x, e.y)) { press_off(); do_scan(); continue; }
+-        if (hit(forget_btn, e.x, e.y)) { press_forget(); forget_current(); continue; }
+-        if (hit(power_btn, e.x, e.y)) { press_forget(); toggle_power(); continue; }
+-        int done = 0;
+-        for (int i = 0; i < nnets && i < list_rows(); i++)
+-            if (!wifi_off && hit(row_rect(i), e.x, e.y)) { press_forget(); connect_to(&nets[i]); done = 1; break; }
+-        if (!done) press_off();
++        press_off();
++        if (gest_nav(&e) == 1) return 0;
++        if (moved || gest_moved(&e)) continue;
++        if (hit(back_btn, e.x, e.y)) return 0;
++        if (hit(scan_btn, e.x, e.y)) do_scan();
++        else if (hit(forget_btn, e.x, e.y)) forget_current();
++        else if (hit(power_btn, e.x, e.y)) toggle_power();
++        else if (hit(campus_btn, e.x, e.y)) { campus_page(); if (leaving < 0) draw_page(0); }
++        else if (!wifi_off && i >= 0 && hit(row, e.x, e.y)) connect_to(&nets[i]);
+     }
++    return leaving;
+ }

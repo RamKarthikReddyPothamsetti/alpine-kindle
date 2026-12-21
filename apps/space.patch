@@ -1,0 +1,223 @@
+--- a/src/ui/term.c
++++ b/src/ui/term.c
+@@ -6,6 +6,7 @@
+  * Ctrl, arrows and the symbols a shell needs) sits above the keyboard, and
+  * the keyboard can be hidden to see the whole screen. */
+ #include "ui.h"
++#include "slide.h"
+ #include <errno.h>
+ #include <pty.h>
+ #include <signal.h>
+@@ -42,7 +43,7 @@
+  * of HIST lines (fixed memory: the oldest line drops out when it is full), and
+  * a finger dragging in the text area brings them back into view. */
+ #define HIST 2000
+-#define DRAG_MIN 30  /* pixels (2.5 mm) a finger must move before a touch is a drag, not a tap */
++#define DRAG_MIN 24  /* pixels (2 mm) a finger must move before a touch is a drag, not a tap */
+ #define SB_GAP 0.2   /* seconds between drag redraws: one A2 refresh takes 190-198 ms here */
+ static cell hist[HIST][MAXC];
+ static int hist_n, hist_head; /* lines kept, and the slot the next one goes to */
+@@ -484,6 +485,48 @@
+     else if (n) write(master, b, n);
+ }
+ 
++/* The space-bar 2D trackpad (slide.h), and the keys that a tap opens and closes (apps/SPEC-keys.md). */
++#define KB_EDGE 24   /* a tap this close above the keys is a missed key, not a tap beside them */
++
++/* On the key with this code, or at most `by` pixels beside it. */
++static int on_key(int code, int x, int y, int by) {
++    for (int i = 0; i < kb_nkeys; i++) {
++        rect r = kb_keys[i].r;
++        if (kb_keys[i].code == code) return hit((rect){r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by}, x, y);
++    }
++    return 0;
++}
++
++/* Holding "del" (apps/SPEC-keys.md section 5). */
++#define DEL_WAIT 0.4  /* s until the first delete */
++#define DEL_STEP 0.08 /* s between the next ones */
++
++/* Sends one write of at most SLIDE_MAX cursor keys for n steps from slide_step(). */
++static void slide_send(int n, int horiz) {
++    if (!n || exited || master < 0) return;
++    char seq[3] = {'\033', app_cursor ? 'O' : '[', horiz ? (n > 0 ? 'C' : 'D') : (n > 0 ? 'B' : 'A')};
++    int k = n < 0 ? -n : n;
++    if (k > SLIDE_MAX) k = SLIDE_MAX;
++    char b[SLIDE_MAX * 3];
++    for (int i = 0; i < k; i++) memcpy(b + 3 * i, seq, 3);
++    write(master, b, 3 * k);
++}
++
++/* A tap beside the keys: above them it closes them, where they would be it opens them. */
++static int tap_toggles(const event *e) {
++    if (abs(e->ux - e->x) >= DRAG_MIN || abs(e->uy - e->y) >= DRAG_MIN) return 0;
++    return show_kb ? e->y >= term_y && e->y < extra_y() - KB_EDGE : e->y >= H - INK_KEYS_STRIP;
++}
++
++static void set_kb(int open) {
++    press_forget();
++    show_kb = open;
++    ink_keyboard(show_kb, extra_y());
++    set_geometry();
++    draw_all();
++    refresh(0, 0, W, H, WF_GC16, 0, 0);
++}
++
+ static double now_s(void) {
+     struct timespec t;
+     clock_gettime(CLOCK_MONOTONIC, &t);
+@@ -497,6 +540,7 @@
+  * panel takes as long for the whole text area as for one row. */
+ static double sb_drawn;
+ static void draw_view(void) {
++    ink_before_draw();
+     int was = sb_shown;
+     for (int r = 0; r < rows; r++) draw_row(r);
+     memset(dirty_row, 0, sizeof dirty_row);
+@@ -524,6 +568,7 @@
+         return;
+     }
+     int r0 = -1, r1 = -1;
++    ink_before_draw();
+     for (int r = 0; r < rows; r++)
+         if (dirty_row[r]) { draw_row(r); if (r0 < 0) r0 = r; r1 = r; dirty_row[r] = 0; }
+     if (r0 >= 0) {
+@@ -532,10 +577,23 @@
+     }
+ }
+ 
++/* Types one key, tapped or held. */
++static void type_key(int code) {
++    sb_bottom(); /* typing goes back to the live screen, where it shows */
++    send_key(code);
++    if (ctrl_on) {
++        ctrl_on = 0;
++        draw_extra();
++        refresh(0, extra_y(), W, EXTRA_H, WF_GL16, 0, 0);
++    }
++    if (exited) flush();
++}
++
+ int main(void) {
+     if (fb_open() || fonts_load()) return 1;
+     input_open();
+     want_moves = 1; /* a drag in the text area scrolls */
++    ink_keyboard(show_kb, extra_y());
+     signal(SIGPIPE, SIG_IGN);
+     kb_enter_label = "enter";
+     set_geometry();
+@@ -548,6 +604,9 @@
+ 
+     double dirty_since = 0, last_clean = now_s();
+     int drag = 0, dragging = 0, drag_x = 0, drag_y = 0; /* a finger that landed in the text area */
++    int space_on = 0, sliding = 0, slide_ax = 0, slide_ay = 0; /* a finger on the space bar */
++    int del_on = 0, del_sent = 0; /* a finger that landed on "del"; it has deleted while held */
++    double del_at = 0;            /* when the held key deletes next; 0: not any more */
+     unsigned char buf[4096];
+     for (;;) {
+         int pending = 0;
+@@ -563,6 +624,11 @@
+                 if (wait <= 0) { sb_off = sb_want; sb_want = -1; draw_view(); }
+                 else if (wait * 1000 < timeout) timeout = (int)(wait * 1000) + 1;
+             }
++            if (evq_head != evq_tail) timeout = 0; /* draw_view read the panel */
++            if (del_at) {
++                double wait = del_at - now_s();
++                if (wait * 1000 < timeout) timeout = wait > 0 ? (int)(wait * 1000) + 1 : 0;
++            }
+             struct pollfd p[3] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {master, POLLIN, 0}};
+             int got = poll(p, 3, timeout), out = 0;
+             if (got > 0 && (p[0].revents || p[1].revents)) input_read();
+@@ -587,7 +650,13 @@
+             for (int r = 0; r < rows; r++) pending |= dirty_row[r];
+             if (pending && (!out || now_s() - dirty_since > 0.12)) { flush(); dirty_since = 0; }
+             if (got == 0) idle_check();
+-            if (got == 0 && !pending && a2_count && now_s() - last_clean > 2) {
++            /* Only when no newer record of the finger waits, so nothing is deleted after the lift. */
++            if (del_at && evq_head == evq_tail && now_s() >= del_at) {
++                del_sent = 1; del_at = now_s() + DEL_STEP;
++                idle_touch();
++                type_key(K_BACK);
++            }
++            if (got == 0 && !pending && !del_at && a2_count && now_s() - last_clean > 2) {
+                 /* A calm GC16 pass clears the ghosting A2 leaves behind. */
+                 refresh(0, term_y, W, rows * lh, WF_GC16, 0, 0);
+                 a2_count = 0;
+@@ -601,6 +670,10 @@
+             drag = e.y >= term_y && e.y < term_y + rows * lh;
+             dragging = 0; drag_x = e.x; drag_y = e.y;
+             drag_off = sb_want >= 0 ? sb_want : sb_off;
++            space_on = show_kb && on_key(K_SPACE, e.x, e.y, 0);
++            del_on = show_kb && on_key(K_BACK, e.x, e.y, 0);
++            del_sent = 0; del_at = del_on ? now_s() + DEL_WAIT : 0;
++            sliding = 0; slide_ax = e.x; slide_ay = e.y;
+             if (hit(back_r, e.x, e.y)) press_on((rect){18, 18, 100, 76});
+             else if (hit(kb_btn, e.x, e.y)) press_on(kb_btn);
+             else if (sb_off && hit(sb_r, e.x, e.y)) press_on(sb_r);
+@@ -613,11 +686,35 @@
+         /* A finger that moves DRAG_MIN pixels from where it landed is a drag,
+          * never a tap. The text follows it in whole lines: down shows older. */
+         if (e.type == EV_MOVE) {
++            if (del_on) {
++                if (!on_key(K_BACK, e.x, e.y, DRAG_MIN - 1)) del_at = 0;
++                continue;
++            }
++            if (space_on) {
++                /* Only the newest place of a read counts, and none that comes with the lift: a finger rolls as it lifts. */
++                if (evq_head == evq_tail || (evq[evq_head].type != EV_MOVE && (evq[evq_head].type != EV_TAP || ink_late_move))) {
++                    int horiz = 0, n = slide_step(&slide_ax, &slide_ay, e.x, e.y, &horiz);
++                    if (n) { sliding = 1; slide_send(n, horiz); }
++                }
++                continue;
++            }
+             if (drag && (abs(e.x - drag_x) >= DRAG_MIN || abs(e.y - drag_y) >= DRAG_MIN)) dragging = 1;
+             if (dragging && !alt_on) sb_want = sb_clamp(drag_off + (e.y - drag_y) / lh);
+             continue;
+         }
+         if (e.type != EV_TAP) continue;
++        del_at = 0;
++        if (del_on) {
++            del_on = 0;
++            if (del_sent) { press_off(); continue; }
++        }
++        if (space_on) {
++            /* A place first seen at the lift starts the slide (no space) but sends no key. */
++            int ax = slide_ax, ay = slide_ay;
++            int slid = sliding || slide_step(&ax, &ay, e.ux, e.uy, 0) != 0;
++            space_on = sliding = 0;
++            if (slid) { press_off(); continue; }
++        }
+         if (drag) {
+             drag = 0;
+             /* The lift point counts too, in case no move was reported. */
+@@ -628,12 +725,8 @@
+         }
+         if (hit(back_r, e.x, e.y)) { press_forget(); break; }
+         if (sb_off && hit(sb_r, e.x, e.y)) { press_forget(); sb_bottom(); continue; }
+-        if (hit(kb_btn, e.x, e.y) || (!show_kb && e.y > term_y)) {
+-            press_forget();
+-            show_kb = !show_kb;
+-            set_geometry();
+-            draw_all();
+-            refresh(0, 0, W, H, WF_GC16, 0, 0);
++        if (hit(kb_btn, e.x, e.y) || tap_toggles(&e)) {
++            set_kb(!show_kb);
+             continue;
+         }
+         if (!show_kb) continue;
+@@ -650,14 +743,7 @@
+         if (code != K_NONE) press_off();
+         else code = kb_tap(e.x, e.y);
+         if (code == K_NONE) continue;
+-        sb_bottom(); /* typing goes back to the live screen, where it shows */
+-        send_key(code);
+-        if (ctrl_on && code != X_CTRL) {
+-            ctrl_on = 0;
+-            draw_extra();
+-            refresh(0, extra_y(), W, EXTRA_H, WF_GL16, 0, 0);
+-        }
+-        if (exited) flush();
++        type_key(code);
+     }
+     if (child > 0 && !exited) { kill(child, SIGHUP); waitpid(child, 0, 0); }
+     return 0;

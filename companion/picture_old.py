@@ -1,0 +1,214 @@
+"""Pictures for the Kindle: a PNG from Chrome becomes 1 bit a dot (1 = black, leftmost dot in the top bit), and PackBits.
+
+Letters get a plain cut (sharp), the places with pictures get Atkinson's dots. There is no numpy, so whole pictures are
+treated as one very long number: Python adds, shifts and masks those fast. Measured: 19 ms for a view without pictures."""
+import math, re, struct, subprocess, zlib
+
+CUT = 160            # darker than this becomes black
+BLACK = bytes(1 if i < CUT else 0 for i in range(256))
+SHARE = [bytes(int(i * part + half) for i in range(256)) for part, half in ((.299, 0), (.587, .5), (.114, .5))]   # the sum is never over 255
+# Atkinson's dots make everything under 17 black and everything over 222 white (measured): the greys have to lie between.
+DARK, LIGHT, MIDDLE = 17, 222, 0.5
+num = int.from_bytes
+
+
+def pixels(png):
+    """(width, height, bytes a dot, all dots). Chrome's fast PNG only uses the filter 'Up' (add the row above); others go to ffmpeg."""
+    at, data = 8, []
+    while at < len(png):
+        n, kind = struct.unpack(">I4s", png[at:at + 8])
+        if kind == b"IHDR": w, h, depth, colour = struct.unpack(">IIBB", png[at + 8:at + 18])
+        if kind == b"IDAT": data.append(png[at + 8:at + 8 + n])
+        at += 12 + n
+    raw, bpp = zlib.decompress(b"".join(data)), {2: 3, 6: 4}.get(colour, 0)
+    n = w * bpp
+    if depth != 8 or not bpp or set(raw[::n + 1]) - {0, 2}:
+        out = ffmpeg(["-f", "image2pipe", "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], png)
+        return w, h, 3, out
+    low, high = num(b"\x7f" * n, "big"), num(b"\x80" * n, "big")
+    rows, above, above_bytes = [], 0, bytes(n)
+    for at in range(0, len(raw), n + 1):
+        row = raw[at + 1:at + 1 + n]
+        if not raw[at]: above, above_bytes = num(row, "big"), row
+        else:
+            add = num(row, "big")
+            if add: above = ((above & low) + (add & low)) ^ ((above ^ add) & high); above_bytes = above.to_bytes(n, "big")   # byte by byte, without carry
+        rows.append(above_bytes)
+    return w, h, bpp, b"".join(rows)
+
+def ffmpeg(args, data):
+    return subprocess.run(["ffmpeg", "-v", "error", *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=8).stdout
+
+def pack(dots):   # one byte a dot (0 or 1) -> one bit a dot
+    n = num(dots, "big")
+    n |= n >> 7; n |= n >> 14; n |= n >> 28
+    return n.to_bytes(len(dots), "big")[7::8]
+
+
+def tone(sample, dark=DARK, light=LIGHT):
+    """The greys of one picture -> greys that come out well as dots: its darkest to its lightest fill the whole range, and its middle
+    becomes a middle grey. Both with limits: night stays darker than snow, and flat areas do not turn into noise."""
+    counts, n = [sample.count(i) for i in range(256)], len(sample)
+    def share(part, order):
+        seen = 0
+        for i in order:
+            seen += counts[i]
+            if seen > n * part: return i
+        return order[-1]
+    lo, hi = share(.01, range(256)), share(.01, range(255, -1, -1))
+    if hi <= lo: return bytes(range(256))   # a flat sample keeps its greys as they are
+    low, high = min(lo, 110), max(hi, 120)
+    even = [min(1, max(0, (i - low) / (high - low))) for i in range(256)]
+    inner = [(even[i], counts[i]) for i in range(256) if .04 < even[i] < .96]   # without black and white areas: a drawing on paper stays as it is
+    many, power = sum(c for _, c in inner), 1
+    if many > n / 5:
+        power = math.log(MIDDLE) / math.log(sum(v * c for v, c in inner) / many)
+        power = min(1.5, max(.55, power)) ** min(1, 1.6 * many / n)
+    return bytes(round(dark + (light - dark) * v ** power) for v in even)
+
+
+def sample(grey, w, box):
+    x, y, bw, bh = box
+    return b"".join(grey[r * w + x:r * w + x + bw:3] for r in range(y, y + bh, max(1, bh // 150)))
+
+def greys(png, w, h):
+    pw, ph, bpp, px = pixels(png)
+    if pw < w or ph < h: raise RuntimeError("Chrome's picture is %dx%d, wanted %dx%d" % (pw, ph, w, h))
+    n = pw * ph
+    grey = sum(num(px[i::bpp].translate(SHARE[i]), "big") for i in range(3)).to_bytes(n, "big")
+    if pw != w: grey = b"".join(grey[y * pw:y * pw + w] for y in range(h))
+    return grey[:w * h]
+
+def to_bits(png, w, h, pictures=(), tones=None): return to_dots(greys(png, w, h), w, h, pictures, tones)
+
+def to_dots(grey, w, h, pictures=(), tones=None):
+    """A view as w x h dots. pictures: places (x, y, w, h, and if known: name, share on the screen) that get Atkinson's dots.
+    tones: a dict that keeps each picture's tone, so that its brightness does not change while it scrolls into the view."""
+    bits = pack(grey.translate(BLACK))
+    places = [(max(0, x), max(0, y), min(w, x + a), min(h, y + b), *more) for x, y, a, b, *more in pictures]
+    places = [p for p in places if p[0] < p[2] and p[1] < p[3]]
+    if not places: return bits
+    top, end = min(p[1] for p in places), max(p[3] for p in places)
+    band = bytearray(grey[top * w:end * w])
+    for x0, y0, x1, y1, *more in places:   # the biggest first: a small one that lies on it gets its own tone
+        name, seen, *_ = more or (None, 1)
+        known = tones.get(name) if tones is not None and name else None
+        if not known or seen > known[0] + .15:
+            known = seen, tone(sample(grey, w, (x0, y0, x1 - x0, y1 - y0)))
+            if tones is not None and name:
+                if len(tones) > 400: tones.clear()
+                tones[name] = known
+        for at in range((y0 - top) * w, (y1 - top) * w, w): band[at + x0:at + x1] = grey[top * w + at + x0:top * w + at + x1].translate(known[1])
+    # ffmpeg's own error diffusion into 1 bit smears each row (ffmpeg 9); its palette filter with black and white does it right.
+    try:
+        dots = ffmpeg(["-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (w, end - top), "-i", "-", "-filter_complex",
+                       "color=c=white:s=16x16,format=rgb24,drawbox=w=16:h=8:color=black:t=fill[p];[0]format=rgb24[i];[i][p]paletteuse=dither=atkinson",
+                       "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "monow", "-"], bytes(band))
+    except (OSError, subprocess.SubprocessError): return bits   # no dots, but still a picture
+    rows = [0] * (end - top)
+    for x0, y0, x1, y1, *_ in places:
+        strip = ((1 << (x1 - x0)) - 1) << (w - x1)
+        for y in range(y0 - top, y1 - top): rows[y] |= strip
+    row = w // 8
+    mask, size = num(b"".join(r.to_bytes(row, "big") for r in rows), "big"), row * (end - top)
+    plain = num(bits[top * row:end * row], "big")
+    mixed = plain ^ ((plain ^ num(dots, "big")) & mask)
+    return bits[:top * row] + mixed.to_bytes(size, "big") + bits[end * row:]
+
+
+# ---- pictures that move (moving.py) ----
+# Each place has its own fixed limit (Bayer's 8 x 8), counted from the picture's corner: what stands still in it keeps its dots. 1, 3 .. 127.
+BAYER = [[sum((((c ^ r) >> i & 1) * 2 + (r >> i & 1)) << 2 * (2 - i) for i in range(3)) * 2 + 1 for c in range(8)] for r in range(8)]
+limits = {}
+
+def ordered(grey, bits, w, at, table):
+    """(box, dots) of one picture: its place `at` in whole bytes. Beside the picture the dots stay as they are in bits."""
+    x, y, pw, ph = at
+    x0 = x // 8 * 8; bw = (x + pw + 7) // 8 * 8 - x0; box = x0, y, bw, ph
+    key = (x - x0, pw, bw, ph)
+    if key not in limits:   # 128 - limit in each byte: added to a grey of 0..127 it reaches the top bit when the dot is white
+        if len(limits) > 20: limits.clear()
+        rows = [bytes(128 - BAYER[r][(c + x0 - x) % 8] for c in range(bw)) for r in range(8)]
+        strip = (((1 << pw) - 1) << (bw - pw - x + x0)).to_bytes(bw // 8, "big")
+        limits[key] = num(b"".join(rows[r % 8] for r in range(ph)), "big"), num(strip * ph, "big")
+    add, mask = limits[key]
+    n = bw * ph
+    inside = num(b"".join(grey[r * w + x0:r * w + x0 + bw] for r in range(y, y + ph)).translate(table), "big")
+    white = num(pack((((inside + add) >> 7) & num(b"\1" * n, "big")).to_bytes(n, "big")), "big")
+    plain = num(cut_out(bits, w, box), "big")
+    return box, (plain ^ ((plain ^ ~white) & mask)).to_bytes(n // 8, "big")
+
+def paste(bits, w, box, dots):
+    x, y, bw, bh = box
+    out, row, n = bytearray(bits), w // 8, bw // 8
+    for r in range(bh): at = (y + r) * row + x // 8; out[at:at + n] = dots[r * n:r * n + n]
+    return bytes(out)
+
+def share(some, shade):   # how much of it has this shade (video and GIF palettes are a little off)
+    return sum(some.count(v) for v in range(max(0, shade - 4), min(256, shade + 5))) / len(some)
+
+def main_shade(some): return max(range(256), key=[some.count(v) for v in range(256)].__getitem__)
+def blank(some): return share(some, main_shade(some)) > .995
+
+def dark_drawing(some):
+    """The shade of the ground, if this is a drawing on one dark shade; else None. Photos have their greys spread, also on a black night."""
+    ground = main_shade(some)
+    if ground > 80 or not .6 <= share(some, ground) <= .995: return None
+    rest = [sum(some.count(v) for v in range(a, a + 16)) for a in range(0, 256, 16)]
+    for v in range(max(0, ground - 4), min(256, ground + 5)): rest[v // 16] -= some.count(v)
+    return ground if sum(sorted(rest)[-4:]) >= .7 * sum(rest) else None
+
+def curve(some, film=False):
+    """(greys -> 0..127 for ordered(), the dark ground or None). A drawing on a dark ground is turned into one on white, film never."""
+    ground, turn = None if film else dark_drawing(some), bytes(range(256))
+    if ground is not None: turn = bytes(min(255, (255 - v) * 255 // (251 - ground)) for v in range(256))
+    table = tone(some.translate(turn), 0, 255)
+    return bytes(table[v] >> 1 for v in turn), ground
+
+
+def changed(old, new, w):
+    """The box (x, y, w, h) around all dots that differ, x and w in steps of 8; None when nothing differs."""
+    row, n = w // 8, len(new)
+    diff = (num(old, "big") ^ num(new, "big")).to_bytes(n, "big")
+    top = n - len(diff.lstrip(b"\0"))
+    if top == n: return None
+    top, end = top // row, (len(diff.rstrip(b"\0")) + row - 1) // row
+    cols = 0
+    for y in range(top, end): cols |= num(diff[y * row:y * row + row], "big")
+    cols = cols.to_bytes(row, "big")
+    left, right = row - len(cols.lstrip(b"\0")), len(cols.rstrip(b"\0"))
+    return left * 8, top, (right - left) * 8, end - top
+
+def cut_out(bits, w, box):
+    x, y, bw, bh = box
+    if bw == w: return bits[y * w // 8:(y + bh) * w // 8]
+    return b"".join(bits[(r * w + x) // 8:(r * w + x + bw) // 8] for r in range(y, y + bh))
+
+
+RUN = re.compile(rb"(.)\1{2,127}", re.S)
+
+def packbits(data):
+    """Apple's PackBits over the whole data: n < 128 = n + 1 bytes follow, n > 128 = the next byte 257 - n times."""
+    out, at = [], 0
+    def plain(a, b):
+        for i in range(a, b, 128): piece = data[i:min(i + 128, b)]; out.append(bytes((len(piece) - 1,)) + piece)
+    for m in RUN.finditer(data):
+        plain(at, m.start()); at = m.end()
+        out.append(bytes((257 - at + m.start(), data[m.start()])))
+    plain(at, len(data))
+    return b"".join(out)
+
+def unpackbits(data):
+    out, at = [], 0
+    while at < len(data):
+        n = data[at]; at += 1
+        if n < 128: out.append(data[at:at + n + 1]); at += n + 1
+        elif n > 128: out.append(data[at:at + 1] * (257 - n)); at += 1
+    return b"".join(out)
+
+
+def to_png(bits, w, h):   # for `alpine check`: what the Kindle would show, as a file for the Mac
+    row = w // 8
+    rows = b"".join(b"\0" + bytes(255 - b for b in bits[y * row:y * row + row]) for y in range(h))   # in a PNG 1 is white
+    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 1, 0, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")

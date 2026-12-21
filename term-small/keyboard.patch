@@ -1,0 +1,24 @@
+--- a/src/ui/ui.h
++++ b/src/ui/ui.h
+@@ -99,8 +99,8 @@
+ static int kb_shift, kb_sym;
+ static const char *kb_enter_label = "Done";
+ 
+-#define KB_KEY_H 112
+-#define KB_GAP 10
++#define KB_KEY_H 72
++#define KB_GAP 6
+ #define KB_TOP (H - 5 * (KB_KEY_H + KB_GAP) - 26)
+ 
+ typedef struct { rect r; int code; char label[12]; } key;
+--- a/src/ui/term.c
++++ b/src/ui/term.c
+@@ -18,7 +18,7 @@
+ #define MAXR 60
+ #define PX 28
+ #define TOP_H 110
+-#define EXTRA_H 90
++#define EXTRA_H 64
+ #define TERM_X 12
+ 
+ enum { A_BOLD = 1, A_REV = 2, A_UNDER = 4 };

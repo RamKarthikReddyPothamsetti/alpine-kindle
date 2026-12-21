@@ -1,0 +1,7 @@
+#!/bin/sh
+# Settings > This Kindle > "Start Inkwell" (his back door, 21 Dec 2026): Inkwell's own home screen, now and once.
+# The next restart starts Desk again. For always: touch /mnt/us/linux/desk.off (delete it to undo).
+touch /run/own/inkwell-once
+p=$(pidof desk) && kill $p
+p=$(pidof settings) && kill $p
+exit 0

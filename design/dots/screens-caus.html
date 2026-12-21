@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Dot-drawn screens</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c" width="536" height="724"></canvas>
+<script>
+// Every screen is 536 x 724 dots, pure black or white (2 x 2 real dots on the Kindle). ?s=sleep|wake|desk|deskdark|things
+const W = 536, H = 724, S = new URLSearchParams(location.search).get('s') || 'desk', DARK = S === 'deskdark';
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true }); };
+const grey = v => `rgb(${v | 0},${v | 0},${v | 0})`;
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function atkinson(g, grain = 10) { // the dithering of the first Macintosh pictures
+  const w = g.canvas.width, h = g.canvas.height, im = g.getImageData(0, 0, w, h), d = im.data, t = new Float32Array(w * h);
+  for (let i = 0; i < t.length; i++) t[i] = d[i * 4 + 3] > 127 ? d[i * 4] + (rnd() - 0.5) * grain : -1e6;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i * 4 + 3] < 128) { d[i * 4 + 3] = 0; continue; } const v = t[i] < 128 ? 0 : 255, e = (t[i] - v) / 8;
+    for (const [a, b] of [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]]) if (x + a >= 0 && x + a < w && y + b < h) t[(y + b) * w + x + a] += e; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  g.putImageData(im, 0, 0);
+}
+function hard(g) { const im = g.getImageData(0, 0, g.canvas.width, g.canvas.height), d = im.data; for (let i = 0; i < d.length; i += 4) { const v = d[i] < 128 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = d[i + 3] > 110 ? 255 : 0; } g.putImageData(im, 0, 0); }
+const P = document.getElementById('c').getContext('2d', { willReadFrequently: true }); P.imageSmoothingEnabled = false;
+const box = (x, y, w, h, k) => { P.fillStyle = k; P.fillRect(x, y, w, h); };
+function pattern(x, y, w, h, f) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) box(i, j, 1, 1, f(i, j) ? '#fff' : '#000'); }
+function say(s, x, y, { font = '12px Krungthep', z = 2, ink = '#000', align = 'left', paper } = {}) { // text set in big dots
+  const m = mk(400, 60); m.font = font; const tw = Math.ceil(m.measureText(s).width); m.fillStyle = ink; m.fillText(s, 4, 40); hard(m); const X = Math.round(align === 'center' ? x - tw * z / 2 : align === 'right' ? x - tw * z : x);
+  if (paper) box(X - 5, y - 11 * z, tw * z + 10, 14 * z + 1, paper); P.drawImage(m.canvas, 0, 0, 400, 60, X - 4 * z, y - 40 * z, 400 * z, 60 * z); return tw * z;
+}
+
+/* ---------- the picture: blackletter blocks caught in mid-air ---------- */
+function letter(g, ch, x, y, size, rot, lean, depth, dir, o = {}) {
+  const { blur = 0, light = 1, fly } = o; g.save(); g.filter = blur ? `blur(${blur}px)` : 'none'; g.font = `${size}px Alagard`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'miter'; g.miterLimit = 3;
+  const put = (dx, dy, fn) => { g.setTransform(g.base.a, 0, 0, g.base.d, 0, 0); g.translate(x + dx, y + dy); g.rotate(rot); g.transform(1, lean * 0.4, lean, 1, 0, 0); fn(); };
+  if (fly) for (let i = 22; i > 0; i--) { g.globalAlpha = 0.04 + 0.075 * (1 - i / 22); g.filter = `blur(${1.5 + i * 0.35}px)`; put(-fly[0] * i / 15, -fly[1] * i / 15, () => { g.fillStyle = grey(230 * light); g.fillText(ch, 0, 0); }); }
+  g.globalAlpha = 1; g.filter = blur ? `blur(${blur}px)` : 'none';
+  for (let i = depth; i > 0; i--) put(Math.cos(dir) * i, Math.sin(dir) * i, () => { g.fillStyle = grey((14 + 95 * (1 - i / depth) ** 1.5) * light); g.fillText(ch, 0, 0); });
+  put(0, 0, () => { g.strokeStyle = '#000'; g.lineWidth = size / 42; g.strokeText(ch, 0, 0); const k = g.createLinearGradient(-size * 0.3, -size * 0.4, size * 0.3, size * 0.4); k.addColorStop(0, grey(255 * light)); k.addColorStop(0.45, grey(235 * light)); k.addColorStop(1, grey(120 * light)); g.fillStyle = k; g.fillText(ch, 0, 0); });
+  g.restore();
+}
+let T = 0; // how far the letters have drifted while waking
+function picture(w, h, view = [0, 0, W, H]) {
+  const g = mk(w, h); seed = 7; const kx = w / view[2], ky = h / view[3]; g.base = { a: kx, d: ky }; g.setTransform(kx, 0, 0, ky, 0, 0); g.translate(-view[0], -view[1]); g.fillStyle = grey(12); g.fillRect(view[0], view[1], view[2], view[3]);
+  for (const [x, y, r, v] of [[420, 150, 500, 74], [60, 600, 450, 52], [300, 420, 260, 24]]) { const a = g.createRadialGradient(x, y, 0, x, y, r); a.addColorStop(0, `rgba(255,255,255,${v / 255})`); a.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = a; g.fillRect(view[0], view[1], view[2], view[3]); }
+  const off = (x, y) => [x - view[0], y - view[1]], L = (ch, x, y, size, rot, lean, depth, dir, o) => { const v = o.fly || [40, -30], [a, b] = off(x + v[0] * T * 0.3, y + v[1] * T * 0.3); letter(g, ch, a, b, size, rot + (v[0] > 0 ? 0.16 : -0.16) * T, lean, depth, dir, o); };
+  L('u', 452, 70, 92, 0.5, 0.1, 10, 2.3, { blur: 1.6, light: 0.55 }); L('a', 60, 372, 84, -0.6, 0, 9, 2.3, { blur: 1.8, light: 0.5 }); L('s', 500, 420, 76, 0.9, 0, 8, 2.3, { blur: 2, light: 0.45 }); L('c', 300, 690, 90, -0.3, 0, 9, 2.3, { blur: 1.6, light: 0.5 });
+  L('C', 158, 168, 330, -0.24, -0.1, 46, 2.5, { fly: [-120, 150] }); L('A', 396, 292, 264, 0.3, 0.08, 40, 2.2, { fly: [130, 110] });
+  L('U', 148, 486, 292, 0.17, 0.12, 44, 2.6, { fly: [-150, -70] }); L('S', 396, 586, 318, -0.2, -0.06, 48, 2.3, { fly: [120, -140] });
+  g.setTransform(kx, 0, 0, ky, 0, 0); for (let i = 0; i < 260; i++) { const a = rnd() ** 4; g.fillStyle = `rgba(255,255,255,${0.3 + rnd() * 0.7})`; g.fillRect(rnd() * W, rnd() * H, 1 + a * 3, 1 + a * 3); }
+  atkinson(g, 74); return g.canvas;
+}
+
+/* ---------- the things on the desk: shaded first, dithered, then inked ---------- */
+const THINGS = {
+  News(f, l, g, ink) { f('M24 16L112 4L122 84L34 98Z', 150); f('M10 28L102 12L116 94L24 112Z', 250); f('M60 20L102 12L116 94L72 103Z', g.lin(60, 60, 104, 54, 200, 252)); f('M26 58L56 53L60 80L30 85Z', g.lin(26, 58, 60, 84, 40, 215));
+    l('M24 16L112 4L122 84L116 86M10 28L102 12L116 94L24 112Z'); l('M16 49L106 33M17 53L107 37', 1.4); for (let i = 0; i < 6; i++) l(`M${66 + i * 1} ${52 + i * 7.6}L${84 + i * 1} ${49 + i * 7.6}M${89 + i} ${48 + i * 7.6}L${106 + i * 1.2} ${45 + i * 7.6}`, 1.5); l('M26 58L56 53L60 80L30 85ZM31 91L61 86M32 97L62 92M33 103L54 99', 1.5); ink(() => { g.save(); g.translate(17, 46); g.rotate(-0.175); g.font = '20px Alagard'; g.fillStyle = '#000'; g.fillText('The News', 0, -1); g.restore(); }); },
+  Table(f, l, g) { f('M2 104C20 94 112 94 130 104C116 118 16 118 2 104Z', 120); f('M14 56C16 92 40 108 66 108C92 108 116 92 118 56Z', g.lin(14, 60, 118, 90, 252, 50)); f('M46 106L86 106L82 114L50 114Z', 90); f('M14 56A52 13 0 1 0 118 56A52 13 0 1 0 14 56Z', 250); f('M23 57A43 9 0 1 0 109 57A43 9 0 1 0 23 57Z', g.lin(23, 50, 109, 64, 50, 170)); f('M62 54L118 6L124 12L72 58Z', 225);
+    l('M14 56A52 13 0 1 0 118 56A52 13 0 1 0 14 56ZM23 57A43 9 0 1 0 109 57A43 9 0 1 0 23 57ZM14 58C16 92 40 108 66 108C92 108 116 92 118 58M48 107L51 114L81 114L84 107'); l('M62 54L118 5M68 57L125 11M118 5L125 11'); l('M19 74L27 82L35 76L43 85L52 79L60 88L69 81L78 88L86 80L94 85L102 76L112 76', 2.4); l('M34 42C26 34 42 28 34 18C30 12 36 8 35 3M52 38C44 30 60 24 52 14C48 8 54 5 53 1', 2.2); },
+  Books(f, l, g) { f('M10 84L104 84L104 110L10 110Z', g.lin(10, 84, 10, 110, 190, 60)); f('M104 86L122 80L122 104L104 110Z', 245); f('M10 84L28 78L122 78L104 84Z', 215); f('M20 60L110 52L112 76L22 84Z', g.lin(20, 56, 24, 84, 60, 10)); f('M110 52L122 47L124 70L112 76Z', 245); f('M18 34L96 42L94 62L16 54Z', g.lin(18, 34, 14, 58, 250, 130)); f('M96 42L110 36L108 55L94 62Z', 248); f('M18 34L34 28L110 36L96 42Z', 235);
+    l('M10 84L104 84L104 110L10 110ZM10 84L28 78L122 78L104 84M122 78L122 104L104 110M20 60L110 52L112 76L22 84ZM110 52L122 47L124 70L112 76M18 34L96 42L94 62L16 54ZM18 34L34 28L110 36L96 42M110 36L108 55L94 62'); l('M107 92L119 88M107 98L119 94M107 104L119 99M113 58L121 54M114 64L122 60M98 48L108 43M97 54L108 48', 1.2); l('M24 84L24 110M30 84L30 110M86 84L86 110M28 35L26 55M34 36L32 56', 2); g.inkWhite('M34 59L36 82M40 58L42 82M96 54L98 77'); l('M80 41L80 70L86 64L91 71L91 42', 2); },
+  Notes(f, l, g) { f('M22 20L100 12L110 104L32 114Z', 130); f('M16 16L94 8L104 100L26 110Z', 252); f('M16 16L94 8L96 24L18 32Z', g.lin(16, 16, 96, 24, 90, 190)); f('M58 92L112 22L124 31L70 101L54 108Z', g.lin(84, 56, 98, 68, 252, 80)); f('M58 92L70 101L54 108Z', 225); f('M107 29L112 22L124 31L119 38Z', 60);
+    l('M16 16L94 8L104 100L26 110ZM18 32L96 24M104 100L110 104L32 114L26 110'); for (let i = 0; i < 7; i++) l(`M${24 + i * 10} ${24 - i}C${21 + i * 10} ${10 - i} ${29 + i * 10} ${5 - i} ${30 + i * 10} ${16 - i}`, 1.8); l('M28 46C34 40 36 52 42 44S50 48 56 43S66 46 84 40M30 58C38 52 40 64 48 56S60 60 70 54M32 70C36 66 42 74 48 68S56 70 60 67M33 82L50 80', 1.8); l('M58 92L112 22L124 31L70 101L54 108ZM58 92L70 101M107 29L119 38M64 97L116 34', 1.8); l('M54 108L60 105L56 102Z', 3); },
+  Terminal(f, l, g, ink) { f('M6 98L26 82L108 82L126 98L120 112L12 112Z', g.lin(60, 82, 60, 112, 250, 170)); f('M24 8C24 4 28 2 32 2L102 2C106 2 110 4 110 8L112 74C112 78 108 80 104 80L30 80C26 80 22 78 22 74Z', g.lin(24, 4, 112, 80, 252, 120)); f('M32 14C32 10 35 9 38 9L96 9C99 9 102 10 102 14L103 60C103 63 100 65 97 65L37 65C34 65 31 63 31 60Z', g.lin(34, 10, 100, 64, 4, 70));
+    l('M24 8C24 4 28 2 32 2L102 2C106 2 110 4 110 8L112 74C112 78 108 80 104 80L30 80C26 80 22 78 22 74ZM32 14C32 10 35 9 38 9L96 9C99 9 102 10 102 14L103 60C103 63 100 65 97 65L37 65C34 65 31 63 31 60ZM6 98L26 82L108 82L126 98L120 112L12 112ZM6 98L126 98'); l('M30 87L104 87M24 91L110 91M18 95L116 95', 1.2); for (let i = 0; i < 10; i++) l(`M${32 + i * 7.4} 83L${20 + i * 10} 97`, 1.2); l('M84 72L98 72', 2.4); l('M34 72L38 72', 3);
+    ink(() => { g.fillStyle = '#fff'; g.font = '14px Krungthep'; g.fillText('$ ls', 40, 27); g.fillRect(40, 35, 26, 2); g.fillRect(71, 35, 16, 2); g.fillRect(40, 41, 18, 2); g.fillRect(40, 49, 7, 9); }); },
+  Settings(f, l, g) { f('M8 34L26 18L124 18L108 34Z', 245); f('M108 34L124 18L124 92L108 110Z', 70); f('M8 34L108 34L108 110L8 110Z', g.lin(8, 34, 108, 110, 250, 165)); f('M16 62A20 20 0 1 0 56 62A20 20 0 1 0 16 62Z', g.lin(20, 46, 52, 80, 255, 50)); f('M66 44L74 44L74 100L66 100ZM82 44L90 44L90 100L82 100Z', 15); f('M61 56L79 56L79 66L61 66Z', 235); f('M77 78L95 78L95 88L77 88Z', 235); f('M18 92L34 92L34 102L18 102Z', 20);
+    l('M8 34L26 18L124 18L108 34ZM124 18L124 92L108 110M8 34L108 34L108 110L8 110ZM16 62A20 20 0 1 0 56 62A20 20 0 1 0 16 62ZM36 62L49 48M61 56L79 56L79 66L61 66ZM77 78L95 78L95 88L77 88ZM61 61L79 61M77 83L95 83'); for (let i = 0; i < 9; i++) { const a = 2.3 + i * 0.6; l(`M${36 + 23 * Math.cos(a)} ${62 + 23 * Math.sin(a)}L${36 + 27 * Math.cos(a)} ${62 + 27 * Math.sin(a)}`, 1.6); } l('M18 92L34 92L34 102L18 102ZM40 97L54 97', 1.8); l('M44 26L50 21M58 26L64 21M72 26L78 21M86 26L92 21', 1.6); } };
+function thing(name, z) {
+  const g = mk(Math.ceil(134 * z), Math.ceil(120 * z)), run = (f, l, ink) => THINGS[name](f, l, g, ink); g.scale(z, z); seed = 99;
+  g.lin = (a, b, c, d, u, v) => { const k = g.createLinearGradient(a, b, c, d); k.addColorStop(0, grey(u)); k.addColorStop(1, grey(v)); return k; };
+  const jog = d => d; // paths are already drawn unevenly
+  g.inkWhite = () => {}; run((d, k) => { g.fillStyle = typeof k === 'number' ? grey(k) : k; g.fill(new Path2D(jog(d))); }, () => {}, () => {});
+  atkinson(g, 14); const line = (d, t = 2.4, k = '#000') => { g.strokeStyle = k; g.lineWidth = t / Math.sqrt(z) * 1.05; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(d)); };
+  g.inkWhite = d => line(d, 2, '#fff'); run(() => {}, line, fn => fn()); hard(g); if (!DARK) return g.canvas;
+  const e = mk(g.canvas.width + 4, g.canvas.height + 4); for (const [a, b] of [[0, 2], [4, 2], [2, 0], [2, 4], [1, 1], [3, 3], [1, 3], [3, 1]]) e.drawImage(g.canvas, a, b); e.globalCompositeOperation = 'source-in'; e.fillStyle = '#fff'; e.fillRect(0, 0, 999, 999); e.globalCompositeOperation = 'source-over'; e.drawImage(g.canvas, 2, 2); return e.canvas;
+}
+
+/* ---------- windows ---------- */
+const INK = DARK ? '#fff' : '#000', PAPER = DARK ? '#000' : '#fff';
+function frame(x, y, w, h, title, front = true) {
+  box(x + 5, y + 5, w, h, '#000'); box(x - 1, y - 1, w + 2, h + 2, PAPER); box(x, y, w, h, INK); box(x + 2, y + 2, w - 4, h - 4, PAPER); box(x, y + 34, w, 2, INK);
+  if (front) { for (let j = 8; j < 30; j += 4) box(x + 4, y + j, w - 8, 2, INK); box(x + 14, y + 6, 26, 24, PAPER); box(x + 17, y + 8, 20, 20, INK); box(x + 19, y + 10, 16, 16, PAPER); }
+  const m = mk(9, 9); m.font = '12px Krungthep'; const tw = m.measureText(title).width * 2 + 20; box(x + ((w - tw) >> 1), y + 3, tw, 30, PAPER); say(title, x + w / 2, y + 28, { align: 'center', ink: INK });
+}
+function corners() { for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [W - 1, 0, -1, 1], [0, H - 1, 1, -1], [W - 1, H - 1, -1, -1]]) for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) if ((12 - i - 0.5) ** 2 + (12 - j - 0.5) ** 2 > 144) box(cx + sx * i, cy + sy * j, 1, 1, '#000'); }
+const desk = () => pattern(0, 0, W, H, DARK ? (x, y) => x % 4 === 0 && y % 4 === 0 || x % 4 === 2 && y % 4 === 2 : (x, y) => x % 2 === 0 && y % 2 === 0 || x % 4 === 1 && y % 4 === 1);
+function menu() { box(0, 0, W, 36, PAPER); box(0, 36, W, 2, INK); say('Alpine', 22, 27, { ink: INK }); if (DARK) { box(122, 2, 76, 32, INK); say('Dark', 132, 27, { ink: PAPER }); } else say('Dark', 132, 27, { ink: INK }); say('72%', W - 20, 27, { align: 'right', ink: INK }); }
+function clock(x, y) { box(x + 5, y + 5, 206, 112, '#000'); box(x, y, 206, 112, INK); box(x + 2, y + 34, 202, 76, PAPER); say('Fri 18 Dec', x + 103, y + 27, { align: 'center', ink: PAPER }); const m = mk(206, 80); m.font = '80px Pixelta'; m.textAlign = 'center'; m.fillStyle = INK; m.fillText('3:42', 103, 64); hard(m); P.drawImage(m.canvas, x, y + 34); }
+const NAMES = ['News', 'Table', 'Books', 'Notes', 'Terminal', 'Settings'];
+
+if (S === 'sleep') P.drawImage(picture(W, H), 0, 0);
+if (S === 'wake') { desk(); const R = (x, y, w, h, t) => { box(x, y, w, t, '#fff'); box(x, y + h - t, w, t, '#fff'); box(x, y, t, h, '#fff'); box(x + w - t, y, t, h, '#fff'); };
+  menu(); R(6, 46, 516, 660, 2); R(10, 50, 494, 574, 2); box(17, 59, 452, 492, '#000'); R(14, 56, 452, 492, 3); P.drawImage(picture(446, 486, [0, 60, 536, 584]), 17, 59); }
+if (S === 'desk' || S === 'deskdark') { desk(); menu(); frame(14, 54, 372, 216, 'C A U S', false); P.drawImage(picture(368, 178, [0, 160, 536, 259]), 16, 90); clock(312, 162);
+  frame(24, 300, 490, 404, 'Home'); NAMES.forEach((n, i) => { const x = 24 + 12 + (i % 3) * 158 + [0, 4, -2, 5, -3, 2][i], y = 346 + Math.floor(i / 3) * 178 + [4, 0, 6, 0, 5, 2][i]; P.drawImage(thing(n, 1.08), x + 4, y); say(n, x + 76, y + 154, { align: 'center', ink: INK }); }); }
+if (S === 'things') { desk(); menu(); clock(306, 56); NAMES.forEach((n, i) => { const x = [24, 318, 44, 334, 18, 326][i], y = [54, 184, 268, 362, 482, 536][i], c = thing(n, i % 2 ? 1.14 : 1.4); P.drawImage(c, x, y); say(n, x + c.width / 2 + [0, 0, 4, -4, 0, 2][i], y + c.height + 24, { align: 'center', paper: '#fff' }); }); }
+if (S === 'anim') { // 14 pictures: the sleeping picture shrinks into its window while the letters tumble on, then Home opens
+  const sheet = mk(W * 7, H * 2), home = (q) => { const w = Math.round(490 * q), h = Math.round(404 * q), x = 24 + ((490 - w) >> 1), y = 300 + ((404 - h) >> 1); box(x, y, w, 3, '#fff'); box(x, y + h - 3, w, 3, '#fff'); box(x, y, 3, h, '#fff'); box(x + w - 3, y, 3, h, '#fff'); };
+  const mix = (a, b, u) => a + (b - a) * u, U = [0, 0.05, 0.3, 0.62, 0.86, 0.97, 1, 1, 1, 1, 1, 1, 1, 1];
+  for (let f = 0; f < 14; f++) { const u = U[f]; T = f < 1 ? 0 : Math.min(1.6, f * 0.22); if (u === 0) { box(0, 0, W, H, '#000'); P.drawImage(picture(W, H), 0, 0); } else {
+      desk(); if (f > 3) menu(); const x = Math.round(mix(0, 16, u)), y = Math.round(mix(0, 90, u)), w = Math.round(mix(W, 368, u)), h = Math.round(mix(H, 178, u));
+      if (u > 0.9) frame(14, 54, 372, 216, 'C A U S', false); else box(x - 3, y - 3, w + 6, h + 6, '#fff'); P.drawImage(picture(w, h, [0, mix(0, 160, u), W, mix(H, 259, u)]), x, y); if (f > 5) clock(312, 162);
+      if (f === 6) { home(0.2); home(0.36); } if (f === 7) { home(0.52); home(0.78); } if (f > 7) { frame(24, 300, 490, 404, 'Home'); NAMES.forEach((n, i) => { if (f === 8 && i > 2) return; const px = 36 + (i % 3) * 158 + [0, 4, -2, 5, -3, 2][i], py = 346 + Math.floor(i / 3) * 178 + [4, 0, 6, 0, 5, 2][i]; P.drawImage(thing(n, 1.08), px + 4, py); say(n, px + 76, py + 154, { align: 'center' }); }); } corners(); }
+    hard(P); sheet.drawImage(P.canvas, (f % 7) * W, Math.floor(f / 7) * H); }
+  P.canvas.width = W * 7; P.canvas.height = H * 2; P.drawImage(sheet.canvas, 0, 0);
+} else { corners(); hard(P); }
+</script>

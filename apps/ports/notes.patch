@@ -1,0 +1,1193 @@
+--- a/src/ui/notes.c	2026-12-21 10:04:02
++++ b/src/ui/notes.c	2026-12-21 10:04:02
+@@ -2,16 +2,26 @@
+  * from a computer too. A list of notes, newest first, and an editor with the
+  * on-screen keyboard. Notes save when you leave the editor. */
+ #include "ui.h"
++#include "removebox.h"
++#include "suggest.h"
++#include "share.h"
++#include "editkeys.h"
++#include "undo.h"
+ #include <dirent.h>
++static event wait_event(int ms);
++#define LIST_INPUT wait_event
++#include "list.h"
++#include <signal.h>
+ #include <sys/stat.h>
+ #include <time.h>
+ 
+ #define DIR_NOTES "/mnt/us/notes"
+ #define MAXTEXT 16384
+ 
+-typedef struct { char file[64], title[96], preview[160]; time_t mtime; } note;
+-static note notes[200];
+-static int nnotes, scroll;
++#define MAXNOTES 1000
++typedef struct { char file[256], title[96], preview[160]; time_t mtime; } note;
++static note notes[MAXNOTES];
++static int nnotes;
+ 
+ static int by_mtime(const void *a, const void *b) {
+     time_t x = ((const note *)a)->mtime, y = ((const note *)b)->mtime;
+@@ -23,15 +33,21 @@
+     mkdir(DIR_NOTES, 0755);
+     DIR *d = opendir(DIR_NOTES);
+     struct dirent *e;
+-    while (d && (e = readdir(d)) && nnotes < 200) {
++    while (d && (e = readdir(d))) {
+         int n = strlen(e->d_name);
+-        if (n < 5 || strcmp(e->d_name + n - 4, ".txt")) continue;
+-        note *t = &notes[nnotes];
+-        char path[160], buf[512] = "";
+-        snprintf(t->file, sizeof t->file, "%s", e->d_name);
++        if (n < 5 || strcmp(e->d_name + n - 4, ".txt") || e->d_name[0] == '.') continue; /* macOS leaves "._name.txt" */
++        char path[320], buf[512] = "";
+         snprintf(path, sizeof path, DIR_NOTES "/%s", e->d_name);
+         struct stat st;
+-        if (stat(path, &st)) continue;
++        if (stat(path, &st) || !S_ISREG(st.st_mode)) continue;
++        if (nnotes == MAXNOTES) { /* full: the oldest one makes room */
++            int old = 0;
++            for (int i = 1; i < nnotes; i++) if (notes[i].mtime < notes[old].mtime) old = i;
++            if (st.st_mtime <= notes[old].mtime) continue;
++            notes[old] = notes[--nnotes];
++        }
++        note *t = &notes[nnotes];
++        snprintf(t->file, sizeof t->file, "%s", e->d_name);
+         t->mtime = st.st_mtime;
+         FILE *f = fopen(path, "r");
+         int len = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+@@ -50,197 +66,1009 @@
+ 
+ /* ---- the list ------------------------------------------------------------------- */
+ 
+-#define LIST_Y 330
+-#define ROW_H 170
+-static rect new_btn, more_btn;
++#define LIST_Y 174
++#define ROW_H 184
++#define LIST_TOP 180 /* the person's feet reach six dots below the first row */
++static rect new_btn;
+ 
+-static int rows_fit(void) { return (H - LIST_Y - 60) / ROW_H; }
+-static rect row_rect(int i) { return (rect){MARGIN, LIST_Y + i * ROW_H, W - 2 * MARGIN, ROW_H}; }
++static void note_when(char *out, int n, time_t mt) {
++    time_t now = time(0);
++    struct tm a, b, c;
++    localtime_r(&mt, &a);
++    localtime_r(&now, &b);
++    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) {
++        strftime(out, n, "today, %H:%M", &a);
++        return;
++    }
++    time_t was = now - 86400;
++    localtime_r(&was, &c);
++    if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, n, "yesterday");
++    else strftime(out, n, "%-d %b", &a);
++}
+ 
++static void draw_row(void *what, int i, int y) {
++    (void)what;
++    note *t = &notes[i];
++    int ry = y - (LIST_TOP - LIST_Y);
++    char buf[200], when[64];
++    note_when(when, sizeof when, t->mtime);
++    int dw = text_width(&f_ui, 28, when), room = 1012 - 60 - dw - 30;
++    if (room < 100) room = 100;
++    text_fit(&f_ui_bold, 40, t->title, room, buf, sizeof buf);
++    text(&f_ui_bold, 40, 60, ry + 68 - font_ascent(&f_ui_bold, 40), buf, BLACK);
++    text_right(&f_ui, 28, 1012, ry + 66 - font_ascent(&f_ui, 28), when, BLACK);
++    text_fit(&f_ui, 31, t->preview, 1012 - 60, buf, sizeof buf);
++    text(&f_ui, 31, 60, ry + 124 - font_ascent(&f_ui, 31), buf, BLACK);
++    if (i < nnotes - 1) hand_rule(56, W - 56, ry + 178, 2.6f);
++}
++static list rows = {.top = LIST_TOP, .row_h = ROW_H, .draw = draw_row};
++static rect row_rect(int i) { return list_clip(&rows, (rect){MARGIN, list_row(&rows, i), W - 2 * MARGIN, ROW_H}); }
++
+ static void draw_list(void) {
+     header("Notes");
+-    new_btn = (rect){MARGIN, 190, 300, 100};
+-    pill(new_btn, "+ New note", 1);
+-    char count[32];
+-    snprintf(count, sizeof count, "%d note%s", nnotes, nnotes == 1 ? "" : "s");
+-    text_right(&f_ui, 34, W - MARGIN, 220, count, 0x60);
+-    if (!nnotes) {
+-        icon_page(W / 2, 640, 260);
+-        text_center(&f_serif_italic, 60, W / 2, 820, "An empty notebook", 0x30);
+-        text_center(&f_ui, 34, W / 2, 910, "Notes are saved as text files in /notes", 0x70);
+-    }
+-    int fit = rows_fit();
+-    for (int i = 0; i < fit && scroll + i < nnotes; i++) {
+-        note *t = &notes[scroll + i];
+-        rect r = row_rect(i);
+-        char buf[200], when[64];
+-        text_fit(&f_serif_bold, 52, t->title, r.w - 20, buf, sizeof buf);
+-        text(&f_serif_bold, 52, r.x + 4, r.y + 18, buf, BLACK);
+-        strftime(when, sizeof when, "%-d %b, %H:%M", localtime(&t->mtime));
+-        int wx = text(&f_ui_bold, 28, r.x + 4, r.y + 96, when, 0x50) + 24;
+-        text_fit(&f_ui, 30, t->preview, r.x + r.w - wx, buf, sizeof buf);
+-        text(&f_ui, 30, wx, r.y + 94, buf, 0x70);
+-        fill(r.x, r.y + r.h - 2, r.w, 2, 0xC0);
+-    }
+-    more_btn = (rect){0, 0, 0, 0};
+-    if (nnotes > fit) {
+-        more_btn = (rect){W / 2 - 160, H - 120, 320, 84};
+-        pill(more_btn, scroll + fit < nnotes ? "More" : "Back to top", 0);
+-    }
++    new_btn = (rect){760, 40, 256, 78};
++    pill(new_btn, "+ New note", 0);
++    rows.n = nnotes;
++    rows.bottom = H;
++    list_draw(&rows);
++    if (!nnotes) text_center(&f_ui, 36, W / 2, (HEADER_H + H) / 2 - 18, "No notes yet. Tap + New note to write one.", BLACK);
++    want_moves = 1;
+     flip();
+ }
+ 
+ /* ---- the editor ------------------------------------------------------------------ */
+ 
+-static char text_buf[MAXTEXT];
+-static int text_len;
++static char text_buf[MAXTEXT], orig_buf[MAXTEXT];
++static int text_len, orig_len;
++static char ed_name[256];
++static int ed_open, ed_existed;
++static int ed_readonly; /* 1: longer than MAXTEXT, 2: it cannot be read; neither is ever written */
++static int ed_cur, ed_scroll, ed_goal_x = -1, kb_open;
++static suggest sug;
++static int del_armed;
++static long long del_at;
+ #define ED_Y 170
+ #define ED_PX 40
+ #define ED_LINE 54
+ static rect del_btn;
++static rect share_btn; /* To Mac, left of Delete */
+ 
+-typedef struct { int y, count, max_lines; char last[512]; } wrapctx;
+-static void emit_line(const char *s, int n, void *v) {
+-    wrapctx *c = v;
+-    n = n < (int)sizeof c->last - 1 ? n : (int)sizeof c->last - 1;
+-    memcpy(c->last, s, n);
+-    c->last[n] = 0;
+-    c->count++;
+-    text(&f_ui, ED_PX, MARGIN, c->y, c->last, BLACK);
+-    c->y += ED_LINE;
+-}
++typedef struct { int start, end, next; } wline;
++static wline wlines[MAXTEXT + 1];
++static int nwlines;
+ 
+-/* Skips the first n wrapped lines of s, wrapping the same way text_wrap does. */
+-static const char *skip_lines(const char *s, int n, int w) {
+-    while (n-- > 0 && *s) {
+-        const char *p = s, *brk = 0;
+-        int lw = 0;
+-        while (*p && *p != '\n') {
+-            const char *q = p;
++/* Single wrapping function for drawing, cursor up/down, and tap hit-testing,
++ * so the three can never disagree. */
++static void ed_wrap(void) {
++    int max_w = W - 2 * MARGIN, pos = 0;
++    nwlines = 0;
++    while (pos < text_len) {
++        int start = pos, brk = -1, p = pos, w = 0;
++        while (p < text_len && text_buf[p] != '\n') {
++            const char *q = text_buf + p;
+             int cw = glyph_get(&f_ui, ED_PX, utf8_next(&q))->adv;
+-            if (lw + cw > w && p > s) break;
+-            if (*p == ' ') brk = p;
+-            lw += cw;
+-            p = q;
++            int nxt = (int)(q - text_buf);
++            if (nxt > text_len) nxt = text_len;
++            if (w + cw > max_w && p > start) break;
++            if (text_buf[p] == ' ') brk = p;
++            w += cw;
++            p = nxt;
+         }
+-        const char *end = (*p && *p != '\n' && brk) ? brk : p;
+-        s = end + ((*end == ' ' || *end == '\n') ? 1 : 0);
++        int end = p;
++        if (p < text_len && text_buf[p] != '\n' && brk >= 0) end = brk;
++        int next = end;
++        if (next < text_len && (text_buf[next] == ' ' || text_buf[next] == '\n')) next++;
++        wlines[nwlines++] = (wline){start, end, next};
++        pos = next;
+     }
+-    return s;
++    if (nwlines == 0 || wlines[nwlines - 1].next > wlines[nwlines - 1].end)
++        wlines[nwlines++] = (wline){text_len, text_len, text_len};
+ }
+ 
+-/* Draws the text so its end (where typing happens) is always on screen, with
+- * a caret after the last character. */
++static int ed_cur_line(void) {
++    for (int i = 0; i < nwlines - 1; i++)
++        if (ed_cur < wlines[i].next) return i;
++    return nwlines - 1;
++}
++
++static int ed_line_x(int li, int pos) {
++    int x = 0, p = wlines[li].start;
++    if (pos > wlines[li].end) pos = wlines[li].end;
++    while (p < pos) {
++        const char *q = text_buf + p;
++        x += glyph_get(&f_ui, ED_PX, utf8_next(&q))->adv;
++        int nxt = (int)(q - text_buf);
++        if (nxt <= p) break;
++        p = nxt;
++    }
++    return x;
++}
++
++static int ed_line_pos_for_x(int li, int target_x) {
++    /* On a mid-word wrap, end belongs to the next line; keep offsets on line li. */
++    int lim = (li < nwlines - 1 && wlines[li].next == wlines[li].end)
++              ? utf8_prev(text_buf, wlines[li].end)
++              : wlines[li].end;
++    if (lim < wlines[li].start) lim = wlines[li].start;
++    int p = wlines[li].start, x = 0, best_p = p, best_d = abs(target_x);
++    while (p < lim) {
++        const char *q = text_buf + p;
++        int cw = glyph_get(&f_ui, ED_PX, utf8_next(&q))->adv;
++        int nxt = (int)(q - text_buf);
++        if (nxt > lim) nxt = lim;
++        x += cw;
++        int d = abs(target_x - x);
++        if (d <= best_d) { best_d = d; best_p = nxt; }
++        p = nxt;
++    }
++    return best_p;
++}
++
++static int ed_top(void) { return ed_readonly ? ED_Y + 56 : ED_Y + 10; }
++static int ed_bottom(void) { return kb_open ? sug_keys_top(&sug) - 8 : H - 20; }
++static int ed_max_lines(void) { int m = (ed_bottom() - ed_top()) / ED_LINE; return m > 0 ? m : 1; }
++static int ed_area_h(void) { return (kb_open ? sug_keys_top(&sug) : H) - ed_top(); }
++
++/* True if app point (x, y) lies on a visible text line (excluding margins and
++ * free space above/below drawn lines). */
++static int ed_in_text(int x, int y) {
++    int top = ed_top(), ml = ed_max_lines();
++    int vis = nwlines - ed_scroll;
++    if (vis > ml) vis = ml;
++    if (vis < 0) vis = 0;
++    return x >= MARGIN && x < W - MARGIN && y >= top && y < top + vis * ED_LINE;
++}
++
++static void ed_clamp_scroll(void) {
++    int max_s = nwlines - ed_max_lines();
++    if (max_s < 0) max_s = 0;
++    if (ed_scroll < 0) ed_scroll = 0;
++    if (ed_scroll > max_s) ed_scroll = max_s;
++}
++
++static void ed_keep_cursor(void) {
++    int ml = ed_max_lines(), cl = ed_cur_line();
++    if (cl < ed_scroll) ed_scroll = cl;
++    if (cl >= ed_scroll + ml) ed_scroll = cl - ml + 1;
++    ed_clamp_scroll();
++}
++
+ static void draw_text_area(void) {
+-    int top = ED_Y + 10, bottom = KB_TOP - 40, max_lines = (bottom - top) / ED_LINE, w = W - 2 * MARGIN;
+-    fill(0, top, W, bottom - top + 10, WHITE);
+-    int newline_end = text_len && text_buf[text_len - 1] == '\n';
+-    int total = text_wrap(&f_ui, ED_PX, text_buf, w, 0, 0) + newline_end;
+-    const char *start = skip_lines(text_buf, total - max_lines, w);
+-    wrapctx c = {top, 0, max_lines, ""};
+-    text_wrap(&f_ui, ED_PX, start, w, emit_line, &c);
+-    int cx = MARGIN, cy = top;
+-    if (c.count) {
+-        cy = top + (c.count - 1) * ED_LINE;
+-        cx = MARGIN + text_width(&f_ui, ED_PX, c.last);
++    ink_before_draw();
++    int top = ed_top(), ml = ed_max_lines(), ah = ed_area_h(), bottom = top + ah;
++    fill(0, top, W, ah, WHITE);
++    for (int y = top + font_ascent(&f_ui, ED_PX) + 14; y < bottom; y += ED_LINE) {
++        unsigned char *row = fb + (size_t)y * PITCH;
++        for (int x = MARGIN; x < W - MARGIN; x += 6) row[x] = BLACK;
+     }
+-    if (newline_end) { cx = MARGIN; cy += c.count ? ED_LINE : 0; }
+-    fill(cx + 3, cy + 4, 4, ED_LINE - 6, BLACK);
++    for (int i = 0; i < ml && ed_scroll + i < nwlines; i++) {
++        wline l = wlines[ed_scroll + i];
++        text_n(&f_ui, ED_PX, MARGIN, top + i * ED_LINE, text_buf + l.start, l.end - l.start, BLACK);
++    }
++    if (!ed_readonly) {
++        int cl = ed_cur_line();
++        if (cl >= ed_scroll && cl < ed_scroll + ml) {
++            int cx = MARGIN + ed_line_x(cl, ed_cur);
++            if (cx > W - MARGIN - 4) cx = W - MARGIN - 4;
++            int cy = top + (cl - ed_scroll) * ED_LINE;
++            fill(cx + 2, cy + 4, 4, ED_LINE - 6, BLACK);
++        }
++    }
+ }
+ 
++/* The toast also covers the top of the quick row when the keys are open. */
++static void err_clear(void) {
++    draw_text_area();
++    if (kb_open) quick_draw();
++    refresh(0, ed_top(), W, (kb_open ? KB_BORDER : H) - ed_top(), WF_GC16, 0, 0);
++}
++
+ static void editor_frame(void) {
+     header("Note");
+-    del_btn = (rect){W - MARGIN - 220, 40, 220, 80};
++    hand_plain(HEADER_H + 4, H);
++    fill(0, HEADER_H + 4, W, H - HEADER_H - 4, WHITE);
++    hand_put(&who_Notes, 670, HEADER_H - 5);
++    del_btn = (rect){1016 - 190, 40, 190, 80};
+     pill(del_btn, "Delete", 0);
++    share_btn = (rect){404, 40, 190, 80};
++    pill(share_btn, "To Mac", 0);
++    if (ed_readonly) {
++        text(&f_ui_bold, 30, MARGIN, ED_Y + 6, ed_readonly == 2 ? "This note cannot be read" : "Read-only: file is longer than 16 KB", 0x40);
++        fill(MARGIN, ED_Y + 46, W - 2 * MARGIN, 2, 0xC0);
++    }
+     kb_enter_label = "return";
+     kb_shift = kb_sym = 0;
+-    kb_draw();
++    if (kb_open) kb_draw(), quick_draw();
+     draw_text_area();
++    if (kb_open && sug_active(&sug)) sug_draw_full(&sug);
+ }
+ 
+-static void save(const char *file) {
+-    char path[160];
+-    snprintf(path, sizeof path, DIR_NOTES "/%s", file);
+-    if (text_len == 0) { unlink(path); return; }
+-    FILE *f = fopen(path, "w");
+-    if (f) { fwrite(text_buf, 1, text_len, f); fclose(f); }
+-    sync();
++static int ed_is_changed(void) {
++    if (!ed_open || ed_readonly) return 0;
++    return text_len != orig_len || (text_len > 0 && memcmp(text_buf, orig_buf, (size_t)text_len) != 0);
+ }
+ 
++/* Is the file still as it was when we read or wrote it last? 1: yes, or there is none. 0: somebody else has written
++ * it (the Mac, ssh). -1: it cannot be read. */
++static int ed_disk_same(const char *path) {
++    static char now_buf[MAXTEXT];
++    FILE *f = fopen(path, "r");
++    if (!f) return errno == ENOENT ? 1 : -1;
++    int n = (int)fread(now_buf, 1, MAXTEXT, f), bad = ferror(f);
++    fclose(f);
++    return bad ? -1 : n == orig_len && !memcmp(now_buf, orig_buf, (size_t)n);
++}
++
++/* Moves the file out of the way: NAME.txt becomes NAME-2.txt, or the next free number. */
++static int ed_put_aside(const char *path) {
++    char to[340];
++    struct stat st;
++    int stem = (int)strlen(path) - 4;
++    for (int k = 2; k < 1000; k++) {
++        snprintf(to, sizeof to, "%.*s-%d.txt", stem, path, k);
++        if (lstat(to, &st) != 0) return errno == ENOENT ? rename(path, to) : -1;
++    }
++    return -1;
++}
++
++/* Saves atomically via temp file + rename in DIR_NOTES; does nothing if unchanged. A text that somebody else has
++ * written there meanwhile is kept under another name. Returns 1 on success (or nothing to save), 0 on error. */
++static int ed_save(void) {
++    if (!ed_is_changed()) return 1;
++    char path[320];
++    const char *tmp = DIR_NOTES "/.saving.tmp";
++    snprintf(path, sizeof path, DIR_NOTES "/%s", ed_name);
++    int same = ed_disk_same(path);
++    if (same < 0) return 0;
++    if (text_len == 0) {
++        if (same && ed_existed && unlink(path) != 0 && errno != ENOENT) return 0;
++        orig_len = 0;
++        ed_existed = 0;
++        sync();
++        return 1;
++    }
++    mkdir(DIR_NOTES, 0755);
++    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
++    if (fd < 0) return 0;
++    int ok = 1, off = 0;
++    while (off < text_len) {
++        ssize_t w = write(fd, text_buf + off, (size_t)(text_len - off));
++        if (w < 0) { if (errno == EINTR) continue; ok = 0; break; }
++        off += (int)w;
++    }
++    if (ok && fsync(fd) != 0) ok = 0;
++    if (close(fd) != 0) ok = 0;
++    if (ok && !same && ed_put_aside(path) != 0) ok = 0;
++    if (ok && rename(tmp, path) == 0) {
++        memcpy(orig_buf, text_buf, (size_t)text_len);
++        orig_len = text_len;
++        ed_existed = 1;
++        sync();
++        return 1;
++    }
++    unlink(tmp);
++    return 0;
++}
++
++/* The app ends (Go Home, Restart, Power off) with a text that the drive does not take: it goes to the Kindle's other
++ * disk, and the next start brings it back as a note. */
++#define RESCUE "/root/notes-unsaved"
++static void ed_save_atexit(void) {
++    char to[340], tmp[360];
++    if (ed_save() || text_len == 0) return;
++    mkdir(RESCUE, 0700);
++    snprintf(to, sizeof to, RESCUE "/%s", ed_name), snprintf(tmp, sizeof tmp, RESCUE "/.rescue.tmp");
++    FILE *f = fopen(tmp, "w");
++    if (!f) return;
++    int ok = fwrite(text_buf, 1, (size_t)text_len, f) == (size_t)text_len && fflush(f) == 0 && fsync(fileno(f)) == 0;
++    if (fclose(f) != 0 || !ok) unlink(tmp);
++    else rename(tmp, to);
++}
++
++static void rescue_back(void) {
++    DIR *d = opendir(RESCUE);
++    struct dirent *e;
++    while (d && (e = readdir(d))) {
++        size_t n = strlen(e->d_name);
++        char from[340];
++        if (n < 5 || strcmp(e->d_name + n - 4, ".txt")) continue;
++        snprintf(from, sizeof from, RESCUE "/%s", e->d_name);
++        FILE *f = fopen(from, "r");
++        if (!f) continue;
++        snprintf(ed_name, sizeof ed_name, "%s", e->d_name);
++        text_len = (int)fread(text_buf, 1, MAXTEXT - 1, f);
++        int bad = ferror(f);
++        fclose(f);
++        orig_len = ed_readonly = ed_existed = 0; /* so the note that is there now is kept beside it */
++        ed_open = 1;
++        if (!bad && text_len > 0 && ed_save()) unlink(from);
++        ed_open = text_len = 0;
++    }
++    if (d) closedir(d), rmdir(RESCUE);
++}
++
++/* Asked to stop (kill, a restart from elsewhere): the loops end the app, and atexit saves. */
++static volatile sig_atomic_t term_asked;
++static void on_term(int s) { (void)s, term_asked = 1; }
++static event wait_event(int ms) {
++    if (term_asked) exit(0);
++    if (ms < 0 || ms > 1000) ms = 1000; /* so that a SIGTERM is seen within a second; not more often, for the battery */
++    event e = input_wait(ms);
++    if (term_asked) exit(0);
++    return e;
++}
++
++static void del_disarm(void) {
++    if (!del_armed) return;
++    del_armed = 0;
++    if (pressed.px && hit(del_btn, pressed_r.x, pressed_r.y)) press_forget();
++    fill(del_btn.x, del_btn.y, del_btn.w, del_btn.h, WHITE);
++    pill(del_btn, "Delete", 0);
++    refresh(del_btn.x, del_btn.y, del_btn.w, del_btn.h, WF_GL16, 0, 0);
++}
++
++/* The Mac's keys and wheel (apps/SPEC-mackeys.md 3.3). The hooks run inside input_wait() and only queue; the editor's loop takes one entry per turn, after a
++ * finger's events, and does what the on-screen key or a slide on the space bar would do. */
++enum { MQ_NONE = -1, MQ_LINE_HOME = -2, MQ_LINE_END = -3, MQ_TEXT_HOME = -4, MQ_TEXT_END = -5, MQ_WORD_LEFT = -6, MQ_WORD_RIGHT = -7, K_FDEL = -20, K_WHEEL = -21, K_DELR = -22, K_HIST = -23 };
++static undo_hist ed_undo; /* Cmd+Z: every change of the note, whoever made it (undo.h) */
++/* A ring: a paste of 10,000 letters waits here (one entry a byte) while the loop takes them in bunches. dx of a text byte: 1 = from a paste (no autocorrect). */
++#define MAC_Q 16384
++static struct { short c, dx, dy, to; } mac_q[MAC_Q];
++static int mac_head, mac_n, mac_carry, mac_more; /* mac_more: text was changed and more keys wait: it is drawn once, after the last */
++static void mac_put(int c, int dx, int dy, int to) {
++    if (mac_n < MAC_Q) mac_q[(mac_head + mac_n++) % MAC_Q] = (typeof(*mac_q)){(short)c, (short)dx, (short)dy, (short)to};
++    ink_push(EV_MOVE, -99999, -99999, -99999, -99999); /* an entry that wakes input_wait(); the loop below takes it for no event */
++}
++static int mac_next(int *c, int *dx, int *dy, int *to) {
++    if (!mac_n) return 0;
++    *c = mac_q[mac_head].c, *dx = mac_q[mac_head].dx, *dy = mac_q[mac_head].dy, *to = mac_q[mac_head].to;
++    mac_head = (mac_head + 1) % MAC_Q, mac_n--;
++    return 1;
++}
++static int mac_key(const rk_event *ev) {
++    if (ev->type == RK_TEXT) {
++        int paste = (unsigned char)ev->text[0] >= 0x20 && ev->text[0] && ev->text[ek_next(ev->text, (int)strlen(ev->text), 0)]; /* more than one character: a paste's piece */
++        for (const char *p = ev->text; *p; p++) mac_put((unsigned char)*p, paste, 0, MQ_NONE);
++        return 1;
++    }
++    if (ev->type == RK_ON || ev->type == RK_OFF) { mac_put(K_HIST, EK_PASTE_OFF, 0, MQ_NONE); return 1; }
++    if (ev->type != RK_KEY) return 1;
++    if (ev->key == RK_K_ESC && !ev->mods) return 0; /* Back */
++    switch (ek_map(ev)) { /* the Mac's editing keys (editkeys.h) */
++    case EK_ENTER: mac_put(K_ENTER, 0, 0, MQ_NONE); break;
++    case EK_BACK: mac_put(K_BACK, 0, 0, MQ_NONE); break;
++    case EK_FDEL: mac_put(K_FDEL, 0, 0, MQ_NONE); break;
++    case EK_LEFT: case EK_RIGHT: mac_put(K_SLIDE, ek_map(ev) == EK_LEFT ? -1 : 1, 0, MQ_NONE); break;
++    case EK_UP: case EK_DOWN: mac_put(K_SLIDE, 0, ek_map(ev) == EK_UP ? -1 : 1, MQ_NONE); break;
++    case EK_PGUP: case EK_PGDN: mac_put(K_SLIDE, 0, (ek_map(ev) == EK_PGUP ? -1 : 1) * ed_max_lines(), MQ_NONE); break;
++    case EK_WORD_LEFT: mac_put(K_SLIDE, 0, 0, MQ_WORD_LEFT); break;
++    case EK_WORD_RIGHT: mac_put(K_SLIDE, 0, 0, MQ_WORD_RIGHT); break;
++    case EK_LINE_HOME: mac_put(K_SLIDE, 0, 0, MQ_LINE_HOME); break;
++    case EK_LINE_END: mac_put(K_SLIDE, 0, 0, MQ_LINE_END); break;
++    case EK_TEXT_HOME: mac_put(K_SLIDE, 0, 0, MQ_TEXT_HOME); break;
++    case EK_TEXT_END: mac_put(K_SLIDE, 0, 0, MQ_TEXT_END); break;
++    case EK_DEL_WORD_BACK: case EK_DEL_WORD_FWD: case EK_DEL_LINE_BACK: case EK_DEL_LINE_FWD: mac_put(K_DELR, ek_map(ev), 0, MQ_NONE); break;
++    case EK_UNDO: case EK_REDO: case EK_PASTE_ON: case EK_PASTE_OFF: mac_put(K_HIST, ek_map(ev), 0, MQ_NONE); break;
++    default: break;
++    }
++    return 1;
++}
++static void mac_wheel(int dy, int x, int y) {
++    (void)x, (void)y;
++    mac_carry += dy;
++    int n = mac_carry / ED_LINE;
++    mac_carry -= n * ED_LINE;
++    if (n) mac_put(K_WHEEL, 0, n, MQ_NONE);
++}
++
+ /* Edits a note in place. A NULL file starts a new one. */
+ static void edit(const char *file) {
+-    char name[64];
+-    if (file) snprintf(name, sizeof name, "%s", file);
+-    else {
++    char path[320];
++    if (file) {
++        snprintf(ed_name, sizeof ed_name, "%s", file);
++    } else {
+         time_t now = time(0);
+-        strftime(name, sizeof name, "note-%Y%m%d-%H%M%S.txt", localtime(&now));
++        char base[48];
++        strftime(base, sizeof base, "note-%Y%m%d-%H%M%S", localtime(&now));
++        snprintf(ed_name, sizeof ed_name, "%s.txt", base);
++        for (int k = 2; k < 1000; k++) {
++            snprintf(path, sizeof path, DIR_NOTES "/%s", ed_name);
++            if (access(path, F_OK) != 0) break;
++            snprintf(ed_name, sizeof ed_name, "%s-%d.txt", base, k);
++        }
+     }
+-    text_len = 0;
+-    char path[160];
+-    snprintf(path, sizeof path, DIR_NOTES "/%s", name);
++    text_len = orig_len = ed_readonly = ed_existed = del_armed = 0;
++    snprintf(path, sizeof path, DIR_NOTES "/%s", ed_name);
+     FILE *f = file ? fopen(path, "r") : 0;
+-    if (f) { text_len = fread(text_buf, 1, MAXTEXT - 1, f); fclose(f); }
++    if (file && !f && errno != ENOENT) ed_readonly = 2;
++    if (f) {
++        ed_existed = 1;
++        text_len = (int)fread(text_buf, 1, MAXTEXT - 1, f);
++        if (fgetc(f) != EOF) ed_readonly = 1;
++        if (ferror(f)) ed_readonly = 2;
++        fclose(f);
++    }
++    if (ed_readonly && text_len > 0) {
++        /* Avoid splitting a multi-byte UTF-8 char at the preview cut (never saved). */
++        int s = utf8_prev(text_buf, text_len);
++        unsigned char b = (unsigned char)text_buf[s];
++        int need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
++        if (text_len - s < need) text_len = s;
++    }
+     text_buf[text_len] = 0;
++    memcpy(orig_buf, text_buf, (size_t)text_len);
++    orig_len = text_len;
++    kb_open = !ed_readonly;
++    ed_cur = ed_readonly ? 0 : text_len;
++    undo_reset(&ed_undo, text_buf, text_len, ed_cur);
++    ed_scroll = 0;
++    ed_goal_x = -1;
++    kb_shift = kb_sym = 0;
++    sug_clear_buffer(&sug);
++    if (kb_open) sug_kb_open(&sug, QUICK_TEXT, 1, text_buf, text_len, ed_cur);
++    else sug_kb_close(&sug);
++    ed_wrap();
++    ed_keep_cursor();
++    ed_open = 1;
++    want_moves = 1;
++    kb_reset();
+     editor_frame();
+     flip();
+-    int dirty = 0, area_top = ED_Y + 10, area_h = KB_TOP - 30 - area_top;
++
++    int dirty = 0, drag = 0, dragging = 0, drag_x = 0, drag_y = 0, drag_scroll = 0;
++    int err_on = 0, leave_armed = 0;
++    long long dirty_at = 0, err_at = 0, last_key_ms = kb_now_ms();
+     for (;;) {
+-        event e = input_wait(dirty ? 700 : -1);
+-        if (e.type == EV_NONE) {
+-            if (dirty) { refresh(0, area_top, W, area_h, WF_GL16, 0, 0); dirty = 0; }
++        if (evq_head == evq_tail) quick_due(quick_now_ms());
++        if (kb_del_due() && !quick_edit_key(K_BACK)) {
++            if (del_armed) del_disarm();
++            if (err_on) err_on = leave_armed = 0;
++            sug_change ch;
++            if (!ed_readonly && sug_back(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, &ch)) {
++                last_key_ms = kb_now_ms();
++                ed_goal_x = -1;
++                ed_wrap();
++                ed_keep_cursor();
++                kb_del_mark();
++            }
++        }
++        long long now = kb_now_ms();
++        if (kb_del_flush()) {
++            draw_text_area();
++            refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++            dirty = 1;
++            dirty_at = now + 700;
++        }
++        if (dirty && !kb_del_active() && now >= dirty_at) {
++            refresh(0, ed_top(), W, ed_area_h(), WF_GL16, 0, 0);
++            dirty = 0;
++        }
++        if (del_armed && now - del_at >= 5000) del_disarm();
++        if (err_on && now - err_at >= 5000) {
++            err_on = leave_armed = 0;
++            err_clear();
++            dirty = 0;
++        }
++        if (ed_is_changed() && !kb_del_active() && now - last_key_ms >= 10000) {
++            if (!ed_save()) {
++                last_key_ms = now;
++                toast("Couldn't save. The disk may be full.");
++                err_on = 1;
++                err_at = now;
++                leave_armed = 0;
++                dirty = 0;
++            }
++        }
++
++        sug_tick(&sug);
++        int wait_ms = -1;
++        if (sug_active(&sug) && sug.pending) {
++            int sm = sug_next_ms(&sug);
++            if (sm >= 0) wait_ms = sm > 0 ? sm : 1;
++        }
++        if (dirty && !kb_del_active()) {
++            int m = (int)(dirty_at - now);
++            m = m > 0 ? m : 1;
++            if (wait_ms < 0 || m < wait_ms) wait_ms = m;
++        }
++        if (del_armed) {
++            int m = (int)(del_at + 5000 - now);
++            if (m < 1) m = 1;
++            if (wait_ms < 0 || m < wait_ms) wait_ms = m;
++        }
++        if (err_on) {
++            int m = (int)(err_at + 5000 - now);
++            if (m < 1) m = 1;
++            if (wait_ms < 0 || m < wait_ms) wait_ms = m;
++        }
++        if (ed_is_changed() && !kb_del_active()) {
++            int m = (int)(last_key_ms + 10000 - now);
++            if (m < 1) m = 1;
++            if (wait_ms < 0 || m < wait_ms) wait_ms = m;
++        }
++        wait_ms = quick_wait(quick_now_ms(), kb_wait_ms(wait_ms));
++        if (mac_n) wait_ms = 0;
++        long long undo_now = kb_now_ms();
++        if (ed_undo.joined && !mac_n && (!rk_here() || undo_now - ed_undo.at_ms > UNDO_PAUSE)) undo_split(&ed_undo);
++        if (!(ed_undo.joined && mac_n)) undo_see(&ed_undo, text_buf, text_len, ed_cur, undo_now); /* a paste is looked at once, at its end */
++
++        event e = wait_event(wait_ms);
++        if (e.type == EV_MOVE && e.x == -99999) e.type = EV_NONE;
++        int mac_c = K_NONE, mac_dx = 0, mac_dy = 0, mac_to = MQ_NONE;
++        if (e.type == EV_NONE && mac_next(&mac_c, &mac_dx, &mac_dy, &mac_to)) e.x = e.y = INT_MIN; /* a key of the Mac's: it goes on below as one of ours */
++        else if (e.type == EV_NONE) continue;
++        const int from_mac = e.type == EV_NONE;
++        if (!from_mac && ed_undo.joined) undo_split(&ed_undo);
++        if (from_mac && kb_open && mac_c != K_WHEEL && !(mac_c == K_HIST && mac_dx == EK_PASTE_OFF)) { /* his keys come: ours go (a tap in the text brings them back) */
++            kb_reset();
++            kb_open = 0;
++            sug_kb_close(&sug);
++            ed_clamp_scroll();
++            draw_text_area();
++            refresh(0, ed_top(), W, ed_area_h(), WF_GC16, 0, 0);
++            dirty = 0;
++        }
++        if (from_mac && mac_c == K_FDEL) { /* Del: the character after the cursor goes, as Back does after a step to the right */
++            if (ed_cur >= text_len) continue;
++            ed_cur = utf8_fwd(text_buf, text_len, ed_cur);
++            sug_cursor(&sug, text_buf, text_len, ed_cur);
++            mac_c = K_BACK;
++        }
++        if (from_mac && mac_more && (mac_c == K_SLIDE || mac_c == K_WHEEL || mac_c == K_DELR)) ed_wrap(), ed_keep_cursor(); /* the wrapping of what was typed before */
++        if (from_mac && mac_c == K_SLIDE && mac_to <= MQ_LINE_HOME) { /* a place in the text, from where the cursor stands now */
++            int cl = ed_cur_line();
++            mac_to = mac_to == MQ_LINE_HOME ? wlines[cl].start : mac_to == MQ_LINE_END ? ed_line_pos_for_x(cl, 1 << 20) : mac_to == MQ_TEXT_HOME ? 0
++                   : mac_to == MQ_TEXT_END ? text_len : ek_target(mac_to == MQ_WORD_LEFT ? EK_WORD_LEFT : EK_WORD_RIGHT, text_buf, text_len, ed_cur);
++        }
++        if (from_mac && mac_c == K_DELR) { /* a word or a line goes: the end of the range, as the Mac's keys say (the line keys follow the lines as drawn) */
++            int cl = ed_cur_line(), op = mac_dx;
++            mac_to = op == EK_DEL_LINE_BACK ? (wlines[cl].start < ed_cur ? wlines[cl].start : utf8_prev(text_buf, ed_cur)) : ek_target(op, text_buf, text_len, ed_cur);
++        }
++        if (e.type == EV_POWER) {
++            if (del_armed) del_disarm();
++            if (err_on) { err_on = leave_armed = 0; err_clear(); }
++            int saved = ed_save();
++            kb_reset();
++            quick_stop();
++            quick_cancel_edit();
++            sug_invalidate_undo(&sug);
++            drag = dragging = 0;
++            sleep_now();
++            if (!saved) {
++                toast("Couldn't save. The disk may be full.");
++                err_on = 1;
++                err_at = kb_now_ms();
++                leave_armed = 0;
++                dirty = 0;
++            }
+             continue;
+         }
+-        if (e.type == EV_POWER) { save(name); return; }
++        const char *q = NULL;
++        if (!from_mac && quick_event(&e, &q)) {
++            sug_path_stop(&sug);
++            if (!q) continue;
++        }
++        if (!q && !quick_editing() && kb_open && !ed_readonly && sug_active(&sug)) { /* slide typing: a finger over the letters without lifting (suggest.h) */
++            if (e.type == EV_DOWN) sug_path_down(&sug, e.x, e.y, e.ux, e.uy, e.y >= KB_BORDER && sug_letter_at(e.x, e.y), kb_now_ms());
++            else if (e.type == EV_MOVE) sug_path_move(&sug, e.x, e.y, kb_now_ms());
++            else if (e.type == EV_TAP && sug.path_on) {
++                sug_change ch;
++                if (e.x >= 0 && sug_slide(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, e.ux, e.uy, kb_now_ms(), &ch)) {
++                    kb_reset();
++                    press_off();
++                    if (del_armed) del_disarm();
++                    int had_err = err_on;
++                    err_on = leave_armed = 0;
++                    last_key_ms = kb_now_ms();
++                    ed_goal_x = -1;
++                    ed_wrap();
++                    ed_keep_cursor();
++                    if (had_err) err_clear();
++                    else {
++                        draw_text_area();
++                        refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                    }
++                    dirty = !had_err;
++                    dirty_at = last_key_ms + 700;
++                    continue;
++                }
++            }
++        }
++        int dx = 0, dy = 0, shift = kb_shift, sym = kb_sym;
++        int c = from_mac ? mac_c : q ? K_NONE : kb_event(&e, kb_open, &dx, &dy);
++        if (from_mac) dx = mac_dx, dy = mac_dy;
++        if (shift != kb_shift || sym != kb_sym) quick_draw(), quick_refresh();
++        if (!q && (c == K_NONE || quick_edit_key(c))) continue;
++        if (c == K_WHEEL) { /* the Mac's wheel: the text goes by lines, as a finger's drag does it */
++            int max_s = nwlines - ed_max_lines(), want = ed_scroll + dy;
++            if (max_s < 0) max_s = 0;
++            want = want < 0 ? 0 : want > max_s ? max_s : want;
++            if (want != ed_scroll || mac_more) {
++                mac_more = 0;
++                ed_scroll = want;
++                err_on = leave_armed = 0;
++                draw_text_area();
++                refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                dirty = 1;
++                dirty_at = kb_now_ms() + 700;
++            }
++            continue;
++        }
++        if (c == K_SLIDE) {
++            if (del_armed) del_disarm();
++            int had_err = err_on;
++            err_on = leave_armed = 0;
++            int old_cur = ed_cur, old_scroll = ed_scroll;
++            if (mac_to >= 0) {
++                ed_goal_x = -1;
++                ed_cur = mac_to;
++            } else if (dx < 0) {
++                ed_goal_x = -1;
++                for (int k = 0; k < -dx; k++) ed_cur = utf8_prev(text_buf, ed_cur);
++            } else if (dx > 0) {
++                ed_goal_x = -1;
++                for (int k = 0; k < dx; k++) ed_cur = utf8_fwd(text_buf, text_len, ed_cur);
++            } else if (dy != 0) {
++                int cl = ed_cur_line();
++                if (ed_goal_x < 0) ed_goal_x = ed_line_x(cl, ed_cur);
++                int nl = cl + dy;
++                if (nl < 0) nl = 0;
++                if (nl >= nwlines) nl = nwlines - 1;
++                if (nl != cl) ed_cur = ed_line_pos_for_x(nl, ed_goal_x);
++            }
++            ed_keep_cursor();
++            sug_cursor(&sug, text_buf, text_len, ed_cur);
++            if (ed_cur != old_cur || ed_scroll != old_scroll || had_err || mac_more) {
++                mac_more = 0;
++                if (had_err) err_clear();
++                else {
++                    draw_text_area();
++                    refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                }
++                dirty = !had_err;
++                dirty_at = kb_now_ms() + 700;
++            }
++            continue;
++        }
++        if (c != K_PASS) {
++            if (del_armed) del_disarm();
++            int had_err = err_on;
++            err_on = leave_armed = 0;
++            if (ed_readonly) continue;
++            int mod = 0;
++            sug_change ch;
++            if (from_mac && c == K_HIST) {
++                undo_see(&ed_undo, text_buf, text_len, ed_cur, kb_now_ms());
++                if (mac_dx == EK_PASTE_ON) { undo_join(&ed_undo); ed_undo.at_ms = kb_now_ms(); }
++                else undo_split(&ed_undo);
++                if ((mac_dx == EK_UNDO || mac_dx == EK_REDO) && undo_step(&ed_undo, text_buf, &text_len, &ed_cur, MAXTEXT, mac_dx == EK_UNDO ? -1 : 1)) {
++                    mod = 1;
++                    sug_invalidate_undo(&sug);
++                    sug_cursor(&sug, text_buf, text_len, ed_cur);
++                }
++            } else if (q) mod = sug_quick(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, q, &ch);
++            else if (c == K_DELR) { /* from the cursor to the end of the range: gone (not an undo of an autocorrect: that is for one Backspace) */
++                int a = mac_to < ed_cur ? mac_to : ed_cur, b = mac_to < ed_cur ? ed_cur : mac_to;
++                sug_invalidate_undo(&sug);
++                ed_cur = b;
++                while (ed_cur > a && sug_back(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, &ch)) mod = 1;
++            }
++            else if (c == K_BACK) mod = sug_back(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, &ch);
++            else if (c == K_ENTER) {
++                sug_type(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, '\n', INT_MIN, INT_MIN, &ch);
++                mod = ch.ins_char != 0;
++            } else if (c > 0 && from_mac && mac_dx) { /* a paste: as it is, no autocorrect */
++                sug_invalidate_undo(&sug);
++                mod = sug_insert_raw(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, c, INT_MIN, INT_MIN, 1);
++            } else if (c > 0) {
++                sug_type(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, (char)c, e.x, e.y, &ch);
++                mod = ch.ins_char != 0;
++            }
++            last_key_ms = kb_now_ms();
++            if (from_mac && mod && mac_n) { mac_more = 1; continue; } /* more of his keys wait: drawn once, after the last */
++            if (mac_more && from_mac) mod = 1, mac_more = 0;
++            if (mod || had_err) {
++                if (mod) { ed_goal_x = -1; ed_wrap(); ed_keep_cursor(); }
++                if (had_err) err_clear();
++                else {
++                    draw_text_area();
++                    refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                }
++                dirty = !had_err;
++                dirty_at = last_key_ms + 700;
++            }
++            continue;
++        }
+         if (e.type == EV_DOWN) {
++            drag = dragging = 0;
+             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+             else if (hit(del_btn, e.x, e.y)) press_on(del_btn);
+-            else kb_down(e.x, e.y);
++            else if (hit(share_btn, e.x, e.y)) press_on(share_btn);
++            else if (sug_in_strip(&sug, e.y)) continue;
++            else if (e.y >= ED_Y && e.y < (kb_open ? sug_keys_top(&sug) : H)) {
++                drag = 1; drag_x = e.x; drag_y = e.y; drag_scroll = ed_scroll;
++            }
+             continue;
+         }
++        if (e.type == EV_MOVE) {
++            if (!drag) continue;
++            if (evq_head != evq_tail && evq[evq_head].type == EV_MOVE) continue;
++            int mdx = e.x - drag_x, mdy = e.y - drag_y;
++            if (!dragging && abs(mdy) >= GEST_DEAD && abs(mdy) > abs(mdx)) dragging = 1;
++            if (dragging) {
++                int want = drag_scroll - mdy / ED_LINE, max_s = nwlines - ed_max_lines();
++                if (max_s < 0) max_s = 0;
++                if (want < 0) want = 0;
++                if (want > max_s) want = max_s;
++                if (want != ed_scroll) {
++                    ed_scroll = want;
++                    int had_err = err_on;
++                    err_on = leave_armed = 0;
++                    if (had_err) err_clear();
++                    else {
++                        draw_text_area();
++                        refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                    }
++                    dirty = !had_err;
++                    dirty_at = kb_now_ms() + 700;
++                }
++            }
++            continue;
++        }
+         if (e.type != EV_TAP) continue;
+-        if (hit(back_btn, e.x, e.y)) { press_forget(); save(name); return; }
+-        if (hit(del_btn, e.x, e.y)) { press_forget(); text_len = 0; save(name); return; }
+-        int c = kb_tap(e.x, e.y);
+-        if (c == K_NONE) continue;
+-        if (c == K_BACK) {
+-            while (text_len > 0 && (text_buf[text_len - 1] & 0xC0) == 0x80) text_len--;
+-            if (text_len > 0) text_len--;
+-        } else if (c == K_ENTER) {
+-            if (text_len < MAXTEXT - 1) text_buf[text_len++] = '\n';
+-        } else if (c > 0 && text_len < MAXTEXT - 1) {
+-            text_buf[text_len++] = (char)c;
++        int was_drag = drag, was_dragging = dragging;
++        drag = dragging = 0;
++        if (gest_nav(&e) == 1 || (!gest_moved(&e) && hit(back_btn, e.x, e.y))) {
++            if (del_armed) del_disarm();
++            if (ed_save() || (leave_armed && kb_now_ms() - err_at < 5000)) {
++                press_forget();
++                ed_open = 0;
++                want_moves = 0;
++                kb_reset();
++                sug_kb_close(&sug);
++                return;
++            }
++            press_off();
++            toast("Not saved. Back again drops the changes.");
++            err_on = leave_armed = 1;
++            err_at = kb_now_ms();
++            dirty = 0;
++            continue;
+         }
+-        text_buf[text_len] = 0;
+-        draw_text_area();
+-        refresh(0, area_top, W, area_h, WF_A2, 0, 0);
+-        dirty = 1;
++        if (was_dragging || (was_drag && abs(e.uy - e.y) >= GEST_DEAD && abs(e.uy - e.y) > abs(e.ux - e.x))) {
++            int want = drag_scroll - (e.uy - drag_y) / ED_LINE, max_s = nwlines - ed_max_lines();
++            if (max_s < 0) max_s = 0;
++            if (want < 0) want = 0;
++            if (want > max_s) want = max_s;
++            if (want != ed_scroll || was_dragging) {
++                ed_scroll = want;
++                int had_err = err_on;
++                err_on = leave_armed = 0;
++                if (had_err) err_clear();
++                else {
++                    draw_text_area();
++                    refresh(0, ed_top(), W, ed_area_h(), WF_GL16, 0, 0);
++                }
++                dirty = 0;
++            }
++            continue;
++        }
++        if (gest_moved(&e)) { press_off(); continue; }
++        if (hit(share_btn, e.x, e.y)) { /* the text as it is on the screen, saved or not; the title is its first line */
++            press_forget();
++            if (del_armed) del_disarm();
++            text_buf[text_len] = 0;
++            char t[256];
++            snprintf(t, sizeof t, "%.*s", (int)strcspn(text_buf, "\n"), text_buf);
++            toast(ed_readonly ? "Too long to send from here" : !text_len ? "Nothing to send" : share_toast(share_text("Notes", t, "", text_buf)));
++            err_on = 1, err_at = kb_now_ms() - 3500; /* it goes by itself after 1.5 s (his, 21 Dec 2026); a tap before that draws the text again */
++            continue;
++        }
++        if (hit(del_btn, e.x, e.y)) {
++            press_forget();
++            if (err_on) {
++                err_on = leave_armed = 0;
++                err_clear();
++                dirty = 0;
++            }
++            if (!del_armed || kb_now_ms() - del_at >= 5000) {
++                del_armed = 1;
++                del_at = kb_now_ms();
++                fill(del_btn.x, del_btn.y, del_btn.w, del_btn.h, WHITE);
++                pill(del_btn, "Sure?", 1);
++                refresh(del_btn.x, del_btn.y, del_btn.w, del_btn.h, WF_GL16, 0, 0);
++                continue;
++            }
++            del_armed = 0;
++            unlink(path);
++            sync();
++            ed_open = 0;
++            want_moves = 0;
++            kb_reset();
++            sug_kb_close(&sug);
++            return;
++        }
++        if (del_armed) del_disarm();
++        int had_err = err_on;
++        err_on = leave_armed = 0;
++        if (ed_readonly) {
++            if (had_err) { err_clear(); dirty = 0; }
++            press_off();
++            continue;
++        }
++        int drew = 0;
++        if (kb_open) {
++            if (sug_in_strip(&sug, e.y)) {
++                sug_change ch;
++                if (sug_tap(&sug, text_buf, &text_len, &ed_cur, MAXTEXT, sug_cell_at(e.x), &ch)) {
++                    last_key_ms = kb_now_ms();
++                    ed_goal_x = -1;
++                    ed_wrap();
++                    ed_keep_cursor();
++                    if (had_err) err_clear();
++                    else {
++                        draw_text_area();
++                        refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                    }
++                    dirty = !had_err;
++                    dirty_at = last_key_ms + 700;
++                }
++                if (had_err) { err_clear(); dirty = 0; }
++                press_off();
++                continue;
++            }
++            if (e.y < sug_keys_top(&sug) - KB_EDGE) {
++                if (ed_in_text(e.x, e.y)) {
++                    int top = ed_top(), ml = ed_max_lines();
++                    int row = (e.y - top) / ED_LINE;
++                    if (row >= ml) row = ml - 1;
++                    int li = ed_scroll + row;
++                    ed_cur = li >= nwlines ? text_len : ed_line_pos_for_x(li, e.x - MARGIN);
++                    ed_goal_x = -1;
++                    ed_keep_cursor();
++                    sug_cursor(&sug, text_buf, text_len, ed_cur);
++                    if (had_err) err_clear();
++                    else {
++                        draw_text_area();
++                        refresh(0, ed_top(), W, ed_area_h(), WF_A2, 0, 0);
++                    }
++                    dirty = !had_err;
++                    dirty_at = kb_now_ms() + 700;
++                    drew = 1;
++                } else if (kb_tap_toggle(&e, kb_open) < 0) {
++                    kb_reset();
++                    kb_open = 0;
++                    sug_kb_close(&sug);
++                    ed_clamp_scroll();
++                    err_clear();
++                    dirty = 0;
++                    drew = 1;
++                }
++            }
++        } else {
++            if (kb_tap_toggle(&e, kb_open) > 0) {
++                /* Tap where keys would be: open keys and leave cursor untouched. */
++                kb_open = 1;
++                sug_kb_open(&sug, QUICK_TEXT, 1, text_buf, text_len, ed_cur);
++                ed_keep_cursor();
++                kb_draw(), quick_draw();
++                draw_text_area();
++                if (sug_active(&sug)) sug_draw_full(&sug);
++                refresh(0, ed_top(), W, H - ed_top(), WF_GC16, 0, 0);
++                dirty = 0;
++                drew = 1;
++            } else if (ed_in_text(e.x, e.y)) {
++                int top = ed_top(), ml = ed_max_lines();
++                int row = (e.y - top) / ED_LINE;
++                if (row >= ml) row = ml - 1;
++                int li = ed_scroll + row;
++                ed_cur = li >= nwlines ? text_len : ed_line_pos_for_x(li, e.x - MARGIN);
++                ed_goal_x = -1;
++                kb_open = 1;
++                sug_kb_open(&sug, QUICK_TEXT, 1, text_buf, text_len, ed_cur);
++                ed_keep_cursor();
++                kb_draw(), quick_draw();
++                draw_text_area();
++                if (sug_active(&sug)) sug_draw_full(&sug);
++                refresh(0, ed_top(), W, H - ed_top(), WF_GC16, 0, 0);
++                dirty = 0;
++                drew = 1;
++            }
++        }
++        if (!drew && had_err) {
++            err_clear();
++            dirty = 0;
++        }
++        press_off();
+     }
+ }
+ 
++/* The editor, with the Mac's keys while it is in front. */
++static void edit_mac(const char *file) {
++    mac_head = mac_n = mac_carry = 0;
++    ink_key = mac_key, ink_wheel = mac_wheel;
++    edit(file);
++    ink_key = 0, ink_wheel = 0;
++}
++
+ int main(void) {
+     if (fb_open() || fonts_load()) return 1;
+     input_open();
++    sug_init(&sug, MAXTEXT);
++    struct sigaction sa = {.sa_handler = on_term};
++    sigaction(SIGTERM, &sa, 0);
++    rescue_back();
++    atexit(ed_save_atexit);
+     load_list();
+     draw_list();
++    int hold_row = -1, hold_x = 0, hold_y = 0;
++    double hold_at = 0;
+     for (;;) {
+-        event e = input_wait(-1);
++        int timeout = -1;
++        if (hold_row >= 0) {
++            double rem = hold_at - list_now();
++            if (rem <= 0) {
++                int i = hold_row;
++                hold_row = -1;
++                rows.on = rows.dragging = 0;
++                if (i >= 0 && i < nnotes) {
++                    rect thing = {MARGIN, list_row(&rows, i), W - 2 * MARGIN, ROW_H};
++                    if (remove_box(thing, 1)) {
++                        char path[340];
++                        snprintf(path, sizeof path, DIR_NOTES "/%s", notes[i].file);
++                        if (unlink(path) == 0 || errno == ENOENT) sync();
++                        load_list();
++                        list_to(&rows, rows.off);
++                        draw_list();
++                    }
++                }
++                continue;
++            }
++            timeout = rem < 1 ? 1 : (int)rem + 1;
++        }
++        event e = list_wait(&rows, timeout);
++        if (e.type == EV_NONE) continue;
+         if (e.type == EV_POWER) return 0;
+-        int fit = rows_fit();
+         if (e.type == EV_DOWN) {
++            hold_row = -1;
+             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+             else if (hit(new_btn, e.x, e.y)) press_on(new_btn);
+-            else if (more_btn.w && hit(more_btn, e.x, e.y)) press_on(more_btn);
+-            else for (int i = 0; i < fit && scroll + i < nnotes; i++) if (hit(row_rect(i), e.x, e.y)) press_on(row_rect(i));
++            else if (list_at(&rows, e.y) >= 0 && hit(row_rect(list_at(&rows, e.y)), e.x, e.y)) {
++                int i = list_at(&rows, e.y);
++                press_on(row_rect(i));
++                hold_row = i, hold_x = e.x, hold_y = e.y, hold_at = list_now() + 600;
++            }
+             continue;
+         }
++        if (e.type == EV_MOVE) {
++            if (hold_row >= 0 && (abs(e.x - hold_x) >= GEST_DEAD || abs(e.y - hold_y) >= GEST_DEAD)) hold_row = -1;
++            if (abs(e.x - rows.x0) >= GEST_DEAD || abs(e.y - rows.y0) >= GEST_DEAD) press_off();
++            continue;
++        }
+         if (e.type != EV_TAP) continue;
++        int was_hold = hold_row;
++        hold_row = -1;
++        if (was_hold >= 0 && list_now() >= hold_at && !gest_moved(&e)) {
++            rows.on = rows.dragging = 0;
++            rect thing = {MARGIN, list_row(&rows, was_hold), W - 2 * MARGIN, ROW_H};
++            if (remove_box(thing, 0)) {
++                char path[340];
++                snprintf(path, sizeof path, DIR_NOTES "/%s", notes[was_hold].file);
++                if (unlink(path) == 0 || errno == ENOENT) sync();
++                load_list();
++                list_to(&rows, rows.off);
++                draw_list();
++            }
++            continue;
++        }
++        if (gest_moved(&e)) { press_off(); continue; }
++        if (hit(back_btn, e.x, e.y)) { press_forget(); return 0; }
++        if (hit(new_btn, e.x, e.y)) { press_forget(); edit_mac(0); load_list(); rows.off = 0; draw_list(); continue; }
++        int i = list_at(&rows, e.y);
++        if (i < 0 || !hit(row_rect(i), e.x, e.y)) { press_off(); continue; }
+         press_forget();
+-        if (hit(back_btn, e.x, e.y)) return 0;
+-        if (hit(new_btn, e.x, e.y)) { edit(0); load_list(); scroll = 0; draw_list(); continue; }
+-        if (more_btn.w && hit(more_btn, e.x, e.y)) { scroll = scroll + fit < nnotes ? scroll + fit : 0; draw_list(); continue; }
+-        int opened = 0;
+-        for (int i = 0; i < fit && scroll + i < nnotes; i++)
+-            if (hit(row_rect(i), e.x, e.y)) { edit(notes[scroll + i].file); load_list(); draw_list(); opened = 1; break; }
+-        if (!opened) press_off();
++        edit_mac(notes[i].file);
++        load_list();
++        draw_list();
+     }
+ }

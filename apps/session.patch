@@ -1,0 +1,167 @@
+--- a/src/ui/eink.h
++++ b/src/ui/eink.h
+@@ -66,6 +66,8 @@
+ static int fbfd = -1, W, H, PITCH;
+ static unsigned char *fb;
+ static unsigned marker;
++static void *fb_map; /* the whole mapping: session.h gives the screen up again */
++static size_t fb_len;
+ 
+ static int fb_open(void) {
+     struct fb_var_screeninfo v;
+@@ -77,6 +79,7 @@
+     unsigned char *m = mmap(0, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
+     if (m == MAP_FAILED) return -1;
+     fb = m + v.yoffset * PITCH;
++    fb_map = m; fb_len = f.smem_len;
+     panel_start(fb, PITCH, W, H);
+     return ink_open();
+ }
+--- a/src/ui/term.c
++++ b/src/ui/term.c
+@@ -7,6 +7,7 @@
+  * the keyboard can be hidden to see the whole screen. */
+ #include "ui.h"
+ #include "slide.h"
++#include "session.h"
+ #include <errno.h>
+ #include <pty.h>
+ #include <signal.h>
+@@ -367,6 +368,7 @@
+         int px = strlen(extra_def[i].label) > 1 && extra_def[i].code < X_LEFT ? 28 : 40;
+         text_center(&f_ui_bold, px, r.x + r.w / 2, r.y + (r.h - px) / 2 - 4, extra_def[i].label, on ? WHITE : BLACK);
+     }
++    key_dots(fb, PITCH, 0, y, W, EXTRA_H);
+ }
+ 
+ /* While the view is scrolled back, a small reverse-video tag left of the
+@@ -442,6 +444,7 @@
+     struct winsize ws = {(unsigned short)rows, (unsigned short)cols, 0, 0};
+     child = forkpty(&master, 0, 0, &ws);
+     if (child == 0) {
++        for (int i = 3; i < 256; i++) close(i); /* our devices and sockets: a hidden Terminal must have let go of them */
+         setenv("TERM", "vt102", 1);
+         setenv("HOME", "/root", 1);
+         setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 1);
+@@ -457,6 +460,22 @@
+ 
+ static void say(const char *s) { while (*s) feed((unsigned char)*s++); }
+ 
++/* Takes what the shell has printed into the grid. Returns 1 if there was something. At the shell's end it says so. */
++static int shell_read(void) {
++    static unsigned char buf[4096];
++    ssize_t n = read(master, buf, sizeof buf);
++    for (ssize_t i = 0; i < n; i++) feed(buf[i]);
++    if (n > 0) return 1;
++    if (n == 0 || errno != EAGAIN) {
++        close(master);
++        master = -1;
++        waitpid(child, 0, 0);
++        exited = 1;
++        say("\r\n[the shell has exited, press enter for a new one]\r\n");
++    }
++    return 0;
++}
++
+ static void send_key(int c) {
+     if (exited) {
+         if (c == K_ENTER) { reset_term(); start_shell(); }
+@@ -584,13 +603,32 @@
+     if (ctrl_on) {
+         ctrl_on = 0;
+         draw_extra();
+-        refresh(0, extra_y(), W, EXTRA_H, WF_GL16, 0, 0);
++        refresh(0, extra_y(), W, EXTRA_H, WF_DU, 0, 0);
+     }
+     if (exited) flush();
+ }
+ 
++/* The finger, from its landing to its lift. */
++static int drag, dragging, drag_x, drag_y;         /* it landed in the text area */
++static int space_on, sliding, slide_ax, slide_ay;  /* ...on the space bar */
++static int del_on, del_sent;                       /* ...on "del"; it has deleted while held */
++static double del_at;                              /* when the held key deletes next; 0: not any more */
++
++/* What session.h asks: the Terminal goes on, hidden, when he leaves it, and comes back as it was. */
++static int session_app_fd(void) { return master; }
++static void session_app_read(void) { shell_read(); }
++static void session_app_shown(void) {
++    press_forget();
++    drag = dragging = space_on = sliding = del_on = del_sent = 0; del_at = 0;
++    if (sb_want >= 0) { sb_off = sb_want; sb_want = -1; }
++    a2_count = 0;
++    draw_all();
++    flip_flash();
++}
++
+ int main(void) {
+-    if (fb_open() || fonts_load()) return 1;
++    session_begin("term");
++    if (fb_open() || fonts_load()) { session_hide(1); return 1; }
+     input_open();
+     want_moves = 1; /* a drag in the text area scrolls */
+     ink_keyboard(show_kb, extra_y());
+@@ -605,11 +643,6 @@
+     flip_flash();
+ 
+     double dirty_since = 0, last_clean = now_s();
+-    int drag = 0, dragging = 0, drag_x = 0, drag_y = 0; /* a finger that landed in the text area */
+-    int space_on = 0, sliding = 0, slide_ax = 0, slide_ay = 0; /* a finger on the space bar */
+-    int del_on = 0, del_sent = 0; /* a finger that landed on "del"; it has deleted while held */
+-    double del_at = 0;            /* when the held key deletes next; 0: not any more */
+-    unsigned char buf[4096];
+     for (;;) {
+         int pending = 0;
+         for (int r = 0; r < rows; r++) pending |= dirty_row[r];
+@@ -632,20 +665,10 @@
+             struct pollfd p[3] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {master, POLLIN, 0}};
+             int got = poll(p, 3, timeout), out = 0;
+             if (got > 0 && (p[0].revents || p[1].revents)) input_read();
+-            if (got > 0 && p[2].revents) {
+-                ssize_t n = read(master, buf, sizeof buf);
+-                if (n > 0) {
+-                    idle_touch(); /* a program printing counts as activity */
+-                    for (ssize_t i = 0; i < n; i++) feed(buf[i]);
+-                    out = 1;
+-                    if (!dirty_since) dirty_since = now_s();
+-                } else if (n == 0 || errno != EAGAIN) {
+-                    close(master);
+-                    master = -1;
+-                    waitpid(child, 0, 0);
+-                    exited = 1;
+-                    say("\r\n[the shell has exited, press enter for a new one]\r\n");
+-                }
++            if (got > 0 && p[2].revents && shell_read()) {
++                idle_touch(); /* a program printing counts as activity */
++                out = 1;
++                if (!dirty_since) dirty_since = now_s();
+             }
+             /* Output often comes in bursts: wait for a quiet moment before
+              * drawing, but draw at least every 120 ms while it streams. */
+@@ -668,7 +691,7 @@
+         }
+         event e = input_wait(0);
+         if (e.type == EV_NONE) continue;
+-        if (e.type == EV_POWER) break;
++        if (e.type == EV_POWER) { if (session_hide(0)) continue; break; }
+         if (e.type == EV_DOWN) {
+             drag = e.y >= term_y && e.y < term_y + rows * lh;
+             dragging = 0; drag_x = e.x; drag_y = e.y;
+@@ -726,7 +749,7 @@
+                 continue;
+             }
+         }
+-        if (hit(back_r, e.x, e.y)) { press_forget(); break; }
++        if (hit(back_r, e.x, e.y)) { press_forget(); if (session_hide(0)) continue; break; }
+         if (sb_off && hit(sb_r, e.x, e.y)) { press_forget(); sb_bottom(); continue; }
+         if (hit(kb_btn, e.x, e.y) || tap_toggles(&e)) {
+             set_kb(!show_kb);
+@@ -740,7 +763,7 @@
+             press_forget();
+             ctrl_on = !ctrl_on;
+             draw_extra();
+-            refresh(0, extra_y(), W, EXTRA_H, WF_GL16, 0, 0);
++            refresh(0, extra_y(), W, EXTRA_H, WF_DU, 0, 0);
+             continue;
+         }
+         if (code != K_NONE) press_off();

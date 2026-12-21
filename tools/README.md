@@ -1,0 +1,9 @@
+# tools
+
+| Script | What it does |
+|---|---|
+| `put.sh FILE NAME ...` | Copies programs to `/root/apps` on the Kindle, checks them, keeps the old one as `NAME.prev` |
+| `shot.sh NAME [WIDTH]` | Picture of the Kindle's real screen, into `.tmp/shots/` |
+| `simshot.py OUTDIR APP 'wait 300; tap X Y; pic NAME'` | Picture of an app on the Mac's pretend Kindle |
+
+Unpack [Zig 0.17.1](https://ziglang.org/download/) here as `zig-aarch64-macos-0.17.1/`; it is not in git.

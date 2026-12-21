@@ -1,0 +1,2932 @@
+--- a/src/ui/books.c
++++ b/src/ui/books.c
+@@ -9,704 +9,2231 @@
+  * Usage: books           the library of /mnt/us/documents
+  *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
+ #include "ui.h"
+-#include <dirent.h>
+-#include <pty.h>
+-#include <termios.h>
+-#include <signal.h>
+-#include <stdarg.h>
+-#include <strings.h>
+-#include <sys/wait.h>
+-
+-#define DOCS "/mnt/us/documents"
+-#define STATE_DIR "/mnt/us/linux/reader"
+-#define PAGE_PGM "/tmp/inkwell-page.pgm"
+-#define THUMB_PGM "/tmp/inkwell-thumb.pgm"
+-#define FOOT 58
+-#define VIEW_H (H - FOOT)
+-
+-static const int EMS[] = {20, 24, 27, 30, 34, 38, 44, 52};
+-#define NEMS (int)(sizeof EMS / sizeof *EMS)
+-
+-/* ---- the render helper ----------------------------------------------------------- */
+-
+-static int rin = -1, rout = -1;
+-static pid_t rpid;
+-static char rbuf[65536];
+-static int rlen;
+-
+-/* MuPDF's answers go through a pseudo-terminal rather than a pipe: on a
+- * pipe the C library holds output back in a buffer, and later answers only
+- * arrived when mutool quit. A terminal is flushed at every line. */
+-static void helper_start(void) {
+-    int to[2], m, sl;
+-    if (pipe(to) || openpty(&m, &sl, 0, 0, 0)) return;
+-    struct termios t;
+-    tcgetattr(sl, &t);
+-    cfmakeraw(&t);
+-    tcsetattr(sl, TCSANOW, &t);
+-    rpid = fork();
+-    if (rpid == 0) {
+-        dup2(to[0], 0);
+-        dup2(sl, 1);
+-        close(to[1]);
+-        close(m);
+-        close(sl);
+-        int null = open("/dev/null", O_WRONLY);
+-        dup2(null, 2);
+-        execlp("mutool", "mutool", "run", "/usr/local/share/inkwell/render.js", (char *)0);
+-        _exit(127);
+-    }
+-    close(to[0]);
+-    close(sl);
+-    rin = to[1];
+-    rout = m;
+-    rlen = 0;
+-}
+-static void helper_stop(void) {
+-    if (rin >= 0) close(rin);
+-    if (rout >= 0) close(rout);
+-    if (rpid > 0) { kill(rpid, SIGTERM); waitpid(rpid, 0, 0); }
+-    rin = rout = -1;
+-    rpid = 0;
+-}
+-
+-static int helper_line(char *out, int n) {
+-    for (;;) {
+-        char *nl = memchr(rbuf, '\n', rlen);
+-        if (nl) {
+-            int len = nl - rbuf;
+-            snprintf(out, n, "%.*s", len, rbuf);
+-            memmove(rbuf, nl + 1, rlen - len - 1);
+-            rlen -= len + 1;
+-            return 1;
+-        }
+-        if (rlen >= (int)sizeof rbuf - 1) rlen = 0;
+-        int r = read(rout, rbuf + rlen, sizeof rbuf - 1 - rlen);
+-        if (r <= 0) return 0;
+-        rlen += r;
+-    }
+-}
+-
+-/* Sends one command and reads the answer. Returns 1 when it starts with ok. */
+-static int ask(char *reply, int n, const char *fmt, ...) {
+-    char cmd[1200];
+-    va_list ap;
+-    va_start(ap, fmt);
+-    vsnprintf(cmd, sizeof cmd - 1, fmt, ap);
+-    va_end(ap);
+-    strcat(cmd, "\n");
+-    if (rin < 0 || write(rin, cmd, strlen(cmd)) < 0) return 0;
+-    if (!helper_line(reply, n)) return 0;
+-    return !strncmp(reply, "ok", 2);
+-}
+-
+-/* The i-th tab-separated field of a line. */
+-static void field(const char *line, int i, char *out, int n) {
+-    const char *p = line;
+-    while (i-- > 0 && p) { p = strchr(p, '\t'); if (p) p++; }
+-    if (!p) { out[0] = 0; return; }
+-    const char *e = strchr(p, '\t');
+-    int len = e ? (int)(e - p) : (int)strlen(p);
+-    snprintf(out, n, "%.*s", len, p);
+-}
+-static int field_int(const char *line, int i) { char b[32]; field(line, i, b, sizeof b); return atoi(b); }
+-static float field_float(const char *line, int i) { char b[32]; field(line, i, b, sizeof b); return (float)atof(b); }
+-
+-/* ---- grey images ------------------------------------------------------------------ */
+-
+-typedef struct { int w, h; unsigned char *px; } image;
+-
+-static int read_pgm(const char *path, image *im) {
+-    FILE *f = fopen(path, "rb");
+-    if (!f) return -1;
+-    int w = 0, h = 0, mx = 0;
+-    char magic[3] = "";
+-    if (fscanf(f, "%2s", magic) != 1 || strcmp(magic, "P5")) { fclose(f); return -1; }
+-    int vals[3], k = 0;
+-    while (k < 3) {
+-        int c = fgetc(f);
+-        if (c == EOF) { fclose(f); return -1; }
+-        if (c == '#') { while ((c = fgetc(f)) != '\n' && c != EOF) {} continue; }
+-        if (c >= '0' && c <= '9') { ungetc(c, f); if (fscanf(f, "%d", &vals[k]) == 1) k++; }
+-    }
+-    fgetc(f);
+-    w = vals[0]; h = vals[1]; mx = vals[2];
+-    if (w <= 0 || h <= 0 || mx != 255) { fclose(f); return -1; }
+-    free(im->px);
+-    im->px = malloc((size_t)w * h);
+-    im->w = w; im->h = h;
+-    size_t got = fread(im->px, 1, (size_t)w * h, f);
+-    fclose(f);
+-    return got == (size_t)w * h ? 0 : -1;
+-}
+-
+-/* Copies part of an image into the page at (dx, dy), clipped to the view. */
+-static void blit(const image *im, int sx, int sy, int w, int h, int dx, int dy) {
+-    for (int j = 0; j < h; j++) {
+-        int y = dy + j, iy = sy + j;
+-        if (y < 0 || y >= VIEW_H || iy < 0 || iy >= im->h) continue;
+-        for (int i = 0; i < w; i++) {
+-            int x = dx + i, ix = sx + i;
+-            if (x < 0 || x >= W || ix < 0 || ix >= im->w) continue;
+-            fb[y * PITCH + x] = im->px[iy * im->w + ix];
+-        }
+-    }
+-}
+-
+-/* ---- the book --------------------------------------------------------------------- */
+-
+-typedef struct {
+-    char path[512], title[200], author[120];
+-    int pages, reflow, page, em, mode, part, nparts;
+-    int marks[100], nmarks;
+-    long opened;
+-} book;
+-static book bk;
+-
+-static unsigned long fnv(const char *s) {
+-    unsigned long h = 2166136261u;
+-    while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+-    return h;
+-}
+-static void state_path(const char *doc, char *out, int n) { snprintf(out, n, STATE_DIR "/%08lx.txt", fnv(doc)); }
+-
+-static void save_state(void) {
+-    char p[600];
+-    mkdir(STATE_DIR, 0755);
+-    state_path(bk.path, p, sizeof p);
+-    FILE *f = fopen(p, "w");
+-    if (!f) return;
+-    fprintf(f, "path %s\ntitle %s\npage %d\npages %d\nem %d\nmode %d\nopened %ld\n", bk.path, bk.title, bk.page, bk.pages,
+-            bk.em, bk.mode, bk.opened);
+-    for (int i = 0; i < bk.nmarks; i++) fprintf(f, "mark %d\n", bk.marks[i]);
+-    fclose(f);
+-}
+-
+-/* Fills in what was saved for a document: page, size, view, bookmarks. */
+-static void load_state(const char *doc, book *b) {
+-    char p[600], line[700];
+-    state_path(doc, p, sizeof p);
+-    FILE *f = fopen(p, "r");
+-    if (!f) return;
+-    while (fgets(line, sizeof line, f)) {
+-        line[strcspn(line, "\n")] = 0;
+-        char *v = strchr(line, ' ');
+-        if (!v) continue;
+-        *v++ = 0;
+-        if (!strcmp(line, "title")) snprintf(b->title, sizeof b->title, "%s", v);
+-        else if (!strcmp(line, "page")) b->page = atoi(v);
+-        else if (!strcmp(line, "pages")) b->pages = atoi(v);
+-        else if (!strcmp(line, "em")) b->em = atoi(v);
+-        else if (!strcmp(line, "mode")) b->mode = atoi(v);
+-        else if (!strcmp(line, "opened")) b->opened = atol(v);
+-        else if (!strcmp(line, "mark") && b->nmarks < 100) b->marks[b->nmarks++] = atoi(v);
+-    }
+-    fclose(f);
+-}
+-
+-static void file_title(const char *path, char *out, int n) {
+-    const char *base = strrchr(path, '/');
+-    base = base ? base + 1 : path;
+-    snprintf(out, n, "%s", base);
+-    char *dot = strrchr(out, '.');
+-    if (dot && dot != out) *dot = 0;
+-    for (char *c = out; *c; c++) if (*c == '_') *c = ' ';
+-}
+-
+-static int marked(int page) {
+-    for (int i = 0; i < bk.nmarks; i++) if (bk.marks[i] == page) return i;
+-    return -1;
+-}
+-
+-/* ---- laying out a page ---------------------------------------------------------- */
+-
+-/* What the current page shows: one image and, for PDFs, the region of it
+- * that each part of the page uses. */
+-static image pg;
+-static int pg_page = -1, pg_mode = -1, pg_em = -1;
+-typedef struct { int x, y, w, h; } region;
+-static region parts[24];
+-
+-static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+-
+-/* Finds the printed area of a PDF page from a small render, in points. */
+-static int content_box(int page, float pw, float ph, float *bx0, float *by0, float *bx1, float *by1, float *split) {
+-    char r[256];
+-    const float s = 0.4f;
+-    *bx0 = 0; *by0 = 0; *bx1 = pw; *by1 = ph; *split = -1;
+-    if (!ask(r, sizeof r, "render\t%d\t%.3f\t%s", page, s, THUMB_PGM)) return -1;
+-    image t = {0, 0, 0};
+-    if (read_pgm(THUMB_PGM, &t)) return -1;
+-    int x0 = t.w, y0 = t.h, x1 = -1, y1 = -1;
+-    int *colsum = calloc(t.w, sizeof(int));
+-    for (int y = 0; y < t.h; y++)
+-        for (int x = 0; x < t.w; x++)
+-            if (t.px[y * t.w + x] < 200) {
+-                if (x < x0) x0 = x;
+-                if (x > x1) x1 = x;
+-                if (y < y0) y0 = y;
+-                if (y > y1) y1 = y;
+-                colsum[x]++;
+-            }
+-    if (x1 > x0 && y1 > y0) {
+-        *bx0 = clampf((x0 - 4) / s, 0, pw); *bx1 = clampf((x1 + 5) / s, 0, pw);
+-        *by0 = clampf((y0 - 4) / s, 0, ph); *by1 = clampf((y1 + 5) / s, 0, ph);
+-        /* a gutter: the emptiest column in the middle third of the text */
+-        int a = x0 + (x1 - x0) * 35 / 100, b = x0 + (x1 - x0) * 65 / 100, best = -1, bestv = 1 << 30;
+-        for (int x = a; x <= b; x++) {
+-            int v = colsum[x] + (x > 0 ? colsum[x - 1] : 0) + (x + 1 < t.w ? colsum[x + 1] : 0);
+-            if (v < bestv) { bestv = v; best = x; }
+-        }
+-        if (best >= 0 && bestv <= (y1 - y0) / 40) *split = best / s;
+-    }
+-    free(colsum);
+-    free(t.px);
+-    return 0;
+-}
+-
+-/* Renders the current page if needed and works out its parts. */
+-static int prepare(void) {
+-    char r[256];
+-    if (pg_page == bk.page && pg_mode == bk.mode && pg_em == bk.em) return 0;
+-    if (bk.reflow) {
+-        if (!ask(r, sizeof r, "render\t%d\t1\t%s", bk.page, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+-        bk.nparts = 1;
+-        parts[0] = (region){0, 0, pg.w, pg.h};
+-    } else {
+-        if (!ask(r, sizeof r, "bounds\t%d", bk.page)) return -1;
+-        float pw = field_float(r, 1), ph = field_float(r, 2), x0, y0, x1, y1, split;
+-        content_box(bk.page, pw, ph, &x0, &y0, &x1, &y1, &split);
+-        float bw = x1 - x0, bh = y1 - y0;
+-        if (bk.mode == 0) {
+-            float s = fminf(W / bw, VIEW_H / bh) * 0.99f;
+-            if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, s, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+-            bk.nparts = 1;
+-            parts[0] = (region){(int)(x0 * s), (int)(y0 * s), (int)(bw * s), (int)(bh * s)};
+-        } else {
+-            /* Columns: each column the width of the screen, cut into screens
+-             * that overlap a little so no line is lost between them. */
+-            float cx[3] = {x0, split > 0 ? split : x1, x1};
+-            int ncol = split > 0 ? 2 : 1;
+-            float widest = 0;
+-            for (int c = 0; c < ncol; c++) widest = fmaxf(widest, cx[c + 1] - cx[c]);
+-            float s = (W - 16) / widest;
+-            if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, s, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
+-            int view = VIEW_H, overlap = 60, n = 0, colh = (int)(bh * s);
+-            for (int c = 0; c < ncol && n < 24; c++) {
+-                int px0 = (int)(cx[c] * s), pw2 = (int)((cx[c + 1] - cx[c]) * s);
+-                for (int y = 0; n < 24; y += view - overlap) {
+-                    int h = colh - y < view ? colh - y : view;
+-                    parts[n++] = (region){px0, (int)(y0 * s) + y, pw2, h};
+-                    if (y + view >= colh) break;
+-                }
+-            }
+-            bk.nparts = n;
+-        }
+-    }
+-    pg_page = bk.page; pg_mode = bk.mode; pg_em = bk.em;
+-    if (bk.part < 0 || bk.part >= bk.nparts) bk.part = bk.part < 0 ? bk.nparts - 1 : 0;
+-    return 0;
+-}
+-
+-/* ---- drawing the page ----------------------------------------------------------- */
+-
+-static void ribbon(int x, int y, int filled) {
+-    float pts[] = {x, y, x + 44, y, x + 44, y + 70, x + 22, y + 52, x, y + 70};
+-    if (filled) poly_fill(pts, 5, BLACK);
+-    else for (int i = 0; i < 5; i++) line(pts[2 * i], pts[2 * i + 1], pts[(2 * i + 2) % 10], pts[(2 * i + 3) % 10], 3, BLACK);
+-}
+-
+-static void draw_footer(void) {
+-    char right[64], t[220];
+-    fill(0, VIEW_H, W, FOOT, WHITE);
+-    int px = MARGIN + (int)((W - 2 * MARGIN) * (bk.page + 1.0f) / (bk.pages ? bk.pages : 1));
+-    fill(MARGIN, VIEW_H + 6, W - 2 * MARGIN, 2, 0xC0);
+-    fill(MARGIN, VIEW_H + 5, px - MARGIN, 4, 0x40);
+-    if (bk.nparts > 1) snprintf(right, sizeof right, "%d of %d  \xC2\xB7  %d/%d", bk.page + 1, bk.pages, bk.part + 1, bk.nparts);
+-    else snprintf(right, sizeof right, "%d of %d", bk.page + 1, bk.pages);
+-    text_right(&f_ui, 26, W - MARGIN, VIEW_H + 18, right, 0x50);
+-    text_fit(&f_ui, 26, bk.title, W - 2 * MARGIN - text_width(&f_ui, 26, right) - 40, t, sizeof t);
+-    text(&f_ui, 26, MARGIN, VIEW_H + 18, t, 0x50);
+-}
+-
+-static void draw_page(void) {
+-    fill(0, 0, W, VIEW_H, WHITE);
+-    if (prepare()) {
+-        text_center(&f_ui_bold, 40, W / 2, VIEW_H / 2 - 30, "This page could not be drawn.", BLACK);
+-    } else {
+-        region p = parts[bk.part];
+-        int dx = (W - p.w) / 2, dy = bk.reflow ? 0 : (VIEW_H - p.h) / 2;
+-        if (!bk.reflow && bk.mode == 1) dy = 0;
+-        blit(&pg, p.x, p.y, p.w, p.h, dx, dy);
+-    }
+-    if (marked(bk.page) >= 0) ribbon(W - 90, 0, 1);
+-    draw_footer();
+-}
+-
+-/* ---- lists: library, contents, bookmarks ------------------------------------------ */
+-
+-#define ROW_H 120
+-#define LIST_Y 170
+-
+-typedef struct { char label[220], sub[120]; int value, depth; } item;
+-
+-/* Shows a paged list and returns the index tapped, or -1 for Back. */
+-static int pick(const char *title, item *it, int n, const char *empty, int start) {
+-    int per = (H - LIST_Y - 150) / ROW_H, top = start >= 0 ? start / per * per : 0;
+-    const rect prev_b = {MARGIN, H - 120, 220, 90}, next_b = {W - MARGIN - 220, H - 120, 220, 90};
+-    for (;;) {
+-        header(title);
+-        if (!n) text(&f_ui, 36, MARGIN, LIST_Y + 40, empty, 0x50);
+-        for (int i = top; i < n && i < top + per; i++) {
+-            int y = LIST_Y + (i - top) * ROW_H, x = MARGIN + it[i].depth * 34;
+-            char fit[240];
+-            int subw = it[i].sub[0] ? text_width(&f_ui, 28, it[i].sub) + 30 : 0;
+-            text_fit(it[i].depth ? &f_ui : &f_ui_bold, 36, it[i].label, W - MARGIN - x - subw, fit, sizeof fit);
+-            text(it[i].depth ? &f_ui : &f_ui_bold, 36, x, y + 22, fit, BLACK);
+-            if (it[i].sub[0]) text_right(&f_ui, 28, W - MARGIN, y + 30, it[i].sub, 0x60);
+-            fill(MARGIN, y + ROW_H - 2, W - 2 * MARGIN, 1, 0xB0);
+-        }
+-        if (top > 0) pill(prev_b, "Previous", 0);
+-        if (top + per < n) pill(next_b, "Next", 0);
+-        if (n > per) {
+-            char pgs[32];
+-            snprintf(pgs, sizeof pgs, "%d / %d", top / per + 1, (n + per - 1) / per);
+-            text_center(&f_ui, 30, W / 2, H - 92, pgs, 0x50);
+-        }
+-        flip();
+-        for (;;) {
+-            event e = input_wait(-1);
+-            if (e.type == EV_POWER) { sleep_now(); continue; }
+-            if (e.type == EV_DOWN) {
+-                if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+-                else if (top > 0 && hit(prev_b, e.x, e.y)) press_on(prev_b);
+-                else if (top + per < n && hit(next_b, e.x, e.y)) press_on(next_b);
+-                else if (e.y >= LIST_Y && e.y < LIST_Y + per * ROW_H) {
+-                    int i = top + (e.y - LIST_Y) / ROW_H;
+-                    if (i < n) press_on((rect){0, LIST_Y + (i - top) * ROW_H, W, ROW_H - 2});
+-                }
+-                continue;
+-            }
+-            if (e.type != EV_TAP) continue;
+-            press_forget();
+-            if (hit(back_btn, e.x, e.y)) return -1;
+-            if (top > 0 && hit(prev_b, e.x, e.y)) { top -= per; break; }
+-            if (top + per < n && hit(next_b, e.x, e.y)) { top += per; break; }
+-            if (e.y >= LIST_Y && e.y < LIST_Y + per * ROW_H) {
+-                int i = top + (e.y - LIST_Y) / ROW_H;
+-                if (i < n) return i;
+-            }
+-            press_off();
+-        }
+-    }
+-}
+-
+-static int show_contents(void) {
+-    static item it[400];
+-    char line[600];
+-    int n = 0;
+-    if (rin < 0) return -1;
+-    if (write(rin, "outline\n", 8) < 0) return -1;
+-    while (helper_line(line, sizeof line)) {
+-        if (!strncmp(line, "ok", 2) || !strncmp(line, "err", 3)) break;
+-        if (line[0] != 'o' || n >= 400) continue;
+-        it[n].depth = field_int(line, 1);
+-        if (it[n].depth > 3) it[n].depth = 3;
+-        it[n].value = field_int(line, 2);
+-        field(line, 3, it[n].label, sizeof it[n].label);
+-        if (it[n].value >= 0) snprintf(it[n].sub, sizeof it[n].sub, "%d", it[n].value + 1);
+-        else it[n].sub[0] = 0;
+-        n++;
+-    }
+-    int k = pick("Contents", it, n, "This book has no table of contents.", -1);
+-    return k >= 0 && it[k].value >= 0 ? it[k].value : -1;
+-}
+-
+-static int show_marks(void) {
+-    static item it[100];
+-    char r[400];
+-    for (int a = 1; a < bk.nmarks; a++) /* in page order */
+-        for (int b = a; b > 0 && bk.marks[b - 1] > bk.marks[b]; b--) { int t = bk.marks[b]; bk.marks[b] = bk.marks[b - 1]; bk.marks[b - 1] = t; }
+-    for (int i = 0; i < bk.nmarks; i++) {
+-        it[i].depth = 0;
+-        it[i].value = bk.marks[i];
+-        if (ask(r, sizeof r, "text\t%d", bk.marks[i])) field(r, 1, it[i].label, sizeof it[i].label);
+-        if (!it[i].label[0]) snprintf(it[i].label, sizeof it[i].label, "Page %d", bk.marks[i] + 1);
+-        snprintf(it[i].sub, sizeof it[i].sub, "page %d", bk.marks[i] + 1);
+-    }
+-    int k = pick("Bookmarks", it, bk.nmarks, "No bookmarks yet. Open the menu and tap the ribbon to add one.", -1);
+-    return k >= 0 ? it[k].value : -1;
+-}
+-
+-/* ---- the menu --------------------------------------------------------------------- */
+-
+-#define MENU_Y (H - 330)
+-static rect m_mark, m_slider, m_b[4];
+-static int m_nb;
+-
+-static void draw_menu(void) {
+-    char t[200], pgline[64];
+-    fill(0, 0, W, HEADER_H, WHITE);
+-    float cx = back_btn.x + 52, cy = back_btn.y + back_btn.h / 2.0f;
+-    ring(cx, cy, 34, 3, BLACK);
+-    line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
+-    line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
+-    text_fit(&f_serif_bold, 56, bk.title, W - 330, t, sizeof t);
+-    text(&f_serif_bold, 56, back_btn.x + 110, 46, t, BLACK);
+-    m_mark = (rect){W - 140, 20, 110, 110};
+-    ribbon(W - 108, 40, marked(bk.page) >= 0);
+-    fill(0, HEADER_H - 2, W, 2, BLACK);
+-
+-    fill(0, MENU_Y, W, H - MENU_Y, WHITE);
+-    fill(0, MENU_Y, W, 2, BLACK);
+-    snprintf(pgline, sizeof pgline, "Page %d of %d", bk.page + 1, bk.pages);
+-    text(&f_ui_bold, 32, MARGIN, MENU_Y + 28, pgline, BLACK);
+-    m_slider = (rect){MARGIN, MENU_Y + 80, W - 2 * MARGIN, 80};
+-    int y = m_slider.y + 40, kx = MARGIN + (int)((W - 2 * MARGIN) * (bk.pages > 1 ? bk.page / (float)(bk.pages - 1) : 0));
+-    rrect_fill(MARGIN, y - 5, W - 2 * MARGIN, 10, 5, 0xC0);
+-    rrect_fill(MARGIN, y - 5, kx - MARGIN, 10, 5, BLACK);
+-    disc(kx, y, 22, BLACK);
+-    disc(kx, y, 11, WHITE);
+-    const char *lab[4];
+-    m_nb = 0;
+-    if (bk.reflow) { lab[m_nb++] = "A\xE2\x88\x92"; lab[m_nb++] = "A+"; }
+-    else lab[m_nb++] = bk.mode ? "Whole page" : "Columns";
+-    lab[m_nb++] = "Contents";
+-    lab[m_nb++] = "Bookmarks";
+-    int gap = 20, bw = (W - 2 * MARGIN - (m_nb - 1) * gap) / m_nb;
+-    for (int i = 0; i < m_nb; i++) {
+-        m_b[i] = (rect){MARGIN + i * (bw + gap), H - 130, bw, 96};
+-        pill(m_b[i], lab[i], 0);
+-    }
+-}
+-
+-/* ---- reading ---------------------------------------------------------------------- */
+-
+-static const char *title_hint; /* from arXiv, whose PDFs carry no title */
+-static int open_book(const char *path) {
+-    char r[1200];
+-    memset(&bk, 0, sizeof bk);
+-    snprintf(bk.path, sizeof bk.path, "%s", path);
+-    bk.em = 30;
+-    load_state(path, &bk);
+-    int saved_pages = bk.pages;
+-    if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d", path, W, VIEW_H, bk.em)) return -1;
+-    bk.pages = field_int(r, 1);
+-    bk.reflow = field_int(r, 2);
+-    char title[200], author[120];
+-    field(r, 3, title, sizeof title);
+-    field(r, 4, author, sizeof author);
+-    if (title[0]) snprintf(bk.title, sizeof bk.title, "%s", title);
+-    if (title_hint && title_hint[0]) snprintf(bk.title, sizeof bk.title, "%s", title_hint);
+-    if (!bk.title[0]) file_title(path, bk.title, sizeof bk.title);
+-    snprintf(bk.author, sizeof bk.author, "%s", author);
+-    /* the same font size gives the same pages; otherwise keep the place by fraction */
+-    if (saved_pages && saved_pages != bk.pages && bk.reflow) bk.page = (int)((float)bk.page / saved_pages * bk.pages);
+-    if (bk.page >= bk.pages) bk.page = bk.pages - 1;
+-    if (bk.page < 0) bk.page = 0;
+-    bk.opened = (long)time(0);
+-    pg_page = -1;
+-    save_state();
+-    return 0;
+-}
+-
+-static void relayout(int em_index) {
+-    char r[128];
+-    int old = bk.pages ? bk.pages : 1;
+-    float frac = (float)bk.page / old;
+-    bk.em = EMS[em_index];
+-    if (ask(r, sizeof r, "layout\t%d\t%d\t%d", W, VIEW_H, bk.em)) {
+-        bk.pages = field_int(r, 1);
+-        /* bookmarks keep their place in the book, not their page number */
+-        for (int i = 0; i < bk.nmarks; i++) bk.marks[i] = (int)((float)bk.marks[i] / old * bk.pages);
+-        bk.page = (int)(frac * bk.pages + 0.5f);
+-        if (bk.page >= bk.pages) bk.page = bk.pages - 1;
+-        if (bk.page < 0) bk.page = 0;
+-    }
+-    bk.part = 0;
+-    pg_page = -1;
+-}
+-
+-static int em_index(void) {
+-    int k = 0;
+-    for (int i = 0; i < NEMS; i++) if (EMS[i] <= bk.em) k = i;
+-    return k;
+-}
+-
+-static void go(int page, int part) {
+-    bk.page = page;
+-    bk.part = part;
+-    save_state();
+-    draw_page();
+-    flip();
+-}
+-
+-/* The reading loop for the open book. Returns when the reader taps Back. */
+-static void read_book(void) {
+-    int menu = 0;
+-    draw_page();
+-    flip_flash();
+-    for (;;) {
+-        event e = input_wait(-1);
+-        if (e.type == EV_NONE) continue;
+-        if (e.type == EV_POWER) { sleep_now(); continue; }
+-        if (menu && e.type == EV_DOWN) {
+-            if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+-            for (int i = 0; i < m_nb; i++) if (hit(m_b[i], e.x, e.y)) press_on(m_b[i]);
+-            continue;
+-        }
+-        if (e.type != EV_TAP) continue;
+-        if (!menu) {
+-            if (e.y < 150) { /* the menu */
+-                menu = 1;
+-                draw_menu();
+-                refresh(0, 0, W, H, WF_GC16, 0, 0);
+-            } else if (e.x < W * 3 / 10) { /* back a page */
+-                if (bk.part > 0) go(bk.page, bk.part - 1);
+-                else if (bk.page > 0) go(bk.page - 1, -1);
+-            } else { /* on */
+-                if (bk.part < bk.nparts - 1) go(bk.page, bk.part + 1);
+-                else if (bk.page < bk.pages - 1) go(bk.page + 1, 0);
+-                else { toast("That's the end."); }
+-            }
+-            continue;
+-        }
+-        /* the menu is open */
+-        if (hit(back_btn, e.x, e.y)) { press_forget(); save_state(); return; }
+-        if (hit(m_mark, e.x, e.y)) {
+-            int k = marked(bk.page);
+-            if (k >= 0) bk.marks[k] = bk.marks[--bk.nmarks];
+-            else if (bk.nmarks < 100) bk.marks[bk.nmarks++] = bk.page;
+-            save_state();
+-            draw_menu();
+-            refresh(m_mark.x, m_mark.y, m_mark.w, m_mark.h, WF_GC16, 0, 0);
+-            continue;
+-        }
+-        if (hit(m_slider, e.x, e.y)) {
+-            float f = clampf((e.ux - MARGIN) / (float)(W - 2 * MARGIN), 0, 1);
+-            bk.page = (int)(f * (bk.pages - 1) + 0.5f);
+-            bk.part = 0;
+-            save_state();
+-            draw_page();
+-            draw_menu();
+-            refresh(0, 0, W, H, WF_GC16, 0, 0);
+-            continue;
+-        }
+-        int b = -1;
+-        for (int i = 0; i < m_nb; i++) if (hit(m_b[i], e.x, e.y)) b = i;
+-        press_forget();
+-        if (b < 0) { /* anywhere else closes the menu */
+-            if (e.y > HEADER_H && e.y < MENU_Y) { menu = 0; draw_page(); refresh(0, 0, W, H, WF_GC16, 0, 0); }
+-            continue;
+-        }
+-        if (bk.reflow && b <= 1) {
+-            int k = em_index() + (b == 0 ? -1 : 1);
+-            if (k < 0 || k >= NEMS) { draw_menu(); refresh(0, MENU_Y, W, H - MENU_Y, WF_GC16, 0, 0); continue; }
+-            toast("Laying out the book...");
+-            relayout(k);
+-            save_state();
+-            draw_page();
+-            draw_menu();
+-            flip();
+-            continue;
+-        }
+-        if (!bk.reflow && b == 0) {
+-            bk.mode = !bk.mode;
+-            bk.part = 0;
+-            save_state();
+-            draw_page();
+-            draw_menu();
+-            refresh(0, 0, W, H, WF_GC16, 0, 0);
+-            continue;
+-        }
+-        int is_contents = (bk.reflow && b == 2) || (!bk.reflow && b == 1);
+-        int target = is_contents ? show_contents() : show_marks();
+-        if (target >= 0 && target < bk.pages) { bk.page = target; bk.part = 0; save_state(); }
+-        menu = 0;
+-        draw_page();
+-        flip();
+-    }
+-}
+-
+-/* ---- the library ------------------------------------------------------------------ */
+-
+-static int supported(const char *name) {
+-    const char *dot = strrchr(name, '.');
+-    if (!dot) return 0;
+-    static const char *ext[] = {".pdf", ".epub", ".txt", ".mobi", ".fb2", ".cbz", ".xps"};
+-    for (int i = 0; i < 7; i++) if (!strcasecmp(dot, ext[i])) return 1;
+-    return 0;
+-}
+-
+-typedef struct { char path[512]; book b; } entry;
+-static entry lib[400];
+-static int nlib;
+-
+-static void scan(const char *dir, int depth) {
+-    DIR *d = opendir(dir);
+-    if (!d) return;
+-    struct dirent *de;
+-    while ((de = readdir(d)) && nlib < 400) {
+-        if (de->d_name[0] == '.') continue;
+-        char p[512];
+-        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+-        struct stat st;
+-        if (stat(p, &st)) continue;
+-        if (S_ISDIR(st.st_mode)) {
+-            size_t l = strlen(de->d_name);
+-            if (depth < 2 && !(l > 4 && !strcmp(de->d_name + l - 4, ".sdr"))) scan(p, depth + 1);
+-        } else if (supported(de->d_name)) {
+-            entry *e = &lib[nlib++];
+-            memset(e, 0, sizeof *e);
+-            snprintf(e->path, sizeof e->path, "%s", p);
+-            load_state(p, &e->b);
+-            if (!e->b.title[0]) file_title(p, e->b.title, sizeof e->b.title);
+-        }
+-    }
+-    closedir(d);
+-}
+-
+-static int lib_cmp(const void *a, const void *b) {
+-    const entry *x = a, *y = b;
+-    if (x->b.opened != y->b.opened) return x->b.opened < y->b.opened ? 1 : -1;
+-    return strcasecmp(x->b.title, y->b.title);
+-}
+-
+-static void library(void) {
+-    static item it[400];
+-    for (;;) {
+-        nlib = 0;
+-        scan(DOCS, 0);
+-        qsort(lib, nlib, sizeof *lib, lib_cmp);
+-        for (int i = 0; i < nlib; i++) {
+-            const char *dot = strrchr(lib[i].path, '.');
+-            char fmt[8] = "";
+-            for (int k = 0; dot && dot[k + 1] && k < 6; k++) fmt[k] = (char)(dot[k + 1] >= 'a' ? dot[k + 1] - 32 : dot[k + 1]), fmt[k + 1] = 0;
+-            snprintf(it[i].label, sizeof it[i].label, "%s", lib[i].b.title);
+-            if (lib[i].b.pages) snprintf(it[i].sub, sizeof it[i].sub, "%s  %d%%", fmt, (lib[i].b.page + 1) * 100 / lib[i].b.pages);
+-            else snprintf(it[i].sub, sizeof it[i].sub, "%s  new", fmt);
+-            it[i].depth = 0;
+-        }
+-        int k = pick("Books", it, nlib, "Copy EPUB, PDF or text files into documents.", -1);
+-        if (k < 0) return;
+-        toast("Opening...");
+-        if (open_book(lib[k].path)) { toast("This file could not be opened."); sleep(2); continue; }
+-        read_book();
+-    }
+-}
+-
+-int main(int argc, char **argv) {
+-    if (fb_open() || fonts_load()) return 1;
+-    input_open();
+-    signal(SIGPIPE, SIG_IGN);
+-    helper_start();
+-    if (argc > 1) {
+-        if (argc > 2) title_hint = argv[2];
+-        if (open_book(argv[1])) {
+-            header("Books");
+-            text(&f_ui, 36, MARGIN, 220, "This file could not be opened.", BLACK);
+-            flip();
+-            sleep(2);
++#include "bookhand.h"
++#define OUR_RENDER "/root/apps/books-render.js" /* ours knows the text settings; without it the old one of Inkwell */
++#include "gest.h"
++#include "list.h"
++#include "removebox.h"
++#include "trash.h"
++#include <dirent.h>
++#include <limits.h>
++#include <pty.h>
++#include <termios.h>
++#include <signal.h>
++#include <stdarg.h>
++#include <strings.h>
++#include <sys/select.h>
++#include <sys/wait.h>
++
++#define DOCS "/mnt/us/documents"
++#define STATE_DIR "/mnt/us/linux/reader"
++#define SCROLL_FLAG "/mnt/us/linux/books.scroll"
++#define PAGE_PGM "/tmp/inkwell-page.pgm"
++#define THUMB_PGM "/tmp/inkwell-thumb.pgm"
++#define FOOT 58
++#define VIEW_H (H - FOOT)
++#define SCACHE_N 5
++#define REFLOW_PAD 40 /* empty bottom of a reflowable page in scroll mode */
++#define PDF_SEP 18    /* white + thin grey line + white between PDF pages in scroll mode */
++#define HOLD_MS 500   /* how long a finger rests on a word to look it up */
++#define HOLD_SLOP 24  /* dots (2 mm) a resting finger may tremble */
++#define HOLD_FETCH_MS 300 /* the page's words are fetched from here on, so they are there at HOLD_MS */
++static int words_held; /* they are, for the finger that rests now */
++
++/* Writes a file under a temporary name in the same folder, then renames it. */
++static FILE *save_begin(const char *path) {
++    char tmp[700];
++    if (strlen(path) + 5 > sizeof tmp) return NULL;
++    snprintf(tmp, sizeof tmp, "%s.tmp", path);
++    return fopen(tmp, "w");
++}
++static int save_end(FILE *f, const char *path, int durable) {
++    char tmp[700];
++    snprintf(tmp, sizeof tmp, "%s.tmp", path);
++    int err = fflush(f) != 0 || ferror(f);
++    if (!err && durable && fsync(fileno(f)) != 0) err = 1;
++    if (fclose(f) != 0) err = 1;
++    if (err || rename(tmp, path) != 0) { unlink(tmp); return -1; }
++    return 0;
++}
++
++#include "readerstyle.h"
++#include "wordsel.h"
++#include "stardict.h"
++#include "lookup.h"
++
++static const int EMS[] = {20, 24, 27, 30, 34, 38, 44, 52};
++#define NEMS (int)(sizeof EMS / sizeof *EMS)
++
++static float clampf(float v, float a, float b) { return !isfinite(v) ? a : v < a ? a : v > b ? b : v; }
++static double clampd(double v, double a, double b) { return !isfinite(v) ? a : v < a ? a : v > b ? b : v; }
++
++static int parse_int(const char *s, int *out) {
++    if (!s || !*s) return 0;
++    char *e = 0;
++    errno = 0;
++    long v = strtol(s, &e, 10);
++    if (e == s || errno == ERANGE || v < -1000000000L || v > 1000000000L) return 0;
++    while (*e == ' ' || *e == '\t') e++;
++    if (*e) return 0;
++    *out = (int)v;
++    return 1;
++}
++
++static int parse_long(const char *s, long *out) {
++    if (!s || !*s) return 0;
++    char *e = 0;
++    errno = 0;
++    long v = strtol(s, &e, 10);
++    if (e == s || errno == ERANGE) return 0;
++    while (*e == ' ' || *e == '\t') e++;
++    if (*e) return 0;
++    *out = v;
++    return 1;
++}
++
++static int parse_double(const char *s, double *out) {
++    if (!s || !*s) return 0;
++    char *e = 0;
++    errno = 0;
++    double v = strtod(s, &e);
++    if (e == s || errno == ERANGE || !isfinite(v)) return 0;
++    while (*e == ' ' || *e == '\t') e++;
++    if (*e) return 0;
++    *out = v;
++    return 1;
++}
++
++/* ---- the render helper ----------------------------------------------------------- */
++
++static int rin = -1, rout = -1;
++static pid_t rpid;
++static char *rbuf;
++static int rlen, rcap;
++static void bg_drain(void);
++
++/* MuPDF's answers go through a pseudo-terminal rather than a pipe: on a
++ * pipe the C library holds output back in a buffer, and later answers only
++ * arrived when mutool quit. A terminal is flushed at every line. */
++static void helper_start(void) {
++    int to[2], m, sl;
++    if (pipe(to) || openpty(&m, &sl, 0, 0, 0)) return;
++    struct termios t;
++    tcgetattr(sl, &t);
++    cfmakeraw(&t);
++    tcsetattr(sl, TCSANOW, &t);
++    rpid = fork();
++    if (rpid == 0) {
++        dup2(to[0], 0);
++        dup2(sl, 1);
++        close(to[1]);
++        close(m);
++        close(sl);
++        int null = open("/dev/null", O_WRONLY);
++        dup2(null, 2);
++        execlp("mutool", "mutool", "run", access(OUR_RENDER, R_OK) ? "/usr/local/share/inkwell/render.js" : OUR_RENDER, (char *)0);
++        _exit(127);
++    }
++    close(to[0]);
++    close(sl);
++    rin = to[1];
++    rout = m;
++    rlen = 0;
++}
++static void helper_stop(void) {
++    if (rin >= 0) close(rin);
++    if (rout >= 0) close(rout);
++    if (rpid > 0) { kill(rpid, SIGTERM); waitpid(rpid, 0, 0); }
++    rin = rout = -1;
++    rpid = 0;
++    rlen = 0;
++}
++
++static int helper_room(void) {
++    if (rlen < rcap) return 1;
++    int ncap = rcap ? rcap * 2 : 65536;
++    if (ncap > (1 << 24) || ncap <= rcap) return 0;
++    char *p = realloc(rbuf, (size_t)ncap);
++    if (!p) return 0;
++    rbuf = p;
++    rcap = ncap;
++    return 1;
++}
++
++static int helper_pop_line(char *out, int n) {
++    if (rlen <= 0) return 0;
++    char *nl = memchr(rbuf, '\n', rlen);
++    if (!nl) return 0;
++    int len = (int)(nl - rbuf);
++    snprintf(out, n, "%.*s", len, rbuf);
++    memmove(rbuf, nl + 1, (size_t)(rlen - len - 1));
++    rlen -= len + 1;
++    return 1;
++}
++
++static int helper_line(char *out, int n) {
++    for (;;) {
++        if (helper_pop_line(out, n)) return 1;
++        if (rout < 0) return 0;
++        if (!helper_room()) { helper_stop(); return 0; }
++#ifndef SH_STANDIN
++        /* Wait via poll() so the top bar keeps ticking during slow PDF renders. */
++        struct pollfd p = {rout, POLLIN, 0};
++        if (poll(&p, 1, -1) <= 0) return 0;
++#endif
++        int r = (int)read(rout, rbuf + rlen, (size_t)(rcap - rlen));
++        if (r <= 0) { helper_stop(); return 0; }
++        rlen += r;
++    }
++}
++
++static int helper_send(const char *fmt, ...) {
++    char cmd[1200];
++    va_list ap;
++    va_start(ap, fmt);
++    vsnprintf(cmd, sizeof cmd - 1, fmt, ap);
++    va_end(ap);
++    strcat(cmd, "\n");
++    return rin >= 0 && write(rin, cmd, strlen(cmd)) > 0;
++}
++
++static int helper_ready(void) {
++    if (rin >= 0 && rout >= 0 && rpid > 0) return 1;
++    helper_stop();
++    helper_start();
++    return rin >= 0 && rout >= 0 && rpid > 0;
++}
++
++/* Sends one command and reads the answer. Returns 1 when it starts with ok. */
++static int ask(char *reply, int n, const char *fmt, ...) {
++    char cmd[1200];
++    bg_drain(); /* finish any in-flight prefetch so answers never mix */
++    va_list ap;
++    va_start(ap, fmt);
++    vsnprintf(cmd, sizeof cmd - 1, fmt, ap);
++    va_end(ap);
++    strcat(cmd, "\n");
++    for (int attempt = 0; attempt < 2; attempt++) {
++        if (!helper_ready()) return 0;
++        if (write(rin, cmd, strlen(cmd)) < 0) { helper_stop(); continue; }
++        if (helper_line(reply, n)) return !strncmp(reply, "ok", 2);
++        helper_stop();
++    }
++    return 0;
++}
++
++/* The i-th tab-separated field of a line. */
++static void field(const char *line, int i, char *out, int n) {
++    const char *p = line;
++    while (i-- > 0 && p) { p = strchr(p, '\t'); if (p) p++; }
++    if (!p) { out[0] = 0; return; }
++    const char *e = strchr(p, '\t');
++    int len = e ? (int)(e - p) : (int)strlen(p);
++    snprintf(out, n, "%.*s", len, p);
++}
++static int field_int(const char *line, int i) { char b[32]; field(line, i, b, sizeof b); return atoi(b); }
++static float field_float(const char *line, int i) { char b[32]; field(line, i, b, sizeof b); return (float)atof(b); }
++
++/* ---- grey images ------------------------------------------------------------------ */
++
++typedef struct { int w, h; unsigned char *px; } image;
++
++static int read_pgm(const char *path, image *im) {
++    FILE *f = fopen(path, "rb");
++    if (!f) return -1;
++    int w = 0, h = 0, mx = 0;
++    char magic[3] = "";
++    if (fscanf(f, "%2s", magic) != 1 || strcmp(magic, "P5")) { fclose(f); return -1; }
++    int vals[3], k = 0;
++    while (k < 3) {
++        int c = fgetc(f);
++        if (c == EOF) { fclose(f); return -1; }
++        if (c == '#') { while ((c = fgetc(f)) != '\n' && c != EOF) {} continue; }
++        if (c >= '0' && c <= '9') { ungetc(c, f); if (fscanf(f, "%d", &vals[k]) == 1) k++; }
++    }
++    fgetc(f);
++    w = vals[0]; h = vals[1]; mx = vals[2];
++    if (w <= 0 || h <= 0 || mx != 255 || w > 65535 || h > 65535 || w > INT_MAX / h) { fclose(f); return -1; }
++    free(im->px);
++    im->px = malloc((size_t)w * h);
++    if (!im->px) { fclose(f); return -1; }
++    im->w = w; im->h = h;
++    size_t got = fread(im->px, 1, (size_t)w * h, f);
++    fclose(f);
++    return got == (size_t)w * h ? 0 : -1;
++}
++
++/* Copies part of an image into the page at (dx, dy), clipped to the view. */
++static void blit(const image *im, int sx, int sy, int w, int h, int dx, int dy) {
++    for (int j = 0; j < h; j++) {
++        int y = dy + j, iy = sy + j;
++        if (y < 0 || y >= VIEW_H || iy < 0 || iy >= im->h) continue;
++        for (int i = 0; i < w; i++) {
++            int x = dx + i, ix = sx + i;
++            if (x < 0 || x >= W || ix < 0 || ix >= im->w) continue;
++            int v = im->px[iy * im->w + ix];
++            fb[y * PITCH + x] = style.weight ? ink[v] : v;
++        }
++    }
++}
++
++/* ---- the book --------------------------------------------------------------------- */
++
++typedef struct {
++    char path[512], title[200], author[120];
++    int pages, reflow, page, em, mode, part, nparts;
++    int marks[100], nmarks;
++    double mark_pos[100]; /* exact book share 0..1 where each mark was set, -1 if unset */
++    double ppos;          /* exact book share 0..1 of the reading place, -1 if unset */
++    long opened;
++    float scroll; /* fraction of bk.page at the view's top in scroll mode */
++} book;
++static book bk;
++static int book_open;
++static int scroll_mode;
++
++static void place_sync(void) {
++    if (bk.pages > 0)
++        bk.ppos = clampd((bk.page + (scroll_mode ? (double)bk.scroll : 0.0)) / (double)bk.pages, 0.0, 1.0);
++}
++
++static int scroll_pref_get(void) { return access(SCROLL_FLAG, F_OK) == 0; }
++static void scroll_pref_set(int on) {
++    if (!on) { unlink(SCROLL_FLAG); return; }
++    mkdir("/mnt/us/linux", 0755);
++    const char *tmp = "/mnt/us/linux/.books.scroll.tmp";
++    FILE *f = fopen(tmp, "w");
++    if (!f) return;
++    int err = fflush(f) != 0 || fsync(fileno(f)) != 0 || ferror(f);
++    if (fclose(f) != 0 || err || rename(tmp, SCROLL_FLAG) != 0) unlink(tmp);
++}
++
++static unsigned long fnv(const char *s) {
++    unsigned long h = 2166136261u;
++    while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
++    return h;
++}
++static void state_path_ext(const char *doc, const char *ext, char *out, int n) {
++    snprintf(out, n, STATE_DIR "/%08lx%s", fnv(doc), ext);
++}
++static void state_path(const char *doc, char *out, int n) { state_path_ext(doc, ".txt", out, n); }
++
++static void save_state(void) {
++    if (!bk.path[0]) return;
++    char p[600], tmp[616];
++    mkdir("/mnt/us/linux", 0755);
++    mkdir(STATE_DIR, 0755);
++    state_path(bk.path, p, sizeof p);
++    snprintf(tmp, sizeof tmp, "%s.tmp", p);
++    FILE *f = fopen(tmp, "w");
++    if (!f) return;
++    int err = 0;
++    float saved_scroll = (scroll_mode || scroll_pref_get()) ? bk.scroll : 0.0f;
++    if (fprintf(f, "path %s\ntitle %s\npage %d\npages %d\nem %d\nmode %d\npart %d\nopened %ld\nscroll %.6f\n",
++                bk.path, bk.title, bk.page, bk.pages, bk.em, bk.mode, bk.part, bk.opened, saved_scroll) < 0)
++        err = 1;
++    if (!err && bk.ppos >= 0.0 && fprintf(f, "ppos %.17g\n", bk.ppos) < 0) err = 1;
++    for (int i = 0; !err && i < bk.nmarks; i++) {
++        if (fprintf(f, "mark %d\n", bk.marks[i]) < 0) err = 1;
++        else if (bk.mark_pos[i] >= 0.0 && fprintf(f, "mpos %.17g\n", bk.mark_pos[i]) < 0) err = 1;
++    }
++    if (!err && fflush(f) != 0) err = 1;
++    if (!err && fsync(fileno(f)) != 0) err = 1;
++    if (ferror(f)) err = 1;
++    if (fclose(f) != 0) err = 1;
++    if (err || rename(tmp, p) != 0) unlink(tmp);
++}
++
++/* Fills in what was saved for a document: page, size, view, bookmarks. */
++static void load_state(const char *doc, book *b) {
++    char p[600], line[700];
++    state_path(doc, p, sizeof p);
++    FILE *f = fopen(p, "r");
++    if (!f) return;
++    int mark = -1;
++    while (fgets(line, sizeof line, f)) {
++        line[strcspn(line, "\r\n")] = 0;
++        char *v = strchr(line, ' ');
++        if (!v) { mark = -1; continue; }
++        *v++ = 0;
++        int prev = mark, iv;
++        mark = -1;
++        long lv;
++        double dv;
++        if (!strcmp(line, "title")) snprintf(b->title, sizeof b->title, "%s", v);
++        else if (!strcmp(line, "page") && parse_int(v, &iv) && iv >= 0) b->page = iv;
++        else if (!strcmp(line, "pages") && parse_int(v, &iv) && iv > 0) b->pages = iv;
++        else if (!strcmp(line, "em") && parse_int(v, &iv) && iv >= EMS[0] && iv <= EMS[NEMS - 1]) b->em = iv;
++        else if (!strcmp(line, "mode") && parse_int(v, &iv) && (iv == 0 || iv == 1)) b->mode = iv;
++        else if (!strcmp(line, "part") && parse_int(v, &iv) && iv >= 0) b->part = iv;
++        else if (!strcmp(line, "opened") && parse_long(v, &lv)) b->opened = lv;
++        else if (!strcmp(line, "scroll") && parse_double(v, &dv) && dv >= 0.0 && dv < 1.0) b->scroll = (float)dv;
++        else if (!strcmp(line, "ppos") && parse_double(v, &dv) && dv >= 0.0 && dv <= 1.0) b->ppos = dv;
++        else if (!strcmp(line, "mark") && b->nmarks < 100 && parse_int(v, &iv) && iv >= 0) {
++            b->marks[b->nmarks] = iv;
++            b->mark_pos[b->nmarks] = -1.0;
++            mark = b->nmarks++;
++        } else if (!strcmp(line, "mpos") && prev >= 0 && parse_double(v, &dv) && dv >= 0.0 && dv <= 1.0) {
++            b->mark_pos[prev] = dv;
++        }
++    }
++    fclose(f);
++}
++
++static void file_title(const char *path, char *out, int n) {
++    const char *base = strrchr(path, '/');
++    base = base ? base + 1 : path;
++    snprintf(out, n, "%s", base);
++    char *dot = strrchr(out, '.');
++    if (dot && dot != out) *dot = 0;
++    for (char *c = out; *c; c++) if (*c == '_') *c = ' ';
++}
++
++static int marked(int page) {
++    for (int i = 0; i < bk.nmarks; i++) if (bk.marks[i] == page) return i;
++    return -1;
++}
++
++/* ---- laying out a page ---------------------------------------------------------- */
++
++/* What the current page shows: one image and, for PDFs, the region of it
++ * that each part of the page uses. */
++static image pg;
++static int pg_page = -1, pg_mode = -1, pg_em = -1;
++static float pg_scale = 1;
++static int pg_x, pg_y;
++typedef struct { int x, y, w, h; } region;
++static region parts[24];
++
++/* Measures the printed area (and optional 2-column gutter) of a PDF thumbnail, in points. */
++static void box_from_thumb(const image *t, float s, float pw, float ph,
++                           float *bx0, float *by0, float *bx1, float *by1, float *split) {
++    *bx0 = 0; *by0 = 0; *bx1 = pw; *by1 = ph; *split = -1;
++    int x0 = t->w, y0 = t->h, x1 = -1, y1 = -1;
++    int *colsum = calloc((size_t)t->w, sizeof(int));
++    if (!colsum) return;
++    for (int y = 0; y < t->h; y++)
++        for (int x = 0; x < t->w; x++)
++            if (t->px[y * t->w + x] < 200) {
++                if (x < x0) x0 = x;
++                if (x > x1) x1 = x;
++                if (y < y0) y0 = y;
++                if (y > y1) y1 = y;
++                colsum[x]++;
++            }
++    if (x1 > x0 && y1 > y0) {
++        *bx0 = clampf((x0 - 4) / s, 0, pw); *bx1 = clampf((x1 + 5) / s, 0, pw);
++        *by0 = clampf((y0 - 4) / s, 0, ph); *by1 = clampf((y1 + 5) / s, 0, ph);
++        /* a gutter: the emptiest column in the middle third of the text */
++        int a = x0 + (x1 - x0) * 35 / 100, b = x0 + (x1 - x0) * 65 / 100, best = -1, bestv = 1 << 30;
++        for (int x = a; x <= b; x++) {
++            int v = colsum[x] + (x > 0 ? colsum[x - 1] : 0) + (x + 1 < t->w ? colsum[x + 1] : 0);
++            if (v < bestv) { bestv = v; best = x; }
++        }
++        if (best >= 0 && bestv <= (y1 - y0) / 40) *split = best / s;
++    }
++    free(colsum);
++}
++
++/* Finds the printed area of a PDF page from a small render, in points. */
++static int content_box(int page, float pw, float ph, float *bx0, float *by0, float *bx1, float *by1, float *split) {
++    char r[256];
++    const float s = 0.4f;
++    *bx0 = 0; *by0 = 0; *bx1 = pw; *by1 = ph; *split = -1;
++    if (!ask(r, sizeof r, "render\t%d\t%.3f\t%s", page, s, THUMB_PGM)) return -1;
++    image t = {0, 0, 0};
++    if (read_pgm(THUMB_PGM, &t)) { free(t.px); return -1; }
++    box_from_thumb(&t, s, pw, ph, bx0, by0, bx1, by1, split);
++    free(t.px);
++    return 0;
++}
++
++/* Renders the current page if needed and works out its parts. */
++static int prepare(void) {
++    char r[256];
++    if (pg_page == bk.page && pg_mode == bk.mode && pg_em == bk.em) return 0;
++    pg_page = -1; /* a failed read may replace the pixels */
++    if (bk.reflow) {
++        if (!ask(r, sizeof r, "render\t%d\t1\t%s", bk.page, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
++        pg_scale = 1;
++        bk.nparts = 1;
++        parts[0] = (region){0, 0, pg.w, pg.h};
++    } else {
++        if (!ask(r, sizeof r, "bounds\t%d", bk.page)) return -1;
++        float pw = field_float(r, 1), ph = field_float(r, 2), x0, y0, x1, y1, split;
++        content_box(bk.page, pw, ph, &x0, &y0, &x1, &y1, &split);
++        float bw = x1 - x0, bh = y1 - y0;
++        if (bk.mode == 0) {
++            float s = fminf(W / bw, VIEW_H / bh) * 0.99f;
++            if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, s, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
++            pg_scale = s;
++            bk.nparts = 1;
++            parts[0] = (region){(int)(x0 * s), (int)(y0 * s), (int)(bw * s), (int)(bh * s)};
++        } else {
++            /* Columns: each column the width of the screen, cut into screens
++             * that overlap a little so no line is lost between them. */
++            float cx[3] = {x0, split > 0 ? split : x1, x1};
++            int ncol = split > 0 ? 2 : 1;
++            float widest = 0;
++            for (int c = 0; c < ncol; c++) widest = fmaxf(widest, cx[c + 1] - cx[c]);
++            float s = (W - 16) / widest;
++            if (!ask(r, sizeof r, "render\t%d\t%.4f\t%s", bk.page, s, PAGE_PGM) || read_pgm(PAGE_PGM, &pg)) return -1;
++            pg_scale = s;
++            int view = VIEW_H, overlap = 60, n = 0, colh = (int)(bh * s);
++            for (int c = 0; c < ncol && n < 24; c++) {
++                int px0 = (int)(cx[c] * s), pw2 = (int)((cx[c + 1] - cx[c]) * s);
++                for (int y = 0; n < 24; y += view - overlap) {
++                    int h = colh - y < view ? colh - y : view;
++                    parts[n++] = (region){px0, (int)(y0 * s) + y, pw2, h};
++                    if (y + view >= colh) break;
++                }
++            }
++            bk.nparts = n;
++        }
++    }
++    pg_page = bk.page; pg_mode = bk.mode; pg_em = bk.em;
++    if (bk.part < 0 || bk.part >= bk.nparts) bk.part = bk.nparts - 1;
++    return 0;
++}
++
++/* ---- scroll mode: page cache, strip geometry and background prefetch ------------- */
++
++typedef struct { int first, last, h; unsigned char *px; } scslot;
++static scslot scache[SCACHE_N];
++static int *sc_h;             /* measured total span (h + sep) per page, 0 = not yet rendered */
++static unsigned char *sc_err; /* 1 if rendering this page failed */
++typedef struct { float s, rx, ry; int dx; } scgeo; /* page point -> strip pixel */
++static scgeo *sc_geo;
++static int sc_pages, sc_est_h;
++static int top_page, top_off; /* viewport top: page index and pixel offset within it */
++static int top_from_bot;      /* 1 when top_page is unmeasured and top_off is anchored at its bottom */
++static int pending_draw; /* a page arrived under the finger, 2 if it moved the top */
++static int drag_down_g, drag_orig_page, drag_orig_off, drag_orig_from_bot;
++static int scroll_moves;      /* settled moves since the last full flash */
++#define GLIDE_FIRST_MS 30
++static coast scroll_run;      /* after a flick the strip goes on and slows down (coast.h) */
++static int glide_applied;     /* px of the coast already moved into top_page/top_off */
++static long long glide_next;  /* when the next glide picture may come */
++
++enum { BG_IDLE, BG_REFLOW, BG_BOUNDS, BG_THUMB, BG_PDF };
++static int bg_state, bg_page;
++static float bg_pw, bg_ph, bg_x0, bg_y0, bg_bw, bg_bh, bg_s;
++
++static int pg_measured(int p) { return p >= 0 && p < sc_pages && sc_h && sc_h[p] > 0; }
++
++static int pg_span(int p) {
++    if (pg_measured(p)) return sc_h[p];
++    return sc_est_h > 0 ? sc_est_h : VIEW_H;
++}
++
++static unsigned char *scache_find(int page) {
++    for (scslot *s = scache; s < scache + SCACHE_N; s++) {
++        if (!s->px || page < s->first || page > s->last) continue;
++        int y = 0;
++        for (int i = s->first; i < page; i++) y += pg_span(i);
++        return s->px + (size_t)y * W;
++    }
++    return NULL;
++}
++
++static void scache_clear(void) {
++    for (int i = 0; i < SCACHE_N; i++) free(scache[i].px);
++    memset(scache, 0, sizeof scache);
++}
++
++static int scroll_bot_page(void) {
++    int y = -top_off, last = top_page;
++    for (int p = top_page; p < bk.pages; p++) {
++        last = p;
++        y += pg_span(p);
++        if (y >= VIEW_H) break;
++    }
++    return last;
++}
++
++static int scroll_mid_page(void) {
++    int y = -top_off, mid = VIEW_H / 2;
++    for (int p = top_page; p < bk.pages; p++) {
++        int h = pg_span(p);
++        if (y + h > mid) return p;
++        y += h;
++    }
++    return bk.pages > 0 ? bk.pages - 1 : 0;
++}
++
++/* Clamps (top_page, top_off) so the strip never shows empty void past the end. */
++static void scroll_clamp_end(void) {
++    if (bk.pages < 1) { top_page = top_off = top_from_bot = 0; return; }
++    int rem = pg_span(top_page) - top_off;
++    for (int p = top_page + 1; p < bk.pages && rem < VIEW_H; p++) rem += pg_span(p);
++    if (rem < VIEW_H) {
++        top_off -= VIEW_H - rem;
++        while (top_off < 0 && top_page > 0) {
++            top_page--;
++            top_off += pg_span(top_page);
++            top_from_bot = !pg_measured(top_page);
++        }
++        if (top_off < 0) { top_off = 0; top_from_bot = 0; }
++    }
++}
++
++static void scroll_sync_bk(void) {
++    bk.page = top_page;
++    int sp = pg_span(top_page);
++    bk.scroll = sp > 0 ? clampf((float)top_off / (float)sp, 0.0f, 0.9999f) : 0.0f;
++}
++
++static void scroll_normalize(void) {
++    if (bk.pages < 1) return;
++    if (top_page < 0) { top_page = top_off = top_from_bot = 0; }
++    if (top_page >= bk.pages) { top_page = bk.pages - 1; top_off = top_from_bot = 0; }
++    while (top_off >= pg_span(top_page) && top_page < bk.pages - 1) {
++        top_off -= pg_span(top_page);
++        top_page++;
++        top_from_bot = 0;
++    }
++    if (top_off >= pg_span(top_page)) top_off = pg_span(top_page) - 1;
++    if (top_off < 0) { top_off = 0; top_from_bot = 0; }
++    if (pg_measured(top_page)) top_from_bot = 0;
++    scroll_clamp_end();
++    scroll_sync_bk();
++}
++
++static void scroll_by(int dy) {
++    if (bk.pages < 1) return;
++    top_off += dy;
++    while (top_off < 0) {
++        if (top_page <= 0) { top_off = 0; top_from_bot = 0; break; }
++        top_page--;
++        top_off += pg_span(top_page);
++        top_from_bot = !pg_measured(top_page);
++    }
++    while (top_off >= pg_span(top_page)) {
++        if (top_page >= bk.pages - 1) break;
++        top_off -= pg_span(top_page);
++        top_page++;
++        top_from_bot = 0;
++    }
++    scroll_clamp_end();
++}
++
++static float scroll_pdf_scale(float pw, float bw) {
++    if (bw < 1.0f) bw = pw > 1.0f ? pw : 1.0f;
++    float s = (float)W / bw;
++    float cap = 4.0f * (float)W / (pw > 1.0f ? pw : (float)W);
++    if (cap < 2.0f) cap = 2.0f;
++    if (s > cap) s = cap;
++    return s;
++}
++
++/* Adjusts an anchor (p, off, from_bot) when a previously unmeasured page above visible content gets its real height. */
++static void anchor_adjust(int *ap, int *aoff, int *afrom_bot, int page, int diff) {
++    if (!*afrom_bot || page < *ap) return;
++    for (int q = *ap; q < page; q++)
++        if (pg_measured(q)) return;
++    *aoff += diff;
++    if (page == *ap) *afrom_bot = 0;
++    while (*aoff < 0 && *ap > 0) {
++        (*ap)--;
++        *aoff += pg_span(*ap);
++        *afrom_bot = !pg_measured(*ap);
++    }
++    if (*aoff < 0) { *aoff = 0; *afrom_bot = 0; }
++}
++
++/* Keep both neighbours when drawing ahead. Visible rows take priority. */
++static scslot *scache_room(int bot, int ahead) {
++    scslot *slot = NULL;
++    int far = ahead;
++    for (scslot *s = scache; s < scache + SCACHE_N; s++) {
++        if (!s->px) return s;
++        int d = s->last < top_page ? top_page - s->last : s->first - bot;
++        if (d > far) far = d, slot = s;
++    }
++    return slot;
++}
++
++static void scache_store(int page, unsigned char *px, int h, int sep) {
++    int had_h = pg_measured(page);
++    int old_span = pg_span(page);
++    int new_span = h + sep;
++    if (page >= 0 && page < sc_pages && sc_h) {
++        sc_h[page] = new_span;
++        if (!bk.reflow && sc_est_h == VIEW_H && page == top_page && top_off == 0) sc_est_h = new_span;
++    }
++    if (!had_h && new_span != old_span) {
++        anchor_adjust(&top_page, &top_off, &top_from_bot, page, new_span - old_span);
++        if (drag_down_g) anchor_adjust(&drag_orig_page, &drag_orig_off, &drag_orig_from_bot, page, new_span - old_span);
++    }
++
++    /* Pack consecutive short pages into one screen, including PDF lines. */
++    scslot part = {page, page, new_span, px};
++    for (scslot *s = scache; s < scache + SCACHE_N; s++) {
++        if (!s->px || s->h + part.h > VIEW_H) continue;
++        if (s->last + 1 != part.first && part.last + 1 != s->first) continue;
++        scslot a = *s, b = part;
++        if (part.first < s->first) a = part, b = *s;
++        unsigned char *buf = realloc(a.px, (size_t)(a.h + b.h) * W);
++        if (!buf) continue;
++        memcpy(buf + (size_t)a.h * W, b.px, (size_t)b.h * W);
++        free(b.px);
++        s->px = NULL;
++        part = (scslot){a.first, b.last, a.h + b.h, buf};
++    }
++    int bot = scroll_bot_page();
++    scslot *slot = scache_room(bot, page < top_page || page > bot);
++    if (!slot) { free(part.px); return; } /* the finger moved on */
++    free(slot->px);
++    *slot = part;
++}
++
++static int scroll_store_reflow(int page, const image *im) {
++    int last = -1;
++    for (int y = im->h - 1; y >= 0 && last < 0; y--) {
++        const unsigned char *row = im->px + (size_t)y * im->w;
++        for (int x = 0; x < im->w; x++) if (row[x] < 240) { last = y; break; }
++    }
++    int h = last < 0 ? REFLOW_PAD : last + 1 + REFLOW_PAD;
++    if (h > im->h) h = im->h;
++    if (h < 1) h = 1;
++    unsigned char *buf = malloc((size_t)W * h);
++    if (!buf) return -1;
++    memset(buf, WHITE, (size_t)W * h);
++    int cw = im->w < W ? im->w : W, dx = (W - cw) / 2;
++    for (int j = 0; j < h; j++) memcpy(buf + (size_t)j * W + dx, im->px + (size_t)j * im->w, (size_t)cw);
++    if (sc_geo && page >= 0 && page < sc_pages) sc_geo[page] = (scgeo){1, 0, 0, 0};
++    scache_store(page, buf, h, 0);
++    return 0;
++}
++
++static int scroll_store_pdf(int page, const image *im, float x0, float y0, float bw, float bh, float s) {
++    int rx = (int)(x0 * s), ry = (int)(y0 * s);
++    int rw = (int)(bw * s + 0.5f), rh = (int)(bh * s + 0.5f);
++    if (rx < 0) rx = 0;
++    if (ry < 0) ry = 0;
++    if (rx >= im->w) rx = im->w - 1;
++    if (ry >= im->h) ry = im->h - 1;
++    if (rx + rw > im->w) rw = im->w - rx;
++    if (ry + rh > im->h) rh = im->h - ry;
++    if (rw < 1) rw = 1;
++    if (rh < 1) rh = 1;
++    int sep = page < bk.pages - 1 ? PDF_SEP : 0;
++    unsigned char *buf = malloc((size_t)W * (rh + sep));
++    if (!buf) return -1;
++    memset(buf, WHITE, (size_t)W * (rh + sep));
++    if (sep) memset(buf + (size_t)(rh + sep / 2 - 1) * W, 0xA0, 2 * W);
++    int cw = rw < W ? rw : W, dx = (W - cw) / 2;
++    for (int j = 0; j < rh; j++) memcpy(buf + (size_t)j * W + dx, im->px + (size_t)(ry + j) * im->w + rx, (size_t)cw);
++    if (sc_geo && page >= 0 && page < sc_pages) sc_geo[page] = (scgeo){s, (float)rx, (float)ry, dx};
++    scache_store(page, buf, rh, sep);
++    return 0;
++}
++
++static int scroll_render_sync(int page) {
++    char r[256];
++    if (page < 0 || page >= bk.pages) return -1;
++    if (scache_find(page)) return 0;
++    image im = {0, 0, 0};
++    int ok = 0;
++    if (bk.reflow) {
++        if (ask(r, sizeof r, "render\t%d\t1\t%s", page, PAGE_PGM) && !read_pgm(PAGE_PGM, &im))
++            ok = scroll_store_reflow(page, &im) == 0;
++    } else {
++        if (ask(r, sizeof r, "bounds\t%d", page)) {
++            float pw = field_float(r, 1), ph = field_float(r, 2), x0, y0, x1, y1, split;
++            content_box(page, pw, ph, &x0, &y0, &x1, &y1, &split);
++            float bw = x1 - x0, bh = y1 - y0, s = scroll_pdf_scale(pw, bw);
++            if (ask(r, sizeof r, "render\t%d\t%.4f\t%s", page, s, PAGE_PGM) && !read_pgm(PAGE_PGM, &im))
++                ok = scroll_store_pdf(page, &im, x0, y0, bw, bh, s) == 0;
++        }
++    }
++    free(im.px);
++    if (!ok && sc_err && page < sc_pages) sc_err[page] = 1;
++    return ok ? 0 : -1;
++}
++
++static void scroll_jump(int page, float frac) {
++    bg_drain();
++    if (bk.pages < 1) return;
++    if (page < 0) page = 0;
++    if (page >= bk.pages) page = bk.pages - 1;
++    top_page = page;
++    top_off = 0;
++    top_from_bot = 0;
++    scroll_render_sync(page);
++    for (int tries = 0; tries < VIEW_H; tries++) {
++        top_page = page;
++        top_off = (int)(clampf(frac, 0.0f, 0.9999f) * pg_span(page) + 0.5f);
++        if (top_off >= pg_span(page)) top_off = pg_span(page) - 1;
++        if (top_off < 0) top_off = 0;
++        top_from_bot = 0;
++        scroll_clamp_end();
++        if (scache_find(top_page) || (sc_err && top_page < sc_pages && sc_err[top_page])) break;
++        scroll_render_sync(top_page);
++    }
++    scroll_sync_bk();
++}
++
++static void scroll_leave(void) {
++    coast_stop(&scroll_run);
++    bg_drain();
++    scache_clear();
++    free(sc_h); sc_h = 0;
++    free(sc_err); sc_err = 0;
++    free(sc_geo); sc_geo = 0;
++    sc_pages = 0;
++    top_from_bot = 0;
++}
++
++static void scroll_enter(void) {
++    scroll_leave();
++    free(pg.px); pg.px = 0; pg_page = -1;
++    sc_pages = bk.pages;
++    sc_h = calloc((size_t)(sc_pages > 0 ? sc_pages : 1), sizeof(int));
++    sc_err = calloc((size_t)(sc_pages > 0 ? sc_pages : 1), 1);
++    sc_geo = calloc((size_t)(sc_pages > 0 ? sc_pages : 1), sizeof(scgeo));
++    if (!sc_h || !sc_err || !sc_geo) { scroll_leave(); scroll_mode = want_moves = 0; return; }
++    sc_est_h = VIEW_H;
++    scroll_moves = 0;
++    scroll_jump(bk.page, bk.scroll);
++}
++
++static int scroll_pick_prefetch(void) {
++    int bot = scroll_bot_page();
++    if (!scache_room(bot, 0)) return -1;
++    for (int p = top_page; p <= bot; p++)
++        if (!scache_find(p) && !sc_err[p]) return p;
++    if (!scache_room(bot, 1)) return -1;
++    if (bot + 1 < bk.pages && !scache_find(bot + 1) && !sc_err[bot + 1]) return bot + 1;
++    if (top_page && !scache_find(top_page - 1) && !sc_err[top_page - 1]) return top_page - 1;
++    return -1;
++}
++
++static void bg_start(int page) {
++    if (bg_state != BG_IDLE || rin < 0 || rout < 0 || page < 0 || page >= bk.pages) return;
++    bg_page = page;
++    if (bk.reflow) {
++        if (helper_send("render\t%d\t1\t%s", page, PAGE_PGM)) bg_state = BG_REFLOW;
++        else if (sc_err && page < sc_pages) sc_err[page] = 1;
++    } else {
++        if (helper_send("bounds\t%d", page)) bg_state = BG_BOUNDS;
++        else if (sc_err && page < sc_pages) sc_err[page] = 1;
++    }
++}
++
++/* Handles one reply line from the helper. Returns 1 when a page was stored in scache. */
++static int bg_on_line(const char *r, int allow_next) {
++    int st = bg_state;
++    bg_state = BG_IDLE;
++    if (strncmp(r, "ok", 2)) {
++        if (sc_err && bg_page >= 0 && bg_page < sc_pages) sc_err[bg_page] = 1;
++        return 0;
++    }
++    if (st == BG_REFLOW) {
++        image im = {0, 0, 0};
++        int ok = !read_pgm(PAGE_PGM, &im) && scroll_store_reflow(bg_page, &im) == 0;
++        free(im.px);
++        if (!ok && sc_err && bg_page >= 0 && bg_page < sc_pages) sc_err[bg_page] = 1;
++        return ok;
++    }
++    if (st == BG_BOUNDS) {
++        bg_pw = field_float(r, 1); bg_ph = field_float(r, 2);
++        if (allow_next && scroll_mode && helper_send("render\t%d\t0.400\t%s", bg_page, THUMB_PGM))
++            bg_state = BG_THUMB;
++        return 0;
++    }
++    if (st == BG_THUMB) {
++        image t = {0, 0, 0};
++        if (!read_pgm(THUMB_PGM, &t)) {
++            float x1, y1, split;
++            box_from_thumb(&t, 0.4f, bg_pw, bg_ph, &bg_x0, &bg_y0, &x1, &y1, &split);
++            free(t.px);
++            bg_bw = x1 - bg_x0; bg_bh = y1 - bg_y0;
++            bg_s = scroll_pdf_scale(bg_pw, bg_bw);
++            if (allow_next && scroll_mode && helper_send("render\t%d\t%.4f\t%s", bg_page, bg_s, PAGE_PGM))
++                bg_state = BG_PDF;
++        } else {
++            free(t.px);
++            if (sc_err && bg_page >= 0 && bg_page < sc_pages) sc_err[bg_page] = 1;
++        }
++        return 0;
++    }
++    if (st == BG_PDF) {
++        image im = {0, 0, 0};
++        int ok = !read_pgm(PAGE_PGM, &im) && scroll_store_pdf(bg_page, &im, bg_x0, bg_y0, bg_bw, bg_bh, bg_s) == 0;
++        free(im.px);
++        if (!ok && sc_err && bg_page >= 0 && bg_page < sc_pages) sc_err[bg_page] = 1;
++        return ok;
++    }
++    return 0;
++}
++
++static void bg_drain(void) {
++    if (bg_state == BG_IDLE) return;
++    char r[512];
++    if (!helper_line(r, sizeof r)) { bg_state = BG_IDLE; return; }
++    if (bg_on_line(r, 0)) {
++        int page = bk.page;
++        float frac = bk.scroll;
++        scroll_normalize();
++        if (page != bk.page || frac != bk.scroll) place_sync();
++    }
++}
++
++static void scroll_settle_refresh(void) {
++    if (++scroll_moves >= ink_flash_every(12)) {
++        scroll_moves = 0;
++        refresh(0, 0, W, H, WF_GC16, 1, 0);
++    } else {
++        refresh(0, 0, W, H, WF_GC16, 0, 0);
++    }
++}
++
++/* ---- drawing the page ----------------------------------------------------------- */
++
++static int cur_page(void) { return scroll_mode ? scroll_mid_page() : bk.page; }
++
++static void draw_footer(void) {
++    char right[64];
++    int cp = cur_page();
++    hand_paper = 0;
++    fill(0, VIEW_H, W, H - VIEW_H, WHITE);
++    snprintf(right, sizeof right, "%d of %d", cp + 1, bk.pages);
++    bh_plain_c(&f_ui, 28, W / 2, H - 26, right, BLACK);
++}
++
++static void draw_scroll(void) {
++    hand_paper = 0;
++    fill(0, 0, W, H, WHITE);
++    int y = -top_off;
++    for (int p = top_page; p < bk.pages && y < VIEW_H; p++) {
++        unsigned char *px = scache_find(p);
++        int span = pg_span(p);
++        int y0 = y < 0 ? 0 : y;
++        int y1 = y + span > VIEW_H ? VIEW_H : y + span;
++        if (px) {
++            for (int sy = y0; sy < y1; sy++) {
++                const unsigned char *src = px + (size_t)(sy - y) * W;
++                unsigned char *dst = fb + (size_t)sy * PITCH;
++                if (!style.weight) memcpy(dst, src, W);
++                else for (int x = 0; x < W; x++) dst[x] = ink[src[x]];
++            }
++        } else {
++            if (y1 - y0 >= 56) text_center(&f_ui_bold, 48, W / 2, (y0 + y1) / 2 - 24, "...", 0x40);
++            if (!bk.reflow && p < bk.pages - 1) {
++                int ly = y + span - PDF_SEP / 2;
++                for (int sy = ly - 1; sy <= ly; sy++)
++                    if (sy >= y0 && sy < y1) memset(fb + (size_t)sy * PITCH, 0xA0, (size_t)W);
++            }
++        }
++        y += span;
++    }
++    draw_footer();
++}
++
++/* One picture of the glide after a flick, and the settled picture when it stops. */
++static void glide_step(void) {
++    double now = (double)kb_now_ms();
++    double at = coast_at(&scroll_run, now);
++    int last = at == scroll_run.end;
++    int target = (int)lround(at);
++    int delta = target - glide_applied;
++    int op = top_page, oo = top_off, ob = top_from_bot;
++    if (delta) scroll_by(delta);
++    glide_applied = target;
++    if (delta && top_page == op && top_off == oo && top_from_bot == ob) {
++        coast_stop(&scroll_run);
++        last = 1; /* an end of the strip stops it */
++    }
++    scroll_sync_bk();
++    place_sync();
++    pending_draw = 0;
++    draw_scroll();
++    if (last || !scroll_run.on) {
++        coast_stop(&scroll_run);
++        save_state();
++        scroll_settle_refresh();
++    } else {
++        refresh(0, 0, W, H, WF_A2, 0, 1);
++        glide_next = kb_now_ms(); /* the next picture when the panel is free */
++    }
++}
++
++static void paint_highlights(void); /* highlightui.h */
++static void draw_page(void) {
++    if (scroll_mode) { draw_scroll(); return; }
++    hand_paper = 0;
++    fill(0, 0, W, H, WHITE);
++    if (prepare()) {
++        text_center(&f_ui_bold, 40, W / 2, VIEW_H / 2 - 30, "This page could not be drawn.", BLACK);
++    } else {
++        region p = parts[bk.part];
++        int dx = (W - p.w) / 2, dy = bk.reflow ? 0 : (VIEW_H - p.h) / 2;
++        if (!bk.reflow && bk.mode == 1) dy = 0;
++        pg_x = dx - p.x; pg_y = dy - p.y;
++        blit(&pg, p.x, p.y, p.w, p.h, dx, dy);
++        paint_highlights();
++    }
++    draw_footer();
++}
++
++/* ---- lists: library, bookmarks, highlights ---------------------------------------- */
++
++#define ROW_H 176
++#define LIST_Y 184
++#define ROW_HOLD_MS 600 /* a 600 ms hold on a row asks before removing it */
++
++typedef struct { char label[220], sub[120]; int value, depth; } item;
++
++static void draw_item(void *what, int i, int y) {
++    item *it = what;
++    int x = MARGIN + it[i].depth * 34;
++    char fit[240];
++    int right = W - MARGIN;
++    int subw = it[i].sub[0] ? text_width(&f_ui, 28, it[i].sub) + 30 : 0;
++    text_fit(it[i].depth ? &f_ui : &f_ui_bold, it[i].depth ? 34 : 37, it[i].label, right - x - subw, fit, sizeof fit);
++    bh_plain(it[i].depth ? &f_ui : &f_ui_bold, it[i].depth ? 34 : 37, x, y + 101, fit, BLACK);
++    if (it[i].sub[0]) bh_plain_r(&f_ui, 28, right, y + 100, it[i].sub, 0x40);
++    hand_rule(56, W - 56, y + ROW_H - 8, 2.6f);
++}
++
++static int empty_y;
++static void empty_line(const char *line, int n, void *ctx) {
++    (void)ctx;
++    char t[400];
++    snprintf(t, sizeof t, "%.*s", n, line);
++    bh_plain(&f_ui, 34, MARGIN, empty_y, t, 0x40);
++    empty_y += 48;
++}
++
++/* A list of rows with its title; whole_btn, if given, acts on the whole list and stands at the top.
++ * A 600 ms hold on a row asks ask (default "Are you sure?") beside it; Remove runs on_del and pick
++ * returns -3 so the caller can build the list again. */
++static int pick(const char *title, item *it, int n, const char *empty, int *off, int top, const char *whole_btn,
++                const char *ask, void (*on_del)(int)) {
++    rect wb = {56, 170, 960, 88};
++    int list_top = top, moved = 0;
++    if (whole_btn) list_top = 282;
++    list rows = {.top = list_top, .bottom = H, .row_h = ROW_H, .n = n, .draw = draw_item, .what = it, .off = off ? *off : 0};
++    int hold_row = -1;
++    double hold_at = 0;
++    header(title);
++    if (whole_btn) pill(wb, whole_btn, 0);
++    if (n) list_draw(&rows);
++    else { empty_y = list_top + 50; text_wrap(&f_ui, 34, empty, W - 2 * MARGIN, empty_line, 0); }
++    want_moves = 1;
++    flip();
++    for (;;) {
++        int timeout = -1;
++        if (hold_row >= 0) {
++            double rem = hold_at - list_now();
++            if (rem <= 0) {
++                int hi = hold_row;
++                hold_row = -1;
++                rows.on = rows.dragging = 0;
++                if (hi >= 0 && hi < n) {
++                    rect thing = {MARGIN, list_row(&rows, hi), W - 2 * MARGIN, ROW_H};
++                    if (remove_box_ask(thing, ask ? ask : "Are you sure?", 1)) {
++                        if (on_del) { on_del(hi); return -3; }
++                    }
++                }
++                continue;
++            }
++            timeout = rem < 1 ? 1 : (int)rem + 1;
++        }
++        event e = list_wait(&rows, timeout);
++        if (e.type == EV_NONE) continue;
++        if (e.type == EV_POWER) { hold_row = -1; press_off(); sleep_now(); continue; }
++        int i = list_at(&rows, e.y);
++        if (e.type == EV_DOWN) {
++            hold_row = -1;
++            moved = 0;
++            if (hit(back_btn, e.x, e.y)) press_on(back_btn);
++            else if (whole_btn && hit(wb, e.x, e.y)) press_on(wb);
++            else if (i >= 0 && i < n) {
++                press_on(list_clip(&rows, (rect){0, list_row(&rows, i), W, ROW_H}));
++                if (on_del) hold_row = i, hold_at = list_now() + ROW_HOLD_MS;
++            }
++        }
++        if (e.type == EV_MOVE && (abs(e.x - rows.x0) >= GEST_DEAD || abs(e.y - rows.y0) >= GEST_DEAD)) {
++            moved = 1;
++            hold_row = -1;
++            press_off();
++        }
++        if (e.type != EV_TAP) continue;
++        if (e.x == -1000) { hold_row = -1; press_off(); continue; }
++        if (hold_row >= 0 && list_now() >= hold_at) {
++            int hi = hold_row;
++            hold_row = -1;
++            rows.on = rows.dragging = 0;
++            if (hi >= 0 && hi < n) {
++                rect thing = {MARGIN, list_row(&rows, hi), W - 2 * MARGIN, ROW_H};
++                if (remove_box_ask(thing, ask ? ask : "Are you sure?", 0)) {
++                    if (on_del) { on_del(hi); return -3; }
++                }
++            }
++            continue;
++        }
++        hold_row = -1;
++        if (!off && gest_nav(&e) == 1) { press_forget(); return -1; }
++        if (moved || gest_moved(&e)) { press_off(); continue; }
++        if (hit(back_btn, e.x, e.y)) { press_forget(); return -1; }
++        if (whole_btn && hit(wb, e.x, e.y)) { press_forget(); return -2; }
++        if (i >= 0 && i < n) {
++            press_forget();
++            if (off) *off = rows.off;
++            return i;
++        }
++        press_off();
++    }
++}
++
++static void mark_delete(int i) {
++    if (i < 0 || i >= bk.nmarks) return;
++    bk.nmarks--;
++    for (int k = i; k < bk.nmarks; k++) {
++        bk.marks[k] = bk.marks[k + 1];
++        bk.mark_pos[k] = bk.mark_pos[k + 1];
++    }
++    save_state();
++}
++
++static int show_marks(void) {
++    static item it[100];
++    for (;;) {
++        for (int a = 1; a < bk.nmarks; a++) /* in page order */
++            for (int b = a; b > 0 && bk.marks[b - 1] > bk.marks[b]; b--) {
++                int t = bk.marks[b]; bk.marks[b] = bk.marks[b - 1]; bk.marks[b - 1] = t;
++                double tp = bk.mark_pos[b]; bk.mark_pos[b] = bk.mark_pos[b - 1]; bk.mark_pos[b - 1] = tp;
++            }
++        for (int i = 0; i < bk.nmarks; i++) {
++            it[i].depth = 0;
++            it[i].value = bk.marks[i];
++            snprintf(it[i].label, sizeof it[i].label, "Page %d", bk.marks[i] + 1);
++            snprintf(it[i].sub, sizeof it[i].sub, "page %d", bk.marks[i] + 1);
++        }
++        int k = pick("Bookmarks", it, bk.nmarks, "No bookmarks yet. Open the menu and tap the ribbon to add one.", NULL, LIST_Y, NULL,
++                     "Are you sure?", mark_delete);
++        if (k == -3) continue;
++        return k >= 0 ? it[k].value : -1;
++    }
++}
++
++/* ---- the menu --------------------------------------------------------------------- */
++
++#define MENU_Y (H - 350)
++#define MENU_T 376
++static rect m_mark, m_text, m_find, m_scroll, m_slider, m_b[4];
++static int m_nb;
++
++static void draw_menu(void) {
++    char pgline[64];
++    int cp = cur_page();
++    hand_paper = 0;
++    fill(0, 0, W, MENU_T + 40, WHITE);
++    hand_back(40, 74);
++    bh_plain_fit(&f_ui_bold, 38, 144, 88, 592, bk.title, BLACK);
++    m_find = (rect){748, 18, 104, 112}; /* the dictionary book, to look a word up */
++    bh_search(796, 66);
++    m_text = (rect){852, 18, 92, 112};
++    hand_write("Aa", 874, 90, 3.1f, 0, 1);
++    m_mark = (rect){944, 18, 80, 112};
++    bh_bookmark(977, 39, marked(cp) >= 0);
++    m_slider = (rect){40, 140, W - 80, 88};
++    int y = 182, kx = 60 + (bk.pages > 1 ? (int)((1012 - 60) * (double)cp / (bk.pages - 1) + .5) : 0);
++    hand_paper = 0;
++    hand_on(), pen_seed(690);
++    pen_line(PEN_P({60.f, (float)y}, {536.f, y + 2.f}, {1012.f, y - 1.f}), 4, 1.3f, 1);
++    if (kx > 60) pen_line(PEN_P({60.f, (float)y}, {(60 + kx) / 2.f, y + 1.f}, {(float)kx, (float)y}), 11, 1.3f, 1);
++    pen_disc((float)kx, (float)(y - 1), 25, 0);
++    pen_oval((float)kx, (float)(y - 1), 22, 22, 5.5f, -1);
++    snprintf(pgline, sizeof pgline, "page %d of %d", cp + 1, bk.pages);
++    bh_plain(&f_ui, 28, 60, 246, pgline, BLACK);
++    static const char *const lab[2] = {"Bookmarks", "Highlights"};
++    m_nb = 2;
++    for (int i = 0; i < 2; i++) {
++        m_b[i] = (rect){295 + i * 255, 266, 235, 80};
++        pill(m_b[i], lab[i], 0);
++    }
++    m_scroll = (rect){796, 266, 220, 80};
++    hand_toggle(806, 306, scroll_mode, "Scroll", 2.1f);
++    hand_on(), pen_seed(691);
++    pen_line(PEN_P({0, (float)MENU_T}, {(float)W, MENU_T + 1.5f}), 7, 1.3f, 1);
++}
++
++/* ---- reading ---------------------------------------------------------------------- */
++
++static void bg_handle_done(int page, int op, int oo, int menu_open, int dragging) {
++    float old = bk.scroll;
++    scroll_normalize();
++    int vis = scache_find(page) && page >= top_page && page <= scroll_bot_page();
++    if (top_page != op || top_off != oo || old != bk.scroll) {
++        if (dragging) { pending_draw = 2; return; }
++        place_sync();
++        save_state();
++    }
++    if (vis || top_page != op || top_off != oo) {
++        if (dragging) { pending_draw = 1; return; }
++        draw_scroll();
++        if (menu_open) draw_menu();
++        refresh(0, 0, W, H, WF_GC16, 0, 0);
++    }
++}
++
++#ifdef SH_STANDIN
++static int fd_ready(int fd, int ms) {
++    if (fd < 0) return 0;
++    fd_set rf;
++    FD_ZERO(&rf);
++    FD_SET(fd, &rf);
++    struct timeval tv = {ms / 1000, (ms % 1000) * 1000};
++    return select(fd + 1, &rf, 0, 0, &tv) > 0;
++}
++#endif
++
++static int input_has_waiting(void) {
++    if (evq_head != evq_tail) return 1;
++    struct pollfd p[2] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}};
++    if (poll(p, 2, 0) > 0) input_read();
++    return evq_head != evq_tail;
++}
++
++static void bg_read_once(int menu_open, int dragging) {
++    if (rout < 0) { bg_state = BG_IDLE; return; }
++    if (!helper_room()) { bg_state = BG_IDLE; helper_stop(); return; }
++    int r = (int)read(rout, rbuf + rlen, (size_t)(rcap - rlen));
++    if (r <= 0) { bg_state = BG_IDLE; helper_stop(); return; }
++    rlen += r;
++    char line[512];
++    while (bg_state != BG_IDLE && helper_pop_line(line, sizeof line)) {
++        int p = bg_page, op = top_page, oo = top_off;
++        if (bg_on_line(line, !dragging)) bg_handle_done(p, op, oo, menu_open, dragging);
++    }
++}
++
++/* Waits for touch/power input while opportunistically prefetching neighbour pages. */
++static event wait_event_to(int menu_open, int dragging, int timeout_ms) {
++    long long end = timeout_ms >= 0 ? kb_now_ms() + timeout_ms : -1;
++    for (;;) {
++        if (evq_head != evq_tail) {
++            event e = evq[evq_head];
++            evq_head = (evq_head + 1) % EVQ;
++            return e;
++        }
++        char line[512];
++        if (bg_state != BG_IDLE && helper_pop_line(line, sizeof line)) {
++            int p = bg_page, op = top_page, oo = top_off;
++            if (bg_on_line(line, !dragging)) bg_handle_done(p, op, oo, menu_open, dragging);
++            continue;
++        }
++        if (scroll_mode && !menu_open && (!dragging || scroll_run.on) && bg_state == BG_IDLE) {
++            if (input_has_waiting()) continue;
++            int np = scroll_pick_prefetch();
++            if (np >= 0) bg_start(np);
++        }
++        int wait_ms = 60000;
++        if (end >= 0) {
++            long long rem = end - kb_now_ms();
++            if (rem <= 0) return (event){EV_NONE, 0, 0, 0, 0};
++            if (rem < wait_ms) wait_ms = (int)rem;
++        }
++        struct pollfd p[3] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {rout, POLLIN, 0}};
++#ifdef SH_STANDIN
++        /* sim_poll ignores real child fds, so check rout with select() in short virtual slices. */
++        if (bg_state != BG_IDLE && rout >= 0) {
++            if (fd_ready(rout, 0)) { bg_read_once(menu_open, dragging); continue; }
++            int slice = wait_ms < 10 ? wait_ms : 10;
++            int r = poll(p, 2, slice);
++            if (r > 0) {
++                input_read();
++                if (fd_ready(rout, 0)) bg_read_once(menu_open, dragging);
++            } else {
++                if (fd_ready(rout, slice)) bg_read_once(menu_open, dragging);
++                idle_check();
++            }
++            continue;
++        }
++#endif
++        int nfds = (bg_state != BG_IDLE && rout >= 0) ? 3 : 2;
++        int r = poll(p, (nfds_t)nfds, wait_ms);
++        if (r > 0) {
++            if (p[0].revents || p[1].revents) input_read();
++            if (nfds == 3 && (p[2].revents & (POLLIN | POLLHUP | POLLERR))) bg_read_once(menu_open, dragging);
++        } else {
++            if (end >= 0 && kb_now_ms() >= end) return (event){EV_NONE, 0, 0, 0, 0};
++            idle_check();
++        }
++    }
++}
++static event wait_event(int menu_open, int dragging) { return wait_event_to(menu_open, dragging, -1); }
++
++static double saved_share(double share, int page, int pages) {
++    if (!pages || fabs(share * pages - page) > 1) return -1; /* stale after edits */
++    /* Older files rounded to nine digits. Restore exact page boundaries. */
++    double exact = (double)page / pages;
++    return fabs(share - exact) <= 5.1e-10 ? exact : share;
++}
++
++static page_words words;
++static void load_words(int page);
++static void look_up(const char *word, int at_top, int whole);
++#include "highlights.h"
++#include "highlightui.h"
++
++static const char *title_hint; /* from arXiv, whose PDFs carry no title */
++static int open_book(const char *path) {
++    char r[1200];
++    bg_drain();
++    memset(&bk, 0, sizeof bk);
++    for (int i = 0; i < 100; i++) bk.mark_pos[i] = -1.0;
++    bk.ppos = -1.0;
++    snprintf(bk.path, sizeof bk.path, "%s", path);
++    bk.em = 30;
++    load_state(path, &bk);
++    int saved_pages = bk.pages;
++    if (!ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", path, W, VIEW_H, bk.em, style_file())) return -1;
++    bk.pages = field_int(r, 1);
++    if (bk.pages < 1) return -1;
++    bk.reflow = field_int(r, 2);
++    char title[200], author[120];
++    field(r, 3, title, sizeof title);
++    field(r, 4, author, sizeof author);
++    if (title[0]) snprintf(bk.title, sizeof bk.title, "%s", title);
++    if (title_hint && title_hint[0]) snprintf(bk.title, sizeof bk.title, "%s", title_hint);
++    if (!bk.title[0]) file_title(path, bk.title, sizeof bk.title);
++    snprintf(bk.author, sizeof bk.author, "%s", author);
++    bk.ppos = saved_share(bk.ppos, bk.page, saved_pages);
++    for (int i = 0; i < bk.nmarks; i++)
++        bk.mark_pos[i] = saved_share(bk.mark_pos[i], bk.marks[i], saved_pages);
++    /* the same font size gives the same pages; otherwise keep the place and bookmarks by share */
++    if (saved_pages && saved_pages != bk.pages && bk.reflow) {
++        int keep_frac = scroll_pref_get();
++        double ppos = bk.ppos >= 0.0 ? bk.ppos
++            : clampd((bk.page + (keep_frac ? (double)bk.scroll : 0.0)) / (double)saved_pages, 0.0, 1.0);
++        double pos = ppos * bk.pages;
++        if (pos >= bk.pages) pos = bk.pages - 1e-4;
++        bk.page = (int)floor(pos + 1e-9);
++        bk.scroll = keep_frac ? clampf((float)(pos - bk.page), 0.0f, 0.9999f) : 0.0f;
++        bk.ppos = ppos;
++        for (int i = 0; i < bk.nmarks; i++) {
++            if (bk.mark_pos[i] < 0.0) bk.mark_pos[i] = clampd((double)bk.marks[i] / (double)saved_pages, 0.0, 1.0);
++            bk.marks[i] = (int)floor(bk.mark_pos[i] * bk.pages + 1e-9);
++        }
++    }
++    if (bk.page >= bk.pages) { bk.page = bk.pages - 1; bk.scroll = 0.0f; bk.ppos = -1.0; }
++    if (bk.page < 0) { bk.page = 0; bk.scroll = 0.0f; bk.ppos = -1.0; }
++    for (int i = 0; i < bk.nmarks; i++) {
++        if (bk.marks[i] >= bk.pages) bk.marks[i] = bk.pages - 1;
++        if (bk.marks[i] < 0) bk.marks[i] = 0;
++        if (bk.mark_pos[i] < 0.0) bk.mark_pos[i] = (double)bk.marks[i] / (double)bk.pages;
++    }
++    if (bk.ppos < 0.0) bk.ppos = clampd((bk.page + (double)bk.scroll) / (double)bk.pages, 0.0, 1.0);
++    bk.opened = (long)time(0);
++    pg_page = -1;
++    save_state();
++    notes_load();
++    return 0;
++}
++
++static void relayout(int em_idx, int restyle) {
++    char r[256];
++    int old = bk.pages ? bk.pages : 1;
++    bg_drain();
++    double ppos = bk.ppos >= 0.0 ? bk.ppos : clampd((bk.page + (scroll_mode ? (double)bk.scroll : 0.0)) / (double)old, 0.0, 1.0);
++    if (restyle ? ask(r, sizeof r, "open\t%s\t%d\t%d\t%d\t%s", bk.path, W, VIEW_H, EMS[em_idx], style_file())
++                : ask(r, sizeof r, "layout\t%d\t%d\t%d", W, VIEW_H, EMS[em_idx])) {
++        int np = field_int(r, 1);
++        if (np > 0) {
++            bk.em = EMS[em_idx];
++            bk.pages = np;
++            /* Compute page numbers from each bookmark's saved share so A+/A- never drifts. */
++            for (int i = 0; i < bk.nmarks; i++) {
++                if (bk.mark_pos[i] < 0.0) bk.mark_pos[i] = clampd((double)bk.marks[i] / (double)old, 0.0, 1.0);
++                int mp = (int)floor(bk.mark_pos[i] * bk.pages + 0.5);
++                if (mp >= bk.pages) mp = bk.pages - 1;
++                if (mp < 0) mp = 0;
++                bk.marks[i] = mp;
++            }
++            if (scroll_mode) {
++                double pos = ppos * bk.pages;
++                if (pos < 0.0) pos = 0.0;
++                if (pos >= bk.pages) pos = bk.pages - 1e-4;
++                bk.page = (int)floor(pos + 1e-9);
++                bk.scroll = clampf((float)(pos - bk.page), 0.0f, 0.9999f);
++            } else {
++                int pg_new = (int)floor(ppos * bk.pages + 0.5);
++                if (pg_new >= bk.pages) pg_new = bk.pages - 1;
++                if (pg_new < 0) pg_new = 0;
++                bk.page = pg_new;
++                bk.scroll = 0.0f;
++            }
++            bk.ppos = ppos;
++        }
++    }
++    bk.part = 0;
++    pg_page = -1;
++}
++
++static int em_index(void) {
++    int k = 0;
++    for (int i = 0; i < NEMS; i++) if (EMS[i] <= bk.em) k = i;
++    return k;
++}
++
++/* ---- Aa: text settings ----------------------------------------------------------- */
++
++typedef struct { const char *label; int *value, count, kind; } setting; /* kind 0: - and +, 1: value and arrow */
++
++static void setting_text(const setting *s, int em, char *out, int n) {
++    int v = *s->value;
++    if (s->value == &bk.mode) snprintf(out, n, "%s", v ? "Columns" : "Whole page");
++    else if (s->value == &style.font) snprintf(out, n, "%s", fonts[v].name);
++    else if (s->value == &style.spacing) snprintf(out, n, "%s", SPACINGS[v]);
++    else if (s->value == &style.margins) snprintf(out, n, "%s", MARGINS[v].name);
++    else if (s->value == &style.weight) snprintf(out, n, "%s", WEIGHTS[v].name);
++    else snprintf(out, n, "%d", EMS[em]);
++}
++
++#define SHEET_T 720
++#define SHEET_BASE 214
++#define SHEET_STEP 102
++
++static void draw_setting_row(const setting *s, int i, int em) {
++    int base = SHEET_BASE + i * SHEET_STEP, cy = base - 16;
++    char v[80], fit[80];
++    hand_write(s->label, 60, base, 2.5f, 0, 1);
++    setting_text(s, em, v, sizeof v);
++    if (s->kind == 0) {
++        bh_minus(580, cy);
++        bh_plus(922, cy);
++        text_fit(&f_ui_bold, 40, v, 200, fit, sizeof fit);
++        bh_plain_c(&f_ui_bold, 40, 752, base - 2, fit, BLACK);
++    } else {
++        text_fit(&f_ui, 38, v, 280, fit, sizeof fit);
++        bh_plain(&f_ui, 38, 560, base - 2, fit, BLACK);
++        hand_arrow(930, cy);
++    }
++}
++
++/* The sheet for the letters: white from the top, a line at its lower edge,
++ * the page under it below unchanged. The book is laid out again once, on Back. */
++static void text_settings(void) {
++    int em = em_index(), was_em = em, was_font = style.font, was_spacing = style.spacing, was_margins = style.margins;
++    int was_weight = style.weight, old_moves = want_moves, mode_changed = 0;
++    want_moves = 1;
++    setting rows[6];
++    int nr = 0;
++    if (bk.reflow) {
++        rows[nr++] = (setting){"Font size", &em, NEMS, 0};
++        rows[nr++] = (setting){"Line spacing", &style.spacing, COUNT(SPACINGS), 0};
++        rows[nr++] = (setting){"Margins", &style.margins, COUNT(MARGINS), 0};
++        rows[nr++] = (setting){"Font", &style.font, nfonts, 1};
++    } else if (!scroll_mode) {
++        rows[nr++] = (setting){"Page", &bk.mode, 2, 1};
++    }
++    rows[nr++] = (setting){"Weight", &style.weight, COUNT(WEIGHTS), 1};
++    rect less[6], more[6];
++    for (int i = 0; i < nr; i++) {
++        int cy = SHEET_BASE + i * SHEET_STEP - 16;
++        less[i] = (rect){524, cy - 48, 112, 96};
++        more[i] = rows[i].kind == 0 ? (rect){866, cy - 48, 112, 96} : (rect){860, cy - 48, 112, 96};
++    }
++    int dirty_row = -1;
++    for (;;) {
++        if (dirty_row < 0) {
++            draw_page();
++            hand_paper = 0;
++            fill(0, 0, W, SHEET_T + 34, WHITE);
++            hand_head("Letters", 0);
++            for (int i = 0; i < nr; i++) draw_setting_row(&rows[i], i, em);
++            if (!bk.reflow) {
++                char fit[120];
++                text_fit(&f_ui, 28, "Font, spacing and margins are for EPUB, MOBI, FB2 and text.", W - 120, fit, sizeof fit);
++                bh_plain(&f_ui, 28, 60, SHEET_BASE + nr * SHEET_STEP + 32, fit, 0x40);
++            }
++            hand_on(), pen_seed(692);
++            pen_line(PEN_P({0, (float)SHEET_T}, {(float)W, SHEET_T + 2.f}), 7, 1.3f, 1);
++            flip();
++        } else {
++            fill(0, SHEET_BASE + dirty_row * SHEET_STEP - 56, W, SHEET_STEP, WHITE);
++            draw_setting_row(&rows[dirty_row], dirty_row, em);
++            refresh(0, SHEET_BASE + dirty_row * SHEET_STEP - 56, W, SHEET_STEP, WF_GC16, 0, 0);
++        }
++        dirty_row = -1;
++        while (dirty_row < 0) {
++            event e = input_wait(-1);
++            if (e.type == EV_POWER) { press_off(); sleep_now(); continue; }
++            if (e.type == EV_MOVE) { press_off(); continue; }
++            if (e.type == EV_DOWN) {
++                if (hit(back_btn, e.x, e.y)) press_on(back_btn);
++                for (int i = 0; i < nr; i++) {
++                    if (hit(less[i], e.x, e.y)) press_on(less[i]);
++                    if (hit(more[i], e.x, e.y)) press_on(more[i]);
++                }
++                continue;
++            }
++            if (e.type != EV_TAP) continue;
++            if (gest_nav(&e) == 1) { press_forget(); goto done; }
++            if (gest_moved(&e)) { press_off(); continue; }
++            press_forget();
++            if (hit(back_btn, e.x, e.y)) goto done;
++            for (int i = 0; i < nr; i++) {
++                int step = rows[i].kind == 0 ? (hit(less[i], e.x, e.y) ? -1 : hit(more[i], e.x, e.y) ? 1 : 0)
++                                              : (hit(more[i], e.x, e.y) ? 1 : 0);
++                if (!step) continue;
++                int v = *rows[i].value + step;
++                if (rows[i].kind == 1) v = (v % rows[i].count + rows[i].count) % rows[i].count;
++                if (v >= 0 && v < rows[i].count) {
++                    *rows[i].value = v;
++                    dirty_row = i;
++                    if (rows[i].value == &bk.mode) mode_changed = 1;
++                }
++            }
++            if (dirty_row < 0) press_off();
++        }
++    }
++done:
++    want_moves = old_moves;
++    settings_save();
++    int restyle = style.font != was_font || style.spacing != was_spacing || style.margins != was_margins;
++    if (style.weight != was_weight) ink_set(WEIGHTS[style.weight].gamma);
++    if (mode_changed) { bk.part = 0; if (scroll_mode) scroll_leave(); save_state(); }
++    if (bk.reflow && (restyle || em != was_em)) {
++        ink_bar_hide(); /* lay the book out for the reading page's full height */
++        toast("Laying out the book...");
++        relayout(em, restyle);
++        if (scroll_mode) scroll_enter();
++        save_state();
++    }
++}
++
++static void go(int page, int part) {
++    bk.page = page;
++    bk.part = part;
++    bk.scroll = 0.0f;
++    place_sync();
++    draw_footer(); /* show the new page at once while the renderer works */
++    refresh(0, VIEW_H, W, FOOT, WF_DU, 0, 0);
++    save_state();
++    draw_page();
++    flip();
++}
++
++static void page_step(int dir) {
++    if (dir < 0) {
++        if (bk.part > 0) go(bk.page, bk.part - 1);
++        else if (bk.page > 0) go(bk.page - 1, -1);
++    } else {
++        if (bk.part < bk.nparts - 1) go(bk.page, bk.part + 1);
++        else if (bk.page < bk.pages - 1) go(bk.page + 1, 0);
++        else toast("That's the end.");
++    }
++}
++
++/* ---- looking words up ------------------------------------------------------------ */
++
++/* Reads the words on a page from MuPDF, each with its box on the screen as
++ * the current page is drawn. The helper answers one w line per word and
++ * then ok. */
++static void load_words(int page) {
++    char cmd[32], line[600], text[WORD_TEXT];
++    words.n = 0;
++    bg_drain();
++    if (!helper_ready()) return;
++    int n = snprintf(cmd, sizeof cmd, "words\t%d\n", page);
++    if (write(rin, cmd, n) < 0) { helper_stop(); return; }
++    while (helper_line(line, sizeof line) && line[0] == 'w') {
++        int x0 = (int)(field_float(line, 2) * pg_scale) + pg_x, y0 = (int)(field_float(line, 3) * pg_scale) + pg_y;
++        int x1 = (int)(field_float(line, 4) * pg_scale) + pg_x, y1 = (int)(field_float(line, 5) * pg_scale) + pg_y;
++        int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
++        if (cx < 0 || cx >= W || cy < 0 || cy >= VIEW_H) continue; /* in another column strip */
++        field(line, 6, text, sizeof text);
++        words_add(&words, text, field_int(line, 1), (rect){x0, y0, x1 - x0 + 1, y1 - y0 + 1});
++    }
++}
++
++/* Top of page p in the scroll view, in app px (p near top_page). */
++static int scroll_page_y(int page) {
++    int y = -top_off;
++    if (page >= top_page) {
++        for (int p = top_page; p < page && p < bk.pages; p++) y += pg_span(p);
++    } else {
++        for (int p = top_page - 1; p >= page && p >= 0; p--) y -= pg_span(p);
++    }
++    return y;
++}
++
++/* The visible scroll page at screen row y. */
++static int scroll_page_at(int y) {
++    int py = -top_off;
++    for (int p = top_page; p < bk.pages && py < VIEW_H; p++) {
++        int span = pg_span(p);
++        if (y >= py && y < py + span) return p;
++        py += span;
++    }
++    return top_page < bk.pages ? top_page : 0;
++}
++
++/* Reads the words of one scroll page, with boxes in screen px. */
++static void load_words_scroll(int page) {
++    char cmd[32], line[600], text[WORD_TEXT];
++    words.n = 0;
++    if (page < 0 || page >= bk.pages) return;
++    bg_drain();
++    if (!helper_ready()) return;
++    scgeo g = sc_geo && page < sc_pages ? sc_geo[page] : (scgeo){1, 0, 0, 0};
++    int py = scroll_page_y(page);
++    int n = snprintf(cmd, sizeof cmd, "words\t%d\n", page);
++    if (write(rin, cmd, n) < 0) { helper_stop(); return; }
++    while (helper_line(line, sizeof line) && line[0] == 'w') {
++        int x0 = (int)(g.dx + field_float(line, 2) * g.s - g.rx);
++        int y0 = (int)(py + field_float(line, 3) * g.s - g.ry);
++        int x1 = (int)(g.dx + field_float(line, 4) * g.s - g.rx);
++        int y1 = (int)(py + field_float(line, 5) * g.s - g.ry);
++        int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
++        if (cx < 0 || cx >= W || cy < 0 || cy >= VIEW_H) continue;
++        field(line, 6, text, sizeof text);
++        words_add(&words, text, field_int(line, 1), (rect){x0, y0, x1 - x0 + 1, y1 - y0 + 1});
++    }
++}
++
++/* Shows the entries for word over the page until the card is closed. Look
++ * up on the card types another word, starting from this one. */
++static void look_up(const char *word, int at_top, int whole) {
++    char typed[WORD_MAX];
++    snprintf(typed, sizeof typed, "%s", word);
++    while (lookup_card(typed, at_top, VIEW_H, whole) == CARD_TYPE) {
++        if (!text_entry("Look up", "Type a word to look up.", typed, sizeof typed, 0)) break;
++        draw_page();
++        at_top = 0;
++        whole = 1;
++    }
++    draw_page();
++    flip();
++}
++
++/* A finger has rested on the page at (x, y): the word there turns black
++ * until the finger lifts, and its card opens over the other half. A drag
++ * first stretches it over a passage to highlight. */
++static void hold_word(int x, int y) {
++    char text[HL_TEXT];
++    if (words_held) words_held = 0; /* fetched while the finger rested */
++    else if (scroll_mode) load_words_scroll(scroll_page_at(y));
++    else load_words(bk.page);
++    int i = word_at(&words, x, y);
++    if (i < 0) {
++        for (event e; (e = input_wait(-1)).type != EV_TAP;) if (e.type == EV_POWER) sleep_now();
++        return;
++    }
++    selection s;
++    drag_selection(i, &s);
++    selection_text(&words, s, text, sizeof text);
++    word_menu(s, text);
++}
++
++/* Out of the open book, back to the list. */
++static void leave_book(void) {
++    bg_drain();
++    save_state();
++    scroll_leave();
++    want_moves = 0;
++    book_open = 0;
++}
++
++/* The reading loop for the open book. Returns when the reader taps Back. */
++static void read_book(void) {
++    int menu = 0, drag_down = 0, drag_active = 0, drag_drew_a2 = 0, drag_sy = 0, drag_y = 0, swallow = 0, glide_stopped = 0;
++    drag_down_g = 0;
++    coast_stop(&scroll_run);
++    book_open = 1;
++    scroll_mode = scroll_pref_get();
++    scroll_moves = 0;
++    want_moves = scroll_mode ? 1 : 0;
++    if (scroll_mode) { scroll_enter(); save_state(); }
++    draw_page();
++    flip_flash();
++    for (;;) {
++        event e;
++        if (scroll_run.on && !drag_down && !menu) {
++            long long now = kb_now_ms(), rem = glide_next - now;
++            e = wait_event_to(menu, 1, rem > 0 ? (int)rem : 1);
++            if (e.type == EV_NONE) {
++                if (kb_now_ms() >= glide_next) glide_step();
++                continue;
++            }
++        } else e = wait_event(menu, drag_down);
++        if (e.type == EV_NONE) continue;
++        int stopped_glide = 0;
++        if (e.type == EV_DOWN && scroll_run.on) {
++            coast_stop(&scroll_run);
++            glide_stopped = stopped_glide = 1;
++        }
++        if (e.type == EV_DOWN) swallow = 0;
++        else if (e.type == EV_MOVE && swallow) continue;
++        else if (e.type == EV_TAP && swallow) { swallow = 0; continue; }
++        if (e.type == EV_POWER) {
++            coast_stop(&scroll_run);
++            glide_stopped = 0;
++            drag_down = drag_down_g = drag_active = drag_drew_a2 = 0;
++            swallow = 1;
++            sleep_now();
++            continue;
++        }
++        if (e.type == EV_DOWN && !menu && e.y < VIEW_H && !stopped_glide) {
++            int old_moves = want_moves;
++            want_moves = 1;
++            event next;
++            long long down_at = kb_now_ms();
++            for (words_held = 0;;) { /* a resting finger trembles: moves of up to HOLD_SLOP dots are still resting */
++                long long left = down_at + (words_held ? HOLD_MS : HOLD_FETCH_MS) - kb_now_ms();
++                next = wait_event_to(menu, scroll_mode ? 1 : 0, left > 0 ? (int)left : 0);
++                if (next.type == EV_MOVE && abs(next.x - e.x) <= HOLD_SLOP && abs(next.y - e.y) <= HOLD_SLOP) continue;
++                if (next.type != EV_NONE || words_held) break;
++                long long t = kb_now_ms();
++                if (scroll_mode) load_words_scroll(scroll_page_at(e.y)); /* so the word turns black the moment the hold counts */
++                else load_words(bk.page);
++                words_held = 1;
++                fprintf(stderr, "books: %d words fetched in %lld ms, %lld ms after the finger came down\n", words.n, kb_now_ms() - t, kb_now_ms() - down_at);
++            }
++            if (next.type != EV_NONE) words_held = 0;
++            if (next.type == EV_POWER) {
++                want_moves = old_moves;
++                pending_draw = 0;
++                drag_down = drag_down_g = drag_active = drag_drew_a2 = 0;
++                swallow = 1;
++                sleep_now();
++                continue;
++            }
++            if (next.type == EV_NONE) {
++                hold_word(e.x, e.y);
++                if (scroll_mode && pending_draw) {
++                    pending_draw = 0;
++                    draw_scroll();
++                    refresh(0, 0, W, H, WF_GC16, 0, 0);
++                }
++                want_moves = scroll_mode ? 1 : old_moves;
++                continue;
++            }
++            if (scroll_mode) {
++                pending_draw = 0;
++                drag_down = drag_down_g = 1;
++                drag_active = 0;
++                drag_drew_a2 = 0;
++                drag_sy = drag_y = e.y;
++                drag_orig_page = top_page;
++                drag_orig_off = top_off;
++                drag_orig_from_bot = top_from_bot;
++            }
++            want_moves = old_moves;
++            e = next;
++        }
++        if (menu) {
++            if (e.type == EV_DOWN) {
++                if (hit(back_btn, e.x, e.y)) press_on(back_btn);
++                else if (hit(m_find, e.x, e.y)) press_on(m_find);
++                else if (hit(m_text, e.x, e.y)) press_on(m_text);
++                else if (hit(m_mark, e.x, e.y)) press_on(m_mark);
++                else if (hit(m_scroll, e.x, e.y)) press_on(m_scroll);
++                else for (int i = 0; i < m_nb; i++) if (hit(m_b[i], e.x, e.y)) press_on(m_b[i]);
++                continue;
++            }
++            if (e.type != EV_TAP) continue;
++            if (e.x < 0 || e.y < 0) { press_off(); continue; } /* cancelled finger */
++            if (gest_nav(&e) == 1) {
++                press_forget();
++                leave_book();
++                return;
++            }
++            if (hit(m_slider, e.x, e.y)) {
++                press_forget();
++                float f = clampf((e.ux - 60) / (float)(1012 - 60), 0, 1);
++                int target = (int)(f * (bk.pages - 1) + 0.5f);
++                if (scroll_mode) scroll_jump(target, 0.0f);
++                else { bk.page = target; bk.part = 0; bk.scroll = 0.0f; }
++                place_sync();
++                save_state();
++                draw_page();
++                draw_menu();
++                refresh(0, 0, W, H, WF_GC16, 0, 0);
++                continue;
++            }
++            if (gest_moved(&e)) { press_off(); continue; }
++            if (hit(back_btn, e.x, e.y)) {
++                press_forget();
++                leave_book();
++                return;
++            }
++            if (hit(m_find, e.x, e.y)) {
++                char word[WORD_MAX] = "";
++                press_forget();
++                menu = 0;
++                int typed = text_entry("Look up", "Type a word to look up.", word, sizeof word, 0);
++                draw_page();
++                want_moves = scroll_mode ? 1 : 0;
++                if (typed && word[0]) look_up(word, 0, 1);
++                else flip();
++                continue;
++            }
++            if (hit(m_text, e.x, e.y)) {
++                press_forget();
++                ink_bar_show();
++                text_settings();
++                ink_bar_hide();
++                menu = 0;
++                want_moves = scroll_mode ? 1 : 0;
++                draw_page();
++                flip();
++                continue;
++            }
++            if (hit(m_mark, e.x, e.y)) {
++                press_forget();
++                int cp = cur_page(), k = marked(cp);
++                if (k >= 0) {
++                    bk.nmarks--;
++                    bk.marks[k] = bk.marks[bk.nmarks];
++                    bk.mark_pos[k] = bk.mark_pos[bk.nmarks];
++                } else if (bk.nmarks < 100) {
++                    bk.marks[bk.nmarks] = cp;
++                    bk.mark_pos[bk.nmarks] = bk.pages > 0 ? (double)cp / (double)bk.pages : 0.0;
++                    bk.nmarks++;
++                }
++                save_state();
++                draw_menu();
++                refresh(0, 0, W, MENU_T + 40, WF_GC16, 0, 0);
++                continue;
++            }
++            if (hit(m_scroll, e.x, e.y)) {
++                press_forget();
++                bg_drain();
++                scroll_mode = !scroll_mode;
++                scroll_pref_set(scroll_mode);
++                if (scroll_mode) { scroll_enter(); place_sync(); }
++                else { scroll_leave(); bk.part = 0; place_sync(); pg_page = -1; } /* keep bk.scroll in memory for the switch back on */
++                save_state();
++                draw_page();
++                draw_menu();
++                refresh(0, 0, W, H, WF_GC16, 0, 0);
++                continue;
++            }
++            int b = -1;
++            for (int i = 0; i < m_nb; i++) if (hit(m_b[i], e.x, e.y)) b = i;
++            if (b < 0) { /* anywhere else closes the menu */
++                press_off();
++                if (e.y > MENU_T) {
++                    menu = 0;
++                    want_moves = scroll_mode ? 1 : 0;
++                    draw_page();
++                    refresh(0, 0, W, H, WF_GC16, 0, 0);
++                }
++                continue;
++            }
++            if (b == 1) { /* Highlights */
++                press_forget();
++                if (scroll_mode) { toast("Highlights are off in scroll mode."); continue; }
++                ink_bar_show();
++                int target = show_highlights();
++                ink_bar_hide();
++                if (target >= 0 && target < bk.pages) {
++                    bk.page = target; bk.part = 0; bk.scroll = 0.0f;
++                    place_sync();
++                    save_state();
++                }
++                menu = 0;
++                want_moves = 0;
++                draw_page();
++                flip();
++                continue;
++            }
++            press_forget();
++            ink_bar_show();
++            int target = show_marks();
++            ink_bar_hide();
++            if (target >= 0 && target < bk.pages) {
++                if (scroll_mode) scroll_jump(target, 0.0f);
++                else { bk.page = target; bk.part = 0; bk.scroll = 0.0f; }
++                place_sync();
++                save_state();
++            }
++            menu = 0;
++            want_moves = scroll_mode ? 1 : 0;
++            draw_page();
++            flip();
++            continue;
++        }
++        if (!scroll_mode) {
++            if (e.type != EV_TAP) continue;
++            if (e.x < 0 || e.y < 0) continue; /* cancelled finger */
++            /* Pages turn by taps only, a swipe turns none; one from the left edge is Back (the owner, 20 Dec 2026). */
++            if (gest_nav(&e) == 1) { leave_book(); return; }
++            if (gest_moved(&e)) continue;
++            else if (e.y < 150 || (e.x >= W * 3 / 10 && e.x <= W * 7 / 10)) {
++                menu = 1;
++                want_moves = 0;
++                draw_menu();
++                refresh(0, 0, W, H, WF_GC16, 0, 0);
++            } else if (e.x < W * 3 / 10) page_step(-1);
++            else page_step(1);
++            continue;
++        }
++        /* scroll mode, menu closed */
++        if (e.type == EV_DOWN) {
++            pending_draw = 0;
++            drag_down = drag_down_g = 1;
++            drag_active = 0;
++            drag_drew_a2 = 0;
++            drag_sy = drag_y = e.y;
++            drag_orig_page = top_page;
++            drag_orig_off = top_off;
++            drag_orig_from_bot = top_from_bot;
++            continue;
++        }
++        if (e.type == EV_MOVE) {
++            if (!drag_down) continue;
++            input_read();
++            int my = e.y;
++            if (!drag_active && abs(my - drag_sy) >= GEST_DEAD) drag_active = 1;
++            while (evq_head != evq_tail && evq[evq_head].type == EV_MOVE) {
++                my = evq[evq_head].y;
++                evq_head = (evq_head + 1) % EVQ;
++                if (!drag_active && abs(my - drag_sy) >= GEST_DEAD) drag_active = 1;
++            }
++            if (!drag_active) continue;
++            /* If the lift already arrived, skip A2 and let EV_TAP draw the settled frame. */
++            if (evq_head != evq_tail && evq[evq_head].type == EV_TAP) continue;
++            int dy = drag_y - my;
++            drag_y = my;
++            int op = top_page, oo = top_off;
++            scroll_by(dy);
++            if (top_page != op || top_off != oo) {
++                scroll_sync_bk();
++                draw_scroll();
++                refresh(0, 0, W, H, WF_A2, 0, 1);
++                drag_drew_a2 = 1;
++                input_read(); /* pick up the newest place after the waited refresh */
++            }
++            continue;
++        }
++        if (e.type != EV_TAP) continue;
++        if (e.x < 0 || e.y < 0) {
++            /* Cancelled finger (e.g. multi-finger screenshot): undo any drag, save nothing. */
++            int undo = drag_down && (drag_drew_a2 || top_page != drag_orig_page || top_off != drag_orig_off);
++            drag_down = drag_down_g = drag_active = drag_drew_a2 = 0;
++            glide_stopped = 0;
++            if (undo || pending_draw) {
++                top_page = drag_orig_page;
++                top_off = drag_orig_off;
++                top_from_bot = drag_orig_from_bot;
++                scroll_normalize();
++                draw_scroll();
++                refresh(0, 0, W, H, WF_GC16, 0, 0);
++            }
++            continue;
++        }
++        if (gest_nav(&e) == 1) { /* Back, from the left edge: the place stays where it was when the finger came down */
++            if (drag_down) {
++                top_page = drag_orig_page, top_off = drag_orig_off, top_from_bot = drag_orig_from_bot;
++                scroll_normalize();
++                scroll_sync_bk();
++                place_sync();
++            }
++            drag_down = drag_down_g = drag_active = drag_drew_a2 = 0;
++            leave_book();
++            return;
++        }
++        int drew_a2 = drag_drew_a2;
++        int stopped_tap = glide_stopped;
++        glide_stopped = 0;
++        int was_vdrag = drag_active || abs(e.uy - e.y) >= GEST_DEAD;
++        int sy = drag_down ? drag_y : e.y;
++        drag_down = drag_down_g = drag_active = drag_drew_a2 = 0;
++        if (stopped_tap && !was_vdrag) { /* the tap only stopped the glide */
++            scroll_sync_bk();
++            place_sync();
++            save_state();
++            pending_draw = 0;
++            draw_scroll();
++            scroll_settle_refresh();
++            continue;
++        }
++        if (pending_draw && !was_vdrag) {
++            if (pending_draw == 2) { place_sync(); save_state(); }
++            pending_draw = 0;
++            draw_scroll();
++            refresh(0, 0, W, H, WF_GC16, 0, 0);
++        }
++        if (was_vdrag) {
++            int op = top_page, oo = top_off;
++            scroll_by(sy - e.uy);
++            if (pending_draw || drew_a2 || top_page != op || top_off != oo) {
++                scroll_sync_bk();
++                place_sync();
++                double now = (double)kb_now_ms();
++                double v = -ink_swing; /* finger up: the strip goes on up */
++                if (coast_start(&scroll_run, now, 0, v, panel_ms(1), VIEW_H)) {
++                    glide_applied = 0;
++                    glide_next = kb_now_ms() + GLIDE_FIRST_MS;
++                    save_state();
++                } else {
++                    save_state();
++                    draw_scroll();
++                    scroll_settle_refresh();
++                }
++            }
++            continue;
++        }
++        if (gest_moved(&e)) continue;
++        if (e.y < 150) {
++            menu = 1;
++            want_moves = 0;
++            draw_menu();
++            refresh(0, 0, W, H, WF_GC16, 0, 0);
++        } else if (e.y < 270) {
++            int op = top_page, oo = top_off;
++            scroll_by(-(VIEW_H - 80));
++            if (top_page != op || top_off != oo) {
++                scroll_sync_bk();
++                place_sync();
++                save_state();
++                draw_scroll();
++                scroll_settle_refresh();
++            }
++        } else if (e.y >= VIEW_H - 120 && e.y < VIEW_H) {
++            int op = top_page, oo = top_off;
++            scroll_by(VIEW_H - 80);
++            if (top_page != op || top_off != oo) {
++                scroll_sync_bk();
++                place_sync();
++                save_state();
++                draw_scroll();
++                scroll_settle_refresh();
++            }
++        } else if (e.y < VIEW_H && e.x >= W * 3 / 10 && e.x <= W * 7 / 10) {
++            menu = 1;
++            want_moves = 0;
++            draw_menu();
++            refresh(0, 0, W, H, WF_GC16, 0, 0);
++        }
++    }
++}
++
++/* ---- the library ------------------------------------------------------------------ */
++
++static int supported(const char *name) {
++    const char *dot = strrchr(name, '.');
++    if (!dot) return 0;
++    static const char *ext[] = {".pdf", ".epub", ".txt", ".mobi", ".fb2", ".cbz", ".xps"};
++    for (int i = 0; i < 7; i++) if (!strcasecmp(dot, ext[i])) return 1;
++    return 0;
++}
++
++typedef struct { char path[512]; book b; } entry;
++static entry lib[400];
++static int nlib;
++
++static void scan(const char *dir, int depth) {
++    DIR *d = opendir(dir);
++    if (!d) return;
++    struct dirent *de;
++    while ((de = readdir(d)) && nlib < 400) {
++        if (de->d_name[0] == '.') continue;
++        char p[512];
++        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
++        struct stat st;
++        if (stat(p, &st)) continue;
++        if (S_ISDIR(st.st_mode)) {
++            size_t l = strlen(de->d_name);
++            if (depth < 2 && !(l > 4 && !strcmp(de->d_name + l - 4, ".sdr"))) scan(p, depth + 1);
++        } else if (supported(de->d_name)) {
++            entry *e = &lib[nlib++];
++            memset(e, 0, sizeof *e);
++            snprintf(e->path, sizeof e->path, "%s", p);
++            load_state(p, &e->b);
++            if (!e->b.title[0]) file_title(p, e->b.title, sizeof e->b.title);
++        }
++    }
++    closedir(d);
++}
++
++static int lib_cmp(const void *a, const void *b) {
++    const entry *x = a, *y = b;
++    if (x->b.opened != y->b.opened) return x->b.opened < y->b.opened ? 1 : -1;
++    return strcasecmp(x->b.title, y->b.title);
++}
++
++static void draw_library_row(void *what, int i, int y) {
++    (void)what;
++    char kind[40] = "";
++    const char *dot = strrchr(lib[i].path, '.');
++    if (dot) {
++        if (!strcasecmp(dot + 1, "txt")) snprintf(kind, sizeof kind, "saved page");
++        else {
++            int k = 0;
++            for (; dot[k + 1] && k < 38; k++) {
++                char c = dot[k + 1];
++                kind[k] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
++            }
++            kind[k] = 0;
++        }
++    }
++    bh_book(i, y);
++    bh_plain_fit(&f_ui_bold, 37, 176, y + 66, 620, lib[i].b.title, BLACK);
++    bh_plain(&f_ui, 28, 176, y + 116, kind, BLACK);
++    if (lib[i].b.pages > 0) {
++        int pct = (int)((lib[i].b.page + 1LL) * 100 / lib[i].b.pages);
++        if (pct < 1) pct = 1;
++        if (pct > 100) pct = 100;
++        bh_progress(690, 1004, y + 108, pct);
++    } else {
++        hand_write("new", 1004, y + 116, 2, 2, 1);
++    }
++    if (i < nlib - 1) hand_rule(56, W - 56, y + 164, 2.6f);
++}
++
++static void library(void) {
++    int off = 0, moved = 0;
++    scan(DOCS, 0);
++    qsort(lib, nlib, sizeof *lib, lib_cmp);
++    for (;;) {
++        list rows = {.top = LIST_Y, .bottom = H, .row_h = ROW_H, .n = nlib, .draw = draw_library_row, .what = lib, .off = off};
++        int hold_row = -1;
++        double hold_at = 0;
++        header("Books");
++        if (nlib) list_draw(&rows);
++        else {
++            empty_y = LIST_Y + 50;
++            text_wrap(&f_ui, 34, "Copy EPUB, PDF or text files into documents.", W - 2 * MARGIN, empty_line, 0);
++        }
++        want_moves = 1;
++        flip();
++        int k = -1, deleted = 0;
++        for (;;) {
++            int timeout = -1;
++            if (hold_row >= 0) {
++                double rem = hold_at - list_now();
++                if (rem <= 0) {
++                    int hi = hold_row;
++                    hold_row = -1;
++                    rows.on = rows.dragging = 0;
++                    if (hi >= 0 && hi < nlib) {
++                        rect thing = {MARGIN, list_row(&rows, hi), W - 2 * MARGIN, ROW_H};
++                        if (remove_box_ask(thing, "Move to the Trash?", 1)) {
++                            char dir[512], err[200];
++                            const char *slash = strrchr(lib[hi].path, '/');
++                            if (slash && slash > lib[hi].path) {
++                                snprintf(dir, sizeof dir, "%.*s", (int)(slash - lib[hi].path), lib[hi].path);
++                                if (trash_delete_item(dir, slash + 1, err, sizeof err) == 0) {
++                                    memmove(&lib[hi], &lib[hi + 1], (size_t)(nlib - hi - 1) * sizeof *lib);
++                                    nlib--;
++                                    off = rows.off;
++                                    deleted = 1;
++                                    break;
++                                }
++                                toast(err);
++                            } else {
++                                toast("Could not move to the Trash.");
++                            }
++                            poll(0, 0, 1500);
++                            deleted = 1;
++                            break;
++                        }
++                    }
++                    continue;
++                }
++                timeout = rem < 1 ? 1 : (int)rem + 1;
++            }
++            event e = list_wait(&rows, timeout);
++            if (e.type == EV_NONE) continue;
++            if (e.type == EV_POWER) { hold_row = -1; press_off(); sleep_now(); continue; }
++            int i = list_at(&rows, e.y);
++            if (e.type == EV_DOWN) {
++                hold_row = -1;
++                moved = 0;
++                if (hit(back_btn, e.x, e.y)) press_on(back_btn);
++                else if (i >= 0 && i < nlib) {
++                    press_on(list_clip(&rows, (rect){0, list_row(&rows, i), W, ROW_H}));
++                    hold_row = i, hold_at = list_now() + ROW_HOLD_MS;
++                }
++            }
++            if (e.type == EV_MOVE && (abs(e.x - rows.x0) >= GEST_DEAD || abs(e.y - rows.y0) >= GEST_DEAD)) {
++                moved = 1;
++                hold_row = -1;
++                press_off();
++            }
++            if (e.type != EV_TAP) continue;
++            if (e.x == -1000) { hold_row = -1; press_off(); continue; }
++            if (hold_row >= 0 && list_now() >= hold_at) {
++                int hi = hold_row;
++                hold_row = -1;
++                rows.on = rows.dragging = 0;
++                if (hi >= 0 && hi < nlib) {
++                    rect thing = {MARGIN, list_row(&rows, hi), W - 2 * MARGIN, ROW_H};
++                    if (remove_box_ask(thing, "Move to the Trash?", 0)) {
++                        char dir[512], err[200];
++                        const char *slash = strrchr(lib[hi].path, '/');
++                        if (slash && slash > lib[hi].path) {
++                            snprintf(dir, sizeof dir, "%.*s", (int)(slash - lib[hi].path), lib[hi].path);
++                            if (trash_delete_item(dir, slash + 1, err, sizeof err) == 0) {
++                                memmove(&lib[hi], &lib[hi + 1], (size_t)(nlib - hi - 1) * sizeof *lib);
++                                nlib--;
++                                off = rows.off;
++                                deleted = 1;
++                                break;
++                            }
++                            toast(err);
++                        } else {
++                            toast("Could not move to the Trash.");
++                        }
++                        poll(0, 0, 1500);
++                        deleted = 1;
++                        break;
++                    }
++                }
++                continue;
++            }
++            hold_row = -1;
++            if (moved || gest_moved(&e)) { press_off(); continue; }
++            if (hit(back_btn, e.x, e.y)) { press_forget(); return; }
++            if (i >= 0 && i < nlib) {
++                press_forget();
++                off = rows.off;
++                k = i;
++                break;
++            }
++            press_off();
++        }
++        if (deleted) continue;
++        toast("Opening...");
++        ink_bar_hide();
++        if (open_book(lib[k].path)) { ink_bar_show(); toast("This file could not be opened."); poll(0, 0, 2000); continue; }
++        read_book();
++        ink_bar_show();
++        lib[k].b = bk; /* keep the order until the next visit */
++    }
++}
++
++static void on_exit(void) {
++    if (book_open) save_state();
++    helper_stop();
++}
++
++int main(int argc, char **argv) {
++    if (fb_open() || fonts_load()) return 1;
++    input_open();
++    signal(SIGPIPE, SIG_IGN);
++    font_families_scan(READER_FONTS);
++    settings_load(SETTINGS);
++    ink_set(WEIGHTS[style.weight].gamma);
++    helper_start();
++    atexit(on_exit);
++    if (argc > 1) {
++        if (argc > 2) title_hint = argv[2];
++        ink_bar_hide();
++        if (open_book(argv[1])) {
++            ink_bar_show();
++            header("Books");
++            text(&f_ui, 36, MARGIN, 220, "This file could not be opened.", BLACK);
++            flip();
++            poll(0, 0, 2000);
+         } else read_book();
+     } else library();
+     helper_stop();

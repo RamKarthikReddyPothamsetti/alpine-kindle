@@ -1,0 +1,64 @@
+# Everything stays out unless it is named here, so a new private file can never slip in.
+/*
+!/.gitignore
+!/README.md
+!/apps/
+!/desk/
+!/companion/
+!/lab/
+!/term-small/
+!/web/
+!/design/
+!/tools/
+!/third_party/
+
+# web: only the source (profile/ holds sign-ins)
+/web/*
+!/web/*.py
+!/web/start.html
+!/web/README.md
+
+# tools: only our scripts (the compiler is 900 MB)
+/tools/*
+!/tools/*.sh
+!/tools/*.py
+!/tools/README.md
+
+# design: only the art and pages that are our own
+/design/*
+!/design/art/
+!/design/retro/
+!/design/dots/
+!/design/early/
+!/design/inkos/
+!/design/keyboard/
+!/design/README.md
+!/design/look-back.png
+/design/inkos/HANDOVER.md
+/design/inkos/work/
+/design/inkos/out/
+
+# built files, logs, state
+build/
+out/
+run/
+__pycache__/
+*.dSYM/
+*.log
+state.json
+reader.json
+.DS_Store
+*.orig
+*.rej
+*.raw
+*.bin
+.env*
+*.pem
+*.key
+
+# test leftovers, half-made pictures, and source pictures from elsewhere
+/apps/tests/work/
+/design/art/work/
+/design/art/src/
+*.gray
+*.mp4

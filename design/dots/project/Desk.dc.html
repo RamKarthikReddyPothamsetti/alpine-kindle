@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home: desk</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>body{margin:0}a{color:inherit}a:hover{color:inherit}button:focus-visible{outline:3px solid #000;outline-offset:-3px}</style>
+</helmet>
+<div style="position: relative; overflow: hidden; width: 536px; height: 724px; background: #000000">
+<sc-if value="{{light}}" hint-placeholder-val="{{ true }}"><img src="/_blob/24dc4bda48d735a88f52bf063b47e152" alt="Home window with News, Table, Books, Notes, Terminal and Settings on a dotted desk, and a clock at 3:42" style="display: block; width: 536px; height: 724px; image-rendering: pixelated"></sc-if>
+<sc-if value="{{dark}}" hint-placeholder-val="{{ false }}"><img src="/_blob/8018525e99ddb0f20baf5bf2b5b22b2e" alt="Home window with News, Table, Books, Notes, Terminal and Settings on a dotted desk, and a clock at 3:42, in dark mode" style="display: block; width: 536px; height: 724px; image-rendering: pixelated"></sc-if>
+<button type="button" aria-label="Dark mode" aria-pressed="{{dark}}" onClick="{{flip}}" style="position: absolute; left: 118px; top: 0px; width: 86px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer"></button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":536,"height":724}}'>
+class Component extends DCLogic {
+constructor(props) { super(props); this.state = { dark: false }; }
+renderVals() { return { dark: this.state.dark, light: !this.state.dark, flip: () => this.setState({ dark: !this.state.dark }) }; }
+}
+</script>
+</body>
+</html>

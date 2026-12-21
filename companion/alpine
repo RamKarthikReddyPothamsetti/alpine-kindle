@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""alpine: the Mac half of the Kindle's apps. It shows real web pages on the Kindle (contract: SPEC.md).
+
+  alpine run                 the link to the Kindle and the service; stays in the foreground, Ctrl-C ends it
+  alpine status              is it running, over which way, is an app connected
+  alpine signin [https://…]  a normal Chrome window to sign in to sites, once; `run` waits while it is open
+  alpine check URL OUT.png   one page as the Kindle would show it (without your sign-ins)
+  alpine slides SOURCE [OUT.epub]  a lecture video or its address as a book of slides
+  alpine sync                one sync now: what is new on the Kindle to ~/Kindle, what lies in ~/Kindle/Send to Kindle to the Kindle
+  alpine send FILE...        puts these files on the Kindle now
+  alpine send https://...    opens the address in the Kindle's browser; "send -" (text from stdin) and "send --clipboard" make a note there
+  alpine video [SOURCE]      adds a film (file or address) for the Kindle's Video app; without SOURCE: the list
+  alpine video remove ID     takes a film off the list; the file or address itself is not touched
+  alpine videorun            the link and the service for the Video app; in the foreground, beside `run`; Ctrl-C ends it
+  alpine airun               the link and the service for the AI app; in the foreground, beside `run`; Ctrl-C ends it
+  alpine sharerun            takes what the Kindle sends (passages, notes, files) to ~/Kindle/From the Kindle; in the foreground, beside `run`; Ctrl-C ends it
+  alpine shared [N]          prints the path and the content of the newest N things shared from the Kindle (default 1)
+  alpine on                  keeps run, videorun, airun and sharerun up (each restarts by itself) and syncs while the Kindle is reachable
+  alpine off                 ends a running `alpine on` and its children
+  alpine login on|off        starts `alpine on` at login (a LaunchAgent) or stops doing so
+  alpine keys                sends this Mac's typing to the Kindle while both Command keys are flicked on and off
+  alpine selftest [NAME]     the tests: no Kindle, no network, a throw-away profile
+
+Sign-ins stay in web/profile (private: nothing here reads or copies them). For a try without them, set ALPINE_DIR to an empty
+folder: profile, last page, log and socket are then in there."""
+import fcntl, json, os, shlex, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import atomic
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+TRY = os.environ.get("ALPINE_DIR")
+BASE = os.path.abspath(TRY) if TRY else HERE
+PROFILE = os.path.join(TRY and BASE or os.path.join(HERE, "..", "web"), "profile")
+PROFILE = os.path.normpath(PROFILE)
+RUN = os.path.join(BASE, "run")                       # ours alone (0700): socket, status, sign-in mark
+ON_LOCK, ON_STATE = os.path.join(RUN, "on.lock"), os.path.join(RUN, "on.json")
+SOCK, STATUS, SIGNIN, LOCK = (os.path.join(RUN, n) for n in ("web.sock", "status.json", "signin", "lock"))
+STATE, LOG = os.path.join(BASE, "state.json"), os.path.join(BASE, "alpine.log")
+
+log_lock = threading.Lock()
+def log(text):
+    line = "%s %s" % (time.strftime("%d %b %H:%M:%S"), text)
+    with log_lock:
+        print(line, flush=True)
+        try:
+            if os.path.exists(LOG) and os.path.getsize(LOG) > 1e6: os.replace(LOG, LOG + ".old")
+        except OSError: pass
+        with open(os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f: f.write(line + "\n")
+
+def own_folder():
+    os.makedirs(RUN, 0o700, exist_ok=True); os.chmod(RUN, 0o700)
+
+def _open_lock(path):
+    """Open a lock file without following a symlink; it must be a regular file."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode): raise OSError("lock is not a regular file")
+        return os.fdopen(fd, "r+")
+    except BaseException:
+        os.close(fd); raise
+
+def alive(pid):
+    try: os.kill(pid, 0); return True
+    except PermissionError: return True
+    except (OSError, OverflowError): return False
+
+def profile_users():
+    """Chromes that use our profile: (process id, has a window). Only the list of processes is read, never the profile."""
+    flag, out = "--user-data-dir=" + PROFILE, []
+    for line in subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if cmd.split(" --")[0].endswith("/Contents/MacOS/Google Chrome") and (flag + " " in cmd or cmd.endswith(flag)): out.append((int(pid), "--headless" not in cmd))
+    return out
+
+def signing_in():
+    """Is the sign-in window open? `signin` leaves a mark with its process id."""
+    try:
+        with open(SIGNIN) as f: return alive(int(f.read()))
+    except (OSError, ValueError): return False
+
+
+def run():
+    import link, live, service
+    own_folder()
+    try:
+        lock = _open_lock(LOCK)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("alpine is already running.")
+    for pid, window in profile_users():
+        if not signing_in(): sys.exit("A Chrome is already using the sign-in profile (process %d%s). Quit it first." % (pid, ", with a window" if window else ""))
+    flags = list(live.FLAGS)
+    if TRY: flags.append("--use-mock-keychain")
+    def changed():
+        s = {"pid": os.getpid(), "link": lk.host, "app": serv.client is not None, "since": time.time()}
+        with log_lock:
+            atomic.write(STATUS, json.dumps(s))
+    def films():
+        import video
+        return video.Films(RUN)   # the list that `alpine videorun` plays from
+    def share_page(page):
+        import share
+        share.deposit_web(os.path.expanduser("~"), page)
+    serv = service.Service(SOCK, PROFILE, STATE, log, lambda name, data: lk.save(name, data), signing_in, changed, films=films, flags=flags, share=share_page)
+    lk = link.Link(SOCK, lambda: serv.client is not None, log, changed)
+    serv.start()
+    lv = link.Link(serv.live.sock, lambda: serv.live.app is not None, log, port=live.PORT)
+    ending = threading.Event()
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(s, lambda *a: ending.set())
+    log("alpine: started")
+    changed(); lk.start(); lv.start()
+    while not ending.wait(1): pass
+    lv.stop(); lk.stop(); serv.stop()
+    os.unlink(STATUS)
+    log("alpine: ended")
+
+
+def status():
+    code = run_status()
+    on_status()
+    return code
+
+
+def run_status():
+    try:
+        with open(STATUS) as f: s = json.load(f)
+        if not alive(s["pid"]): raise ValueError
+    except (OSError, ValueError, KeyError): print("alpine is not running. Start it with: companion/alpine run"); return 1
+    way = {"kindle-usb": "the cable", "kindle": "Wi-Fi", "kindle-ts": "Tailscale"}
+    print("alpine is running (process %d)." % s["pid"])
+    print("Kindle: %s" % ("connected over %s" % way.get(s["link"], s["link"]) if s["link"] else "not reachable now; trying again by itself"))
+    print("Web app: %s" % ("open" if s["app"] else "not open"))
+    if signing_in(): print("The sign-in window is open: Web waits until it is closed.")
+    return 0
+
+
+def on_pid():
+    """The process id of a running `alpine on`: its lock is held, and that process really is `alpine on`."""
+    try: f = _open_lock(ON_LOCK)
+    except OSError: return None
+    with f:
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); return None   # nobody holds it
+        except OSError: pass
+        f.seek(0)
+        try: pid = int(f.read().strip())
+        except ValueError: return None
+    try: cmd_line = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout.strip()
+    except OSError: return None
+    return pid if cmd_line.endswith(" on") and "alpine" in cmd_line else None
+
+
+def on_status():
+    pid = on_pid()
+    if not pid: print("alpine on: not running. Start it with: companion/alpine on"); return
+    try:
+        with open(ON_STATE) as f: s = json.load(f)
+    except (OSError, ValueError): s = {}
+    when = lambda t: time.strftime("%d %b %H:%M:%S", time.localtime(t))
+    print("alpine on: running (process %d, since %s)." % (pid, when(s["since"]) if "since" in s else "?"))
+    for name, c in s.get("children", {}).items():
+        print("  %-9s %s, restarts %d" % (name, "up since " + when(c["up_since"]) if c["up_since"] else {"elsewhere": "runs elsewhere already", "waiting": "waiting to restart"}.get(c["state"], c["state"]), c["restarts"]))
+    r = s.get("sync")
+    print("  sync      %s" % (("%s, %d file%s%s" % (when(r["at"]), r["files"], "s" * (r["files"] != 1), ", " + r["error"] if r["error"] else "")) if r else "none yet"))
+
+
+def tablet():
+    """The ssh command to a reachable Kindle, or None. Uses the browser link when it is up; else only a TCP look (never wakes it)."""
+    import link
+    try:
+        with open(STATUS) as f: s = json.load(f)
+        if alive(s["pid"]) and s["link"]: return ["ssh", *link.to(s["link"])]
+    except (OSError, ValueError, KeyError): pass
+    return _ssh_to_kindle()
+
+
+def on():
+    import keepup
+    own_folder()
+    try:
+        lock = _open_lock(ON_LOCK)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: print("alpine on is already running.", file=sys.stderr); sys.exit(0)   # 0: a LaunchAgent must not restart us for this
+    lock.seek(0); lock.truncate(0); lock.write(str(os.getpid())); lock.flush()
+    if os.environ.get("ALPINE_ON_LOG"): sys.stdout = sys.stderr = keepup.RotatingOut(os.environ["ALPINE_ON_LOG"])
+    argvs = json.loads(os.environ["ALPINE_ON_CHILDREN"]) if os.environ.get("ALPINE_ON_CHILDREN") else {n: [sys.executable, os.path.join(HERE, "alpine"), n] for n in keepup.NAMES}   # the first: tests
+    probe = None if os.environ.get("ALPINE_ON_SYNC") == "0" else tablet
+    def sync_run(ssh):
+        import sync
+        return sync.run(ssh, os.path.expanduser("~"))
+    sup = keepup.Supervisor(RUN, argvs, log, lambda line: print(line, flush=True), probe, sync_run)
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(s, lambda *a: sup.ending.set())
+    sup.run()
+
+
+def off():
+    pid = on_pid()
+    if not pid: print("alpine on is not running."); return 1
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(300):
+        if not alive(pid): print("alpine on has ended."); return 0
+        time.sleep(.1)
+    print("alpine on did not end in 30 s (process %d)." % pid); return 1
+
+
+def login(arg):
+    import keepup
+    own_folder()
+    env = {"ALPINE_DIR": BASE} if TRY else {}
+    print(keepup.login(arg == "on", os.path.expanduser("~"), os.path.join(HERE, "alpine"), RUN, tuple(shlex.split(os.environ.get("ALPINE_LAUNCHCTL", "launchctl"))), env=env))
+    return 0
+
+
+def signin(urls=()):
+    import browser
+    own_folder()
+    if signing_in(): sys.exit("The sign-in window is already open.")
+    with open(SIGNIN, "w") as f: f.write(str(os.getpid()))
+    try:
+        end = time.time() + 20
+        while any(not window for _, window in profile_users()):   # `run` sees the mark and closes its hidden Chrome
+            if time.time() > end: sys.exit("A hidden Chrome still uses the profile. Stop alpine (Ctrl-C) and try again.")
+            time.sleep(0.3)
+        print("A Chrome window opens. Sign in to the sites you want on the Kindle.\nThen quit that Chrome (Cmd-Q): closing only its window is not enough.", flush=True)
+        p = subprocess.Popen([browser.CHROME, "--user-data-dir=" + PROFILE, "--no-first-run", "--no-default-browser-check", *(["--use-mock-keychain"] if TRY else []), *(urls or ["about:blank"])],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        signal.signal(signal.SIGINT, lambda *a: print("Quit the Chrome window (Cmd-Q) first."))   # else the mark goes while the window is still there
+        p.wait()
+        print("Closed. The Kindle can use these sign-ins now.")
+    finally: os.unlink(SIGNIN)
+
+
+def check(url, out):
+    import browser, picture
+    what, url = browser.address(url)
+    if what == "say": sys.exit(url)
+    folder = tempfile.mkdtemp(prefix="alpine-check-")
+    try:
+        page = browser.Page(os.path.join(folder, "p"), 1072, 1344, notify=lambda kind, text="": print("  says: " + text) if kind == "say" else None, flags=["--use-mock-keychain"])
+        try:
+            t0 = time.time(); page.open(url)
+            while page.loading and time.time() - t0 < 15: time.sleep(0.02)
+            t1 = time.time(); time.sleep(1.5)   # late pictures and letters
+            t2 = time.time(); got = page.look(); t3 = time.time()
+            if not got: sys.exit("The page did not hold still.")
+            dest = _free_dest(out)
+            parent = os.path.dirname(os.path.abspath(dest))
+            fd, part = tempfile.mkstemp(prefix=".alpine-", suffix=".part", dir=parent)
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(picture.to_png(got["bits"], 1072, 1344)); f.flush(); os.fsync(f.fileno())
+                while True:
+                    try: os.link(part, dest); break
+                    except FileExistsError: dest = _free_dest(dest)
+                os.unlink(part); part = None
+            finally:
+                if part:
+                    try: os.unlink(part)
+                    except OSError: pass
+            print("%s: loaded in %.0f ms, picture in %.0f ms (PNG %s), pb %d of %d bytes, article: %s" % (
+                browser.clean(page.status()["url"]), (t1 - t0) * 1e3, (t3 - t2) * 1e3, dest, len(picture.packbits(got["bits"])), len(got["bits"]), "yes" if got["canread"] else "no"))
+        finally: page.stop()
+    finally: shutil.rmtree(folder, ignore_errors=True)
+
+
+def _free_dest(dest):
+    if not os.path.lexists(dest): return dest
+    parent, name = os.path.split(dest)
+    stem, ext = os.path.splitext(name)
+    i = 2
+    while True:
+        cand = "%s %d%s" % (stem, i, ext)
+        if parent: cand = os.path.join(parent, cand)
+        if not os.path.lexists(cand): return cand
+        i += 1
+
+
+def slides_cmd(source, out=None):
+    import slides
+    work = tempfile.mkdtemp(prefix="alpine-slides-")
+    try:
+        path = slides.book(source, work, lambda text: print(text, flush=True))
+        dest = out or os.path.basename(path)
+        if os.path.abspath(dest) != os.path.abspath(path):
+            parent = os.path.dirname(os.path.abspath(dest))
+            os.makedirs(parent, exist_ok=True)
+            dest = _free_dest(dest)
+            fd, part = tempfile.mkstemp(prefix=".alpine-", suffix=".part", dir=parent)
+            try:
+                with os.fdopen(fd, "wb") as f, open(path, "rb") as src:
+                    shutil.copyfileobj(src, f); f.flush(); os.fsync(f.fileno())
+                while True:
+                    try:
+                        os.link(part, dest); break
+                    except FileExistsError:
+                        dest = _free_dest(dest)
+                os.unlink(part); part = None
+            finally:
+                if part:
+                    try: os.unlink(part)
+                    except OSError: pass
+        print(dest, flush=True)
+        return 0
+    except (ValueError, OSError) as e:
+        print("Error: %s" % e, file=sys.stderr); return 1
+    except KeyboardInterrupt:
+        print("Stopped.", file=sys.stderr); return 130
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def videorun():
+    import video
+    own_folder()
+    try:
+        lock = _open_lock(os.path.join(RUN, "video.lock"))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("alpine videorun is already running.")
+    try: video.serve(RUN, log)
+    except video.Trouble as e: sys.exit("Error: %s" % e)
+
+
+def airun():
+    import ai
+    own_folder()
+    try:
+        lock = _open_lock(os.path.join(RUN, "ai.lock"))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("alpine airun is already running.")
+    try: ai.serve(RUN, log)
+    except ai.Trouble as e: sys.exit("Error: %s" % e)
+
+def shared(args):
+    import share
+    if len(args) > 1 or args and not (args[0].isdigit() and int(args[0]) > 0):
+        print("Usage: alpine shared [N]  (N: a number, 1 or more)"); return 2
+    items = share.Box(os.path.expanduser("~")).items(int(args[0]) if args else 1)
+    if not items: print("Nothing has been shared from the Kindle yet."); return 1
+    for path, content in items: print("%s\n%s" % (path, content))
+    return 0
+
+
+def sharerun():
+    import share
+    own_folder()
+    try:
+        lock = _open_lock(os.path.join(RUN, "share.lock"))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("alpine sharerun is already running.")
+    share.serve(RUN, log, home=os.path.expanduser("~"))
+
+def _ssh_to_kindle():
+    import link
+    if os.environ.get("ALPINE_SSH"): return shlex.split(os.environ["ALPINE_SSH"])   # tests: a pretend ssh (the real way needs a Kindle)
+    for host in link.HOSTS:
+        if link.reachable(host):
+            return ["ssh", *link.to(host)]
+    return None
+
+
+def _failed_lines(lines):
+    return any(line.startswith(("error:", "sync:", "not sent:", "waited:")) for line in lines)
+
+
+def sync_once():
+    import sync
+    ssh = _ssh_to_kindle()
+    if not ssh: print("alpine sync: no Kindle is reachable"); return 1
+    lines = sync.run(ssh, os.path.expanduser("~"))
+    for line in lines: print(line)
+    return 1 if _failed_lines(lines) else 0
+
+
+def send_files(files):
+    if files == ["-"] or files == ["--clipboard"] or (len(files) == 1 and files[0].startswith(("http://", "https://"))): return send_other(files[0])
+    import sync
+    ssh = _ssh_to_kindle()
+    if not ssh: print("alpine send: no Kindle is reachable"); return 1
+    lines = sync.send(ssh, os.path.expanduser("~"), files)
+    for line in lines: print(line)
+    return 1 if _failed_lines(lines) else 0
+
+
+def send_other(what):
+    """`alpine send https://...` (opens in the Kindle's browser), `alpine send -` (text from stdin) or `--clipboard`: a note on the Kindle."""
+    import share
+    if what.startswith(("http://", "https://")):
+        try: share.want_open(RUN, what)
+        except (ValueError, OSError): print("alpine send: that is not a web address I can open"); return 1
+        print("The address will open in the Kindle's browser when the browser is open there."); return 0
+    if what == "-": text = sys.stdin.read()
+    else:
+        try: text = subprocess.run(["pbpaste"], capture_output=True, timeout=10, check=True).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError): print("alpine send: the clipboard could not be read"); return 1
+    if not text.strip(): print("alpine send: there is no text to send"); return 1
+    ssh = _ssh_to_kindle()
+    if not ssh: print("alpine send: no Kindle is reachable"); return 1
+    try: print("Sent to the Kindle's notes: " + share.send_text(ssh, text))
+    except OSError as e: print("alpine send: %s" % e); return 1
+    return 0
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    import keepup; keepup.watch_parent()   # when `alpine on` started us and dies, we end too
+    if args == ["run"]: run()
+    elif args == ["status"]: sys.exit(status())
+    elif args[:1] == ["signin"] and all(a.startswith("https://") for a in args[1:]): signin(args[1:])
+    elif args[:1] == ["check"] and len(args) == 3: check(args[1], args[2])
+    elif args == ["sync"]: sys.exit(sync_once())
+    elif args[:1] == ["send"] and len(args) >= 2: sys.exit(send_files(args[1:]))
+    elif args[:1] == ["slides"] and len(args) in (2, 3): sys.exit(slides_cmd(args[1], args[2] if len(args) == 3 else None))
+    elif args[:1] == ["video"] and len(args) <= 3: import video; own_folder(); sys.exit(video.command(RUN, *args[1:]))
+    elif args == ["videorun"]: videorun()
+    elif args == ["airun"]: airun()
+    elif args == ["sharerun"]: sharerun()
+    elif args[:1] == ["shared"]: sys.exit(shared(args[1:]))
+    elif args == ["on"]: on()
+    elif args == ["off"]: sys.exit(off())
+    elif args[:1] == ["login"] and args[1:] in (["on"], ["off"]): sys.exit(login(args[1]))
+    elif args == ["keys"]: import keys; sys.exit(keys.main())
+    elif args[:1] == ["selftest"]: import selftest; sys.exit(selftest.main(args[1:]))
+    else: print(__doc__); sys.exit(0 if args in ([], ["help"], ["--help"]) else 2)

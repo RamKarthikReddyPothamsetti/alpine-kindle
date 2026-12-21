@@ -1,0 +1,419 @@
+--- a/src/ui/sketch.c
++++ b/src/ui/sketch.c
+@@ -3,60 +3,206 @@
+  * panel isn't swamped. The canvas is kept between visits in
+  * /mnt/us/sketches/canvas.bmp, and Save writes a dated copy beside it. */
+ #include "ui.h"
++#include "hand.h"
++#include "handui.h"
++#include "gest.h"
++#include <dirent.h>
++#include <signal.h>
++#include <stdint.h>
+ #include <sys/stat.h>
+ #include <time.h>
+ 
+ #define DIR_SKETCH "/mnt/us/sketches"
+ #define BAR_H 150
+ #define FLUSH_MS 45
++#define BMP_MAX_H 4000
++#define EDGE_PTS 64
+ 
+ enum { T_FINE, T_PEN, T_MARKER, T_ERASER, NTOOLS };
+ static const float tool_size[NTOOLS] = {3, 7, 16, 48};
+ static int tool = T_PEN;
+ static rect tool_r[NTOOLS], clear_btn, save_btn;
+ 
++/* Rows of a taller canvas.bmp that do not fit below the top bar, kept in memory
++ * and written back below the canvas so no part of an old drawing is lost. */
++static unsigned char *extra_rows;
++static int extra_h;
++#define FILE_H 1298       /* Inkwell's own Sketch reads only this height: our files are never shorter */
++static int hidden_ink;    /* the rows that do not fit are not all white */
++static int canvas_diff_h; /* the loaded canvas.bmp is not one of ours: another height, or ink in the rows that do not fit */
++static int canvas_odd;    /* there is a canvas.bmp that we cannot read: keep it, whatever older backups exist */
++static int canvas_armed;  /* atexit saves canvas.bmp once loading has finished */
++static snapshot toast_under;
++
+ /* ---- files -------------------------------------------------------------------- */
+ 
+-/* 8-bit greyscale BMP of the canvas area (everything under the toolbar). */
++/* Hidden temporary name in the same folder as path, so rename() is atomic. */
++static int temp_path(const char *path, char *out, size_t n) {
++    const char *sl = strrchr(path, '/');
++    int r = sl ? snprintf(out, n, "%.*s/.%s.tmp.%d", (int)(sl - path), path, sl + 1, (int)getpid())
++               : snprintf(out, n, ".%s.tmp.%d", path, (int)getpid());
++    return r > 0 && (size_t)r < n ? 0 : -1;
++}
++
++static int copy_file(const char *src, const char *dst) {
++    char tmp[256];
++    if (temp_path(dst, tmp, sizeof tmp) < 0) return -1;
++    FILE *in = fopen(src, "rb");
++    if (!in) return -1;
++    FILE *out = fopen(tmp, "wb");
++    if (!out) { fclose(in); return -1; }
++    unsigned char buf[16384];
++    size_t n;
++    int ok = 1;
++    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
++        if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
++    if (ferror(in)) ok = 0;
++    fclose(in);
++    if (ok && fflush(out) != 0) ok = 0;
++    if (ok && ferror(out)) ok = 0;
++    if (ok && fsync(fileno(out)) != 0 && errno != EINVAL) ok = 0;
++    if (fclose(out) != 0) ok = 0;
++    if (!ok || rename(tmp, dst) != 0) { unlink(tmp); return -1; }
++    return 0;
++}
++
++/* 8-bit greyscale BMP of the canvas area (and any preserved rows below it). */
+ static int save_bmp(const char *path) {
+-    int w = W, h = H - BAR_H, stride = (w + 3) & ~3;
+-    FILE *f = fopen(path, "wb");
++    char tmp[256];
++    if (temp_path(path, tmp, sizeof tmp) < 0) return -1;
++    int w = W, h = H - BAR_H + extra_h, white = h < FILE_H ? FILE_H - h : 0, stride = (w + 3) & ~3, padn = stride - w;
++    h += white;
++    FILE *f = fopen(tmp, "wb");
+     if (!f) return -1;
+-    unsigned hdr = 14 + 40 + 256 * 4, size = hdr + stride * h;
++    uint32_t hdr = 14 + 40 + 256 * 4, img = (uint32_t)stride * (uint32_t)h, size = hdr + img;
+     unsigned char fh[14] = {'B', 'M'};
+     memcpy(fh + 2, &size, 4);
++    memcpy(fh + 6, "IWsk", 4); /* marks a canvas written by us */
+     memcpy(fh + 10, &hdr, 4);
+-    int ih[10] = {40, w, h, 1 | (8 << 16), 0, stride * h, 11811, 11811, 256, 256};
+-    fwrite(fh, 1, 14, f);
+-    fwrite(ih, 4, 10, f);
+-    for (int i = 0; i < 256; i++) { unsigned char c[4] = {i, i, i, 0}; fwrite(c, 1, 4, f); }
++    int32_t ih[10] = {40, w, h, 1 | (8 << 16), 0, (int32_t)img, 11811, 11811, 256, 256};
++    unsigned char pal[256 * 4];
++    for (int i = 0; i < 256; i++) pal[4 * i] = pal[4 * i + 1] = pal[4 * i + 2] = (unsigned char)i, pal[4 * i + 3] = 0;
+     unsigned char pad[4] = {0};
+-    for (int y = H - 1; y >= BAR_H; y--) {
+-        fwrite(fb + y * PITCH, 1, w, f);
+-        fwrite(pad, 1, stride - w, f);
++    int ok = fwrite(fh, 1, 14, f) == 14 && fwrite(ih, 4, 10, f) == 10 && fwrite(pal, 1, sizeof pal, f) == sizeof pal;
++    static unsigned char blank[BMP_MAX_H];
++    memset(blank, WHITE, sizeof blank);
++    for (int i = 0; ok && i < white; i++) ok = fwrite(blank, 1, (size_t)stride, f) == (size_t)stride;
++    for (int i = extra_h - 1; ok && i >= 0; i--) {
++        if (fwrite(extra_rows + (size_t)i * w, 1, (size_t)w, f) != (size_t)w) ok = 0;
++        if (ok && padn && fwrite(pad, 1, (size_t)padn, f) != (size_t)padn) ok = 0;
+     }
+-    fclose(f);
++    for (int y = H - 1; ok && y >= BAR_H; y--) {
++        if (fwrite(fb + (size_t)y * PITCH, 1, (size_t)w, f) != (size_t)w) ok = 0;
++        if (ok && padn && fwrite(pad, 1, (size_t)padn, f) != (size_t)padn) ok = 0;
++    }
++    if (ok && fflush(f) != 0) ok = 0;
++    if (ok && ferror(f)) ok = 0;
++    if (ok && fsync(fileno(f)) != 0 && errno != EINVAL) ok = 0;
++    if (fclose(f) != 0) ok = 0;
++    if (!ok || rename(tmp, path) != 0) { unlink(tmp); return -1; }
+     sync();
+     return 0;
+ }
+ 
++static int save_canvas(void) {
++    if (canvas_odd || canvas_diff_h) {
++        char base[64], bak[128];
++        time_t now = time(0);
++        strftime(base, sizeof base, canvas_odd ? "canvas-old-%Y%m%d-%H%M%S" : "canvas-old-%Y%m%d", localtime(&now));
++        int k, free = 0;
++        for (k = 1; k < 1000; k++) {
++            if (k == 1) snprintf(bak, sizeof bak, DIR_SKETCH "/%s.bmp", base);
++            else snprintf(bak, sizeof bak, DIR_SKETCH "/%s-%d.bmp", base, k);
++            struct stat st;
++            if (lstat(bak, &st) != 0 && errno == ENOENT) { free = 1; break; }
++        }
++        /* Refuse to overwrite canvas.bmp if its backup could not be written. */
++        if (!free || copy_file(DIR_SKETCH "/canvas.bmp", bak) != 0) return -1;
++    }
++    int r = save_bmp(DIR_SKETCH "/canvas.bmp");
++    if (r == 0) canvas_diff_h = canvas_odd = 0;
++    return r;
++}
++
++static void on_exit_save(void) {
++    if (!canvas_armed) return;
++    canvas_armed = 0;
++    unsnap(&toast_under); /* never save a toast over the drawing */
++    save_canvas();
++}
++
+ static int load_bmp(const char *path) {
+     FILE *f = fopen(path, "rb");
+     if (!f) return -1;
+     unsigned char fh[14];
+-    int ih[10];
+-    if (fread(fh, 1, 14, f) != 14 || fread(ih, 4, 10, f) != 10 || ih[1] != W || ih[2] != H - BAR_H) { fclose(f); return -1; }
+-    unsigned off;
++    int32_t ih[10];
++    if (fread(fh, 1, 14, f) != 14 || fh[0] != 'B' || fh[1] != 'M' || fread(ih, 4, 10, f) != 10) {
++        fclose(f);
++        return -1;
++    }
++    uint32_t off, bi_size, planes_bpp, comp;
+     memcpy(&off, fh + 10, 4);
+-    fseek(f, off, SEEK_SET);
++    memcpy(&bi_size, &ih[0], 4);
++    memcpy(&planes_bpp, &ih[3], 4);
++    memcpy(&comp, &ih[4], 4);
++    int w = ih[1], h = ih[2];
++    if (bi_size < 40 || bi_size > 124 || w != W || h < 1 || h > BMP_MAX_H ||
++        (planes_bpp & 0xFFFFu) != 1 || (planes_bpp >> 16) != 8 || comp != 0 ||
++        off < 14u + bi_size) {
++        fclose(f);
++        return -1;
++    }
++    struct stat st;
+     int stride = (W + 3) & ~3;
+-    unsigned char *row = malloc(stride);
+-    for (int y = H - 1; y >= BAR_H; y--) {
+-        if (fread(row, 1, stride, f) != (size_t)stride) break;
+-        memcpy(fb + y * PITCH, row, W);
++    long long need = (long long)off + (long long)h * stride;
++    if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < need ||
++        fseeko(f, (off_t)off, SEEK_SET) != 0) {
++        fclose(f);
++        return -1;
+     }
++    /* The greys of the file: ours and Inkwell's count 0..255, other programs may order them in another way. */
++    unsigned char pal[256 * 4], grey[256];
++    size_t npal = (off - 14u - bi_size) / 4u;
++    int odd_greys = 0;
++    if (npal > 256) npal = 256;
++    if (fseeko(f, (off_t)(14u + bi_size), SEEK_SET) != 0 || fread(pal, 4, npal, f) != npal || fseeko(f, (off_t)off, SEEK_SET) != 0) {
++        fclose(f);
++        return -1;
++    }
++    for (int i = 0; i < 256; i++) {
++        const unsigned char *c = pal + 4 * i;
++        grey[i] = (size_t)i < npal ? (unsigned char)((29 * c[0] + 150 * c[1] + 77 * c[2]) >> 8) : (unsigned char)i;
++        if ((size_t)i < npal && (c[0] != i || c[1] != i || c[2] != i)) odd_greys = 1;
++    }
++    int canvas_h = H - BAR_H, ours = !memcmp(fh + 6, "IWsk", 4);
++    int ex_h = h > canvas_h ? h - canvas_h : 0;
++    int show_h = h > canvas_h ? canvas_h : h;
++    unsigned char *row = malloc((size_t)stride);
++    unsigned char *ex = ex_h ? malloc((size_t)ex_h * W) : 0;
++    if (!row || (ex_h && !ex)) { free(row); free(ex); fclose(f); return -1; }
++    int ok = 1;
++    for (int i = ex_h - 1; ok && i >= 0; i--) {
++        if (fread(row, 1, (size_t)stride, f) != (size_t)stride) ok = 0;
++        else for (int x = 0; x < W; x++) ex[(size_t)i * W + x] = grey[row[x]];
++    }
++    for (int y = BAR_H + show_h - 1; ok && y >= BAR_H; y--) {
++        if (fread(row, 1, (size_t)stride, f) != (size_t)stride) ok = 0;
++        else for (int x = 0; x < W; x++) fb[(size_t)y * PITCH + x] = grey[row[x]];
++    }
+     free(row);
+     fclose(f);
++    if (!ok) {
++        free(ex);
++        fill(0, BAR_H, W, H - BAR_H, WHITE);
++        return -1;
++    }
++    free(extra_rows);
++    extra_rows = ex;
++    extra_h = ex_h;
++    hidden_ink = 0;
++    for (size_t i = 0; i < (size_t)ex_h * W && !hidden_ink; i++) hidden_ink = ex[i] != WHITE;
++    if (odd_greys) canvas_odd = 1; /* the file itself is kept, too */
++    canvas_diff_h = !ours && (hidden_ink || (h != canvas_h && h != FILE_H));
+     return 0;
+ }
+ 
+@@ -64,28 +210,27 @@
+ 
+ static void draw_bar(void) {
+     fill(0, 0, W, BAR_H, WHITE);
+-    float cx = back_btn.x + 52, cy = BAR_H / 2.0f;
+-    ring(cx, cy, 34, 3, BLACK);
+-    line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
+-    line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
+-    int x = 190;
+-    for (int t = 0; t < NTOOLS; t++) {
+-        tool_r[t] = (rect){x, 25, 100, 100};
+-        float tx = x + 50, ty = 75;
+-        if (t == tool) rrect_fill(x, 25, 100, 100, 22, 0xD0);
+-        if (t == T_ERASER) {
+-            rrect_line(tx - 26, ty - 16, 52, 32, 8, 4, BLACK);
+-            line(tx - 6, ty - 16, tx - 6, ty + 16, 3, BLACK);
+-        } else {
+-            disc(tx, ty, tool_size[t] / 2 + 1, BLACK);
+-        }
+-        x += 116;
++    hand_back(50, 84);
++    int cx[3] = {250, 342, 434};
++    for (int t = 0; t < 3; t++) {
++        tool_r[t] = (rect){cx[t] - 44, 25, 88, 100};
++        int r = t == T_FINE ? 4 : t == T_PEN ? 8 : 14;
++        if (t == tool) hand_box(cx[t] - 32, 43, 64, 64, 5, -1);
++        else if (t == T_FINE) { hand_on(), pen_seed(330); pen_oval((float)cx[t], 75.f, 32.f, 32.f, 4.f, -1); }
++        hand_on(), pen_seed(300 + t * 11);
++        pen_disc((float)cx[t], 75.f, (float)r, 1);
+     }
+-    clear_btn = (rect){W - MARGIN - 380, 35, 170, 80};
+-    save_btn = (rect){W - MARGIN - 190, 35, 190, 80};
++    tool_r[T_ERASER] = (rect){501, 25, 88, 100};
++    if (tool == T_ERASER) hand_box(505, 35, 80, 80, 5, -1);
++    hand_on(), pen_seed(444);
++    pen_shape(PEN_P({512, 68}, {560, 52}, {578, 80}, {530, 98}), 4.5f, 0);
++    pen_line(PEN_P({534, 60}, {551, 90}), 3.5f, 1.3f, 1);
++    clear_btn = (rect){660, 35, 168, 80};
++    save_btn = (rect){848, 35, 168, 80};
+     pill(clear_btn, "Clear", 0);
+-    pill(save_btn, "Save", 1);
+-    fill(0, BAR_H - 2, W, 2, BLACK);
++    pill(save_btn, "Save", 0);
++    hand_on(), pen_seed(95);
++    pen_lines(PEN_P({0, 144.f}, {(float)W, 144.5f}), 5.5f, 1.3f, 1);
+ }
+ 
+ /* ---- drawing ------------------------------------------------------------------ */
+@@ -125,60 +270,126 @@
+     dirty(xa, ya, xb, yb);
+ }
+ 
++/* A stroke that begins at x < GEST_EDGE waits until it is known not to be Back, so a Back swipe draws nothing. */
++static void edge_draw(const int *px, const int *py, int n, int x, int y) {
++    segment(px[0], py[0], px[0], py[0]);
++    for (int i = 1; i < n; i++) segment(px[i - 1], py[i - 1], px[i], py[i]);
++    if (x != px[n - 1] || y != py[n - 1]) segment(px[n - 1], py[n - 1], x, y);
++}
++
++static volatile sig_atomic_t term_asked;
++static void on_term(int s) { (void)s, term_asked = 1; }
++static event wait_event(int ms) {
++    if (term_asked) exit(0);
++    if (ms < 0 || ms > 1000) ms = 1000; /* so that a SIGTERM is seen within a second; not more often, for the battery */
++    event e = input_wait(ms);
++    if (term_asked) exit(0);
++    return e;
++}
++
+ int main(void) {
++    signal(SIGXFSZ, SIG_IGN); /* return EFBIG from writes instead of dying mid-save */
++    signal(SIGTERM, on_term);
+     if (fb_open() || fonts_load()) return 1;
+     input_open();
++    ink_set_home_swipe(0); /* strokes may start at the bottom edge */
+     want_moves = 1;
+     mkdir(DIR_SKETCH, 0755);
+     fill(0, 0, W, H, WHITE);
+-    load_bmp(DIR_SKETCH "/canvas.bmp");
++    struct stat st;
++    if (load_bmp(DIR_SKETCH "/canvas.bmp") != 0) canvas_odd = stat(DIR_SKETCH "/canvas.bmp", &st) == 0 && st.st_size > 0;
++    canvas_armed = 1;
++    atexit(on_exit_save);
+     draw_bar();
+     flip_flash();
+-    int lx = -1, ly = -1, drawing = 0;
++    int lx = -1, ly = -1, drawing = 0, edge_wait = 0, edge_back = 0, edge_n = 0;
++    int edge_x[EDGE_PTS], edge_y[EDGE_PTS];
+     for (;;) {
+-        event e = input_wait(dx1 >= 0 ? FLUSH_MS : -1);
++        event e = wait_event(dx1 >= 0 ? FLUSH_MS : -1);
+         if (e.type == EV_NONE) { flush(); continue; }
+-        if (e.type == EV_POWER) break;
++        if (e.type == EV_POWER) {
++            drawing = edge_wait = edge_back = 0;
++            flush();
++            press_off();
++            save_canvas();
++            sleep_now();
++            continue;
++        }
+         if (e.type == EV_DOWN) {
+-            if (e.y >= BAR_H) { drawing = 1; lx = e.x; ly = e.y; segment(lx, ly, lx, ly); continue; }
+-            drawing = 0;
++            if (e.y >= BAR_H) {
++                drawing = 1, edge_wait = e.x < GEST_EDGE, edge_back = 0, edge_n = 0, lx = e.x, ly = e.y;
++                if (edge_wait) edge_x[0] = e.x, edge_y[0] = e.y, edge_n = 1;
++                else segment(lx, ly, lx, ly);
++                continue;
++            }
++            drawing = edge_wait = edge_back = 0;
+             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+             else if (hit(clear_btn, e.x, e.y)) press_on(clear_btn);
+             else if (hit(save_btn, e.x, e.y)) press_on(save_btn);
+             continue;
+         }
+         if (e.type == EV_MOVE) {
+-            if (drawing && e.y >= BAR_H) { segment(lx, ly, e.x, e.y); lx = e.x; ly = e.y; }
++            if (!drawing || e.y < BAR_H) continue;
++            if (edge_wait) {
++                int dx = e.x - edge_x[0], dy = e.y - edge_y[0];
++                if (dx >= GEST_NAV && dx >= 2 * abs(dy)) edge_wait = 0, edge_back = 1, drawing = 0;
++                else if (dx > 0 && dx >= 2 * abs(dy) && edge_n < EDGE_PTS)
++                    edge_x[edge_n] = e.x, edge_y[edge_n] = e.y, edge_n++;
++                else
++                    edge_wait = 0, edge_draw(edge_x, edge_y, edge_n, e.x, e.y), lx = e.x, ly = e.y;
++                continue;
++            }
++            segment(lx, ly, e.x, e.y);
++            lx = e.x, ly = e.y;
+             continue;
+         }
+         if (e.type != EV_TAP) continue;
+-        if (drawing) { drawing = 0; flush(); continue; }
++        if (edge_back || (edge_wait && gest_nav(&e) == 1)) {
++            edge_wait = edge_back = drawing = 0;
++            break;
++        }
++        if (drawing) {
++            if (edge_wait) edge_wait = 0, edge_draw(edge_x, edge_y, edge_n, e.ux, e.uy);
++            drawing = 0;
++            flush();
++            continue;
++        }
++        if (gest_nav(&e) == 1) { press_forget(); break; }
++        if (gest_moved(&e)) { press_off(); continue; }
+         if (hit(back_btn, e.x, e.y)) { press_forget(); break; }
+         if (hit(clear_btn, e.x, e.y)) {
+             press_forget();
+             fill(0, BAR_H, W, H - BAR_H, WHITE);
++            if (hidden_ink) canvas_odd = 1; /* rows that he cannot see go too: the file with them is kept, at the next save */
++            free(extra_rows);
++            extra_rows = 0;
++            extra_h = hidden_ink = 0;
+             draw_bar();
+             flip_flash();
+             continue;
+         }
+         if (hit(save_btn, e.x, e.y)) {
+             press_off();
+-            char path[128];
++            char path[128], base[64];
+             time_t now = time(0);
+-            strftime(path, sizeof path, DIR_SKETCH "/sketch-%Y%m%d-%H%M%S.bmp", localtime(&now));
+-            snapshot under = snap(60, H / 2 - 110, W - 120, 230);
++            strftime(base, sizeof base, "sketch-%Y%m%d-%H%M%S", localtime(&now));
++            snprintf(path, sizeof path, DIR_SKETCH "/%s.bmp", base);
++            for (int k = 2; k < 1000 && access(path, F_OK) == 0; k++)
++                snprintf(path, sizeof path, DIR_SKETCH "/%s-%d.bmp", base, k);
++            toast_under = snap(60, H / 2 - 110, W - 120, 230);
+             toast(save_bmp(path) == 0 ? "Saved to the sketches folder" : "Couldn't save");
+-            usleep(900000);
+-            unsnap(&under);
++            for (int left = 900; left > 0 && !term_asked; left -= 100) poll(0, 0, left < 100 ? left : 100);
++            if (term_asked) exit(0);
++            unsnap(&toast_under);
+             refresh(60, H / 2 - 110, W - 120, 230, WF_GL16, 0, 0);
+             continue;
+         }
+         int picked = 0;
+         for (int t = 0; t < NTOOLS; t++)
+-            if (hit(tool_r[t], e.x, e.y)) { tool = t; draw_bar(); refresh(0, 0, W, BAR_H, WF_GL16, 0, 0); picked = 1; }
++            if (hit(tool_r[t], e.x, e.y)) { press_forget(); tool = t; draw_bar(); refresh(0, 0, W, BAR_H, WF_GL16, 0, 0); picked = 1; }
+         if (!picked) press_off();
+     }
+     flush();
+-    save_bmp(DIR_SKETCH "/canvas.bmp");
++    on_exit_save();
+     return 0;
+ }

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Lock screen preview frames</title>
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<canvas id="sheet"></canvas>
+<script src="letters-sharp.js"></script>
+<script>for (const c in CUT) document.write(`<img hidden id="cut${c}" src="${CUT[c]}">`)</script>
+<script>
+addEventListener('load', () => {
+// Frames of the lock screen and opening animation, 268 x 362 each (shown as 4 x 4 blocks on
+// the Kindle), laid out in one sheet of 8 columns. Change LETTERS to try others (up to 4).
+const LETTERS = new URLSearchParams(location.search).get('l') || 'CAUS';
+const w = 268, h = 362, COLS = 8, N = 24, S = 640, Z = 2, W = w * Z, H = h * Z; // letters and clock: 2 x 2 dots; window and icons: 4 x 4
+const make = (a, b, ink = '#fff') => { const c = document.createElement('canvas'); c.width = a; c.height = b; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = ink; g.fillRect(0, 0, a, b); return g; };
+const step = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+
+/* ---- the S: redrawn in the language of his C and U (thin edge, line down the middle, bright ends, uneven hand) ---- */
+const PATH_S = [[498,206],[462,120],[322,80],[186,122],[152,222],[214,300],[386,346],[470,424],[446,530],[310,574],[176,536],[126,452]], THICK = 128;
+const SHINE = [[508,222,96,1], [118,436,96,1], [470,540,120,0.55], [150,140,110,0.5], [300,322,90,0.4]]; // x, y, size, strength: both ends, then the bends
+const toLine = (x, y) => { let b = 1e9; for (let i = 1; i < PATH_S.length; i++) { const [ax, ay] = PATH_S[i - 1], dx = PATH_S[i][0] - ax, dy = PATH_S[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))); b = Math.min(b, Math.hypot(x - ax - t * dx, y - ay - t * dy)); } return b; };
+function drawS() {
+  const path = (g, width, cap) => { g.lineWidth = width; g.lineJoin = 'bevel'; g.lineCap = cap; g.beginPath(); PATH_S.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+  const g = make(S, S, '#000'); g.strokeStyle = '#fff'; path(g, THICK, 'round');
+  g.strokeStyle = '#000'; g.save(); g.translate(-2.5, -3.5); path(g, THICK - 25, 'round'); g.restore();   // heavier line on the shaded side
+  const m = make(S, S, '#000'); m.strokeStyle = '#fff'; path(m, THICK - 4, 'round'); const inside = m.getImageData(0, 0, S, S).data;
+  const c = document.createElement('canvas'); c.width = c.height = S; const q = c.getContext('2d'); q.strokeStyle = '#fff'; path(q, 8, 'butt');
+  const a = g.getImageData(0, 0, S, S), line = q.getImageData(0, 0, S, S).data, out = make(S, S, '#000'), o = out.getImageData(0, 0, S, S);
+  const n = (x, y) => Math.sin(x * 0.031 + y * 0.017) * 5 + Math.sin(x * 0.083 - y * 0.061 + 1) * 2.6 + Math.sin(x * 0.19 + y * 0.23) * 1.3;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const X = Math.round(x + n(x, y)), Y = Math.round(y + n(y + 200, x)); if (X < 0 || Y < 0 || X >= S || Y >= S) continue; const i = (Y * S + X) * 4; let v = a.data[i];
+    if (inside[i] && v < 250) { const e = toLine(X, Y) / (THICK / 2); for (const [cx, cy, rr, k] of SHINE) { const d = Math.hypot(X - cx, Y - cy) / rr; if (d < 1) v = Math.max(v, 255 * k * Math.min(1, (1 - d) * 2.2) * (0.25 + 1.1 * e * e)); } } // light gathers along the edge
+    v = Math.min(255, v);
+    if (line[i + 3] > 100 && Math.sin(X * 0.05 + Y * 0.041) > -0.93) v = 255;   // the middle line, broken here and there
+    const k = (y * S + x) * 4; o.data[k] = o.data[k + 1] = o.data[k + 2] = v;
+  }
+  out.putImageData(o, 0, 0); return out.canvas;
+}
+
+/* ---- his own letters from the video; a letter he has not got yet falls back to the drawn one ---- */
+function cutOut(ch) {
+  const img = ch === 'S' ? drawS() : document.getElementById('cut' + ch);
+  const g = make(S, S, '#000'); g.drawImage(img, 0, 0, S, S); const px = g.getImageData(0, 0, S, S).data, n = S * S;
+  const grow = (m, R) => { const o = new Uint8Array(n); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (m[y * S + x]) for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= R * R && x + i >= 0 && x + i < S && y + j >= 0 && y + j < S) o[(y + j) * S + x + i] = 1; return o; };
+  const flood = (free, i0, seen) => { const q = [i0]; seen[i0] = 1; for (let k = 0; k < q.length; k++) { const i = q[k], x = i % S; for (const j of [x ? i - 1 : -1, x < S - 1 ? i + 1 : -1, i - S, i + S]) if (j >= 0 && j < n && free[j] && !seen[j]) { seen[j] = 1; q.push(j); } } return q; };
+  const ink = Uint8Array.from({ length: n }, (_, i) => px[i * 4] > 70), fat = grow(ink, 14), seen = new Uint8Array(n);
+  const keep = new Uint8Array(n), parts = [];
+  for (let i = 0; i < n; i++) if (fat[i] && !seen[i]) parts.push(flood(fat, i, seen));
+  const most = Math.max(...parts.map(q => q.length));
+  for (const q of parts) { if (q.length < most * 0.03 || ch !== 'S' && q.some(i => i % S < 27 || i % S > S - 28 || i < 27 * S || i > (S - 28) * S)) continue; for (const i of q) keep[i] = 1; } // drop scraps of neighbours at the edge of the cut
+  const outside = new Uint8Array(n); flood(keep.map(v => 1 - v), 0, outside);       // what the outline encloses is the letter
+  const near = grow(outside, 14), tone = new Float32Array(n);
+  let x0 = S, x1 = 0, y0 = S, y1 = 0;
+  for (let i = 0; i < n; i++) if (keep[i] && ink[i] || !near[i]) { tone[i] = Math.max(0.001, Math.min(1, px[i * 4] / 225)); const x = i % S, y = (i / S) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { tone, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, size: Math.max(x1 - x0, y1 - y0) };
+}
+const TURN = { C: -0.5, A: 0.72, U: 0.24 }; // set upright
+const tubes = [], mid = [];
+for (const ch of LETTERS) { const c = cutOut(ch); tubes.push(c.tone); mid.push({ cx: c.cx, cy: c.cy, k: 200 * Z / c.size, turn: TURN[ch] || 0 }); }
+
+/* ---- where the letters are ---- */
+const LOCK = [{ x: 76, y: 84, r: -0.26, s: 0.66 }, { x: 194, y: 118, r: 0.2, s: 0.66 }, { x: 80, y: 240, r: 0.14, s: 0.66 }, { x: 196, y: 284, r: -0.16, s: 0.66 }];
+const HOME = [{ x: 224, y: 60, r: 0.26, s: 0.38 }, { x: 38, y: 150, r: -0.2, s: 0.31 }, { x: 128, y: 148, r: 0.12, s: 0.34 }, { x: 218, y: 146, r: -0.14, s: 0.36 }];
+// hand-set spacing: a small pull back, big jumps, a slight overshoot, then settle
+const EASE = [-0.05, 0.34, 0.68, 0.88, 0.97, 1.03, 1.0], SPIN = [0.5, -0.6, 0.45, -0.5];
+const at = (list, t) => { const i = Math.max(0, Math.min(list.length - 1, Math.floor(t))), j = Math.min(list.length - 1, i + 1); return list[i] + (list[j] - list[i]) * Math.max(0, Math.min(1, t - i)); };
+function pose(k, f) { // f: 0 is the lock screen, 1..7 the rush, then the drift
+  const u = f <= 0 ? 0 : f < 1 ? at([0, EASE[0]], f) : at(EASE, f - 1), a = LOCK[k], b = HOME[k];
+  const arc = Math.sin(Math.PI * Math.max(0, Math.min(1, u))) * (k % 2 ? -34 : 34);
+  const t = Math.max(0, f - 7), swing = Math.min(1, t / 2) * (f > 17 ? Math.max(0, 1 - (f - 17) / 3) : 1);
+  return { x: a.x + (b.x - a.x) * u + arc + swing * 4 * Math.sin(t * 0.55 + k * 2), y: a.y + (b.y - a.y) * u + swing * 3 * Math.cos(t * 0.45 + k * 1.7) - swing * 0, r: a.r + (b.r - a.r) * u + SPIN[k] * Math.sin(Math.PI * Math.max(0, Math.min(1, u))) + swing * 0.09 * Math.sin(t * 0.6 + k), s: a.s + (b.s - a.s) * u };
+}
+const B8 = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+function letter(tone, cover, k, p, strength, wobble) {
+  p = { x: p.x * Z, y: p.y * Z, r: p.r, s: p.s }; const m = mid[k], z = p.s * m.k, c = Math.cos(p.r + m.turn) / z, s = Math.sin(p.r + m.turn) / z, R = Math.ceil(250 * Z * 0.62 * p.s);
+  for (let y = Math.max(0, Math.floor(p.y - R)); y < Math.min(H, p.y + R); y++) for (let x = Math.max(0, Math.floor(p.x - R)); x < Math.min(W, p.x + R); x++) {
+    const ax = x - p.x + (wobble ? 1.1 * Math.sin(y * 0.08 + wobble * 2.1) : 0), ay = y - p.y + (wobble ? 1.1 * Math.sin(x * 0.07 + wobble * 1.3) : 0);
+    let sum = 0, hit = 0; // average 9 spots per dot, so thin lines survive shrinking
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = ax + i / 3, Y = ay + j / 3, u = Math.round(c * X + s * Y + m.cx), v = Math.round(-s * X + c * Y + m.cy); if (u < 0 || v < 0 || u >= S || v >= S) continue; const t = tubes[k][v * S + u]; if (t) { sum += t; hit++; } }
+    if (hit < 5) continue; const q = Math.min(1, Math.max(0.001, sum / hit * 1.4));
+    const i = y * W + x;
+    if (strength === 1) { tone[i] = q; cover[i] = 1; } else if (!cover[i]) tone[i] = Math.max(tone[i], q * strength);
+  }
+}
+
+/* ---- the interface ---- */
+const F = 'bold 12px Geneva';
+const text = (g, s, x, y, font, align, ink) => { g.font = font; g.textAlign = align; g.fillStyle = ink; g.fillText(s, x, y); };
+function windowBox(g, x, y, ww, hh, title) {
+  g.fillStyle = '#fff'; g.fillRect(x - 1, y - 1, ww + 2, hh + 2); g.fillStyle = '#000'; g.fillRect(x, y, ww, hh); g.fillStyle = '#fff'; g.fillRect(x + 1, y + 1, ww - 2, hh - 2);
+  g.fillStyle = '#000'; for (let j = 3; j < 14; j += 2) g.fillRect(x + 3, y + j, ww - 6, 1); g.fillRect(x, y + 16, ww, 1);
+  g.fillStyle = '#fff'; g.fillRect(x + 8, y + 2, 13, 13); g.fillStyle = '#000'; g.fillRect(x + 9, y + 3, 11, 11); g.fillStyle = '#fff'; g.fillRect(x + 10, y + 4, 9, 9);
+  g.font = F; const tw = Math.ceil(g.measureText(title).width) + 10; g.fillRect(x + ((ww - tw) >> 1), y + 2, tw, 13); text(g, title, x + (ww >> 1), y + 13, F, 'center', '#000');
+}
+function icon(g, name, x, y) {
+  const r = (a, b, c, d, k = '#000') => { g.fillStyle = k; g.fillRect(x + a, y + b, c, d); }, box = (a, b, c, d) => { r(a, b, c, d); r(a + 1, b + 1, c - 2, d - 2, '#fff'); };
+  const dots = (a, b, c, d) => { for (let j = 0; j < d; j++) for (let i = 0; i < c; i++) if ((i + j) % 2 === 0) r(a + i, b + j, 1, 1); };
+  ({ News() { box(3, 5, 23, 23); box(25, 10, 5, 18); r(6, 8, 17, 4); dots(6, 14, 8, 7); for (const j of [14, 16, 18, 20]) r(16, j, 7, 1); r(6, 23, 17, 1); r(6, 25, 13, 1); },
+    Table() { r(2, 12, 28, 3); r(5, 15, 3, 14); r(24, 15, 3, 14); r(8, 18, 16, 1); dots(8, 16, 16, 2); box(12, 4, 8, 6); r(14, 10, 4, 2); r(14, 6, 4, 2); r(5, 9, 5, 3); r(22, 9, 5, 3); },
+    Books() { box(3, 6, 7, 23); r(5, 9, 3, 2); r(5, 25, 3, 1); r(11, 3, 7, 26); r(13, 6, 3, 8, '#fff'); r(13, 25, 3, 1, '#fff'); box(19, 8, 9, 21); dots(21, 11, 5, 12); r(1, 29, 30, 1); },
+    Notes() { box(5, 4, 20, 25); r(5, 4, 20, 5); for (let i = 7; i < 24; i += 4) r(i, 2, 2, 5); for (const j of [13, 17, 21]) r(8, j, 14, 1); r(8, 25, 8, 1); },
+    Terminal() { r(2, 5, 28, 22); for (let i = 0; i < 4; i++) { r(7 + i, 12 + i, 2, 1, '#fff'); r(7 + i, 18 - i, 2, 1, '#fff'); } r(14, 19, 7, 2, '#fff'); },
+    Settings() { for (const [j, k] of [[8, 20], [16, 9], [24, 16]]) { r(3, j, 26, 1); box(k, j - 3, 5, 7); r(k + 2, j - 1, 1, 3); } } })[name]();
+}
+const WIN = { x: 10, y: 186, w: 248, h: 164 };
+function interface_(g, f) {
+  if (f < 4) return;
+  if (f < 6) { // the old Macintosh way: outlines that grow into the window
+    for (const q of f < 5 ? [0.18, 0.32] : [0.5, 0.74]) { const ww = Math.round(WIN.w * q), hh = Math.round(WIN.h * q), x = WIN.x + ((WIN.w - ww) >> 1), y = WIN.y + ((WIN.h - hh) >> 1); g.fillStyle = '#fff'; g.fillRect(x, y, ww, 2); g.fillRect(x, y + hh - 2, ww, 2); g.fillRect(x, y, 2, hh); g.fillRect(x + ww - 2, y, 2, hh); }
+  }
+  if (f >= 5) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, 18); text(g, 'Alpine', 8, 13, F, 'left', '#000'); text(g, '72%', w - 8, 13, F, 'right', '#000'); }
+  if (f >= 6) {
+    windowBox(g, WIN.x, WIN.y, WIN.w, WIN.h, 'Home');
+    ['News', 'Table', 'Books', 'Notes', 'Terminal', 'Settings'].forEach((a, i) => { const cx = WIN.x + 42 + (i % 3) * 82, y = WIN.y + 26 + Math.floor(i / 3) * 68; icon(g, a, cx - 16, y); text(g, a, cx, y + 45, F, 'center', '#000'); });
+    g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#000'; g.font = F; g.textAlign = 'left'; g.strokeText('Friday 18 December', 16, 104); g.fillStyle = '#fff'; g.fillText('Friday 18 December', 16, 104);
+  }
+}
+
+const sheet = document.getElementById('sheet'); sheet.width = W * COLS; sheet.height = H * Math.ceil(N / COLS); const out = sheet.getContext('2d');
+for (let f = 0; f < N; f++) {
+  const tone = new Float32Array(W * H), cover = new Uint8Array(W * H), moving = f > 0 && f <= 5;
+  tubes.forEach((_, k) => letter(tone, cover, k, pose(k, f), 1, f > 0 && f < 20 ? 1 + f % 3 : 0));
+  if (moving) tubes.forEach((_, k) => { for (let s = 1; s <= 4; s++) letter(tone, cover, k, pose(k, f - s * 0.16), [0, 0.6, 0.4, 0.24, 0.12][s], 0); }); // stepped trailing copies
+  const layer = document.createElement('canvas'); layer.width = w; layer.height = h; const lg = layer.getContext('2d', { willReadFrequently: true }); interface_(lg, f); const ui = lg.getImageData(0, 0, w, h).data;
+  const g = make(W, H, '#000'), im = g.getImageData(0, 0, W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, u = ((y >> 1) * w + (x >> 1)) * 4; let v = tone[i] > (B8[(y & 7) * 8 + (x & 7)] + 0.5) / 64 ? 255 : 0;
+    if (ui[u + 3] > 127) v = ui[u] < 128 ? 0 : 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v;
+  }
+  g.putImageData(im, 0, 0);
+  if (f >= 6) { g.font = '160px Pixelta'; g.textAlign = 'left'; g.lineJoin = 'miter'; g.lineWidth = 12; g.strokeStyle = '#000'; g.strokeText('3:42', 28, 168); g.fillStyle = '#fff'; g.fillText('3:42', 28, 168); }
+  const q = g.getImageData(0, 0, W, H); for (let i = 0; i < q.data.length; i += 4) { const v = q.data[i] < 128 ? 0 : 255; q.data[i] = q.data[i + 1] = q.data[i + 2] = v; q.data[i + 3] = 255; }
+  out.putImageData(q, (f % COLS) * W, Math.floor(f / COLS) * H);
+}
+});
+</script>

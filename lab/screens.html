@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Lab screens</title>
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<canvas id="out" width="1072" height="1448"></canvas>
+<script>
+// Sample screens for the Lab app, pure black and white at panel size.
+// ?d=page, ?d=waiting, or ?d=bars (the three button bars stacked, 96 pixels each).
+const W = 1072, H = 1448, w = 268, h = 362; // the small canvas is drawn as 4 x 4 blocks
+const out = document.getElementById('out').getContext('2d', { willReadFrequently: true });
+const make = (a, b) => { const c = document.createElement('canvas'); c.width = a; c.height = b; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, a, b); g.fillStyle = '#000'; return g; };
+const text = (g, s, x, y, font, align = 'left', ink = '#000') => { g.font = font; g.textAlign = align; g.fillStyle = ink; g.fillText(s, x, y); };
+const F = 'bold 12px Geneva';
+function enlarge(g) { const im = g.getImageData(0, 0, w, h).data, o = out.createImageData(W, H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = im[((y >> 2) * w + (x >> 2)) * 4] < 150 ? 0 : 255, i = (y * W + x) * 4; o.data[i] = o.data[i + 1] = o.data[i + 2] = v; o.data[i + 3] = 255; } out.putImageData(o, 0, 0); }
+function crisp() { const im = out.getImageData(0, 0, W, H), d = im.data; for (let i = 0; i < d.length; i += 4) { const v = d[i] < 140 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; } out.putImageData(im, 0, 0); }
+function windowFrame(g, title, x, y, ww, hh) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (((i + j) % 2 === 0 && j % 2 === 0) || (i % 4 === 2 && j % 4 === 1)) g.fillRect(i, j, 1, 1);
+  g.fillRect(x, y, ww + 2, hh + 2); g.fillStyle = '#fff'; g.fillRect(x + 1, y + 1, ww - 2, hh - 2); g.fillStyle = '#000';
+  for (let j = 3; j < 14; j += 2) g.fillRect(x + 3, y + j, ww - 6, 1); g.fillRect(x, y + 16, ww, 1);
+  g.font = F; const tw = Math.ceil(g.measureText(title).width) + 10; g.fillStyle = '#fff'; g.fillRect(x + ((ww - tw) >> 1), y + 2, tw, 13); text(g, title, x + (ww >> 1), y + 13, F, 'center');
+}
+function paragraph(g, s, x, y, width, lead, font) { g.font = font; g.textAlign = 'left'; g.fillStyle = '#000'; let line = ''; for (const word of s.split(' ')) { const next = line ? line + ' ' + word : word; if (line && g.measureText(next).width > width) { g.fillText(line, x, y); y += lead; line = word; } else line = next; } g.fillText(line, x, y); return y + lead; }
+({
+  page() {
+    const g = make(w, h); windowFrame(g, 'Reading test', 8, 8, 250, 322);
+    let y = paragraph(g, 'This half uses chunky pixel letters, like an old Macintosh. Is it pleasant to read, or only good for titles?', 18, 44, 230, 17, F);
+    g.fillRect(18, y - 6, 230, 1); enlarge(g);
+    const top = (y + 8) * 4;
+    let z = paragraph(out, 'This half uses fine letters', 72, top + 40, 920, 70, '700 58px Charter');
+    z = paragraph(out, 'Every dot here is still pure black or pure white, with no grey edges. The Kindle has about 300 dots per inch, so small letters can stay sharp without grey.', 72, z + 4, 920, 58, '42px Charter');
+    paragraph(out, 'Smaller still: this is the size for long articles, notes and lists. If it looks rough, the letters need more weight.', 72, z + 18, 920, 46, '34px Charter');
+    crisp();
+  },
+  waiting() { const g = make(w, h); windowFrame(g, 'Pictures from the Mac', 8, 110, 250, 92); text(g, 'Waiting for the Mac.', 133, 152, F, 'center'); text(g, 'Tap "Mac" again to go back.', 133, 176, F, 'center'); enlarge(g); },
+  bars() {
+    const g = make(w, h);
+    ['Clean: none', 'Clean: wipe', 'Clean: flash'].forEach((label, i) => { const y = i * 24; g.fillStyle = '#fff'; g.fillRect(0, y, w, 24); g.fillStyle = '#000'; g.fillRect(0, y, w, 1); g.fillRect(89, y, 1, 24); g.fillRect(178, y, 1, 24); text(g, label, 45, y + 16, F, 'center'); text(g, 'Mac', 134, y + 16, F, 'center'); text(g, 'Close', 223, y + 16, F, 'center'); });
+    enlarge(g);
+  }
+})[new URLSearchParams(location.search).get('d') || 'page']();
+</script>

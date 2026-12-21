@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Fake wpa_cli for the Mac test harness: fixed list of networks and a state file in SIM_ROOT.
+
+Handles the subcommands used by Inkwell's wifi.c:
+  status, scan, scan_results, list_networks, add_network, set_network,
+  select_network, enable_network, disable_network, remove_network,
+  save_config, disconnect, reconnect.
+Python 3 standard library only.
+"""
+import json
+import os
+import sys
+
+FIXED_NETS = [
+    {"bssid": "aa:bb:cc:dd:ee:01", "freq": 2412, "signal": -48, "flags": "[WPA2-PSK-CCMP][ESS]", "ssid": "HomeWiFi"},
+    {"bssid": "aa:bb:cc:dd:ee:02", "freq": 2437, "signal": -62, "flags": "[ESS]", "ssid": "CafeGuest"},
+    {"bssid": "aa:bb:cc:dd:ee:03", "freq": 5180, "signal": -70, "flags": "[WPA2-PSK-CCMP][ESS]", "ssid": "Library5G"},
+    {"bssid": "aa:bb:cc:dd:ee:04", "freq": 2462, "signal": -82, "flags": "[WPA2-PSK-CCMP][ESS]", "ssid": "NeighborNet"},
+]
+
+
+def default_state():
+    return {
+        "state": "COMPLETED",
+        "current_id": 0,
+        "ip": "192.168.1.42",
+        "next_id": 1,
+        "networks": {
+            "0": {"ssid": "HomeWiFi", "psk": "homepass123", "key_mgmt": "WPA-PSK", "enabled": True},
+        },
+    }
+
+
+def state_path():
+    sim_root = os.environ.get("SIM_ROOT", "").rstrip("/")
+    if not sim_root:
+        return None
+    return os.path.join(sim_root, "run", "fake-wpa_cli.json")
+
+
+def load_state(path):
+    if path and os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and "networks" in data:
+                return data
+        except Exception:
+            pass
+    return default_state()
+
+
+def save_state(path, st):
+    if not path:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=2)
+    os.replace(tmp, path)
+
+
+def decode_ssid(val):
+    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+        return val[1:-1]
+    if len(val) >= 2 and len(val) % 2 == 0:
+        try:
+            return bytes.fromhex(val).decode("utf-8", errors="replace")
+        except ValueError:
+            pass
+    return val
+
+
+def main():
+    args = sys.argv[1:]
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] in ("-p", "-i", "-g") and i + 1 < len(args):
+            i += 2
+        else:
+            i += 1
+    cmd_args = args[i:]
+    if not cmd_args:
+        sys.exit(0)
+    cmd = cmd_args[0]
+    rest = cmd_args[1:]
+    if cmd == "set_network" and len(rest) == 2 and rest[1] in ("psk", "identity", "password"):
+        rest.append(sys.stdin.read())
+
+    sp = state_path()
+    st = load_state(sp)
+    dirty = False
+
+    if cmd == "status":
+        cid = st.get("current_id", -1)
+        cur = st["networks"].get(str(cid)) if cid is not None and cid >= 0 else None
+        if st.get("state") == "COMPLETED" and cur:
+            print(f"ssid={cur.get('ssid', '')}")
+            print("wpa_state=COMPLETED")
+            if st.get("ip"):
+                print(f"ip_address={st['ip']}")
+        else:
+            print(f"wpa_state={st.get('state', 'DISCONNECTED')}")
+    elif cmd == "scan":
+        print("OK")
+    elif cmd == "scan_results":
+        print("bssid / frequency / signal level / flags / ssid")
+        for n in FIXED_NETS:
+            print(f"{n['bssid']}\t{n['freq']}\t{n['signal']}\t{n['flags']}\t{n['ssid']}")
+    elif cmd == "list_networks":
+        print("network id / ssid / bssid / flags")
+        cid = st.get("current_id", -1)
+        for k in sorted(st["networks"].keys(), key=lambda x: int(x)):
+            net = st["networks"][k]
+            flag = "[CURRENT]" if st.get("state") == "COMPLETED" and str(cid) == k else ("" if net.get("enabled", True) else "[DISABLED]")
+            print(f"{k}\t{net.get('ssid', '')}\tany\t{flag}")
+    elif cmd == "add_network":
+        nid = int(st.get("next_id", 0))
+        st["next_id"] = nid + 1
+        st["networks"][str(nid)] = {"ssid": "", "psk": "", "key_mgmt": "WPA-PSK", "enabled": True}
+        dirty = True
+        print(nid)
+    elif cmd == "set_network" and len(rest) >= 3:
+        nid, param, val = rest[0], rest[1], rest[2]
+        if nid in st["networks"]:
+            if param == "ssid":
+                st["networks"][nid]["ssid"] = decode_ssid(val)
+            elif param == "psk":
+                st["networks"][nid]["psk"] = val[1:-1] if len(val) >= 2 and val[0] == '"' and val[-1] == '"' else val
+            else:
+                st["networks"][nid][param] = val
+            dirty = True
+            print("OK")
+        else:
+            print("FAIL")
+    elif cmd == "select_network" and len(rest) >= 1:
+        nid = rest[0]
+        if nid in st["networks"]:
+            for k, net in st["networks"].items():
+                net["enabled"] = (k == nid)
+            net = st["networks"][nid]
+            if net.get("psk") == "WRONGPASS":
+                st["state"] = "DISCONNECTED"
+                st["current_id"] = -1
+                st["ip"] = ""
+            else:
+                st["state"] = "COMPLETED"
+                st["current_id"] = int(nid)
+                st["ip"] = "192.168.1.42"
+            dirty = True
+            print("OK")
+        else:
+            print("FAIL")
+    elif cmd == "enable_network" and len(rest) >= 1:
+        target = rest[0]
+        if target == "all":
+            for net in st["networks"].values():
+                net["enabled"] = True
+            dirty = True
+            print("OK")
+        elif target in st["networks"]:
+            st["networks"][target]["enabled"] = True
+            dirty = True
+            print("OK")
+        else:
+            print("FAIL")
+    elif cmd == "disable_network" and len(rest) >= 1:
+        target = rest[0]
+        if target == "all":
+            for net in st["networks"].values():
+                net["enabled"] = False
+            dirty = True
+            print("OK")
+        elif target in st["networks"]:
+            st["networks"][target]["enabled"] = False
+            dirty = True
+            print("OK")
+        else:
+            print("FAIL")
+    elif cmd == "remove_network" and len(rest) >= 1:
+        nid = rest[0]
+        if nid in st["networks"]:
+            del st["networks"][nid]
+            if str(st.get("current_id", -1)) == nid:
+                st["state"] = "DISCONNECTED"
+                st["current_id"] = -1
+                st["ip"] = ""
+            dirty = True
+            print("OK")
+        else:
+            print("FAIL")
+    elif cmd == "save_config":
+        dirty = True
+        print("OK")
+    elif cmd == "disconnect":
+        st["state"] = "DISCONNECTED"
+        st["current_id"] = -1
+        st["ip"] = ""
+        dirty = True
+        print("OK")
+    elif cmd == "reconnect":
+        if st["networks"]:
+            first = sorted(st["networks"].keys(), key=lambda x: int(x))[0]
+            st["state"] = "COMPLETED"
+            st["current_id"] = int(first)
+            st["ip"] = "192.168.1.42"
+        dirty = True
+        print("OK")
+    else:
+        print("UNKNOWN COMMAND")
+
+    if dirty or (sp and not os.path.exists(sp)):
+        save_state(sp, st)
+
+
+if __name__ == "__main__":
+    main()

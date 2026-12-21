@@ -1,0 +1,263 @@
+// Checks for companion/page.js findings with node and a small fake DOM. Run: node companion/tests/test_page_js.js [NAME ...]
+'use strict';
+const assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
+const { makeEnvironment, Element, Text } = require('./fakedom.js');
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+
+function load(opts = {}) {
+  const env = makeEnvironment(opts);
+  vm.runInNewContext(SOURCE, env);
+  return env;
+}
+function para(doc, i, extra) {
+  const p = new Element('p', doc);
+  p.append('Paragraph number ' + i + ' has plenty of words so that it counts as running text in the article finder and is longer than forty characters.');
+  if (extra) p.append(extra);
+  return p;
+}
+function article(env, n = 6) {
+  const doc = env.document, div = new Element('div', doc, { class: 'page' });
+  for (let i = 0; i < n; i++) div.append(para(doc, i));
+  doc.body.append(div);
+  return div;
+}
+
+test('p01_build_bad_hash_anchor', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const div = new Element('div', doc, { class: 'page' });
+  const a = new Element('a', doc, { href: '#%', text: 'bad' });
+  div.append(para(doc, 0, a)); for (let i = 1; i < 6; i++) div.append(para(doc, i)); doc.body.append(div);
+  vm.runInNewContext(SOURCE, env);
+  let got;
+  assert.doesNotThrow(() => { got = env.alpine.article(); });
+  assert(got && !got.html.includes('href="#%'), got && got.html.slice(0, 300));
+});
+
+test('p02_tidy_non_string_ld_json', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const div = article(env);
+  const s = new Element('script', doc, { type: 'application/ld+json' });
+  s.append(JSON.stringify({ datePublished: { '@value': '2024-01-01' }, author: { name: 42 } }));
+  doc.head.append(s);
+  vm.runInNewContext(SOURCE, env);
+  let got;
+  assert.doesNotThrow(() => { got = env.alpine.article(); });
+  assert(got && typeof got.date === 'string' && got.date.length <= 10, got);
+});
+
+test('p03_sheet_bad_hash_click_no_uri_error', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const div = new Element('div', doc, { class: 'page' });
+  const a = new Element('a', doc, { href: '#%', text: 'bad' });
+  div.append(para(doc, 0, a)); for (let i = 1; i < 6; i++) div.append(para(doc, i)); doc.body.append(div);
+  vm.runInNewContext(SOURCE, env);
+  assert.strictEqual(env.alpine.reader(true), true);
+  const host = doc.documentElement.children.find(e => e.tagName === 'DIV' && e.shadowRoot);
+  const link = host.shadowRoot.querySelectorAll('*').find(e => e.tagName === 'A');
+  link.setAttribute('href', '#%');
+  assert.doesNotThrow(() => link.dispatch('click', { bubbles: true }));
+});
+
+test('p04_caret_shadow_root_no_crash', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const host = new Element('div', doc); doc.body.append(host);
+  const shadow = host.attachShadow({ mode: 'open' });
+  const inner = new Element('div', doc); inner.isContentEditable = true; inner.ownerDocument = doc;
+  inner.rect = { left: 10, top: 20, width: 100, height: 30 }; inner.offsetWidth = 100; inner.offsetHeight = 30;
+  inner.clientWidth = 100; inner.computed = { fontSize: '16px', lineHeight: '20px' };
+  shadow.appendChild(inner); shadow.activeElement = inner; doc.activeElement = host;
+  env.selection = { rangeCount: 1, isCollapsed: true, getRangeAt: () => ({ startContainer: shadow, startOffset: 0, getClientRects: () => [] }) };
+  vm.runInNewContext(SOURCE, env);
+  let got;
+  assert.doesNotThrow(() => { got = env.alpine.look(2, []); });
+  assert.strictEqual(got.caret, null);
+});
+
+test('p07_away_quiet_resets_on_scroll_error', () => {
+  const now = { v: 0 };
+  const env = makeEnvironment({ performance: { now: () => now.v, timeOrigin: 1000 }, scrollTo: () => { throw new Error('no scroll'); } });
+  vm.runInNewContext(SOURCE, env);
+  assert.throws(() => env.alpine.away(100, 2, false));
+  now.v = 200;
+  const ev = { target: env.document, stopped: false, stopImmediatePropagation() { ev.stopped = true; ev._stopped = true; } };
+  env.dispatchWindow('scroll', ev);
+  assert.strictEqual(ev.stopped, false, 'scroll handlers suppressed long after a failed away()');
+});
+
+test('p08_photo_stale_after_views_reset', async () => {
+  let resolveDecode;
+  const pending = new Promise(r => { resolveDecode = r; });
+  const env = makeEnvironment({ Image: class { constructor() { this.src = ''; } decode() { return pending; } } });
+  const doc = env.document, origCreate = doc.createElement.bind(doc);
+  doc.createElement = tag => {
+    const e = origCreate(tag);
+    if (tag === 'canvas') {
+      const data = new Uint8ClampedArray(1600 * 4);
+      for (let px = 0; px < 1600; px++) { const v = (px % 2) ? 255 : 0; data[px * 4] = data[px * 4 + 1] = data[px * 4 + 2] = v; data[px * 4 + 3] = 255; }
+      e.getContext = () => ({ drawImage() {}, getImageData: () => ({ data }) });
+    }
+    return e;
+  };
+  const div = article(env), canvas = new Element('canvas', doc, { rect: { left: 0, top: 300, width: 200, height: 100 } });
+  div.append(canvas);
+  vm.runInNewContext(SOURCE, env);
+  assert.strictEqual(env.alpine.views().length, 1);
+  const p = env.alpine.photo(0, 'data:image/png;base64,AA==');
+  env.alpine.views();
+  resolveDecode();
+  assert.strictEqual(await p, false, 'photo wrote into the new views map');
+});
+
+test('p09_reopen_fingerprint_mismatch', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const div = article(env);
+  vm.runInNewContext(SOURCE, env);
+  const layout = host => {
+    const main = host.shadowRoot.querySelector('main');
+    main.offsetHeight = 1000; main.rect = { left: 0, top: 0, width: 500, height: 1000 };
+    main.children.forEach((e, i) => { e.offsetHeight = 100; e.rect = { left: 0, top: i * 100, width: 500, height: 100 }; });
+  };
+  const hostOf = () => doc.documentElement.children.find(e => e.tagName === 'DIV' && e.shadowRoot);
+  doc.title = 'First Title';
+  assert.strictEqual(env.alpine.reader(true), true); layout(hostOf());
+  const place = env.alpine.exits(null);
+  assert(place && place.length >= 3, 'exits has no fingerprint: ' + JSON.stringify(place));
+  env.alpine.reader(false);
+  doc.title = 'Second Title';
+  assert.strictEqual(env.alpine.reader(true), true); layout(hostOf());
+  const moved = env.alpine.reopen(...place);
+  assert.strictEqual(moved, null, 'reopen trusted stale block index: ' + String(moved));
+});
+
+test('p11_button_ignores_inherited_body_cursor', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const div = new Element('div', doc), p = new Element('p', doc, { text: 'Words' });
+  div.append(p); doc.body.append(div);
+  // CSS cursor inherits: body { cursor: pointer } gives every element pointer.
+  doc.body.computed.cursor = 'pointer'; div.computed.cursor = 'pointer'; p.computed.cursor = 'pointer';
+  doc.elementFromPoint = () => p;
+  vm.runInNewContext(SOURCE, env);
+  assert.strictEqual(env.alpine.button(10, 10), false, 'inherited body cursor counted as a button');
+  assert.strictEqual(env.alpine.press(10, 10), null, 'press found a button under inherited pointer');
+  const env2 = makeEnvironment(), doc2 = env2.document;
+  const span = new Element('span', doc2, { text: 'Menu' });
+  span.computed.cursor = 'pointer'; doc2.body.append(span);
+  doc2.elementFromPoint = () => span;
+  vm.runInNewContext(SOURCE, env2);
+  assert.strictEqual(env2.alpine.button(10, 10), true, 'a real hand-cursor target was lost');
+});
+
+test('p12_article_find_throttled', () => {
+  const perf = { v: 1000, timeOrigin: 1 };
+  const env = makeEnvironment({ performance: { now: () => perf.v, timeOrigin: 1 } });
+  const doc = env.document, div = article(env);
+  const orig = Element.prototype.querySelectorAll;
+  let finds = 0;
+  Element.prototype.querySelectorAll = function (sel) {
+    if (sel === 'h1, h2, h3') finds++;
+    return orig.call(this, sel);
+  };
+  try {
+    vm.runInNewContext(SOURCE, env);
+    env.alpine.look(2, []);
+    assert.strictEqual(finds, 1, 'first look should find the article');
+    for (let i = 0; i < 30; i++) div.append(new Element('span', doc));
+    perf.v = 1200; env.alpine.look(2, []);
+    assert.strictEqual(finds, 1, 'article DOM walk ran again within a second: ' + finds);
+    perf.v = 2500; env.alpine.look(2, []);
+    assert.strictEqual(finds, 2, 'article DOM walk did not catch up after a second: ' + finds);
+  } finally { Element.prototype.querySelectorAll = orig; }
+});
+
+test('p13_strips_cached_same_scroll', () => {
+  const env = makeEnvironment(), doc = env.document; article(env);
+  const orig = doc.querySelectorAll.bind(doc); let scans = 0;
+  doc.querySelectorAll = sel => { if (String(sel).includes('progress')) scans++; return orig(sel); };
+  vm.runInNewContext(SOURCE, env);
+  env.alpine.look(2, []); env.alpine.look(2, []);
+  assert.strictEqual(scans, 1, 'strips() rescanned attributes on every look: ' + scans);
+});
+
+test('p14_bars_computed_once_per_look', () => {
+  const env = makeEnvironment({ visualViewport: { pageLeft: 0, pageTop: 0, scale: 1, offsetLeft: 0, offsetTop: 0, width: 535, height: 672 } });
+  const doc = env.document;
+  for (let i = 0; i < 2; i++) {
+    const v = new Element('video', doc, { rect: { left: i * 120, top: 100, width: 100, height: 100 } }); v.controls = true; doc.body.append(v);
+  }
+  let points = 0; doc.elementsFromPoint = () => { points++; return []; };
+  vm.runInNewContext(SOURCE, env);
+  points = 0; env.alpine.look(2, []);
+  assert(points <= 130, 'bars() rescanned per video in one look: ' + points);
+});
+
+test('p18_refused_capped', () => {
+  const env = makeEnvironment(); vm.runInNewContext(SOURCE, env);
+  for (let i = 0; i < 100; i++) env.navigation.dispatch('mailto:a@b');
+  const refused = env.alpine.look(2, []).refused;
+  assert(refused.length <= 20, 'refused list is unbounded: ' + refused.length);
+});
+
+test('p19_caret_ruler_removed_when_no_field', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const input = new Element('input', doc, { type: 'text', rect: { left: 0, top: 0, width: 100, height: 30 } });
+  input.type = 'text'; input.offsetWidth = 100; input.offsetHeight = 30; input.computed = { fontSize: '16px', lineHeight: '20px' };
+  input.value = 'abc'; input.selectionStart = input.selectionEnd = 3; doc.body.append(input); doc.activeElement = input;
+  vm.runInNewContext(SOURCE, env);
+  env.alpine.look(2, []);
+  const ruler = doc.documentElement.children.find(e => e.tagName === 'DIV' && String(e.style.cssText).includes('all: initial'));
+  assert(ruler, 'ruler was not created for the input');
+  doc.activeElement = doc.body;
+  env.alpine.look(2, []);
+  assert(!doc.documentElement.children.includes(ruler), 'caret ruler stayed in the page DOM');
+});
+
+test('p20_loose_restores_viewport_meta', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const meta = new Element('meta', doc, { name: 'viewport', content: 'width=device-width, user-scalable=no' });
+  doc.head.append(meta);
+  vm.runInNewContext(SOURCE, env);
+  const orig = meta.content;
+  env.alpine.loose(); assert.notStrictEqual(meta.content, orig);
+  env.alpine.reader(false);
+  assert.strictEqual(meta.content, orig, 'viewport meta was left rewritten');
+  env.alpine.loose(); env.dispatchWindow('pagehide');
+  assert.strictEqual(meta.content, orig, 'viewport meta was not restored on pagehide');
+});
+
+test('p21_hidden_photo_not_duplicated', async () => {
+  let resolveDecode;
+  const pending = new Promise(r => { resolveDecode = r; });
+  const env = makeEnvironment({ Image: class { constructor() { this.src = ''; } decode() { return pending; } } });
+  const doc = env.document, origCreate = doc.createElement.bind(doc);
+  doc.createElement = tag => {
+    const e = origCreate(tag);
+    if (tag === 'canvas') {
+      const data = new Uint8ClampedArray(1600 * 4);
+      for (let px = 0; px < 1600; px++) { const v = (px % 2) ? 255 : 0; data[px * 4] = data[px * 4 + 1] = data[px * 4 + 2] = v; data[px * 4 + 3] = 255; }
+      e.getContext = () => ({ drawImage() {}, getImageData: () => ({ data }) });
+    }
+    return e;
+  };
+  const div = article(env), fig = new Element('figure', doc, { 'aria-hidden': 'true' });
+  const canvas = new Element('canvas', doc, { rect: { left: 0, top: 300, width: 200, height: 100 } });
+  fig.append(canvas); div.append(fig);
+  vm.runInNewContext(SOURCE, env);
+  assert.strictEqual(env.alpine.views().length, 1);
+  const p = env.alpine.photo(0, 'data:image/png;base64,AA=='); resolveDecode();
+  assert.strictEqual(await p, true);
+  const html = env.alpine.article().html;
+  assert.strictEqual((html.match(/<img /g) || []).length, 1, html);
+});
+
+(async () => {
+  const names = process.argv.slice(2); let failed = 0;
+  for (const [name, fn] of tests) {
+    if (names.length && !names.includes(name)) continue;
+    try { await fn(); console.log('ok   ' + name); }
+    catch (e) { failed++; console.log('FAIL ' + name + ': ' + String(e && e.message || e).replace(/\n/g, ' | ')); }
+  }
+  console.log('failed: ' + failed);
+  process.exit(failed ? 1 : 0);
+})();

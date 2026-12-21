@@ -1,0 +1,30 @@
+--- a/src/ui/term.c
++++ b/src/ui/term.c
+@@ -445,15 +445,12 @@
+ 
+ static void draw_top(void) {
+     fill(0, 0, W, TOP_H, WHITE);
+-    float ccx = 68, ccy = TOP_H / 2.0f;
+-    ring(ccx, ccy, 30, 3, BLACK);
+-    line(ccx + 7, ccy - 13, ccx - 7, ccy, 5, BLACK);
+-    line(ccx - 7, ccy, ccx + 7, ccy + 13, 5, BLACK);
+-    text(&f_serif_bold, 60, 120, 18, "Terminal", BLACK);
++    hand_back(50, 54);
++    hand_write("Terminal", 152, 76, 3.2f, 0, 1);
+     kb_btn = (rect){W - MARGIN - 230, 22, 230, 66};
+     pill(kb_btn, show_kb ? "Hide keys" : "Keys", 0);
+     draw_mark();
+-    fill(TERM_X, TOP_H - 2, W - 2 * TERM_X, 2, BLACK);
++    hand_on(), pen_seed(95), pen_lines(PEN_P({0, TOP_H - 3.f}, {400, TOP_H - 5.f}, {(float)W, TOP_H - 3.f}), 5, 1.2f, 1);
+ }
+ 
+ /* Works out the grid size for the space left by the keyboard, and tells
+@@ -834,7 +831,7 @@
+     kb_enter_label = "enter";
+     set_geometry();
+     reset_term();
+-    say("\033[1mInkwell terminal\033[0m\r\n"
++    say("\033[1mInkOS terminal\033[0m\r\n"
+         "ssh you@192.168.15.201 reaches the computer on the USB cable.\r\n\r\n");
+     start_shell();
+     quick_load();

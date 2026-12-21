@@ -1,0 +1,783 @@
+// Runs in every page and frame, in a world of its own: the page can neither see nor change it. Called by browser.py.
+globalThis.alpine ??= (() => {
+  const ids = new WeakMap(), refused = [];
+  let count = 0, host = null, shadow = null, memo = {};
+
+  // A page may only go to web addresses. Anything else (mailto:, tel:, ...) would start a program on the Mac.
+  globalThis.navigation?.addEventListener('navigate', e => {
+    const scheme = new URL(e.destination.url).protocol;
+    if (!/^(https?|about|blob):$/.test(scheme) && e.destination.url !== location.href) { e.preventDefault(); if (refused.length < 20) refused.push(scheme); }
+  });
+
+  // Letters without grey edges, a caret that does not blink (each blink would be a screen refresh), and lists that are
+  // drawn inside the page (Chrome draws them in a window of their own, which is in no picture).
+  // A constructed sheet, because a page's security rules can forbid added <style> elements.
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`* { -webkit-font-smoothing: none !important; caret-animation: manual !important; }
+    select:not([multiple], [size]), ::picker(select) { appearance: base-select !important; }
+    *, ::before, ::after { transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }`);   // not 0: pages wait for the end
+  const keep = () => { if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; };
+  keep();
+
+  // Dark sites in light colours (his, 21 Dec 2026): when most of the page stands on a dark ground, all of it is turned round, and photos, films and
+  // frames, parts with a photo behind them and wide light parts are turned back. Whole pages only: a light page keeps its dark header.
+  // Symbols (svg) turn with the page: a white one would vanish on white.
+  // A little brighter: a blue button with white words would else end as black on black (picture.py cuts at 160).
+  const PHOTOS = ':is(img:not([src*=".svg" i], [src^="data:image/svg"]), video, iframe, embed, object, [style*="url("], [alpine-own])';
+  const lit = new CSSStyleSheet();
+  lit.replaceSync(`html { filter: invert(1) brightness(1.25) !important; } ${PHOTOS} { filter: brightness(.8) invert(1) !important; } ${PHOTOS} ${PHOTOS} { filter: none !important; }
+    *, ::before, ::after { backdrop-filter: none !important; }`);   // Chrome draws those white under a turned page
+  const inks = new Map(), dot = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  const ink = c => {   // a colour in any notation -> how light it is, 0 to 255; null: one sees through it
+    if (!inks.has(c)) {
+      if (inks.size > 500) inks.clear();
+      dot.clearRect(0, 0, 1, 1); dot.fillStyle = '#000'; dot.fillStyle = c; dot.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = dot.getImageData(0, 0, 1, 1).data;
+      inks.set(c, a < 128 ? null : .3 * r + .59 * g + .11 * b);
+    }
+    return inks.get(c);
+  };
+  let litAt = 0, litFrom = 0, litKey = null;
+  const lighten = () => {
+    if (window !== top || !document.body || !/html/.test(document.contentType)) return;
+    const now = performance.now(), key = location.origin + location.pathname;
+    if (key !== litKey) litKey = key, litFrom = now, litAt = 0;
+    if (litAt && now - litAt < (now - litFrom < 8000 ? 600 : 4000)) return;
+    litAt = now;
+    const root = document.documentElement, rows = new Array(80).fill(255), tall = Math.max(root.scrollHeight, innerHeight), wide = [];
+    const lay = (e, from, to) => {
+      const s = getComputedStyle(e), v = ink(s.backgroundColor), photo = s.backgroundImage.includes('url(');
+      if (v === null && !photo) return;
+      if (e !== root && e !== document.body) wide.push([e, photo ? 255 : v, to - from]);
+      if (v !== null) for (let i = Math.max(0, Math.round(from / tall * 80)); i < Math.min(80, Math.round(to / tall * 80)); i++) rows[i] = v;
+    };
+    lay(root, 0, tall); lay(document.body, 0, tall);   // the ground of the whole window
+    let n = 0;
+    for (const e of document.body.querySelectorAll('*')) {
+      if (++n > 3000) break;
+      const r = e.getBoundingClientRect();
+      if (r.width >= innerWidth * .6 && r.height >= 40) lay(e, r.top + scrollY, r.bottom + scrollY);
+    }
+    const dark = rows.filter(v => v < 90).length > 44, on = document.adoptedStyleSheets.includes(lit);
+    if (dark !== on) document.adoptedStyleSheets = dark ? [...document.adoptedStyleSheets, lit] : document.adoptedStyleSheets.filter(s => s !== lit);
+    if (dark) for (const [e, v, h] of wide) if (v > 170 && h >= 80 && !e.closest('[alpine-own]')) e.setAttribute('alpine-own', '');
+  };
+  // The thin strip at the top of many articles that grows with every scroll (how far one has read): under our bar it looks like a mistake (he said so).
+  let stripsKey = null;
+  const strips = () => {
+    const key = location.href + '\n' + scrollY;
+    if (key === stripsKey) return;
+    stripsKey = key;
+    for (const e of new Set([...document.elementsFromPoint(1, .5), ...document.querySelectorAll('[class*=progress i], [id*=progress i], [role=progressbar]')])) {
+      const r = e.getBoundingClientRect();
+      if (r.height > 8 || r.top > 8 || r.top < -8 || e.textContent.trim()) continue;
+      for (let up = e, n = 0; up && n < 3 && up.getBoundingClientRect().height <= 8; up = up.parentElement, n++)
+        if (/fixed|sticky/.test(getComputedStyle(up).position)) { e.style.setProperty('visibility', 'hidden', 'important'); break; }
+    }
+  };
+
+  const reading = () => !!host && host.isConnected;
+  const place = () => [visualViewport.pageLeft, visualViewport.pageTop, visualViewport.scale];
+
+  // ---- read ahead (companion/SPEC.md section 2): the page is scrolled away for one picture and back at once; the page must not notice ----
+  // A scroll event comes a frame or two after the scroll itself, so the quiet lasts a little longer than the scrolling (`quiet`: until then, performance.now()).
+  // Added at document start, in the world that runs first: no listener of the page comes before it.
+  let quiet = 0;
+  for (const kind of ['scroll', 'scrollend'])
+    addEventListener(kind, e => { if (performance.now() < quiet && (e.target === document || e.target === document.documentElement)) e.stopImmediatePropagation(); }, true);
+
+  // ---- the text field that has the focus ----
+  const KINDS = { text: 'text', search: 'search', url: 'url', email: 'email', password: 'password', number: 'number', tel: 'number',
+    date: 'number', time: 'number', month: 'number', week: 'number', 'datetime-local': 'number' };
+  const active = () => {
+    let e = document.activeElement;
+    for (;;) {
+      const inner = e?.shadowRoot?.activeElement || (e?.tagName === 'IFRAME' && e.contentDocument?.activeElement);
+      if (!inner) return e;
+      e = inner;
+    }
+  };
+  const kind = e => !e || e.disabled || e.readOnly ? '' : e.isContentEditable || e.tagName === 'TEXTAREA' ? 'area'
+    : e.tagName === 'INPUT' ? KINDS[e.type] || '' : '';
+  // null, [which element, its kind], or 'frame' when the focus is in a frame of another site
+  const field = () => {
+    const e = active();
+    if (e?.tagName === 'IFRAME') return 'frame';
+    if (!kind(e)) return null;
+    if (!ids.has(e)) ids.set(e, ++count);
+    return [performance.timeOrigin + ':' + ids.get(e), kind(e)];
+  };
+
+  // Where the cursor stands in that field, in Kindle dots: [x, y, height, left and right end of its lines, letter size]. The Kindle writes there what he
+  // types until the next picture comes. null: not known (a password, another site's frame, right to left, turned or scaled ones): then it shows a box of its own.
+  const STYLE = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'letterSpacing', 'wordSpacing', 'textTransform', 'textIndent', 'lineHeight', 'tabSize',
+    'textAlign', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'];
+  let ruler = null;
+  const caret = z => {
+    const e = active(), v = visualViewport, k = v.scale * z, sort = kind(e);
+    if (!sort || sort === 'password' || reading() || e.ownerDocument !== document) return null;
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e), n = p => parseFloat(s[p]) || 0;
+    if (r.width < 40 || Math.abs(r.width - e.offsetWidth) > 1 || s.direction === 'rtl' || s.writingMode !== 'horizontal-tb') return null;
+    const one = e.tagName === 'INPUT', edge = r.left + n('borderLeftWidth'), top = r.top + n('borderTopWidth');   // for an input Chrome's client sizes leave the padding out
+    const wide = one ? r.width - n('borderLeftWidth') - n('borderRightWidth') : e.clientWidth, high = r.height - n('borderTopWidth') - n('borderBottomWidth');
+    let x, y, h, px = n('fontSize'), left = edge + n('paddingLeft'), right = edge + wide - n('paddingRight');
+    if (e.isContentEditable) {
+      const at = e.getRootNode().getSelection?.() || getSelection();
+      if (!at.rangeCount || !at.isCollapsed) return null;
+      const g = at.getRangeAt(0); let q = [...g.getClientRects()].pop(), o = g.startContainer, beside = null;
+      if (o.nodeType === 1) { beside = o.childNodes[g.startOffset - 1]; if (!q?.height) o = o.childNodes[g.startOffset] || o; }
+      while (o && o.nodeType !== 1) o = o.parentNode;
+      if (!o) return null;
+      if (o.tagName === 'BR') { o = o.parentNode; if (!o || o.nodeType !== 1) return null; }
+      const t = getComputedStyle(o); px = parseFloat(t.fontSize);
+      if (!q?.height) {   // an empty line has no box: its own element has
+        const b = o.getBoundingClientRect(), line = parseFloat(t.lineHeight) || px * 1.2;
+        if (beside && beside.nodeName !== 'BR' && beside.nodeType === 1 && o === beside.parentNode) { const c = beside.getBoundingClientRect(); q = { left: c.right, top: c.top, height: c.height }; }
+        else q = { left: b.left + o.clientLeft + (parseFloat(t.paddingLeft) || 0), top: b.top + o.clientTop + (parseFloat(t.paddingTop) || 0), height: line };
+      }
+      [x, y, h] = [q.left, q.top, q.height];
+    } else {   // Chrome does not tell it for these: the same text in the same letters, beside the page
+      if (!ruler?.isConnected) { const at = document.createElement('div'); at.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden;';
+        ruler = at; ruler.in = at.attachShadow({ mode: 'closed' }); document.documentElement.append(at); }
+      const box = document.createElement('div'), mark = document.createElement('span'), text = e.value;
+      let pos = text.length; try { if (e.selectionStart !== e.selectionEnd) return null; pos = e.selectionStart ?? pos; } catch { }
+      for (const p of STYLE) box.style[p] = s[p];
+      Object.assign(box.style, { position: 'absolute', left: 0, top: 0, boxSizing: 'border-box', width: wide + 'px', whiteSpace: one ? 'pre' : s.whiteSpace });
+      mark.textContent = '\u200b'; box.append(text.slice(0, pos), mark, text.slice(pos) || ''); ruler.in.replaceChildren(box);
+      x = edge + mark.offsetLeft - e.scrollLeft; h = mark.offsetHeight;
+      y = one ? top + n('paddingTop') + (high - n('paddingTop') - n('paddingBottom') - h) / 2 : top + mark.offsetTop - e.scrollTop;
+      ruler.in.replaceChildren();
+    }
+    const out = [x - v.offsetLeft, y - v.offsetTop, h, left - v.offsetLeft, right - v.offsetLeft, px].map(a => Math.round(a * k));
+    return out.every(Number.isFinite) && out[5] >= 14 && out[5] <= 90 && out[2] >= 12 && out[2] < 200 && out[0] >= out[3] - 4 && out[0] <= out[4] + 8 && out[0] > -1 && Math.abs(out[1]) < 9000 ? out : null;
+  };
+
+  // ---- the page's main thing is a video? ----
+  // One to watch: not the short films without sound that play round and round in an article (claude.dev), where Save must keep the article.
+  const VIDEO_PAGES = /^(?:(?:www\.|m\.)?youtube(?:-nocookie)?\.com\/(?:watch|live|shorts|embed)\b|youtu\.be\/[\w-]+|(?:www\.|player\.)?vimeo\.com\/(?:video\/)?\d+)/i;
+  const isVideo = () => {
+    if (/^https?:$/.test(location.protocol) && VIDEO_PAGES.test(location.host + location.pathname)) return true;
+    const w = visualViewport?.width || innerWidth;
+    for (const v of document.querySelectorAll('video')) {
+      if (v.loop || (v.autoplay && v.muted) || v.duration < 60) continue;
+      if (v.checkVisibility && !v.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const r = v.getBoundingClientRect();
+      if (r.width >= w / 2 && r.height > 0 && r.bottom > 0 && r.top < innerHeight) return true;
+    }
+    return false;
+  };
+
+  // ---- where the pictures are on the screen, in Kindle dots, biggest first ----
+  const named = new Map();
+  const spot = (e, z) => {   // [x, y, w, h] of the part on the screen, and how much of it that is
+    const v = visualViewport, k = v.scale * z, r = e.getBoundingClientRect(), x = Math.max(0, r.left - v.offsetLeft), y = Math.max(0, r.top - v.offsetTop);
+    const w = Math.min(v.width, r.right - v.offsetLeft) - x, h = Math.min(v.height, r.bottom - v.offsetTop) - y;
+    return w * k >= 1 && h * k >= 1 ? [[x, y, w, h].map(n => Math.round(n * k)), w * h / (r.width * r.height)] : null;
+  };
+  // Can this one be a picture that moves? Not while it loads, never text, and no spinners (moving.py finds out if it does move).
+  const can = (e, [, , w, h]) => w >= 64 && h >= 64 && e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    && (e.tagName === 'IMG' ? e.complete : /^(video|svg)$/i.test(e.tagName) || (!/^(iframe|canvas)$/i.test(e.tagName) && !e.textContent.trim()));
+  // Where a picture is now, and what lies over it (a menu, for example): the elements on top at 25 points.
+  const where = (name, z) => {
+    const e = named.get(name), at = e?.isConnected && spot(e, z);
+    if (!at) return null;
+    const v = visualViewport, k = v.scale * z, [x, y, w, h] = at[0], on = [];
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+      const top = under((x + (i + .5) * w / 5) / k + v.offsetLeft, (y + (j + .5) * h / 5) / k + v.offsetTop);
+      if (top && !ids.has(top)) ids.set(top, ++count);
+      on.push(top ? ids.get(top) : 0);
+    }
+    return [at[0], on.join()];
+  };
+  // Film is never turned: a frame, and a video with sound or controls or of a minute and more (not the looping, silent ones that are drawings).
+  const film = e => e.tagName === 'VIDEO' && (e.controls || e.duration >= 60 || (!e.muted && !e.loop));
+  const pictures = (z, store = true) => {
+    const root = reading() ? shadow : document, found = new Set(root.querySelectorAll('img, video, canvas, svg, iframe')), out = [];
+    // Backgrounds: only the elements under a grid of points are asked, because asking every element is slow on a long page.
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 10; j++)
+      for (const e of root.elementsFromPoint((i + .5) * innerWidth / 8, (j + .5) * innerHeight / 10))
+        if (!found.has(e) && getComputedStyle(e).backgroundImage.includes('url(')) found.add(e);
+    if (store) named.clear();
+    for (const e of found) {
+      const at = spot(e, z);
+      if (at) { // the place, which picture it is, how much of it is on the screen (for its brightness: picture.py), and if it can move
+        if (!ids.has(e)) ids.set(e, ++count);
+        const src = e.currentSrc || '', name = performance.timeOrigin + ':' + ids.get(e) + ':' + (src.length > 300 ? src.length + src.slice(-100) : src);
+        if (store) named.set(name, e);
+        const r = e.getBoundingClientRect(), k = visualViewport.scale * z;   // and: a frame is never turned; how big the whole picture is
+        out.push([...at[0], name, at[1], can(e, at[0]) && !taken(e), e.tagName === 'IFRAME' || film(e), Math.round(r.width * k), Math.round(r.height * k)]);
+      }
+    }
+    return out.sort((a, b) => b[2] * b[3] - a[2] * a[3]).slice(0, 80);
+  };
+
+  // ---- is there something to tap here? Cookie bars and menus sit at the edges, where a tap also turns the page. ----
+  // The place to tap (a little beside the finger at most), or null. Frames of other sites can't be asked: one that is fixed to the window counts.
+  const BUTTONS = 'a[href], area[href], button, input, select, textarea, label, summary, video[controls], [contenteditable=""], [contenteditable=true], [onclick], ' +
+    ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'textbox', 'combobox'].map(r => `[role=${r}]`).join();
+  const under = (x, y) => {
+    let e = document.elementFromPoint(x, y);
+    for (let inner; (inner = (e === host ? shadow : e?.shadowRoot)?.elementFromPoint(x, y)) && inner !== e;) e = inner;
+    return e;
+  };
+  const button = (x, y) => {
+    let e = under(x, y);
+    if (!e) return false;
+    if (getComputedStyle(e).cursor === 'pointer') {   // cursor inherits: a hand on the body does not make all of it a button
+      let c = e;
+      for (;;) { const up = c.assignedSlot || c.parentElement || c.getRootNode()?.host; if (!up || getComputedStyle(up).cursor !== 'pointer') break; c = up; }
+      if (c !== document.body && c !== document.documentElement) return true;
+    }
+    const frame = e.tagName === 'IFRAME';
+    for (; e; e = e.assignedSlot || e.parentElement || e.getRootNode().host)
+      if (e.matches(BUTTONS) || (frame && /fixed|sticky/.test(getComputedStyle(e).position))) return true;
+    return false;
+  };
+  const press = (x, y) => [[0, 0], [0, -8], [0, 8], [-8, 0], [8, 0]].map(([a, b]) => [x + a, y + b]).find(p => button(...p)) || null;
+
+  // The box of the link or button that a tap there would hit, in Kindle dots: it turns black under his finger. null: none, a text field (the keys
+  // open), or something so big that black would hide the page.
+  const box = (x, y, z) => {
+    const p = press(x, y), v = visualViewport, k = v.scale * z;
+    if (!p) return null;
+    let e = under(...p);
+    while (e && !e.matches(BUTTONS) && getComputedStyle(e.assignedSlot || e.parentElement || e.getRootNode().host || e).cursor === 'pointer' && e.parentElement) e = e.assignedSlot || e.parentElement;
+    for (let up = e; up; up = up.assignedSlot || up.parentElement || up.getRootNode().host) if (up.matches(BUTTONS)) { e = up; break; }
+    if (!e || e.tagName === 'IFRAME' || kind(e)) return null;
+    const at = r => p[0] >= r.left - 8 && p[0] <= r.right + 8 && p[1] >= r.top - 8 && p[1] <= r.bottom + 8;   // of a link over two lines: the line he hit
+    const r = [...e.getClientRects()].find(r => r.width > 2 && r.height > 2 && at(r)) || e.getBoundingClientRect();
+    const left = Math.max(0, r.left - v.offsetLeft - 2), top = Math.max(0, r.top - v.offsetTop - 2);   // only what is on the screen
+    const [l, t, w, h] = [left, top, Math.min(v.width, r.right - v.offsetLeft + 2) - left, Math.min(v.height, r.bottom - v.offsetTop + 2) - top].map(n => Math.round(n * k));
+    return w * h < v.width * v.height * k * k * 0.3 && w > 4 && h > 4 ? [l, t, w, h] : null;
+  };
+
+  // ---- a video to watch under his finger? Then the Kindle's Video app plays it (apps/SPEC-video.md), and the page is not pressed. ----
+  const upward = function* (e) { for (; e; e = e.assignedSlot || e.parentElement || e.getRootNode().host) yield e; };
+  const above = (e, what) => { for (const u of upward(e)) if (u.matches?.(what)) return u; return null; };
+  const all = (x, y, root = document) => root.elementsFromPoint(x, y).flatMap(e => e.shadowRoot && e.shadowRoot !== root ? [...all(x, y, e.shadowRoot), e] : [e]);
+  const tube = address => {   // the address of a YouTube video, whatever form it has, or null
+    let u; try { u = new URL(address, location.href); } catch { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const m = /^(?:(?:www|m|music)\.)?youtube(?:-nocookie)?\.com$/.test(u.hostname) ? u.pathname === '/watch' ? u.searchParams.get('v') : /^\/(?:shorts|embed|live|v)\/([^/]+)/.exec(u.pathname)?.[1]
+      : u.hostname === 'youtu.be' ? u.pathname.slice(1) : '';
+    return /^[\w-]{11}$/.test(m || '') ? 'https://www.youtube.com/watch?v=' + m : null;
+  };
+  const web = u => /^https?:\/\//i.test(u || '') && u.length < 4000 ? u : null;
+  // A drawing that plays by itself (round and round, or short and silent) is no film. A stream (blob:) is one, also when it begins without sound.
+  const watched = v => !v.loop && (film(v) || /^blob:/.test(v.currentSrc || v.src));
+  const PLAYER = '.html5-video-player, #movie_player, #player, #player-container-id, ytm-player, ytd-player';
+  // {from: addresses to try, in this order; at: seconds it has played; title}, or null. Small pictures of videos in a list are links: they stay links.
+  const movie = (x, y) => {
+    const top = !reading() && under(x, y);
+    if (!top) return null;
+    const answer = (from, v) => (from = [...new Set(from.filter(web))]).length ? { from, at: Math.floor(v?.currentTime || 0), title: document.title } : null;
+    if (top.tagName === 'IFRAME') return answer([tube(top.src) || (/^https:\/\/player\.vimeo\.com\/video\/\d+/.test(top.src) && top.src)]);
+    const lite = above(top, 'lite-youtube[videoid]');
+    if (lite) return answer([tube('https://youtu.be/' + lite.getAttribute('videoid'))]);
+    const v = all(x, y).find(e => e.tagName === 'VIDEO'), link = above(top, 'a[href]'), press = above(top, BUTTONS);
+    if (/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) {
+      const player = above(top, PLAYER) || (v && above(v, PLAYER)) || v, id = tube(location.href);
+      if (!player || (press && press !== player && !player.contains(press)) || (link && tube(link.href) !== id)) return null;   // beside it, a button over it, or a link to another video
+      return answer([id || tube([...player.querySelectorAll('a[href]')].map(a => a.href).find(tube))], v);
+    }
+    if (!v || link || !watched(v)) return null;
+    let box = v; const size = r => r.width * r.height, mine = size(v.getBoundingClientRect());   // the player around it, with its own buttons
+    while (box.parentElement && size(box.parentElement.getBoundingClientRect()) <= mine * 1.35) box = box.parentElement;
+    if (press && press !== v && !box.contains(press)) return null;
+    const post = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(location.hostname) && [...(above(v, 'article')?.querySelectorAll('a[href*="/status/"]') || [])].map(a => a.href.replace(/(\/status\/\d+).*/, '$1'))[0];
+    return answer([v.currentSrc || v.src, post || location.href], v);   // its own address is surely this one; the page may have several
+  };
+
+  const taken = v => v === globalThis.alpineLive?.eye();
+
+  // Where a play sign goes (picture.py draws it): in the middle of every video that a tap would give to the Video app. [x, y, half its size, first row, last row]
+  const signs = (z, getBars) => {
+    const out = [], v = visualViewport, k = v.scale * z;
+    if (reading()) return out;
+    for (const e of document.querySelectorAll('video, iframe, lite-youtube[videoid]')) {
+      const r = e.getBoundingClientRect(), small = Math.min(r.width, r.height) * k;
+      if (small < 120 || !spot(e, z) || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, [left, top] = [v.offsetLeft, v.offsetTop];
+      let rows = [0, Math.round(v.height * k)];
+      if (!(x > left && x < left + v.width && y > top && y < top + v.height && movie(x, y))) {   // its middle is off the screen or under a bar: then only what shows of the sign
+        const [t, b] = getBars(), y0 = Math.max(r.top, top + t / k), y1 = Math.min(r.bottom, top + v.height - b / k), x0 = Math.max(r.left, left), x1 = Math.min(r.right, left + v.width);
+        if ((y > y0 && y < y1 && x > x0 && x < x1) || y1 - y0 < 2 || x1 - x0 < 2 || !movie((x0 + x1) / 2, (y0 + y1) / 2)) continue;
+        rows = [t, rows[1] - b];
+      }
+      out.push([Math.round((x - left) * k), Math.round((y - top) * k), Math.round(Math.min(60, small * .3)), ...rows]);
+    }
+    return out;
+  };
+
+  // ---- can anything under this point still move up or down? ----
+  const movable = (e, down) => down ? e.scrollTop + e.clientHeight < e.scrollHeight - 1 : e.scrollTop > 0;
+  const room = (x, y, down) => {
+    if (reading()) return movable(host, down);
+    const page = document.scrollingElement || document.documentElement, flow = e => e ? getComputedStyle(e).overflowY : '';
+    let e = document.elementFromPoint(x, y);
+    for (let inner; (inner = e?.shadowRoot?.elementFromPoint(x, y)) && inner !== e;) e = inner;
+    for (; e; e = e.assignedSlot || e.parentElement || e.getRootNode().host)
+      if (e !== page && e !== document.body && /auto|scroll/.test(flow(e)) && movable(e, down)) return true;
+    return flow(document.documentElement) !== 'hidden' && !(flow(document.documentElement) === 'visible' && flow(document.body) === 'hidden')
+      && movable(page, down);
+  };
+
+  // ---- read ahead: what does not scroll with the page ----
+  // [top, bottom] in dots: how far down a fixed or stuck element covers the top of the view, and how far up one covers its bottom. Found where such
+  // things sit (some points near both edges); one that is higher than 60 % of the view is no bar but a sheet, and left out.
+  const bars = z => {
+    const k = visualViewport.scale * z, vh = innerHeight, seen = new Set();
+    let top = 0, bottom = 0;
+    for (const a of [.12, .5, .88]) for (const b of [.003, .03, .06, .1, .15, .22, .3]) for (const y of [b * vh, vh - b * vh])
+      for (const hit of document.elementsFromPoint(a * innerWidth, y))
+        for (let e = hit; e && e !== document.body && e !== document.documentElement && !seen.has(e); e = e.parentElement) {
+          seen.add(e);
+          const st = getComputedStyle(e);
+          if (st.position !== 'fixed' && st.position !== 'sticky') continue;
+          const r = e.getBoundingClientRect();
+          if (r.height < 1 || r.width < 1 || r.height > .6 * vh) continue;
+          if (st.position === 'sticky' && !(st.top !== 'auto' && Math.abs(r.top - parseFloat(st.top)) < 1.5) && !(st.bottom !== 'auto' && Math.abs(vh - r.bottom - parseFloat(st.bottom)) < 1.5)) continue;   // not stuck
+          if (r.top < .15 * vh && r.bottom < .6 * vh) top = Math.max(top, r.bottom);
+          else if (r.bottom > .85 * vh && r.top > .4 * vh) bottom = Math.max(bottom, vh - r.top);
+        }
+    return [Math.ceil(top * k), Math.ceil(bottom * k)];
+  };
+  // Does the window itself scroll? (Not when a list inside the page does, or the page is shorter than its window.)
+  const scrolls = () => {
+    const root = document.scrollingElement || document.documentElement, flow = getComputedStyle(document.documentElement).overflowY;
+    return !reading() && root.scrollHeight > innerHeight + 1 && flow !== 'hidden' && !(flow === 'visible' && getComputedStyle(document.body).overflowY === 'hidden');
+  };
+
+  // ---- the article of a page: the smallest element that holds most of its running text ----
+  const SKIP = 'nav, footer, aside, form, dialog, menu, script, style, noscript, template, button, select, textarea, input, svg, iframe, object, '
+    + 'video, audio, canvas, [role=navigation], [role=complementary], [role=banner], [role=contentinfo], [role=dialog], [role=search], [aria-hidden=true], [hidden]:not([hidden=until-found])';
+  const JUNK = /(^|[-_ ])(comments?|sidebar|related|recirc|shar(e|ing)|social|promo|newsletter|subscribe|cookies?|consent|adverts?|ads?|sponsor(ed)?|breadcrumbs?|toc|menu|pagination|disqus|editsection|navbox|noprint|sr-only|visually-hidden)([-_ ]|$)/i;
+  const INLINE = new Set(('A ABBR ACRONYM B BDI BDO BIG BR CITE CODE DATA DEL DFN EM FONT I INS KBD LABEL MARK NOBR Q S SAMP SMALL SPAN STRIKE STRONG SUB SUP '
+    + 'TIME TT U VAR WBR IMG PICTURE').split(' '));
+  const name = e => (e.id || '') + ' ' + (typeof e.className === 'string' ? e.className : '');
+  const skip = e => e.matches(SKIP) || (JUNK.test(name(e)) && !e.querySelector('article, main'));
+  // Parts that are only folded up (Wikipedia on a phone, "details") belong to the article.
+  const seen = e => e.checkVisibility() || !!e.closest('[hidden=until-found], details:not([open])');
+  const tidy = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const find = () => {
+    if (!document.body) return null;
+    const prose = new Map();
+    const weigh = e => {
+      let own = 0, sum = 0;
+      for (const n of e.childNodes) {
+        if (n.nodeType === 3) own += tidy(n.data).length;
+        else if (n.nodeType === 1 && !skip(n)) {
+          if (!INLINE.has(n.tagName) || n.querySelector('p, div, li, table')) sum += weigh(n);
+          else if (n.tagName !== 'A') own += tidy(n.textContent).length;
+        }
+      }
+      if (own >= 40 && seen(e)) sum += own;   // shorter pieces are labels, not running text
+      prose.set(e, sum);
+      return sum;
+    };
+    const all = weigh(document.body);
+    if (all < 500) return null;
+    let root = document.body;
+    for (;;) {
+      const next = [...root.children].find(c => prose.get(c) >= .8 * prose.get(root));
+      if (!next || /^(P|PRE|LI|TD|SPAN|FONT|UL|OL|DL|TABLE|TBODY|TR|BLOCKQUOTE|DETAILS)$/.test(next.tagName)) break;   // a long list in a text is not the text
+      root = next;
+    }
+    // A list of articles (a feed, search results, a blog's front page) is not an article.
+    const parts = [...root.querySelectorAll('article')].map(a => prose.get(a) || 0);
+    if (parts.length > 2 && Math.max(...parts) < .5 * prose.get(root)) return null;
+    const heads = [...root.querySelectorAll('h1, h2, h3')].filter(h => tidy(h.textContent));
+    // The same when the items are cards: whole boxes that are links, with most of the words in them.
+    const cards = [...root.querySelectorAll('a[href]')].filter(a => a.pathname !== location.pathname && [...a.children].some(c => !INLINE.has(c.tagName)) && seen(a));
+    if (cards.length > 2 && cards.reduce((n, a) => n + tidy(a.textContent).length, 0) > .5 * tidy(root.innerText).length) return null;
+    const links = heads.filter(h => { const a = h.querySelector('a[href]') || h.closest('a[href]');
+      return a && !a.getAttribute('href').startsWith('#') && a.pathname !== location.pathname && tidy(a.textContent).length > .7 * tidy(h.textContent).length; });
+    return links.length > 2 && links.length > .6 * heads.length ? null : root;
+  };
+  const article = () => {   // looked for again when the page has become another one
+    const n = document.getElementsByTagName('*').length, now = performance.now();
+    if (document.readyState !== 'loading' && (memo.href !== location.href || (memo.root && !memo.root.isConnected)
+        || (Math.abs(n - memo.n) > memo.n / 10 && now - (memo.at || 0) >= 1000)))
+      memo = { href: location.href, n, root: find(), at: now };
+    return memo.href === location.href ? memo.root : null;
+  };
+
+  // ---- the article as clean elements, for the reading view and for the EPUB ----
+  const TAGS = { H1: 'h2', H2: 'h2', H3: 'h3', H4: 'h4', H5: 'h4', H6: 'h4', P: 'p', UL: 'ul', OL: 'ol', LI: 'li', PRE: 'pre', CODE: 'code', KBD: 'code',
+    SAMP: 'code', TT: 'code', BLOCKQUOTE: 'blockquote', TABLE: 'table', CAPTION: 'caption', THEAD: 'thead', TBODY: 'tbody', TFOOT: 'tfoot', TR: 'tr', TD: 'td',
+    TH: 'th', STRONG: 'strong', B: 'b', EM: 'em', I: 'i', CITE: 'i', SUB: 'sub', SUP: 'sup', DL: 'dl', DT: 'dt', DD: 'dd', FIGURE: 'figure',
+    FIGCAPTION: 'figcaption', A: 'a', S: 's', DEL: 's' };
+  const el = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
+  const image = n => {
+    const last = s => (s || '').split(/,\s+/).pop().trim().split(/\s+/)[0];   // the biggest one of a srcset
+    const real = [n.dataset.src, n.dataset.original, n.dataset.lazySrc, last(n.dataset.srcset)].find(Boolean);
+    const src = /^data:/.test(n.currentSrc || n.src || 'data:') && real ? real : n.currentSrc || n.src || last(n.srcset) || real;
+    if (!src || (n.complete && n.naturalWidth && n.naturalWidth < 48 && n.naturalHeight < 48)) return null;   // icons and counters
+    const e = el('img');
+    try { e.src = new URL(src, document.baseURI).href; } catch { return null; }
+    e.alt = tidy(n.alt);
+    if (n.naturalWidth) { e.width = n.naturalWidth; e.height = n.naturalHeight; }   // keeps its place free, so the text does not jump when it arrives
+    return e;
+  };
+  // ---- what cannot be copied is photographed: films, drawings, diagrams made of boxes, players (browser.py takes the pictures, before the sheet is up) ----
+  const VISUAL = 'video, canvas, svg, object, embed, iframe, [role=img]', PLAYERS = /(youtube|youtube-nocookie|vimeo|loom|ted|datawrapper|flourish|codepen|observablehq|spotify|soundcloud)\./i;
+  let photos = new Map();   // the box in the page -> its picture as a data: address
+  const area = e => { const r = e.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; };
+  const views = () => {
+    if (reading()) return [];   // the sheet lies over them
+    photos = new Map();
+    const root = article(), got = [];
+    if (!root) return got;
+    for (let e of root.querySelectorAll(VISUAL)) {
+      const r = area(e);
+      if (r.w < 120 || r.h < 60 || !e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) || got.some(g => g.contains(e))) continue;
+      if (e.tagName === 'IFRAME' && !e.allowFullscreen && !PLAYERS.test(e.src)) continue;
+      let p = e.parentElement;
+      for (; p && p !== root; p = p.parentElement) if ((p.matches(SKIP) && !p.matches('[aria-hidden=true]')) || JUNK.test(name(p))) break;   // part of a menu or an advert
+      if (p !== root) continue;
+      // The whole diagram, with the words that lie over the drawing: as long as the box around it is hardly larger and holds no text to read.
+      for (p = e.parentElement; p !== root && p.tagName !== 'FIGURE' && !p.querySelector('p, h1, h2, h3, h4, h5, h6, pre, ul, ol, table, figcaption, blockquote'); p = p.parentElement) {
+        const q = area(p);
+        if (q.w * q.h > 1.6 * r.w * r.h) break;
+        e = p;
+      }
+      got.push(e);
+    }
+    const list = got.filter(e => !got.some(g => g !== e && g.contains(e))).slice(0, 24);
+    list.forEach(e => photos.set(e, null));
+    return list.map(area);
+  };
+  // The picture of the i-th of them; false: it shows nothing (a film that has not loaded).
+  const photo = async (i, data) => {
+    const map = photos, e = [...map.keys()][i], m = new Image(), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+    if (!e) return false;
+    m.src = data;
+    try { await m.decode(); } catch { return false; }
+    c.width = c.height = 48; g.drawImage(m, 0, 0, 48, 48);
+    const d = g.getImageData(4, 4, 40, 40).data;
+    let low = 255, high = 0;
+    for (let k = 0; k < d.length; k += 4) { const v = (d[k] + d[k + 1] + d[k + 2]) / 3; low = Math.min(low, v); high = Math.max(high, v); }
+    if (high - low < 12) return false;
+    if (map !== photos || !map.has(e)) return false;
+    map.set(e, data);
+    return true;
+  };
+  const picture = n => {
+    const e = el('img'), r = area(n), film = n.matches('video, iframe') ? n : n.querySelector('video, iframe');
+    e.src = photos.get(n); e.width = Math.round(r.w); e.height = Math.round(r.h);
+    e.alt = tidy(n.getAttribute('aria-label') || n.title || n.querySelector('[aria-label]')?.getAttribute('aria-label') || '');
+    if (film?.tagName !== 'IFRAME' || !/^https?:/.test(film.src)) return e;
+    const a = el('a'); a.href = film.src; a.append(e);   // a tap opens the player
+    return a;
+  };
+
+  const build = () => {
+    const root = article();
+    if (!root) return null;
+    const meta = (...names) => { for (const n of names) { const c = tidy(document.querySelector(`meta[name="${n}"], meta[property="${n}"]`)?.content); if (c) return c; } return ''; };
+    const text = css => tidy(document.querySelector(css)?.textContent);
+    let data = {};   // what the page tells search engines about itself
+    for (const s of document.querySelectorAll('script[type="application/ld+json"]'))
+      try { for (const d of [JSON.parse(s.textContent)].flat().flatMap(d => d['@graph'] || d)) if (d.datePublished || d.author) data = { ...d, ...data }; } catch {}
+    const heads = [...root.querySelectorAll('h1'), ...document.querySelectorAll('h1')].filter(h => tidy(h.textContent));
+    const title = tidy(heads[0]?.textContent) || meta('og:title') || tidy(document.title) || location.hostname;
+    const who = [data.author].flat().map(a => tidy(a?.name || (typeof a === 'string' ? a : ''))).filter(Boolean).join(', ');
+    const author = (who || meta('author') || text('[rel=author], [itemprop=author]') || meta('article:author')).replace(/^https?:.*$/, '').slice(0, 120);
+    const date = (tidy(data.datePublished) || meta('article:published_time', 'date') || document.querySelector('time[datetime]')?.getAttribute('datetime')
+      || text('time')).slice(0, 10);
+    const body = el('div');
+    // How the page's running text looks: what stands out from it is bold, slanted, a heading or a frame there too, whatever the tag is called.
+    const css = getComputedStyle, plain = [...root.querySelectorAll('p, li, div')].find(p => [...p.childNodes].reduce((n, c) => n + (c.nodeType === 3 ? tidy(c.data).length : 0), 0) > 80) || root;
+    const size = parseFloat(css(plain).fontSize), heavy = c => +c.fontWeight >= 600, slanted = c => c.fontStyle !== 'normal';
+    const ground = e => { for (; e; e = e.parentElement) { const c = css(e).backgroundColor; if (!/, 0\)$|^transparent$/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+    const paper = ground(root), wide = root.getBoundingClientRect().width;
+    const framed = (n, c) => {   // a note, a tip, a warning: a box of its own in the text
+      const r = n.getBoundingClientRect(), lines = ['Top', 'Right', 'Bottom', 'Left'].filter(s => parseFloat(c['border' + s + 'Width']) && c['border' + s + 'Style'] !== 'none').length;
+      return r.width > .5 * wide && r.height < 2 * innerHeight && tidy(n.textContent).length > 20 && !n.querySelector('h1')
+        && ![...n.querySelectorAll('pre, table, .cm-content, .CodeMirror-code, .ace_content, .view-lines')].some(p => tidy(p.textContent).length > tidy(n.textContent).length - 60)   // code and tables have a frame already
+         && (lines === 4 || (lines === 1 && parseFloat(c.borderLeftWidth) >= 2) || (!/, 0\)$/.test(c.backgroundColor) && c.backgroundColor !== paper));
+    };
+    const unseen = n => n.offsetWidth <= 1 || /(^|[-_ ])(sr-only|visually-hidden)([-_ ]|$)/i.test(name(n));
+    // "38 <icon>min</icon><for the blind>minutes": one of the two says it. The one that is seen, if it has words.
+    const twin = n => [n.previousElementSibling, n.nextElementSibling].find(s => s && (n.matches('[aria-hidden=true]') ? unseen(s) && tidy(s.textContent) : s.matches('[aria-hidden=true]') && s.offsetWidth > 1 && !tidy(s.textContent) && unseen(n)));
+    const typed = c => /^(pre|break-spaces)/.test(c.whiteSpace) && /mono|courier|consolas|menlo/i.test(c.fontFamily);   // an editor in the page: code, whatever its tags are
+    const copy = (from, to, inside) => {
+      const code = inside || !!from.closest('pre'), around = css(from);
+      for (const n of from.childNodes) {
+        if (n.nodeType === 3) { to.append(n.data); continue; }
+        if (n.nodeType !== 1) continue;
+        if (photos.has(n)) { if (photos.get(n)) to.append(picture(n)); continue; }
+        if (skip(n) && n.tagName !== 'INPUT' && !code && !n.closest('.katex, mjx-container') && n.tagName !== 'svg' && tidy(n.textContent) && twin(n)) { to.append(n.textContent); continue; }
+        if (n.tagName === 'INPUT' && n.type === 'checkbox' && from.closest('li')) { to.append(n.checked ? '\u2611 ' : '\u2610 '); continue; }   // a list to tick off
+        if (n.matches('svg[aria-label], [role=img][aria-label]') && !n.matches('[aria-hidden=true]') && seen(n)) { to.append('[' + tidy(n.getAttribute('aria-label')) + ']'); continue; }   // an icon in a sentence: its name
+        if (skip(n)) {
+          if (n.matches('[aria-hidden=true]')) for (const [p, data] of photos) if (data && n.contains(p)) to.append(picture(p));
+          continue;
+        }
+        if (n.tagName !== 'BR' && !seen(n)) continue;
+        if (n.tagName === 'IMG') { const e = image(n); if (e) to.append(e); continue; }
+        if (code && n.tagName === 'BR') { to.append('\n'); continue; }
+        if (n.tagName === 'BR' || n.tagName === 'HR') { to.append(el(n.tagName.toLowerCase())); continue; }
+        const words = tidy(n.textContent);
+        if (/^H[1-6]$/.test(n.tagName) && words === title) continue;
+        if (n.tagName === 'A' && from.closest('h1, h2, h3, h4') && /^[#¶§🔗]?$/u.test(words) && !n.querySelector('img')) continue;
+        // A box with words of its own is a paragraph; other boxes only hold things.
+        let tag = TAGS[n.tagName];
+        if (!tag && !INLINE.has(n.tagName) && [...n.childNodes].some(c => (c.nodeType === 3 && c.data.trim()) || (c.nodeType === 1 && INLINE.has(c.tagName) && tidy(c.textContent))))
+          tag = [...n.querySelectorAll('*')].some(c => !INLINE.has(c.tagName)) ? 'div' : 'p';
+        const look = css(n), block = !/^(inline|contents|none|ruby)/.test(look.display);
+        if (code) {   // lines that are boxes: each ends its line
+          if (tag !== 'code') tag = undefined;
+          if (n.tagName === 'SPAN' && look.userSelect === 'none' && /^\s*\d+\s*$/.test(n.textContent)) continue;   // the numbers of the lines
+          if (block && tag === undefined) { if (to.textContent && !to.textContent.endsWith('\n')) to.append('\n'); copy(n, to, code); if (!to.textContent.endsWith('\n')) to.append('\n'); continue; }
+        } else if (block && (!tag || INLINE.has(n.tagName))) to.append(' ');   // words of two boxes are two words
+        else if (!block && tag !== 'code' && parseFloat(look.marginLeft) >= 4 && /\S$/.test(to.textContent)) to.append(' ');
+        if (!code && block && !INLINE.has(n.tagName) && n.tagName !== 'PRE' && words.length > 1 && typed(look)) {
+          const p = el('pre'); copy(n, p, true); p.textContent = p.textContent.replace(/[\u200b\ufeff]/g, '').replace(/^\n+|\s+$/g, ''); to.append(p); continue;
+        }
+        if (!code && words && words.length < 140 && (tag === 'p' || (tag === 'div' && !n.querySelector('p'))) && parseFloat(look.fontSize) >= 1.2 * size && !from.closest('li, td, th, blockquote, figure'))
+          tag = parseFloat(look.fontSize) >= 1.5 * size ? 'h2' : 'h3';   // a heading by its looks
+        let e = tag ? el(tag) : to;
+        if (tag && n.id) e.id = n.id;
+        if (tag === 'ol') for (const a of ['start', 'reversed', 'type']) if (n.hasAttribute(a)) e.setAttribute(a, n.getAttribute(a));
+        if (tag === 'li' && n.hasAttribute('value')) e.setAttribute('value', n.getAttribute('value'));
+        const whole = e;
+        if (!code && words && !/^(h\d|b|strong|i|em|code|th|pre|table|ul|ol|thead|tbody|tfoot|tr|a|figcaption|caption|dt|blockquote)$/.test(tag || '') && (tag || INLINE.has(n.tagName))) {
+          if (heavy(look) && !heavy(around)) { const b = el('b'); e.append(b); e = b; }
+          if (slanted(look) && !slanted(around)) { const i = el('i'); e.append(i); e = i; }
+        }
+        if (!code && !INLINE.has(n.tagName) && /^(DIV|ASIDE|SECTION)$/.test(n.tagName) && n !== root && !from.closest('table, figure, [data-alpine-box]') && framed(n, look)) {
+          const f = el('div'); f.className = 'box'; to.append(f); if (tag && n.id) f.id = n.id;
+          copy(n, f); if (!tidy(f.textContent) && !f.querySelector('img')) f.remove(); continue;
+        }
+        if (tag === 'a') {
+          const same = n.hash && n.pathname === location.pathname && n.host === location.host && n.search === location.search;
+          if (same) e.setAttribute('href', n.hash); else if (/^https?:$/.test(n.protocol)) e.href = n.href;
+        }
+        for (const a of ['colspan', 'rowspan']) if ((tag === 'td' || tag === 'th') && n.getAttribute(a)) e.setAttribute(a, n.getAttribute(a));
+        copy(n, e, code);
+        if (tag && (/^(td|th|tr)$/.test(tag) || whole.id || tidy(whole.textContent) || whole.querySelector('img'))) to.append(whole);
+        if (!tag && block && !code) to.append(' ');
+      }
+    };
+    copy(root, body);
+    for (const a of body.querySelectorAll('a[href^="#"]')) {   // a jump to something that was left out is no link
+      let id = ''; try { id = decodeURIComponent(a.getAttribute('href').slice(1)); } catch {}
+      if (!id || !body.querySelector('#' + CSS.escape(id))) a.removeAttribute('href');
+    }
+    return { title, author, date, body };
+  };
+
+  // ---- the reading view: a white sheet over the page, which stays as it is below ----
+  const READER = `* { -webkit-font-smoothing: none; box-sizing: border-box; }
+    main { display: block; padding: 24px min(var(--side, 26px), 15vw) 60px; font: var(--fs, 19px)/var(--lh, 1.5) Georgia, serif; color: #000; overflow-wrap: anywhere; }
+    h1 { font-size: calc(28px * var(--k, 1)); line-height: 1.2; margin: 40px 0 8px; } h2 { font-size: calc(23px * var(--k, 1)); line-height: 1.25; margin: 30px 0 10px; }
+    h3 { font-size: calc(20px * var(--k, 1)); margin: 24px 0 8px; } h4 { font-size: calc(19px * var(--k, 1)); margin: 20px 0 6px; }
+    .by { font-size: calc(15px * var(--k, 1)); margin: 0 0 22px; padding: 0 0 12px; border-bottom: 2px solid #000; }
+    p, div.figure, figure { margin: 0 0 16px; } figcaption, caption { font-size: calc(15px * var(--k, 1)); font-style: italic; text-align: left; }
+    a { color: #000; text-decoration: underline; } img { display: block; max-width: 100%; height: auto; margin: 0 auto 8px; }
+    pre { white-space: pre-wrap; border: 1px solid #000; padding: 10px; margin: 0 0 16px; font: calc(15px * var(--k, 1))/1.4 Menlo, monospace; }
+    code { font: 0.85em Menlo, monospace; } pre code { font-size: 1em; }
+    blockquote { margin: 0 0 16px; padding: 0 0 0 14px; border-left: 3px solid #000; } ul, ol { margin: 0 0 16px; padding: 0 0 0 26px; } li { margin: 0 0 6px; }
+    table { border-collapse: collapse; width: 100%; margin: 0 0 16px; font-size: calc(16px * var(--k, 1)); } td, th { border: 1px solid #000; padding: 4px 6px; text-align: left; vertical-align: top; }
+    hr { border: 0; border-top: 1px solid #000; margin: 22px 0; }
+    td, th { overflow-wrap: break-word; } .tight td, .tight th { overflow-wrap: anywhere; } h2 a[href^="#"], h3 a[href^="#"], h4 a[href^="#"] { text-decoration: none; }
+    .box { border: 1px solid #000; padding: 12px 14px 0; margin: 0 0 16px; } .box > :first-child { margin-top: 0; } .box .box, .box:has(> pre:first-child) { border: 0; padding: 0; }`;
+  // Aa and its rows hang from a line of no height at the top of the view: opening them moves no text. Plain black on white, 56 px high targets.
+  const CONTROLS = `.tools { position: sticky; top: 0; height: 0; z-index: 2; font: 18px Georgia, serif; color: #000; }
+    .tools button { font: bold 20px Georgia, serif; color: #000; background: #fff; border: 2px solid #000; border-radius: 0; padding: 0; margin: 0; outline: 0; height: 56px; min-width: 56px; }
+    .tools .aa { position: absolute; top: 4px; right: 8px; width: 64px; } .tools .aa[aria-pressed=true] { background: #000; color: #fff; }
+    .rows { position: absolute; top: 0; left: 0; right: 0; background: #fff; border-bottom: 3px solid #000; padding: 4px 80px 4px 12px; } .rows[hidden] { display: none; }
+    .row { display: flex; align-items: center; height: 56px; margin: 0 0 8px; } .row:last-child { margin: 0; } .row b { width: 96px; }
+    .row output { width: 64px; text-align: center; font-size: 20px; } .row button { font-size: 30px; line-height: 1; } .row button[disabled] { border-style: dashed; }`;
+  // ---- the sheet's own parts: his text settings (Aa), and Back inside it ----
+  // Steps, not free values: one tap is one step, and the middle one of each is what the sheet always had (the sizes of headings follow the letter size).
+  const STEPS = [[16, 19, 22, 26, 30, 36], [1.3, 1.5, 1.7, 1.9], [12, 26, 48, 80]], LABELS = ['Text', 'Lines', 'Margins'];
+  let steps = [1, 1, 1], trail = [], main = null, tools = null;   // the step of each; places he jumped from by a "#" link; the sheet's text; the Aa button and its rows
+  const fit = () => { for (const t of main.querySelectorAll('table')) { t.classList.remove('tight'); t.classList.toggle('tight', t.offsetWidth > t.parentElement.clientWidth + 1); } };   // words are broken only where a table would be too wide
+  const dress = () => {
+    const [s, l, m] = steps.map((i, r) => STEPS[r][i]);
+    for (const [k, v] of Object.entries({ '--fs': s + 'px', '--lh': l, '--side': m + 'px', '--k': +(s / 19).toFixed(4) })) main.style.setProperty(k, v);
+    tools.vals.forEach(([less, out, more], r) => { out.textContent = STEPS[r][steps[r]]; less.disabled = !steps[r]; more.disabled = steps[r] === STEPS[r].length - 1; });
+    fit();
+  };
+  const controls = () => {
+    const aa = el('button', 'Aa'), rows = el('div'), node = el('div'), vals = [];
+    node.className = 'tools'; aa.className = 'aa'; rows.className = 'rows'; rows.hidden = true; aa.setAttribute('aria-pressed', 'false');
+    LABELS.forEach((name, r) => {
+      const row = el('div'), out = el('output'), [less, more] = ['\u2212', '+'].map((t, i) => { const b = el('button', t); b.dataset.row = r; b.dataset.by = i * 2 - 1; return b; });
+      row.className = 'row'; row.append(el('b', name), less, out, more); rows.append(row); vals.push([less, out, more]);
+    });
+    node.append(rows, aa);
+    return { node, aa, rows, vals };
+  };
+  // Heights below are in the sheet's own px: when the page is scaled (it was wider than the screen) the sheet is zoomed to look as at scale 1, and rects count in the page's px.
+  const unit = () => parseFloat(getComputedStyle(host).zoom) || 1;   // not a measured ratio: the sheet's size is a whole number, and far away places would be off by px
+  const rect = e => { const r = e.getBoundingClientRect(), u = unit(); return { top: r.top / u, bottom: r.bottom / u, height: r.height / u }; };
+  // The place he is at: the innermost block on the line at height y of the view, and how far down in it that is.
+  const leaf = y => {
+    let e = main;
+    for (let c; (c = [...e.children].find(k => k.offsetHeight && rect(k).bottom > y));) {
+      e = c;
+      if (![...c.children].some(k => !getComputedStyle(k).display.startsWith('inline'))) break;
+    }
+    const r = rect(e);
+    return { e, px: y - r.top, f: Math.min(1, Math.max(0, (y - r.top) / (r.height || 1))) };
+  };
+  // Puts that place at height y again: exactly (the same text), or in proportion (the text was set again, so its block has another size). How far the sheet really moved.
+  const settle = (a, y, same) => {
+    const r = rect(a.e), was = host.scrollTop;
+    host.scrollTop += r.top + (same || a.px < 0 ? a.px : a.f * r.height) - y;
+    return Math.abs(host.scrollTop - was) >= .5 ? host.scrollTop - was : 0;
+  };
+  const change = (r, by) => {
+    const i = steps[r] + by;
+    if (i < 0 || i >= STEPS[r].length) return;
+    const y = rect(tools.rows).bottom + 8, at = leaf(y);   // the text just under the rows stays where it is
+    steps[r] = i; dress(); settle(at, y, false);
+  };
+  const show = on => { tools.rows.hidden = !on; tools.aa.setAttribute('aria-pressed', String(on)); };
+  const tune = e => {   // a tap for the controls; a tap anywhere else only closes the rows, so that it does not open a link by mistake
+    const b = e.target.closest?.('button'), open = !tools.rows.hidden;
+    if (b === tools.aa) show(!open);
+    else if (b?.dataset.row) change(+b.dataset.row, +b.dataset.by);
+    else if (open && !e.target.closest('.rows')) show(false);
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  // A "#" link: the sheet moves there, and Back comes back to the place it left (if it moved at all).
+  const jump = id => {
+    const was = host.scrollTop, at = leaf(1);
+    shadow.getElementById(id)?.scrollIntoView();
+    if (Math.abs(host.scrollTop - was) >= .5) trail = [...trail.slice(-49), at];
+  };
+  const undo = () => {
+    const a = reading() && trail.pop();
+    if (a?.e.isConnected) settle(a, 1, true);
+    return !!a;
+  };
+  // For service.py, which keeps these over a page change: a tap at x, y (near: one at the screen's edge, which looks for a link beside it) on a link that leaves the
+  // article, or (x null) any way out: the place at the top of the sheet as [the block's number, how far down in it]. null: not such a tap.
+  const exits = (x, y, near) => {
+    if (!reading()) return null;
+    if (x !== null) {
+      const p = near ? press(x, y) || [x, y] : [x, y], link = under(...p)?.closest?.('a[href]');
+      if (!link || link.getAttribute('href').startsWith('#')) return null;
+    }
+    const at = leaf(1), stamp = n => n.tagName + ':' + tidy(n.textContent).slice(0, 40);
+    return [[main, ...main.querySelectorAll('*')].indexOf(at.e), at.px, stamp(at.e)];
+  };
+  const reopen = (i, px, fp) => {   // the place again, in a sheet that has been built anew: how far it had to move (images that come late move it again), null: no such block
+    const e = [main, ...main.querySelectorAll('*')][i];
+    if (fp !== undefined && (!e || e.tagName + ':' + tidy(e.textContent).slice(0, 40) !== fp)) return null;
+    return reading() && e ? settle({ e, px }, 1, true) : null;
+  };
+
+  const reader = (on, style) => {
+    if (!on) { restore(); host?.remove(); host = shadow = main = tools = null; trail = []; return false; }
+    if (reading()) return true;
+    const a = build();
+    if (!a) return false;
+    active()?.blur?.();
+    host = document.createElement('div');
+    shadow = host.attachShadow({ mode: 'closed' });
+    const look = new CSSStyleSheet(); look.replaceSync(READER + CONTROLS); shadow.adoptedStyleSheets = [look];
+    steps = STEPS.map((s, r) => { const i = Array.isArray(style) ? style[r] : 1; return Number.isInteger(i) && i >= 0 && i < s.length ? i : 1; });
+    trail = [];
+    main = el('main'); tools = controls();
+    const by = el('p', [a.author, a.date, location.hostname].filter(Boolean).join(' · '));
+    by.className = 'by';
+    main.append(el('h1', a.title), by, ...a.body.childNodes);
+    for (const l of main.querySelectorAll('a[href]')) l.target = '_self';
+    dress();
+    shadow.append(tools.node, main);
+    shadow.addEventListener('click', tune);
+    shadow.addEventListener('click', e => {   // a jump inside the article: the browser does not look for its target in here
+      const to = e.target.closest?.('a[href^="#"]')?.getAttribute('href');
+      if (to) { e.preventDefault(); let id; try { id = decodeURIComponent(to.slice(1)); } catch { return; } if (id) jump(id); }
+    });
+    for (const [k, v] of Object.entries({ all: 'initial', display: 'block', position: 'fixed', inset: '0', width: '100%', height: '100%', 'max-width': 'none',
+      'max-height': 'none', margin: '0', padding: '0', border: '0', background: '#fff', 'overflow-x': 'hidden', 'overflow-y': 'auto', 'overscroll-behavior': 'contain',
+      'z-index': '2147483647', zoom: String(1 / visualViewport.scale) })) host.style.setProperty(k, v, 'important');
+    host.popover = 'manual';   // above everything, also above a page's own menus and dialogs
+    document.documentElement.append(host);
+    host.showPopover();
+    fit();
+    return true;
+  };
+
+  // ---- zoomed in with two fingers ----
+  // Many pages forbid it. (browser.py also has to change the window's size for a moment: only then Chrome reads this again.)
+  const viewports = new Map();
+  const restore = () => { for (const [m, c] of viewports) if (m.isConnected) m.content = c; viewports.clear(); };
+  const loose = () => { for (const m of document.querySelectorAll('meta[name=viewport i]')) { if (!viewports.has(m)) viewports.set(m, m.content); m.content = m.content.split(/[,;]/).filter(p => !/^\s*(user-scalable|m\w+mum-scale)/i.test(p)).join(); } };
+  addEventListener('pagehide', restore);
+  // A place where the wheel moves the whole page, and no list inside it: [x, y] on the screen.
+  const still = () => {
+    const v = visualViewport, page = document.scrollingElement || document.documentElement;
+    for (const b of [.5, .25, .75, .05, .95]) for (const a of [.5, .1, .9]) {
+      let e = under(a * v.width + v.offsetLeft, b * v.height + v.offsetTop);
+      for (; e; e = e.assignedSlot || e.parentElement || e.getRootNode().host)
+        if (e.tagName === 'IFRAME' || (e !== page && e !== document.body && /auto|scroll/.test(getComputedStyle(e).overflow) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1))) break;
+      if (!e) return [a * v.width, b * v.height];
+    }
+    return [v.width / 2, v.height / 2];
+  };
+  // browser.py counts from the corner of the screen, the page from the corner of its window: not the same place in a page he has zoomed into.
+  const here = f => (x, y, ...more) => f(x + visualViewport.offsetLeft, y + visualViewport.offsetTop, ...more);
+
+  let mark = null;
+  return {
+    place, field, loose, still, room: here(room), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
+    pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
+    press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
+    look: (z, moving, ahead, live) => {
+      keep(); strips(); lighten();
+      if (!kind(active()) && ruler) { ruler.remove(); ruler = null; }
+      const all = pictures(z);
+      let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
+      return { place: place(), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+        ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
+    },
+    // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.
+    away: (y, z, live) => { quiet = performance.now() + 3000;
+      try { const before = place(); scrollTo({ top: y, behavior: 'instant' }); const b = bars(z); return { before, at: scrollY, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
+      catch (e) { quiet = performance.now() + 150; throw e; } },
+    back: y => { try { scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150; } },
+    to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
+    blur: () => active()?.blur?.(),
+    // Another letter size moves everything: remember what was on top, and put it there again.
+    hold: () => { const r = reading() ? shadow : document; mark = [...r.elementsFromPoint(innerWidth / 2, innerHeight / 6)].find(e => !tools?.node.contains(e) && (INLINE.has(e.tagName) || tidy(e.textContent).length < 2000)) || null;
+      mark = mark && [mark, mark.getBoundingClientRect().top / innerHeight]; },
+    put: () => { if (mark?.[0].isConnected) (reading() ? host : document.scrollingElement || document.documentElement).scrollBy({ top: mark[0].getBoundingClientRect().top - mark[1] * innerHeight, behavior: 'instant' }); mark = null; },
+    // The text of the whole page for an agent: the article if one is found, else the whole body; one block of text per paragraph (list item, heading, ...), and the blocks
+    // that are on the screen now between two marker lines.
+    plain: () => {
+      const BLOCK = 'P,LI,H1,H2,H3,H4,H5,H6,PRE,BLOCKQUOTE,TD,TH,DT,DD,FIGCAPTION,CAPTION,DIV,SECTION,ARTICLE,MAIN,HEADER,TR,UL,OL,TABLE,DL,FIGURE';
+      const out = [], root = article() || document.body;
+      let size = 0, first = -1, last = -1;
+      const walk = n => {
+        if (size > 2e6) return;
+        if (n !== root && (n.matches(SKIP) || !seen(n))) return;
+        const inner = [...n.children].some(c => c.matches(BLOCK));
+        if (inner) { for (const c of n.children) walk(c); return; }
+        const t = (n.innerText || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+        if (!t) return;
+        const r = n.getBoundingClientRect(), tag = n.tagName, mark = /^H[1-6]$/.test(tag) ? '#'.repeat(+tag[1]) + ' ' : tag === 'LI' ? '- ' : tag === 'BLOCKQUOTE' ? '> ' : '';
+        if (r.bottom > 0 && r.top < innerHeight && r.height > 0) { if (first < 0) first = out.length; last = out.length; }
+        out.push(mark + t); size += t.length;
+      };
+      walk(root);
+      let text = out.join('\n\n');
+      if (!text) { text = (document.body.innerText || '').trim(); first = -1; }
+      else if (first >= 0) { out.splice(last + 1, 0, '--- on the screen when shared ---'); out.splice(first, 0, '--- on the screen when shared ---'); text = out.join('\n\n'); }
+      return { title: tidy(document.title) || location.hostname, url: location.href, text: text.slice(0, 2e6), marked: first >= 0 };
+    },
+    // For the tests (selftest.py): one element of the sheet, which is closed to everyone else: where its first box is (the sheet's px), how far the sheet has scrolled and is too wide, some computed styles.
+    sheet: (css, props = []) => { const e = shadow?.querySelector(css); if (!e) return null; const r = e.getClientRects()[0] || e.getBoundingClientRect(), c = getComputedStyle(e), u = unit();
+      return { x: r.x / u, y: r.y / u, w: r.width / u, h: r.height / u, top: host.scrollTop, wide: host.scrollWidth - host.clientWidth, text: e.textContent, css: props.map(p => c[p]) }; },
+    views, photo,
+    article: () => { const a = build(); return a && { title: a.title, author: a.author, date: a.date, url: location.href, lang: document.documentElement.lang || 'en',
+      html: new XMLSerializer().serializeToString(a.body), images: [...new Set([...a.body.querySelectorAll('img')].map(i => i.src))] }; },
+  };
+})();

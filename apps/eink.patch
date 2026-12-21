@@ -1,0 +1,210 @@
+--- a/src/ui/eink.h	2026-12-20 16:11:09
++++ b/src/ui/eink.h	2026-12-20 16:11:09
+@@ -18,6 +18,22 @@
+ #include <linux/fb.h>
+ #include <linux/input.h>
+ 
++/* Our top bar and Control Panel: apps/inkshell.h, included at the end. Every
++ * poll() below and in the app goes through it, so the bar stays up to date. */
++static int ink_open(void);
++static double ink_now(void);
++static int ink_app_refresh(int *y);
++static unsigned ink_update_flags(void);
++static void ink_note_inv(int x, int y, int w, int h, int on);
++static int ink_flash_every(int n);
++static int ink_touch(int quiet);
++static void ink_loaded(void);
++static int ink_keeps_finger(void);
++static int ink_poll(struct pollfd *p, nfds_t n, int timeout);
++static int ink_sys_poll(struct pollfd *p, nfds_t n, int timeout) { return poll(p, n, timeout); }
++#undef poll
++#define poll(p, n, t) ink_poll((p), (n), (t))
++
+ #define STB_TRUETYPE_IMPLEMENTATION
+ #define STBTT_STATIC
+ #include "stb_truetype.h"
+@@ -42,6 +58,10 @@
+ #define WF_A2 4
+ #define WF_GL16 5
+ #define TEMP_AMBIENT 0x1000
++/* The driver takes the display for a cold one. Told the truth, every refresh is shorter by a third in a warm room:
++ * panel_temp() and panel_ms(). */
++#include "panel.h"
++
+ 
+ #define BLACK 0x00
+ #define WHITE 0xFF
+@@ -60,7 +80,8 @@
+     unsigned char *m = mmap(0, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
+     if (m == MAP_FAILED) return -1;
+     fb = m + v.yoffset * PITCH;
+-    return 0;
++    panel_start(fb, PITCH, W, H);
++    return ink_open();
+ }
+ 
+ /* full=1 flashes the panel and clears ghosting, full=0 changes only what
+@@ -74,14 +95,18 @@
+     if (x + w > W) w = W - x;
+     if (y + h > H) h = H - y;
+     if (w <= 0 || h <= 0) return;
++    if (ink_app_refresh(&y)) return;
+     u.region = (struct mxcfb_rect){y, x, w, h};
+     u.waveform = wf;
+     u.mode = full;
+     u.marker = ++marker;
+     u.hist_bw = WF_DU;
+     u.hist_gray = WF_GC16;
+-    u.temp = TEMP_AMBIENT;
++    u.temp = panel_temp();
++    u.flags |= ink_update_flags();
+     if (ioctl(fbfd, MXCFB_SEND_UPDATE, &u) < 0) { perror("SEND_UPDATE"); return; }
++    ink_note_inv(x, y, w, h, (u.flags & 1) != 0);
++    panel_sent(x, y, w, h, wf == WF_A2, full, ink_now());
+     if (wait) {
+         unsigned m[2] = {marker, 0};
+         ioctl(fbfd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, m);
+@@ -94,7 +119,7 @@
+  * ghosting that partial updates leave behind. */
+ static int pages_since_flash;
+ static void flip(void) {
+-    if (++pages_since_flash >= 8) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
++    if (++pages_since_flash >= ink_flash_every(8)) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
+     else refresh(0, 0, W, H, WF_GC16, 0, 0);
+ }
+ static void flip_flash(void) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
+@@ -304,6 +329,7 @@
+ static void touch_load(void) {
+     FILE *f = fopen(TOUCH_STATE, "r");
+     if (f) { if (fscanf(f, "%d %d", &t_x, &t_y) != 2) t_x = t_y = 0; fclose(f); }
++    ink_loaded();
+ }
+ 
+ 
+@@ -364,7 +390,7 @@
+  * the finger), but still follows the finger so the position stays right. */
+ static void input_drain(void) {
+     input_events(1);
+-    t_down = 0;
++    if (!ink_keeps_finger()) t_down = 0; /* a finger on our Control Panel stays the panel's */
+     evq_head = evq_tail = 0;
+ }
+ 
+@@ -376,6 +402,7 @@
+     while (keyfd >= 0 && (n = read(keyfd, ev, sizeof ev)) > 0)
+         for (int i = 0; i < n / (long)sizeof *ev; i++)
+             if (!quiet && ev[i].type == EV_KEY && ev[i].code == KEY_POWER && ev[i].value == 1) evq_push((event){EV_POWER, 0, 0, 0, 0});
++    if (ink_touch(quiet)) return;
+     while (touchfd >= 0 && (n = read(touchfd, ev, sizeof ev)) > 0)
+         for (int i = 0; i < n / (long)sizeof *ev; i++) {
+             struct input_event *e = &ev[i];
+@@ -417,4 +444,5 @@
+     return e;
+ }
+ 
++#include "inkshell.h"
+ #endif
+--- a/src/ui/sleep.h	2026-12-20 16:11:09
++++ b/src/ui/sleep.h	2026-12-20 16:11:09
+@@ -56,6 +56,7 @@
+ }
+ 
+ static void sleep_now(void) {
++    if (ink_sleep()) return; /* the top bar's one way to sleep (apps/inkshell.h), when it runs */
+     snapshot page = snap(0, 0, W, H);
+     draw_night();
+     refresh_all();
+@@ -72,6 +73,6 @@
+     idle_touch();
+ }
+ 
+-__attribute__((constructor)) static void sleep_install(void) { idle_hook = sleep_now; }
++__attribute__((constructor)) static void sleep_install(void) { idle_hook = sleep_now; ink_night = draw_night; }
+ 
+ #endif
+--- a/src/ui/ui.h	2026-12-20 16:11:09
++++ b/src/ui/ui.h	2026-12-20 16:11:09
+@@ -23,6 +23,7 @@
+ static rect pressed_r;
+ 
+ static void press_on(rect r) {
++    ink_before_draw();
+     if (pressed.px) unsnap(&pressed);
+     if (r.x < 0) { r.w += r.x; r.x = 0; }
+     if (r.x + r.w > W) r.w = W - r.x;
+@@ -34,6 +35,7 @@
+ /* Puts the control back as it was, for when the action keeps the page. */
+ static void press_off(void) {
+     if (!pressed.px) return;
++    ink_before_draw();
+     unsnap(&pressed);
+     refresh(pressed_r.x, pressed_r.y, pressed_r.w, pressed_r.h, WF_GL16, 0, 0);
+ }
+@@ -106,6 +108,31 @@
+ typedef struct { rect r; int code; char label[12]; } key;
+ static key kb_keys[64];
+ static int kb_nkeys;
++
++static void ink_set_kb_open(int open) { ink_keyboard(open, KB_TOP - 22); }
++/* His thumbs land low: 13 to 34 px under the middle of a letter (79 presses measured, 20 Dec 2026). So a landing above the space bar's row
++ * counts 20 px further up, and one beside the keys goes to the nearest key, if it is near enough. It moves no further than onto that key. */
++static int ink_on_key(int *x, int *y) {
++    int low = *y < KB_TOP + 4 * (KB_KEY_H + KB_GAP) - KB_GAP / 2 ? 20 : 0, best = 1 << 30, which = -1;
++    int px = *x, py = *y - low < KB_TOP ? KB_TOP : *y - low;
++    if (*y < KB_TOP - 4 || *y >= KB_TOP + 4 * (KB_KEY_H + KB_GAP) + KB_KEY_H) return -1; /* below the space bar: swipes to Home */
++    for (int i = 0; i < kb_nkeys; i++) {
++        rect r = kb_keys[i].r;
++        int kx = px < r.x ? r.x : px >= r.x + r.w ? r.x + r.w - 1 : px, ky = py < r.y ? r.y : py >= r.y + r.h ? r.y + r.h - 1 : py;
++        int dx = abs(px - kx), dy = abs(py - ky);
++        if (dx <= 56 && dy <= 12 && dx + 4 * dy < best) best = dx + 4 * dy, which = i;
++    }
++    if (which < 0) return -1;
++    rect r = kb_keys[which].r;
++    *x = *x < r.x ? r.x : *x >= r.x + r.w ? r.x + r.w - 1 : *x, *y = *y < r.y ? r.y : *y >= r.y + r.h ? r.y + r.h - 1 : *y;
++    return which;
++}
++/* Letters that (nearly) never come twice in a row are left out: a long press on them is one press. */
++static int ink_doubles(int x, int y) {
++    for (int i = 0; i < kb_nkeys; i++)
++        if (hit(kb_keys[i].r, x, y)) return kb_keys[i].code > 32 && !strchr("ahijkquvwxyAHIJKQUVWXY", kb_keys[i].code);
++    return 0;
++}
+ 
+ static void kb_add(int x, int y, int w, int code, const char *label) {
+     key *k = &kb_keys[kb_nkeys++];
+@@ -122,11 +149,13 @@
+     for (int r = 0; r < 4; r++) {
+         int n = strlen(rows[r]), y = KB_TOP + r * (KB_KEY_H + KB_GAP);
+         int x = (W - (n * kw + (n - 1) * KB_GAP)) / 2;
++        int w = kw;
+         if (r == 3) x = 22 + kw * 3 / 2 + KB_GAP;
++        if (r == 3 && n == 8) w = (7 * kw - KB_GAP) / 8; /* eight signs in the place of seven letters: "|" lay under "del" */
+         for (int i = 0; i < n; i++) {
+             char c = rows[r][i], lab[2] = {c, 0};
+             if (kb_shift && c >= 'a' && c <= 'z') lab[0] = c - 32;
+-            kb_add(x + i * (kw + KB_GAP), y, kw, (unsigned char)lab[0], lab);
++            kb_add(x + i * (w + KB_GAP), y, w, (unsigned char)lab[0], lab);
+         }
+     }
+     int y3 = KB_TOP + 3 * (KB_KEY_H + KB_GAP), y4 = y3 + KB_KEY_H + KB_GAP;
+@@ -137,7 +166,9 @@
+     kb_add(W - 22 - kw * 3, y4, kw * 3, K_ENTER, kb_enter_label);
+ }
+ 
++#include "keydots.h"
+ static void kb_draw(void) {
++    ink_before_draw();
+     kb_layout();
+     fill(0, KB_TOP - 22, W, H - KB_TOP + 22, 0xE8);
+     for (int i = 0; i < kb_nkeys; i++) {
+@@ -150,8 +181,9 @@
+         text_center(strlen(k->label) > 1 ? &f_ui_bold : &f_ui, px, k->r.x + k->r.w / 2, k->r.y + (KB_KEY_H - px) / 2 - 6, k->label,
+                     k->code == K_ENTER ? WHITE : BLACK);
+     }
++    key_dots(fb, PITCH, 0, KB_TOP - 22, W, H - KB_TOP + 22);
+ }
+-static void kb_refresh(void) { refresh(0, KB_TOP - 22, W, H - KB_TOP + 22, WF_GL16, 0, 0); }
++static void kb_refresh(void) { refresh(0, KB_TOP - 22, W, H - KB_TOP + 22, WF_DU, 0, 0); } /* black and white only: keydots.h */
+ 
+ /* Feedback for a finger landing on the keyboard. */
+ static void kb_down(int x, int y) {

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Dot-drawn screens</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c" width="536" height="724"></canvas>
+<script>
+// Every screen is 536 x 724 dots, pure black or white (2 x 2 real dots on the Kindle). ?s=sleep|wake|desk|deskdark|things
+const W = 536, H = 724, S = new URLSearchParams(location.search).get('s') || 'desk', DARK = S === 'deskdark';
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true }); };
+const grey = v => `rgb(${v | 0},${v | 0},${v | 0})`;
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function atkinson(g, grain = 10) { // the dithering of the first Macintosh pictures
+  const w = g.canvas.width, h = g.canvas.height, im = g.getImageData(0, 0, w, h), d = im.data, t = new Float32Array(w * h);
+  for (let i = 0; i < t.length; i++) t[i] = d[i * 4 + 3] > 127 ? d[i * 4] + (rnd() - 0.5) * grain : -1e6;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i * 4 + 3] < 128) { d[i * 4 + 3] = 0; continue; } const v = t[i] < 128 ? 0 : 255, e = (t[i] - v) / 8;
+    for (const [a, b] of [[1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]]) if (x + a >= 0 && x + a < w && y + b < h) t[(y + b) * w + x + a] += e; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  g.putImageData(im, 0, 0);
+}
+function hard(g) { const im = g.getImageData(0, 0, g.canvas.width, g.canvas.height), d = im.data; for (let i = 0; i < d.length; i += 4) { const v = d[i] < 128 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = d[i + 3] > 110 ? 255 : 0; } g.putImageData(im, 0, 0); }
+const P = document.getElementById('c').getContext('2d', { willReadFrequently: true }); P.imageSmoothingEnabled = false;
+const box = (x, y, w, h, k) => { P.fillStyle = k; P.fillRect(x, y, w, h); };
+function pattern(x, y, w, h, f) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) box(i, j, 1, 1, f(i, j) ? '#fff' : '#000'); }
+function say(s, x, y, { font = '12px Krungthep', z = 2, ink = '#000', align = 'left', paper } = {}) { // text set in big dots
+  const m = mk(400, 60); m.font = font; const tw = Math.ceil(m.measureText(s).width); m.fillStyle = ink; m.fillText(s, 4, 40); hard(m); const X = Math.round(align === 'center' ? x - tw * z / 2 : align === 'right' ? x - tw * z : x);
+  if (paper) box(X - 5, y - 11 * z, tw * z + 10, 14 * z + 1, paper); P.drawImage(m.canvas, 0, 0, 400, 60, X - 4 * z, y - 40 * z, 400 * z, 60 * z); return tw * z;
+}
+
+/* ---------- the picture: K T H K falling towards a checkered floor, then landed in a row ---------- */
+// u = 0: asleep, tall picture, letters in the air. u = 1: awake, wide picture, letters standing. One light, from the upper left.
+const FALL = [['K', 142, 132, 250, -0.2], ['T', 386, 214, 250, 0.17], ['H', 150, 372, 250, 0.13], ['K', 392, 464, 250, -0.15]], ROW = [62, 168, 274, 378];
+const mix = (a, b, u) => a + (b - a) * u, drop = u => { if (u < 0.62) return (u / 0.62) ** 2; const v = (u - 0.62) / 0.38; return 1 - 0.1 * Math.sin(Math.PI * Math.min(1, v * 1.15)) * (1 - v); }; // falls, one small bounce
+function picture(w, h, u = 0) {
+  const VW = 536, VH = VW * h / w, k = w / VW, sky = mix(0.665, 0.46, u) * VH, g = mk(w, h), im = g.createImageData(w, h); seed = 7;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 0; const Y = y / k - sky; if (Y > 1) { const z = 150 / Y, X = (x / k - 250) * z / 100, on = (Math.floor(X) + Math.floor(z * 1.25 + 0.3)) & 1, near = Math.min(1, Y / (VH - sky)), pool = Math.exp(-(((x / k - 268) / 300) ** 2)) * (0.1 + 0.9 * near ** 0.6); v = on ? 250 * pool : 34 * pool; } const i = (y * w + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  const fall = drop(u), floorY = sky + (VH - sky) * mix(0.42, 0.5, u), pose = FALL.map(([ch, x, y, size, rot], n) => { const s1 = 154; return { ch, x: mix(x, ROW[n], Math.min(1, u * 1.35)), y: mix(y, floorY - s1 * 0.3, fall), size: mix(size, s1, u), rot: rot * (1 - u) ** 1.3 }; });
+  for (const p of pose) { const up = Math.max(0, floorY - p.y - p.size * 0.3) / VH; g.save(); g.setTransform(k, 0, 0, k, 0, 0); g.globalAlpha = mix(0.96, 0.6, up); g.filter = `blur(${0.6 + up * 9}px)`; g.translate(p.x + 10 + up * 40, floorY + 4 + (u < 1 ? up * 20 : 0)); g.transform(1, 0, 0.75, 0.26, 0, 0); g.fillStyle = '#000'; g.font = `${p.size}px Alagard`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.scale(1, -1); g.fillText(p.ch, 0, 0); g.restore(); } // shadow on the floor
+  pose.forEach((p, n) => { const D = p.size * mix(0.15, 0.085, u), put = (dx, dy, fn) => { g.setTransform(k, 0, 0, k, 0, 0); g.translate(p.x + dx, p.y + dy); g.rotate(p.rot); g.translate(0, p.size * 0.3); fn(); }; g.font = `${p.size}px Alagard`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'miter'; g.miterLimit = 3;
+    for (let i = D; i > 0; i--) put(i * 0.82, i * mix(0.5, -0.35, u), () => { g.strokeStyle = '#fff'; if (i > D - 1) { g.lineWidth = 3; g.strokeText(p.ch, 0, 0); } g.fillStyle = grey(26 + 78 * (1 - i / D)); g.fillText(p.ch, 0, 0); });
+    put(0, 0, () => { g.strokeStyle = '#000'; g.lineWidth = p.size / 40; g.strokeText(p.ch, 0, 0); const q = g.createLinearGradient(0, -p.size * 0.62, 0, 0); q.addColorStop(0, '#fff'); q.addColorStop(0.5, grey(250)); q.addColorStop(1, grey(150)); g.fillStyle = q; g.fillText(p.ch, 0, 0); });
+    const a = u > 0.6 ? 0 : 1; g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#fff'; if (a) for (let q = 0; q < 4; q++) { const len = p.size * [0.1, 0.17, 0.13, 0.08][(q + n) % 4], X = p.x + (q - 1.5) * p.size * 0.15; g.fillRect(X, Math.max(-60, p.y - p.size * 0.48 - len - (q % 2) * 9), 2.4, len); } }); // falling lines
+  atkinson(g, 5); return g.canvas;
+}
+
+/* ---------- the things on the desk: shaded first, dithered, then inked ---------- */
+const THINGS = {
+  News(f, l, g, ink) { f('M24 16L112 4L122 84L34 98Z', 150); f('M10 28L102 12L116 94L24 112Z', 250); f('M60 20L102 12L116 94L72 103Z', g.lin(60, 60, 104, 54, 200, 252)); f('M26 58L56 53L60 80L30 85Z', g.lin(26, 58, 60, 84, 40, 215));
+    l('M24 16L112 4L122 84L116 86M10 28L102 12L116 94L24 112Z'); l('M16 49L106 33M17 53L107 37', 1.4); for (let i = 0; i < 6; i++) l(`M${66 + i * 1} ${52 + i * 7.6}L${84 + i * 1} ${49 + i * 7.6}M${89 + i} ${48 + i * 7.6}L${106 + i * 1.2} ${45 + i * 7.6}`, 1.5); l('M26 58L56 53L60 80L30 85ZM31 91L61 86M32 97L62 92M33 103L54 99', 1.5); ink(() => { g.save(); g.translate(17, 46); g.rotate(-0.175); g.font = '20px Alagard'; g.fillStyle = '#000'; g.fillText('The News', 0, -1); g.restore(); }); },
+  Table(f, l, g, ink) { const chair = (x, y, m) => { f(`M${x} ${y}L${x + 20 * m} ${y - 3}L${x + 21 * m} ${y + 34}L${x + 2 * m} ${y + 38}Z`, g.lin(x, y, x + 20 * m, y + 36, 230, 120)); f(`M${x + 2 * m} ${y + 38}L${x + 21 * m} ${y + 34}L${x + 31 * m} ${y + 42}L${x + 12 * m} ${y + 47}Z`, 200); };
+    f('M50 26L80 26L80 50L50 50Z', g.lin(50, 26, 80, 50, 235, 140)); chair(5, 50, 1); chair(127, 50, -1);
+    f('M60 74L72 74L75 104L57 104Z', g.lin(57, 80, 76, 80, 220, 50)); f('M42 108C48 101 84 101 90 108C84 116 48 116 42 108Z', g.lin(42, 104, 90, 112, 230, 90)); f('M20 66A46 17 0 1 0 112 66A46 17 0 1 0 20 66Z', 60); f('M20 60A46 17 0 1 0 112 60A46 17 0 1 0 20 60Z', g.lin(24, 48, 108, 74, 255, 175)); f('M26 3L60 3L60 19L46 19L41 27L38 19L26 19Z', 255); f('M72 0L110 0L110 18L92 18L86 25L84 18L72 18Z', 255);
+    l('M50 46L50 26L80 26L80 46M57 27L57 44M65 27L65 43M73 27L73 44'); for (const [x, m] of [[5, 1], [127, -1]]) { l(`M${x} 50L${x + 20 * m} 47L${x + 21 * m} 84L${x + 2 * m} 88ZM${x + 2 * m} 88L${x + 12 * m} 97L${x + 31 * m} 92L${x + 21 * m} 84M${x + 3 * m} 90L${x + 3 * m} 112M${x + 12 * m} 97L${x + 12 * m} 118M${x + 30 * m} 93L${x + 30 * m} 112`); l(`M${x + 7 * m} 53L${x + 8 * m} 83M${x + 14 * m} 52L${x + 15 * m} 82`, 1.6); }
+    l('M20 60A46 17 0 1 0 112 60A46 17 0 1 0 20 60ZM20 61L20 67C24 88 108 88 112 67L112 61M60 83L57 103M72 83L75 103M42 108C48 101 84 101 90 108C84 116 48 116 42 108Z'); l('M34 59A10 4 0 1 0 54 59A10 4 0 1 0 34 59ZM78 59A10 4 0 1 0 98 59A10 4 0 1 0 78 59ZM56 69A10 4 0 1 0 76 69A10 4 0 1 0 56 69Z', 1.6); l('M26 3L60 3L60 19L46 19L41 27L38 19L26 19ZM72 0.8L110 0.8L110 18L92 18L86 25L84 18L72 18Z', 2); l('M32 9L54 9M32 14L47 14', 1.8); ink(() => { g.fillStyle = '#000'; for (const x of [81, 90, 99]) g.fillRect(x, 8, 4, 4); }); },
+  Books(f, l, g) { f('M10 84L104 84L104 110L10 110Z', g.lin(10, 84, 10, 110, 190, 60)); f('M104 86L122 80L122 104L104 110Z', 245); f('M10 84L28 78L122 78L104 84Z', 215); f('M20 60L110 52L112 76L22 84Z', g.lin(20, 56, 24, 84, 60, 10)); f('M110 52L122 47L124 70L112 76Z', 245); f('M18 34L96 42L94 62L16 54Z', g.lin(18, 34, 14, 58, 250, 130)); f('M96 42L110 36L108 55L94 62Z', 248); f('M18 34L34 28L110 36L96 42Z', 235);
+    l('M10 84L104 84L104 110L10 110ZM10 84L28 78L122 78L104 84M122 78L122 104L104 110M20 60L110 52L112 76L22 84ZM110 52L122 47L124 70L112 76M18 34L96 42L94 62L16 54ZM18 34L34 28L110 36L96 42M110 36L108 55L94 62'); l('M107 92L119 88M107 98L119 94M107 104L119 99M113 58L121 54M114 64L122 60M98 48L108 43M97 54L108 48', 1.2); l('M24 84L24 110M30 84L30 110M86 84L86 110M28 35L26 55M34 36L32 56', 2); g.inkWhite('M34 59L36 82M40 58L42 82M96 54L98 77'); l('M80 41L80 70L86 64L91 71L91 42', 2); },
+  Notes(f, l, g) { f('M22 20L100 12L110 104L32 114Z', 130); f('M16 16L94 8L104 100L26 110Z', 252); f('M16 16L94 8L96 24L18 32Z', g.lin(16, 16, 96, 24, 90, 190)); f('M58 92L112 22L124 31L70 101L54 108Z', g.lin(84, 56, 98, 68, 252, 80)); f('M58 92L70 101L54 108Z', 225); f('M107 29L112 22L124 31L119 38Z', 60);
+    l('M16 16L94 8L104 100L26 110ZM18 32L96 24M104 100L110 104L32 114L26 110'); for (let i = 0; i < 7; i++) l(`M${24 + i * 10} ${24 - i}C${21 + i * 10} ${10 - i} ${29 + i * 10} ${5 - i} ${30 + i * 10} ${16 - i}`, 1.8); l('M28 46C34 40 36 52 42 44S50 48 56 43S66 46 84 40M30 58C38 52 40 64 48 56S60 60 70 54M32 70C36 66 42 74 48 68S56 70 60 67M33 82L50 80', 1.8); l('M58 92L112 22L124 31L70 101L54 108ZM58 92L70 101M107 29L119 38M64 97L116 34', 1.8); l('M54 108L60 105L56 102Z', 3); },
+  Terminal(f, l, g, ink) { f('M6 98L26 82L108 82L126 98L120 112L12 112Z', g.lin(60, 82, 60, 112, 250, 170)); f('M24 8C24 4 28 2 32 2L102 2C106 2 110 4 110 8L112 74C112 78 108 80 104 80L30 80C26 80 22 78 22 74Z', g.lin(24, 4, 112, 80, 252, 120)); f('M32 14C32 10 35 9 38 9L96 9C99 9 102 10 102 14L103 60C103 63 100 65 97 65L37 65C34 65 31 63 31 60Z', g.lin(34, 10, 100, 64, 4, 70));
+    l('M24 8C24 4 28 2 32 2L102 2C106 2 110 4 110 8L112 74C112 78 108 80 104 80L30 80C26 80 22 78 22 74ZM32 14C32 10 35 9 38 9L96 9C99 9 102 10 102 14L103 60C103 63 100 65 97 65L37 65C34 65 31 63 31 60ZM6 98L26 82L108 82L126 98L120 112L12 112ZM6 98L126 98'); l('M30 87L104 87M24 91L110 91M18 95L116 95', 1.2); for (let i = 0; i < 10; i++) l(`M${32 + i * 7.4} 83L${20 + i * 10} 97`, 1.2); l('M84 72L98 72', 2.4); l('M34 72L38 72', 3);
+    ink(() => { g.fillStyle = '#fff'; g.font = '14px Krungthep'; g.fillText('$ ls', 40, 27); g.fillRect(40, 35, 26, 2); g.fillRect(71, 35, 16, 2); g.fillRect(40, 41, 18, 2); g.fillRect(40, 49, 7, 9); }); },
+  Settings(f, l, g) { f('M8 34L26 18L124 18L108 34Z', 245); f('M108 34L124 18L124 92L108 110Z', 70); f('M8 34L108 34L108 110L8 110Z', g.lin(8, 34, 108, 110, 250, 165)); f('M16 62A20 20 0 1 0 56 62A20 20 0 1 0 16 62Z', g.lin(20, 46, 52, 80, 255, 50)); f('M66 44L74 44L74 100L66 100ZM82 44L90 44L90 100L82 100Z', 15); f('M61 56L79 56L79 66L61 66Z', 235); f('M77 78L95 78L95 88L77 88Z', 235); f('M18 92L34 92L34 102L18 102Z', 20);
+    l('M8 34L26 18L124 18L108 34ZM124 18L124 92L108 110M8 34L108 34L108 110L8 110ZM16 62A20 20 0 1 0 56 62A20 20 0 1 0 16 62ZM36 62L49 48M61 56L79 56L79 66L61 66ZM77 78L95 78L95 88L77 88ZM61 61L79 61M77 83L95 83'); for (let i = 0; i < 9; i++) { const a = 2.3 + i * 0.6; l(`M${36 + 23 * Math.cos(a)} ${62 + 23 * Math.sin(a)}L${36 + 27 * Math.cos(a)} ${62 + 27 * Math.sin(a)}`, 1.6); } l('M18 92L34 92L34 102L18 102ZM40 97L54 97', 1.8); l('M44 26L50 21M58 26L64 21M72 26L78 21M86 26L92 21', 1.6); } };
+function thing(name, z) {
+  const g = mk(Math.ceil(134 * z), Math.ceil(120 * z)), run = (f, l, ink) => THINGS[name](f, l, g, ink); g.scale(z, z); seed = 99;
+  g.lin = (a, b, c, d, u, v) => { const k = g.createLinearGradient(a, b, c, d); k.addColorStop(0, grey(u)); k.addColorStop(1, grey(v)); return k; };
+  const jog = d => d; // paths are already drawn unevenly
+  g.inkWhite = () => {}; run((d, k) => { g.fillStyle = typeof k === 'number' ? grey(k) : k; g.fill(new Path2D(jog(d))); }, () => {}, () => {});
+  atkinson(g, 14); const line = (d, t = 2.4, k = '#000') => { g.strokeStyle = k; g.lineWidth = t / Math.sqrt(z) * 1.05; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(d)); };
+  g.inkWhite = d => line(d, 2, '#fff'); run(() => {}, line, fn => fn()); hard(g); if (!DARK) return g.canvas;
+  const e = mk(g.canvas.width + 4, g.canvas.height + 4); for (const [a, b] of [[0, 2], [4, 2], [2, 0], [2, 4], [1, 1], [3, 3], [1, 3], [3, 1]]) e.drawImage(g.canvas, a, b); e.globalCompositeOperation = 'source-in'; e.fillStyle = '#fff'; e.fillRect(0, 0, 999, 999); e.globalCompositeOperation = 'source-over'; e.drawImage(g.canvas, 2, 2); return e.canvas;
+}
+
+/* ---------- windows ---------- */
+const INK = DARK ? '#fff' : '#000', PAPER = DARK ? '#000' : '#fff';
+function frame(x, y, w, h, title, front = true) {
+  box(x + 5, y + 5, w, h, '#000'); box(x - 1, y - 1, w + 2, h + 2, PAPER); box(x, y, w, h, INK); box(x + 2, y + 2, w - 4, h - 4, PAPER); box(x, y + 34, w, 2, INK);
+  if (front) { for (let j = 8; j < 30; j += 4) box(x + 4, y + j, w - 8, 2, INK); box(x + 14, y + 6, 26, 24, PAPER); box(x + 17, y + 8, 20, 20, INK); box(x + 19, y + 10, 16, 16, PAPER); }
+  const m = mk(9, 9); m.font = '12px Krungthep'; const tw = m.measureText(title).width * 2 + 20; box(x + ((w - tw) >> 1), y + 3, tw, 30, PAPER); say(title, x + w / 2, y + 28, { align: 'center', ink: INK });
+}
+function corners() { for (const [cx, cy, sx, sy] of [[0, 0, 1, 1], [W - 1, 0, -1, 1], [0, H - 1, 1, -1], [W - 1, H - 1, -1, -1]]) for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) if ((12 - i - 0.5) ** 2 + (12 - j - 0.5) ** 2 > 144) box(cx + sx * i, cy + sy * j, 1, 1, '#000'); }
+const desk = () => pattern(0, 0, W, H, DARK ? (x, y) => x % 4 === 0 && y % 4 === 0 || x % 4 === 2 && y % 4 === 2 : (x, y) => x % 2 === 0 && y % 2 === 0 || x % 4 === 1 && y % 4 === 1);
+function menu() { box(0, 0, W, 36, PAPER); box(0, 36, W, 2, INK); say('Alpine', 22, 27, { ink: INK }); if (DARK) { box(122, 2, 76, 32, INK); say('Dark', 132, 27, { ink: PAPER }); } else say('Dark', 132, 27, { ink: INK }); say('72%', W - 20, 27, { align: 'right', ink: INK }); }
+function clock(x, y) { box(x + 5, y + 5, 206, 112, '#000'); box(x, y, 206, 112, INK); box(x + 2, y + 34, 202, 76, PAPER); say('Fri 18 Dec', x + 103, y + 27, { align: 'center', ink: PAPER }); const m = mk(206, 80); m.font = '80px Pixelta'; m.textAlign = 'center'; m.fillStyle = INK; m.fillText('3:42', 103, 64); hard(m); P.drawImage(m.canvas, x, y + 34); }
+const NAMES = ['News', 'Table', 'Books', 'Notes', 'Terminal', 'Settings'];
+
+if (S === 'sleep') P.drawImage(picture(W, H), 0, 0);
+if (S === 'wake') { desk(); const R = (x, y, w, h, t) => { box(x, y, w, t, '#fff'); box(x, y + h - t, w, t, '#fff'); box(x, y, t, h, '#fff'); box(x + w - t, y, t, h, '#fff'); };
+  menu(); R(6, 46, 516, 660, 2); R(10, 50, 494, 574, 2); box(17, 59, 452, 492, '#000'); R(14, 56, 452, 492, 3); P.drawImage(picture(446, 486, 0.45), 17, 59); }
+if (S === 'desk' || S === 'deskdark') { desk(); menu(); frame(14, 54, 372, 216, 'K T H K', false); P.drawImage(picture(368, 178, 1), 16, 90); clock(312, 162);
+  frame(24, 300, 490, 404, 'Home'); NAMES.forEach((n, i) => { const x = 24 + 12 + (i % 3) * 158 + [0, 4, -2, 5, -3, 2][i], y = 346 + Math.floor(i / 3) * 178 + [4, 0, 6, 0, 5, 2][i]; P.drawImage(thing(n, 1.08), x + 4, y); say(n, x + 76, y + 154, { align: 'center', ink: INK }); }); }
+if (S === 'things') { desk(); menu(); clock(306, 56); NAMES.forEach((n, i) => { const x = [24, 318, 44, 334, 18, 326][i], y = [54, 184, 268, 362, 482, 536][i], c = thing(n, i % 2 ? 1.14 : 1.4); P.drawImage(c, x, y); say(n, x + c.width / 2 + [0, 0, 4, -4, 0, 2][i], y + c.height + 24, { align: 'center', paper: '#fff' }); }); }
+if (S === 'anim') { // 14 pictures: the sleeping picture shrinks into its window while the letters tumble on, then Home opens
+  const sheet = mk(W * 7, H * 2), home = (q) => { const w = Math.round(490 * q), h = Math.round(404 * q), x = 24 + ((490 - w) >> 1), y = 300 + ((404 - h) >> 1); box(x, y, w, 3, '#fff'); box(x, y + h - 3, w, 3, '#fff'); box(x, y, 3, h, '#fff'); box(x + w - 3, y, 3, h, '#fff'); };
+  const U = [0, 0.1, 0.34, 0.6, 0.8, 0.93, 1, 1, 1, 1, 1, 1, 1, 1];
+  for (let f = 0; f < 14; f++) { const u = U[f]; if (u === 0) { box(0, 0, W, H, '#000'); P.drawImage(picture(W, H), 0, 0); } else {
+      desk(); if (f > 3) menu(); const x = Math.round(mix(0, 16, u)), y = Math.round(mix(0, 90, u)), w = Math.round(mix(W, 368, u)), h = Math.round(mix(H, 178, u));
+      if (u > 0.9) frame(14, 54, 372, 216, 'K T H K', false); else box(x - 3, y - 3, w + 6, h + 6, '#fff'); P.drawImage(picture(w, h, u), x, y); if (f > 5) clock(312, 162);
+      if (f === 6) { home(0.2); home(0.36); } if (f === 7) { home(0.52); home(0.78); } if (f > 7) { frame(24, 300, 490, 404, 'Home'); NAMES.forEach((n, i) => { if (f === 8 && i > 2) return; const px = 36 + (i % 3) * 158 + [0, 4, -2, 5, -3, 2][i], py = 346 + Math.floor(i / 3) * 178 + [4, 0, 6, 0, 5, 2][i]; P.drawImage(thing(n, 1.08), px + 4, py); say(n, px + 76, py + 154, { align: 'center' }); }); } corners(); }
+    hard(P); sheet.drawImage(P.canvas, (f % 7) * W, Math.floor(f / 7) * H); }
+  P.canvas.width = W * 7; P.canvas.height = H * 2; P.drawImage(sheet.canvas, 0, 0);
+} else { corners(); hard(P); }
+</script>

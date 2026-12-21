@@ -1,0 +1,241 @@
+--- a/src/ui/term.c
++++ b/src/ui/term.c
+@@ -38,6 +38,35 @@
+ static pid_t child;
+ static int exited;
+ 
++/* Scrollback. Lines that scroll off the top of the main screen go into a ring
++ * of HIST lines (fixed memory: the oldest line drops out when it is full), and
++ * a finger dragging in the text area brings them back into view. */
++#define HIST 2000
++#define DRAG_MIN 30  /* pixels (2.5 mm) a finger must move before a touch is a drag, not a tap */
++#define SB_GAP 0.2   /* seconds between drag redraws: one A2 refresh takes 190-198 ms here */
++static cell hist[HIST][MAXC];
++static int hist_n, hist_head; /* lines kept, and the slot the next one goes to */
++static int sb_off;            /* lines the view is scrolled back, 0 for the live screen */
++static int sb_want = -1;      /* where a drag wants the view, drawn when the panel is free; -1 for nothing */
++static int drag_off;          /* sb_off when the finger landed */
++
++/* A view that is scrolled back stays on the same text while new lines come
++ * in below it, so reading is not disturbed by a program printing. */
++static void keep_place(int *off) { if (*off > 0 && *off < hist_n) ++*off; }
++static void hist_push(const cell *line) {
++    memcpy(hist[hist_head], line, sizeof hist[0]);
++    hist_head = (hist_head + 1) % HIST;
++    if (hist_n < HIST) hist_n++;
++    keep_place(&sb_off); keep_place(&sb_want); keep_place(&drag_off);
++}
++static int sb_clamp(int off) { return off < 0 ? 0 : off > hist_n ? hist_n : off; }
++
++/* The line on screen row r: a kept line while scrolled back, else the grid. */
++static cell *view_line(int r) {
++    int g = r - sb_off;
++    return g >= 0 ? grid[g] : hist[(hist_head + g + HIST) % HIST];
++}
++
+ static void dirty_all(void) { memset(dirty_row, 1, sizeof dirty_row); }
+ 
+ static void clear_cells(int r, int c0, int c1) {
+@@ -76,8 +105,12 @@
+ 
+ static void line_feed(void) {
+     dirty_row[cy] = 1;
+-    if (cy == bot_m) scroll_up(top_m, bot_m, 1);
+-    else if (cy < rows - 1) cy++;
++    if (cy == bot_m) {
++        /* Keep only a line that really leaves the main screen: not one that
++         * leaves a smaller scroll region (vi, less) or the alternate screen. */
++        if (top_m == 0 && bot_m == rows - 1 && !alt_on) hist_push(grid[0]);
++        scroll_up(top_m, bot_m, 1);
++    } else if (cy < rows - 1) cy++;
+     dirty_row[cy] = 1;
+ }
+ 
+@@ -120,6 +153,7 @@
+             if (on) { alt_cx = cx; alt_cy = cy; clear_rows(0, MAXR); }
+             else { cx = alt_cx; cy = alt_cy; clamp_cursor(); }
+             alt_on = on;
++            sb_off = 0; sb_want = -1; /* the kept lines belong to the main screen */
+             dirty_all();
+         }
+     }
+@@ -160,6 +194,8 @@
+         if (m == 0) { clear_cells(cy, cx, cols); clear_rows(cy + 1, rows); }
+         else if (m == 1) { clear_rows(0, cy); clear_cells(cy, 0, cx + 1); }
+         else clear_rows(0, rows);
++        /* As in xterm: 2 keeps the kept lines, 3 forgets them. */
++        if (m == 3) { hist_n = 0; sb_off = 0; sb_want = -1; }
+         break;
+     }
+     case 'K': {
+@@ -290,11 +326,12 @@
+ 
+ static void draw_row(int r) {
+     int y = term_y + r * lh;
++    const cell *line = view_line(r);
+     fill(0, y, W, lh, WHITE);
+     for (int c = 0; c < cols; c++) {
+-        cell k = grid[r][c];
++        cell k = line[c];
+         int rev = (k.a & A_REV) != 0;
+-        if (cursor_on && !exited && r == cy && c == cx) rev = !rev;
++        if (cursor_on && !exited && r - sb_off == cy && c == cx) rev = !rev;
+         int x = TERM_X + c * cw;
+         if (rev) fill(x, y, cw, lh, BLACK);
+         if (k.c > ' ') put_glyph(k.c, x, y + (lh - PX) / 2 - 2, rev ? WHITE : BLACK, k.a & A_BOLD);
+@@ -329,6 +366,25 @@
+         int px = strlen(extra_def[i].label) > 1 && extra_def[i].code < X_LEFT ? 28 : 40;
+         text_center(&f_ui_bold, px, r.x + r.w / 2, r.y + (r.h - px) / 2 - 4, extra_def[i].label, on ? WHITE : BLACK);
+     }
++}
++
++/* While the view is scrolled back, a small reverse-video tag left of the
++ * keys button says how far below the live screen is; a tap on it goes there.
++ * Pure black and white like the text, so the fast A2 refresh draws it exactly. */
++static rect sb_r;
++static int sb_shown;
++static void draw_mark(void) {
++    sb_r = (rect){kb_btn.x - 24 - 220, kb_btn.y, 220, kb_btn.h};
++    fill(sb_r.x, sb_r.y, sb_r.w, sb_r.h, WHITE);
++    sb_shown = sb_off > 0;
++    if (!sb_shown) return;
++    char s[24];
++    snprintf(s, sizeof s, "\xE2\x86\x93 %d line%s", sb_off, sb_off == 1 ? "" : "s");
++    int n = 0;
++    for (const char *q = s; *q; n++) utf8_next(&q);
++    fill(sb_r.x, sb_r.y, sb_r.w, sb_r.h, BLACK);
++    int x = sb_r.x + (sb_r.w - n * cw) / 2;
++    for (const char *q = s; *q; x += cw) put_glyph(utf8_next(&q), x, sb_r.y + (sb_r.h - PX) / 2 - 2, WHITE, 0);
+ }
+ 
+ static void draw_top(void) {
+@@ -340,6 +396,7 @@
+     text(&f_serif_bold, 60, 120, 18, "Terminal", BLACK);
+     kb_btn = (rect){W - MARGIN - 230, 22, 230, 66};
+     pill(kb_btn, show_kb ? "Hide keys" : "Keys", 0);
++    draw_mark();
+     fill(TERM_X, TOP_H - 2, W - 2 * TERM_X, 2, BLACK);
+ }
+ 
+@@ -355,6 +412,7 @@
+     if (nr > MAXR) nr = MAXR;
+     if (rows && nr < rows && cy >= nr) { /* keep the cursor line in view */
+         int up = cy - nr + 1;
++        if (!alt_on) for (int r = 0; r < up; r++) hist_push(grid[r]); /* these lines leave the top too */
+         memmove(grid[0], grid[up], sizeof grid[0] * (MAXR - up));
+         for (int r = MAXR - up; r < MAXR; r++) for (int c = 0; c < MAXC; c++) grid[r][c] = (cell){' ', 0};
+         cy -= up;
+@@ -434,7 +492,37 @@
+ 
+ /* Draws the rows that changed and sends them to the panel on A2. */
+ static int a2_count;
++
++/* Draws every row of the view and the tag. A scroll moves every row, and the
++ * panel takes as long for the whole text area as for one row. */
++static double sb_drawn;
++static void draw_view(void) {
++    int was = sb_shown;
++    for (int r = 0; r < rows; r++) draw_row(r);
++    memset(dirty_row, 0, sizeof dirty_row);
++    draw_mark();
++    refresh(0, term_y, W, rows * lh, WF_A2, 0, 0);
++    /* A2 would leave a shadow where the black tag was: take it away with GC16. */
++    if (was || sb_shown) refresh(sb_r.x, sb_r.y, sb_r.w, sb_r.h, was && !sb_shown ? WF_GC16 : WF_A2, 0, 0);
++    a2_count++;
++    sb_drawn = now_s();
++}
++
++/* Back to the live screen, for a typed key or a tap on the tag. */
++static void sb_bottom(void) {
++    sb_want = -1;
++    if (!sb_off) return;
++    sb_off = 0;
++    draw_view();
++}
++
+ static void flush(void) {
++    if (sb_off || sb_shown) { /* scrolled back, the screen rows are not the grid rows */
++        int any = 0;
++        for (int r = 0; r < rows; r++) any |= dirty_row[r];
++        if (any) draw_view();
++        return;
++    }
+     int r0 = -1, r1 = -1;
+     for (int r = 0; r < rows; r++)
+         if (dirty_row[r]) { draw_row(r); if (r0 < 0) r0 = r; r1 = r; dirty_row[r] = 0; }
+@@ -447,6 +535,7 @@
+ int main(void) {
+     if (fb_open() || fonts_load()) return 1;
+     input_open();
++    want_moves = 1; /* a drag in the text area scrolls */
+     signal(SIGPIPE, SIG_IGN);
+     kb_enter_label = "enter";
+     set_geometry();
+@@ -458,12 +547,22 @@
+     flip_flash();
+ 
+     double dirty_since = 0, last_clean = now_s();
++    int drag = 0, dragging = 0, drag_x = 0, drag_y = 0; /* a finger that landed in the text area */
+     unsigned char buf[4096];
+     for (;;) {
+         int pending = 0;
+         for (int r = 0; r < rows; r++) pending |= dirty_row[r];
+         int timeout = pending ? 15 : a2_count ? 2500 : 60000;
+         if (evq_head == evq_tail) {
++            /* A drag redraws here, where the queue is empty, so always from the
++             * newest finger position, and at most once per A2 refresh (SB_GAP),
++             * so refreshes never pile up behind the panel. */
++            if (sb_want == sb_off) sb_want = -1;
++            if (sb_want >= 0) {
++                double wait = sb_drawn + SB_GAP - now_s();
++                if (wait <= 0) { sb_off = sb_want; sb_want = -1; draw_view(); }
++                else if (wait * 1000 < timeout) timeout = (int)(wait * 1000) + 1;
++            }
+             struct pollfd p[3] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {master, POLLIN, 0}};
+             int got = poll(p, 3, timeout), out = 0;
+             if (got > 0 && (p[0].revents || p[1].revents)) input_read();
+@@ -499,16 +598,36 @@
+         if (e.type == EV_NONE) continue;
+         if (e.type == EV_POWER) break;
+         if (e.type == EV_DOWN) {
++            drag = e.y >= term_y && e.y < term_y + rows * lh;
++            dragging = 0; drag_x = e.x; drag_y = e.y;
++            drag_off = sb_want >= 0 ? sb_want : sb_off;
+             if (hit(back_r, e.x, e.y)) press_on((rect){18, 18, 100, 76});
+             else if (hit(kb_btn, e.x, e.y)) press_on(kb_btn);
++            else if (sb_off && hit(sb_r, e.x, e.y)) press_on(sb_r);
+             else if (show_kb) {
+                 for (int i = 0; i < NEXTRA; i++) if (hit(extra_r[i], e.x, e.y)) press_on(extra_r[i]);
+                 kb_down(e.x, e.y);
+             }
+             continue;
+         }
++        /* A finger that moves DRAG_MIN pixels from where it landed is a drag,
++         * never a tap. The text follows it in whole lines: down shows older. */
++        if (e.type == EV_MOVE) {
++            if (drag && (abs(e.x - drag_x) >= DRAG_MIN || abs(e.y - drag_y) >= DRAG_MIN)) dragging = 1;
++            if (dragging && !alt_on) sb_want = sb_clamp(drag_off + (e.y - drag_y) / lh);
++            continue;
++        }
+         if (e.type != EV_TAP) continue;
++        if (drag) {
++            drag = 0;
++            /* The lift point counts too, in case no move was reported. */
++            if (dragging || abs(e.ux - e.x) >= DRAG_MIN || abs(e.uy - e.y) >= DRAG_MIN) {
++                if (!alt_on) sb_want = sb_clamp(drag_off + (e.uy - e.y) / lh);
++                continue;
++            }
++        }
+         if (hit(back_r, e.x, e.y)) { press_forget(); break; }
++        if (sb_off && hit(sb_r, e.x, e.y)) { press_forget(); sb_bottom(); continue; }
+         if (hit(kb_btn, e.x, e.y) || (!show_kb && e.y > term_y)) {
+             press_forget();
+             show_kb = !show_kb;
+@@ -531,6 +650,7 @@
+         if (code != K_NONE) press_off();
+         else code = kb_tap(e.x, e.y);
+         if (code == K_NONE) continue;
++        sb_bottom(); /* typing goes back to the live screen, where it shows */
+         send_key(code);
+         if (ctrl_on && code != X_CTRL) {
+             ctrl_on = 0;

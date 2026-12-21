@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>iPhone-style unlock preview frames</title>
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<canvas id="sheet"></canvas>
+<script src="letters.js"></script>
+<script>for (const c in CUT) document.write(`<img hidden id="cut${c}" src="${CUT[c]}">`)</script>
+<script>
+addEventListener('load', () => {
+// Frames of the lock screen and opening animation, 268 x 362 each (shown as 4 x 4 blocks on
+// the Kindle), laid out in one sheet of 8 columns. Change LETTERS to try others (up to 4).
+const LETTERS = new URLSearchParams(location.search).get('l') || 'CAUS';
+const w = 268, h = 362, COLS = 8, N = 24, S = 320;
+const make = (a, b, ink = '#fff') => { const c = document.createElement('canvas'); c.width = a; c.height = b; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = ink; g.fillRect(0, 0, a, b); return g; };
+const step = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+
+/* ---- one molten letter: bright rim, thin line down the middle, dots where the light turns ---- */
+const FAT = { A: 4, E: 9, B: 4, R: 4, H: 10, K: 8, S: 14 }; // letters with tight gaps get less padding
+function tube(ch) {
+  const fat = FAT[ch] ?? 24;
+  const g = make(S, S, '#000'); g.filter = `blur(${fat > 15 ? 9 : 6}px)`; g.fillStyle = g.strokeStyle = '#fff'; g.lineWidth = fat; g.lineJoin = 'round'; g.font = `${fat > 15 ? 215 : 248}px Alagard`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const m = g.measureText(ch), cx = S / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, cy = S / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2; g.strokeText(ch, cx, cy); g.fillText(ch, cx, cy);
+  const px = g.getImageData(0, 0, S, S).data, inside = new Uint8Array(S * S); for (let i = 0; i < S * S; i++) inside[i] = px[i * 4] > 96;
+  // distance to the edge: exact, columns first, then rows
+  const col = new Float32Array(S * S), d = new Float32Array(S * S);
+  for (let x = 0; x < S; x++) { let r = 1e3; for (let y = 0; y < S; y++) { r = inside[y * S + x] ? r + 1 : 0; col[y * S + x] = r; } r = 1e3; for (let y = S - 1; y >= 0; y--) { r = inside[y * S + x] ? r + 1 : 0; col[y * S + x] = Math.min(col[y * S + x], r); } }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { if (!inside[y * S + x]) continue; let b = 1e9; for (let k = Math.max(0, x - 60); k < Math.min(S, x + 61); k++) b = Math.min(b, (k - x) ** 2 + col[y * S + k] ** 2); d[y * S + x] = Math.sqrt(b); }
+  let a = d; for (let pass = 0; pass < 3; pass++) { const o = new Float32Array(S * S); for (let y = 3; y < S - 3; y++) for (let x = 3; x < S - 3; x++) { let s = 0; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) s += a[(y + j) * S + x + i]; o[y * S + x] = s / 49; } a = o; }
+  let deep = 0; for (const v of d) deep = Math.max(deep, v); const thin = Math.min(1, deep / 32);
+  const tone = new Float32Array(S * S);
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const i = y * S + x; if (!inside[i]) continue;
+    const gx = (a[i + 1] - a[i - 1]) / 2, gy = (a[i + S] - a[i - S]) / 2, len = Math.hypot(gx, gy) || 1e-6;
+    const lit = Math.max(0, -(gx * 0.55 + gy * 0.83) / len), back = Math.max(0, (gx * 0.75 + gy * 0.66) / len);
+    const rimW = (6 + 9 * lit * lit + 4 * back ** 4) * (0.35 + 0.65 * thin);
+    const rim = 1 - step(rimW, rimW + 4, d[i]), ridge = d[i] > deep * 0.55 ? 1 - step(0.2, 0.42, len) : 0;
+    const patch = (0.62 * lit ** 3 + 0.35 * back ** 5) * (1 - step(rimW, rimW + 16 * thin, d[i]));
+    tone[i] = Math.max(rim, ridge, patch, 0.001);
+  }
+  return tone;
+}
+/* ---- his own letters from the video; a letter he has not got yet falls back to the drawn one ---- */
+function cutOut(ch) {
+  const img = document.getElementById('cut' + ch);
+  const g = make(S, S, '#000'); g.drawImage(img, 0, 0, S, S); const px = g.getImageData(0, 0, S, S).data, n = S * S;
+  const grow = (m, R) => { const o = new Uint8Array(n); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (m[y * S + x]) for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= R * R && x + i >= 0 && x + i < S && y + j >= 0 && y + j < S) o[(y + j) * S + x + i] = 1; return o; };
+  const flood = (free, i0, seen) => { const q = [i0]; seen[i0] = 1; for (let k = 0; k < q.length; k++) { const i = q[k], x = i % S; for (const j of [x ? i - 1 : -1, x < S - 1 ? i + 1 : -1, i - S, i + S]) if (j >= 0 && j < n && free[j] && !seen[j]) { seen[j] = 1; q.push(j); } } return q; };
+  const ink = Uint8Array.from({ length: n }, (_, i) => px[i * 4] > 70), fat = grow(ink, 5), seen = new Uint8Array(n);
+  let big = []; for (let i = 0; i < n; i++) if (fat[i] && !seen[i]) { const q = flood(fat, i, seen); if (q.length > big.length) big = q; } // drop scraps of neighbours
+  const keep = new Uint8Array(n); for (const i of big) keep[i] = 1;
+  const outside = new Uint8Array(n); flood(keep.map(v => 1 - v), 0, outside);       // what the outline encloses is the letter
+  const near = grow(outside, 5), tone = new Float32Array(n);
+  let x0 = S, x1 = 0, y0 = S, y1 = 0;
+  for (let i = 0; i < n; i++) if (keep[i] && ink[i] || !near[i]) { tone[i] = Math.max(0.001, Math.min(1, px[i * 4] / 225)); const x = i % S, y = (i / S) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { tone, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, size: Math.max(x1 - x0, y1 - y0) };
+}
+const TURN = { C: -0.5 }; // set upright
+const LOOK = { C: [1, 1.6], A: [2.6, 1], U: [1.8, 1.1], S: [2.8, 1] }; // contrast and brightness, so all four match
+const tubes = [], mid = [];
+for (const ch of LETTERS) { if (typeof CUT === 'undefined' || !CUT[ch]) { tubes.push(tube(ch)); mid.push({ cx: S / 2, cy: S / 2, k: 1, turn: 0 }); continue; } const c = cutOut(ch); tubes.push(c.tone); mid.push({ cx: c.cx, cy: c.cy, k: 200 / c.size, turn: TURN[ch] || 0 }); }
+
+/* ---- where the letters are ---- */
+const LOCK = [{ x: 76, y: 84, r: -0.26, s: 0.66 }, { x: 194, y: 118, r: 0.2, s: 0.66 }, { x: 80, y: 240, r: 0.14, s: 0.66 }, { x: 196, y: 284, r: -0.16, s: 0.66 }];
+const HOME = [{ x: 6, y: 44, r: -0.9, s: 0.86 }, { x: 264, y: 96, r: 0.75, s: 0.86 }, { x: 2, y: 268, r: -0.5, s: 0.86 }, { x: 256, y: 336, r: 0.5, s: 0.86 }]; // scattered to the edges, closer to the eye
+const EASE = [-0.07, 0.42, 0.78, 0.94, 1.0], SPIN = [0.2, -0.2, 0.2, -0.2]; // a short squeeze inward, then they fly apart
+const BLUR = [0, 0, 1, 3, 5, 6], DIM = [1, 1, 1, 0.95, 0.85, 0.75];
+const at = (list, t) => { const i = Math.max(0, Math.min(list.length - 1, Math.floor(t))), j = Math.min(list.length - 1, i + 1); return list[i] + (list[j] - list[i]) * Math.max(0, Math.min(1, t - i)); };
+function pose(k, f) { // f: 0 is the lock screen, 1..7 the rush, then the drift
+  const u = f <= 0 ? 0 : f < 1 ? at([0, EASE[0]], f) : at(EASE, f - 1), a = LOCK[k], b = HOME[k];
+  const arc = Math.sin(Math.PI * Math.max(0, Math.min(1, u))) * (k % 2 ? -8 : 8);
+  const t = Math.max(0, f - 5), swing = Math.min(1, t / 2) * (f > 20 ? Math.max(0, 1 - (f - 20) / 3) : 1);
+  return { x: a.x + (b.x - a.x) * u + arc + swing * 6 * Math.sin(t * 0.55 + k * 2), y: a.y + (b.y - a.y) * u + swing * 5 * Math.cos(t * 0.45 + k * 1.7) - swing * 0, r: a.r + (b.r - a.r) * u + SPIN[k] * Math.sin(Math.PI * Math.max(0, Math.min(1, u))) + swing * 0.09 * Math.sin(t * 0.6 + k), s: a.s + (b.s - a.s) * u };
+}
+const B8 = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+function letter(tone, cover, k, p, strength, wobble) {
+  const m = mid[k], z = p.s * m.k, c = Math.cos(p.r + m.turn) / z, s = Math.sin(p.r + m.turn) / z, R = Math.ceil(S * 0.6 * p.s);
+  for (let y = Math.max(0, Math.floor(p.y - R)); y < Math.min(h, p.y + R); y++) for (let x = Math.max(0, Math.floor(p.x - R)); x < Math.min(w, p.x + R); x++) {
+    const ax = x - p.x + (wobble ? 0.7 * Math.sin(y * 0.16 + wobble * 2.1) : 0), ay = y - p.y + (wobble ? 0.7 * Math.sin(x * 0.14 + wobble * 1.3) : 0);
+    let sum = 0, hit = 0; // average 9 spots per dot, so thin lines survive shrinking
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = ax + i / 3, Y = ay + j / 3, u = Math.round(c * X + s * Y + m.cx), v = Math.round(-s * X + c * Y + m.cy); if (u < 0 || v < 0 || u >= S || v >= S) continue; const t = tubes[k][v * S + u]; if (t) { sum += t; hit++; } }
+    if (hit < 5) continue; const look = LOOK[LETTERS[k]] || [1, 1], q = Math.min(1, Math.max(0.001, (sum / hit) ** look[0] * look[1]));
+    const i = y * w + x;
+    if (strength === 1) { tone[i] = q; cover[i] = 1; } else if (!cover[i]) tone[i] = Math.max(tone[i], q * strength);
+  }
+}
+
+/* ---- the interface ---- */
+const F = 'bold 12px Geneva';
+const text = (g, s, x, y, font, align, ink) => { g.font = font; g.textAlign = align; g.fillStyle = ink; g.fillText(s, x, y); };
+function windowBox(g, x, y, ww, hh, title) {
+  g.fillStyle = '#fff'; g.fillRect(x - 1, y - 1, ww + 2, hh + 2); g.fillStyle = '#000'; g.fillRect(x, y, ww, hh); g.fillStyle = '#fff'; g.fillRect(x + 1, y + 1, ww - 2, hh - 2);
+  g.fillStyle = '#000'; for (let j = 3; j < 14; j += 2) g.fillRect(x + 3, y + j, ww - 6, 1); g.fillRect(x, y + 16, ww, 1);
+  g.fillStyle = '#fff'; g.fillRect(x + 8, y + 2, 13, 13); g.fillStyle = '#000'; g.fillRect(x + 9, y + 3, 11, 11); g.fillStyle = '#fff'; g.fillRect(x + 10, y + 4, 9, 9);
+  g.font = F; const tw = Math.ceil(g.measureText(title).width) + 10; g.fillRect(x + ((ww - tw) >> 1), y + 2, tw, 13); text(g, title, x + (ww >> 1), y + 13, F, 'center', '#000');
+}
+function icon(g, name, x, y) {
+  const r = (a, b, c, d, k = '#000') => { g.fillStyle = k; g.fillRect(x + a, y + b, c, d); }, box = (a, b, c, d) => { r(a, b, c, d); r(a + 1, b + 1, c - 2, d - 2, '#fff'); };
+  const dots = (a, b, c, d) => { for (let j = 0; j < d; j++) for (let i = 0; i < c; i++) if ((i + j) % 2 === 0) r(a + i, b + j, 1, 1); };
+  ({ News() { box(3, 5, 23, 23); box(25, 10, 5, 18); r(6, 8, 17, 4); dots(6, 14, 8, 7); for (const j of [14, 16, 18, 20]) r(16, j, 7, 1); r(6, 23, 17, 1); r(6, 25, 13, 1); },
+    Table() { r(2, 12, 28, 3); r(5, 15, 3, 14); r(24, 15, 3, 14); r(8, 18, 16, 1); dots(8, 16, 16, 2); box(12, 4, 8, 6); r(14, 10, 4, 2); r(14, 6, 4, 2); r(5, 9, 5, 3); r(22, 9, 5, 3); },
+    Books() { box(3, 6, 7, 23); r(5, 9, 3, 2); r(5, 25, 3, 1); r(11, 3, 7, 26); r(13, 6, 3, 8, '#fff'); r(13, 25, 3, 1, '#fff'); box(19, 8, 9, 21); dots(21, 11, 5, 12); r(1, 29, 30, 1); },
+    Notes() { box(5, 4, 20, 25); r(5, 4, 20, 5); for (let i = 7; i < 24; i += 4) r(i, 2, 2, 5); for (const j of [13, 17, 21]) r(8, j, 14, 1); r(8, 25, 8, 1); },
+    Terminal() { r(2, 5, 28, 22); for (let i = 0; i < 4; i++) { r(7 + i, 12 + i, 2, 1, '#fff'); r(7 + i, 18 - i, 2, 1, '#fff'); } r(14, 19, 7, 2, '#fff'); },
+    Settings() { for (const [j, k] of [[8, 20], [16, 9], [24, 16]]) { r(3, j, 26, 1); box(k, j - 3, 5, 7); r(k + 2, j - 1, 1, 3); } } })[name]();
+}
+const ease = x => { x = Math.max(0, Math.min(1, x)); return 1 + 1.9 * (x - 1) ** 3 + 0.9 * (x - 1) ** 2; }; // glides in, passes its place by a hair, settles
+function layer(show, draw) { // draws on a see-through layer, then lets dots through: that is the fade
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); draw(g);
+  return { px: g.getImageData(0, 0, w, h).data, show };
+}
+function tile(g, name, cx, y) {
+  const x = cx - 26; g.fillStyle = '#000'; g.beginPath(); g.roundRect(x - 3, y - 3, 58, 58, 13); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x, y, 52, 52, 10); g.fill();
+  icon(g, name, cx - 16, y + 10); g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#000'; g.font = F; g.textAlign = 'center'; g.strokeText(name, cx, y + 68); text(g, name, cx, y + 68, F, 'center', '#fff');
+}
+function interface_(f) {
+  const list = [], top = Math.min(1, (f - 3) / 4);
+  if (top > 0) list.push(layer(top, g => { const y = Math.round(-14 * (1 - ease(top))); g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = '#000'; g.textAlign = 'center'; g.font = '80px Alagard'; g.strokeText('3:42', w / 2, 84 + y); g.fillStyle = '#fff'; g.fillText('3:42', w / 2, 84 + y); g.lineWidth = 5; g.font = F; g.strokeText('Friday 18 December', w / 2, 104 + y); g.fillText('Friday 18 December', w / 2, 104 + y);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, 18); text(g, 'Alpine', 8, 13, F, 'left', '#000'); text(g, '72%', w - 8, 13, F, 'right', '#000'); }));
+  ['News', 'Table', 'Books', 'Notes', 'Terminal', 'Settings'].forEach((name, i) => {
+    const row = Math.floor(i / 3), p = (f - 3 - row * 1.1 - (i % 3) * 0.35) / 5; if (p <= 0) return; // one after the other, top row first
+    const home = 138 + row * 98, y = Math.round(home + (1 - ease(p)) * 190); list.push(layer(Math.min(1, p * 1.5), g => tile(g, name, 50 + (i % 3) * 84, y)));
+  });
+  return list;
+}
+function soften(a, R) { // two quick box blurs, close enough to a lens blur at this size
+  for (let pass = 0; pass < 2 && R; pass++) for (const [A, B, dA, dB] of [[h, w, w, 1], [w, h, 1, w]]) { const o = new Float32Array(w * h); for (let p = 0; p < A; p++) { let sum = 0; for (let q = -R; q < B + R; q++) { if (q + R < B) sum += a[p * dA + (q + R) * dB]; if (q - R - 1 >= 0) sum -= a[p * dA + (q - R - 1) * dB]; if (q >= 0 && q < B) o[p * dA + q * dB] = sum / (2 * R + 1); } } a = o; }
+  return a;
+}
+
+const sheet = document.getElementById('sheet'); sheet.width = w * COLS; sheet.height = h * Math.ceil(N / COLS); const out = sheet.getContext('2d');
+for (let f = 0; f < N; f++) {
+  let tone = new Float32Array(w * h); const cover = new Uint8Array(w * h), moving = f > 0 && f <= 4;
+  tubes.forEach((_, k) => letter(tone, cover, k, pose(k, f), 1, 0));
+  if (moving) tubes.forEach((_, k) => { for (let s = 1; s <= 4; s++) letter(tone, cover, k, pose(k, f - s * 0.16), [0, 0.6, 0.4, 0.24, 0.12][s], 0); }); // stepped trailing copies
+  tone = soften(tone, at(BLUR, f) | 0); const dim = at(DIM, f);
+  const ui = interface_(f), im = out.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, b = (B8[(y & 7) * 8 + (x & 7)] + 0.5) / 64; let v = tone[i] * dim > b ? 255 : 0;
+    for (const l of ui) if (l.px[i * 4 + 3] > 127 && l.show > b) v = l.px[i * 4] < 128 ? 0 : 255;
+    im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255;
+  }
+  out.putImageData(im, (f % COLS) * w, Math.floor(f / COLS) * h);
+}
+});
+</script>

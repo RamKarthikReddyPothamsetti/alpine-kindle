@@ -1,0 +1,136 @@
+--- a/src/ui/eink.h
++++ b/src/ui/eink.h
+@@ -124,12 +124,17 @@
+ }
+ static void flip_flash(void) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
+ 
++static void hand_filled(int x, int y, int w, int h, unsigned char g); /* the drawn look: apps/hand.h */
++static int hand_thin(int x, int y, int w, int h, unsigned char g);
++static void hand_words(int x, int y, int w, int h);
+ static void fill(int x, int y, int w, int h, unsigned char g) {
++    if (hand_thin(x, y, w, h, g)) return;
+     if (x < 0) { w += x; x = 0; }
+     if (y < 0) { h += y; y = 0; }
+     if (x + w > W) w = W - x;
+     if (y + h > H) h = H - y;
+     for (int j = 0; j < h; j++) memset(fb + (y + j) * PITCH + x, g, w);
++    hand_filled(x, y, w, h, g);
+ }
+ static void frame(int x, int y, int w, int h, int t, unsigned char g) {
+     fill(x, y, w, t, g); fill(x, y + h - t, w, t, g);
+@@ -206,7 +211,10 @@
+ #define GLYPH_CACHE 2048
+ static glyph glyph_cache[GLYPH_CACHE];
+ 
++static void hand_face(font **f, int *px);
++static unsigned char hand_dark_enough(unsigned char ink);
+ static const glyph *glyph_get(font *f, int px, int c) {
++    hand_face(&f, &px);
+     use(f);
+     unsigned hsh = ((unsigned)(size_t)f * 31u + (unsigned)px * 131u + (unsigned)c * 2654435761u) % GLYPH_CACHE;
+     glyph *g = &glyph_cache[hsh];
+@@ -238,7 +246,7 @@
+ 
+ static int font_ascent(font *f, int px) {
+     int asc, desc, gap;
+-    use(f);
++    hand_face(&f, &px), use(f);
+     stbtt_GetFontVMetrics(&f->info, &asc, &desc, &gap);
+     return (int)(asc * stbtt_ScaleForPixelHeight(&f->info, px) + 0.5f);
+ }
+@@ -247,6 +255,7 @@
+  * page. Returns the x where the text ends. */
+ static int text(font *f, int px, int x, int y, const char *t, unsigned char ink) {
+     int base = y + font_ascent(f, px), pen = x;
++    ink = hand_dark_enough(ink);
+     while (*t) {
+         const glyph *g = glyph_get(f, px, utf8_next(&t));
+         for (int j = 0; j < g->h; j++) {
+@@ -262,6 +271,7 @@
+         }
+         pen += g->adv;
+     }
++    hand_words(x - 7, y + px / 8 - 7, pen - x + 14, px + 14);
+     return pen;
+ }
+ static void text_center(font *f, int px, int cx, int y, const char *t, unsigned char ink) {
+@@ -445,4 +455,5 @@
+ }
+ 
+ #include "inkshell.h"
++#include "hand.h"
+ #endif
+--- a/src/ui/ui.h
++++ b/src/ui/ui.h
+@@ -48,52 +48,29 @@
+     if (pressed.px) { free(pressed.px); pressed.px = 0; }
+ }
+ 
++#include "handui.h"
++
+ /* ---- pieces ----------------------------------------------------------------- */
+ 
+-static void pill(rect r, const char *label, int filled) {
+-    char fit[96];
+-    int px = r.h > 90 ? 38 : 32;
+-    if (filled) rrect_fill(r.x, r.y, r.w, r.h, r.h / 2.0f, BLACK);
+-    else {
+-        rrect_fill(r.x, r.y, r.w, r.h, r.h / 2.0f, WHITE);
+-        rrect_line(r.x + 1.5f, r.y + 1.5f, r.w - 3, r.h - 3, r.h / 2.0f - 1.5f, 3, BLACK);
+-    }
+-    text_fit(&f_ui_bold, px, label, r.w - 40, fit, sizeof fit);
+-    text_center(&f_ui_bold, px, r.x + r.w / 2, r.y + (r.h - px) / 2 - px / 10, fit, filled ? WHITE : BLACK);
+-}
++static void pill(rect r, const char *label, int filled) { hand_button(r, label, filled); }
+ 
+ static const rect back_btn = {16, 28, 150, 110};
+ 
+ /* Clears the page and draws a title with a back chevron and a fine rule. */
+-static void header(const char *title) {
+-    fill(0, 0, W, H, WHITE);
+-    float cx = back_btn.x + 52, cy = back_btn.y + back_btn.h / 2.0f;
+-    ring(cx, cy, 34, 3, BLACK);
+-    line(cx + 8, cy - 15, cx - 8, cy, 5, BLACK);
+-    line(cx - 8, cy, cx + 8, cy + 15, 5, BLACK);
+-    text(&f_serif_bold, 76, back_btn.x + 110, 38, title, BLACK);
+-    fill(MARGIN, HEADER_H - 2, W - 2 * MARGIN, 2, BLACK);
+-}
++static void header(const char *title) { hand_page(title); }
+ 
+ /* A thin rule with a diamond in the middle. */
+-static void ornament(int y) {
+-    int cx = W / 2;
+-    fill(MARGIN, y, cx - MARGIN - 26, 2, BLACK);
+-    fill(cx + 26, y, W - MARGIN - cx - 26, 2, BLACK);
+-    float d[] = {cx, y - 11, cx + 11, y + 1, cx, y + 13, cx - 11, y + 1};
+-    poly_fill(d, 4, BLACK);
+-}
++static void ornament(int y) { hand_rule(MARGIN, W - MARGIN, y, 3.4f); }
+ 
+ /* A short message in a rounded card in the middle of the page. */
+ static void toast(const char *msg) {
+     int w = W - 2 * MARGIN - 60, h = 170, x = (W - w) / 2, y = H / 2 - h / 2;
+-    rrect_fill(x + 8, y + 10, w, h, 28, 0x80);
+-    rrect_fill(x, y, w, h, 28, WHITE);
+-    rrect_line(x + 2, y + 2, w - 4, h - 4, 26, 4, BLACK);
++    hand_quiet++, fill(x - 12, y - 12, w + 24, h + 24, WHITE), hand_quiet--;
++    hand_box(x, y, w, h, 6, 0);
+     char fit[200];
+     text_fit(&f_ui_bold, 40, msg, w - 60, fit, sizeof fit);
+     text_center(&f_ui_bold, 40, W / 2, y + 62, fit, BLACK);
+-    refresh(x, y, w + 12, h + 14, WF_GC16, 0, 0);
++    refresh(x - 12, y - 12, w + 24, h + 24, WF_GC16, 0, 0);
+ }
+ 
+ /* ---- text and UTF-8 helpers ----------------------------------------------- */
+@@ -252,9 +229,7 @@
+         rrect_fill(k->r.x, k->r.y + 4, k->r.w, k->r.h, 14, 0xA8);
+         rrect_fill(k->r.x, k->r.y, k->r.w, k->r.h, 14, k->code == K_ENTER ? BLACK : special ? 0xC8 : WHITE);
+         if (k->code == K_SPACE) { fill(k->r.x + k->r.w / 2 - 60, k->r.y + k->r.h - 34, 120, 4, 0x60); continue; }
+-        int px = strlen(k->label) > 1 ? 34 : 50;
+-        text_center(strlen(k->label) > 1 ? &f_ui_bold : &f_ui, px, k->r.x + k->r.w / 2, k->r.y + (KB_KEY_H - px) / 2 - 6, k->label,
+-                    k->code == K_ENTER ? WHITE : BLACK);
++        hand_key(k->label, k->r.x + k->r.w / 2, k->r.y + k->r.h / 2, 0, k->code != K_ENTER);
+     }
+     key_dots(fb, PITCH, 0, KB_TOP - 22, W, H - KB_TOP + 22);
+ }

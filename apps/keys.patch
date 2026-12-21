@@ -1,0 +1,619 @@
+--- a/src/ui/ui.h
++++ b/src/ui/ui.h
+@@ -7,6 +7,10 @@
+ #include "gfx.h"
+ #include "icons.h"
+ #include "sleep.h"
++#include "gest.h"
++#include "slide.h"
++#include "editkeys.h"
++#include "undo.h"
+ 
+ #define MARGIN 56
+ #define HEADER_H 150
+@@ -92,9 +96,80 @@
+     refresh(x, y, w + 12, h + 14, WF_GC16, 0, 0);
+ }
+ 
++/* ---- text and UTF-8 helpers ----------------------------------------------- */
++
++/* Volatile zeroing so the compiler does not drop password buffer wipes. */
++static void mem_wipe(void *p, size_t n) {
++    volatile unsigned char *v = p;
++    while (n--) *v++ = 0;
++}
++
++static int glyph_draw(font *f, int px, int x, int base, int cp, unsigned char ink) {
++    const glyph *g = glyph_get(f, px, cp);
++    for (int j = 0; j < g->h; j++) {
++        int yy = base + g->oy + j;
++        if (yy < 0 || yy >= H) continue;
++        const unsigned char *src = g->bm + j * g->w;
++        unsigned char *row = fb + yy * PITCH;
++        for (int i = 0; i < g->w; i++) {
++            int xx = x + g->ox + i, a = src[i];
++            if (!a || xx < 0 || xx >= W) continue;
++            row[xx] = a == 255 ? ink : (unsigned char)(row[xx] + (ink - row[xx]) * a / 255);
++        }
++    }
++    return g->adv;
++}
++
++/* Draws n bytes of UTF-8 text without copying into a NUL-terminated buffer. */
++static int text_n(font *f, int px, int x, int y, const char *s, int n, unsigned char ink) {
++    int base = y + font_ascent(f, px), pen = x;
++    const char *end = s + n;
++    while (s < end) {
++        unsigned char c = (unsigned char)*s;
++        int need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
++        if (end - s < need) break;
++        pen += glyph_draw(f, px, pen, base, utf8_next(&s), ink);
++    }
++    return pen;
++}
++
++static int utf8_prev(const char *s, int i) {
++    if (i <= 0) return 0;
++    i--;
++    while (i > 0 && ((unsigned char)s[i] & 0xC0) == 0x80) i--;
++    return i;
++}
++
++static int utf8_fwd(const char *s, int len, int i) {
++    if (i >= len) return len;
++    i++;
++    while (i < len && ((unsigned char)s[i] & 0xC0) == 0x80) i++;
++    return i;
++}
++
++static int utf8_del(char *buf, int *len, int *cur) {
++    if (*cur <= 0) return 0;
++    int prev = utf8_prev(buf, *cur), d = *cur - prev;
++    memmove(buf + prev, buf + *cur, (size_t)(*len - *cur) + 1);
++    *len -= d;
++    *cur = prev;
++    return 1;
++}
++
++static int utf8_ins(char *buf, int *len, int cap, int *cur, char c) {
++    if (*len >= cap - 1) return 0;
++    memmove(buf + *cur + 1, buf + *cur, (size_t)(*len - *cur) + 1);
++    buf[(*cur)++] = c;
++    (*len)++;
++    return 1;
++}
++
+ /* ---- keyboard ----------------------------------------------------------- */
+ 
+-enum { K_NONE = 0, K_BACK = -1, K_ENTER = -2, K_SHIFT = -3, K_SYMBOLS = -4, K_SPACE = -5 };
++enum {
++    K_NONE = 0, K_BACK = -1, K_ENTER = -2, K_SHIFT = -3, K_SYMBOLS = -4, K_SPACE = -5,
++    K_SLIDE = -6, K_PASS = -7
++};
+ 
+ static const char *const kb_letters[4] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+ static const char *const kb_symbols[4] = {"1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.?/\\|"};
+@@ -104,6 +179,9 @@
+ #define KB_KEY_H 72
+ #define KB_GAP 6
+ #define KB_TOP (H - 5 * (KB_KEY_H + KB_GAP) - 26)
++#define KB_BORDER (KB_TOP - 22) /* top edge of the keyboard background */
++#define KB_EDGE 24              /* guard strip above the keyboard (SPEC-keys.md section 2) */
++#define KB_A2_MS panel_ms(1)    /* min ms between A2 refreshes while holding "del": as fast as the display */
+ 
+ typedef struct { rect r; int code; char label[12]; } key;
+ static key kb_keys[64];
+@@ -220,81 +298,474 @@
+     return K_NONE;
+ }
+ 
+-/* ---- text entry screen ---------------------------------------------------- */
++#include "kbd.h"
+ 
+-#define FIELD_Y 360
+-#define FIELD_H 120
++/* Notes and text_entry batch field refreshes during a held delete. */
++static kbd_finger kb_held;
++static int kb_track;
++static int kb_del_dirty;      /* held "del" modified text not yet drawn */
++static long long kb_a2_at;    /* monotonic ms of last held-delete A2 refresh */
++static long long kb_now_ms(void) {
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
++}
+ 
+-static void field_draw(const char *buf, int secret, int shown) {
+-    char vis[256], fit[260];
+-    int n = strlen(buf);
+-    if (secret && !shown) {
+-        int k = 0;
+-        for (int i = 0; i < n && k < (int)sizeof vis - 4; i++) { memcpy(vis + k, "•", 3); k += 3; }
+-        vis[k] = 0;
+-    } else {
+-        snprintf(vis, sizeof vis, "%s", buf);
++static void kb_reset(void) {
++    kbd_stop(&kb_held);
++    kb_track = kb_del_dirty = 0;
++    kb_a2_at = -KB_A2_MS;
++}
++
++static int kb_del_active(void) { return kb_held.due != 0; }
++static void kb_del_mark(void) { kb_del_dirty = 1; }
++
++/* Returns 1 when a held "del" repeat is due and no newer finger record waits. */
++static int kb_del_due(void) {
++    if (!kb_del_active() || kb_now_ms() < kb_held.due) return 0;
++    input_read();
++    if (evq_head != evq_tail || !kbd_due(&kb_held, kb_now_ms())) return 0;
++    idle_touch();
++    return 1;
++}
++
++/* Returns 1 when buffered held-delete changes should refresh (~5 fps A2, or at
++ * once when holding stops so the final state is never left undrawn). */
++static int kb_del_flush(void) {
++    if (!kb_del_dirty) return 0;
++    long long now = kb_now_ms();
++    if (kb_del_active() && now - kb_a2_at < KB_A2_MS) return 0;
++    kb_del_dirty = 0;
++    kb_a2_at = now;
++    return 1;
++}
++
++/* Merges held-delete and batched-refresh deadlines into caller's wait_ms. */
++static int kb_wait_ms(int wait_ms) {
++    long long now = kb_now_ms();
++    wait_ms = kbd_wait(&kb_held, now, wait_ms);
++    if (kb_del_dirty) {
++        int m = kb_del_active() ? (int)(kb_a2_at + KB_A2_MS - now) : 1;
++        if (m < 1) m = 1;
++        if (wait_ms < 0 || m < wait_ms) wait_ms = m;
+     }
+-    /* Keep the end of long text visible, since that's where typing happens. */
+-    const char *p = vis;
+-    while (*p && text_width(&f_ui, 52, p) > W - 2 * MARGIN - 80) { p++; while ((*p & 0xC0) == 0x80) p++; }
+-    snprintf(fit, sizeof fit, "%s", p);
++    return wait_ms;
++}
++
++/* Tap outside text and buttons (SPEC-keys.md section 2): with keys open,
++ * >= 24 px above KB_BORDER closes them (-1); with keys closed, in the lowest
++ * INK_KEYS_STRIP px opens them (+1); otherwise 0. */
++static int kb_tap_toggle(const event *e, int open) {
++    if (gest_moved(e)) return 0;
++    if (open) return e->y < KB_BORDER - KB_EDGE ? -1 : 0;
++    return e->y >= H - INK_KEYS_STRIP ? 1 : 0;
++}
++
++/* Handles an input event for the on-screen keyboard. Returns:
++ *   K_PASS  event does not belong to the keyboard (caller handles it)
++ *   K_NONE  consumed by the keyboard, no action to emit
++ *   K_SLIDE space-bar trackpad moved (*dx or *dy non-zero, clamped to SLIDE_MAX)
++ *   K_BACK, K_ENTER, or > 0: typed key. */
++static int kb_event(const event *e, int open, int *dx, int *dy) {
++    if (dx) *dx = 0;
++    if (dy) *dy = 0;
++    if (e->type == EV_DOWN) {
++        kb_track = open && e->y >= KB_BORDER;
++        if (!kb_track) { kbd_stop(&kb_held); return K_PASS; }
++        kbd_down(&kb_held, e, kb_now_ms());
++        return K_NONE;
++    }
++    if (!kb_track) return K_PASS;
++    if (e->type == EV_MOVE) {
++        int horiz = 0, n = kbd_move(&kb_held, e, &horiz);
++        if (dx && horiz) *dx = n;
++        if (dy && !horiz) *dy = n;
++        return n ? K_SLIDE : K_NONE;
++    }
++    if (e->type == EV_TAP) {
++        kb_track = 0;
++        return kbd_up(&kb_held, e);
++    }
++    return K_PASS;
++}
++
++/* ---- text entry screen ---------------------------------------------------- */
++
++#define FIELD_Y 360
++#define FIELD_H 120
++#define FIELD_X (MARGIN + 30)
++#define FIELD_W (W - 2 * MARGIN - 68)
++
++static int field_adv(const char *buf, int len, int i, int secret, int shown, int *next_i) {
++    const char *p = buf + i;
++    int cp = utf8_next(&p);
++    int nxt = (int)(p - buf);
++    if (nxt > len) nxt = len;
++    if (next_i) *next_i = nxt;
++    return glyph_get(&f_ui, 52, (secret && !shown) ? 0x2022 : cp)->adv;
++}
++
++static int field_span_w(const char *buf, int len, int a, int b, int secret, int shown) {
++    int w = 0, i = a;
++    while (i < b) {
++        int nxt;
++        w += field_adv(buf, len, i, secret, shown, &nxt);
++        i = nxt;
++    }
++    return w;
++}
++
++static void field_adjust(const char *buf, int len, int cur, int secret, int shown, int *view) {
++    if (*view > len) *view = len;
++    if (cur < *view) *view = cur;
++    while (cur > *view && field_span_w(buf, len, *view, cur, secret, shown) > FIELD_W)
++        *view = utf8_fwd(buf, len, *view);
++    while (*view > 0) {
++        int prev = utf8_prev(buf, *view);
++        if (field_span_w(buf, len, prev, len, secret, shown) > FIELD_W) break;
++        *view = prev;
++    }
++}
++
++/* Draws directly from buf without copying into a temporary buffer, so secrets
++ * are never duplicated on the stack. */
++static void field_draw(const char *buf, int len, int cur, int secret, int shown, int *view) {
++    ink_before_draw();
++    field_adjust(buf, len, cur, secret, shown, view);
+     rrect_fill(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, 24, 0xF0);
+     rrect_line(MARGIN + 1.5f, FIELD_Y + 1.5f, W - 2 * MARGIN - 3, FIELD_H - 3, 23, 3, BLACK);
+-    int end = text(&f_ui, 52, MARGIN + 30, FIELD_Y + 30, fit, BLACK);
+-    fill(end + 4, FIELD_Y + 26, 4, 66, BLACK);
++    int pen = FIELD_X, cx = FIELD_X, i = *view, caret_set = 0;
++    int base = FIELD_Y + 30 + font_ascent(&f_ui, 52);
++    while (i < len) {
++        if (i == cur) { cx = pen; caret_set = 1; }
++        const char *p = buf + i;
++        int cp = utf8_next(&p);
++        int nxt = (int)(p - buf);
++        if (nxt > len) nxt = len;
++        int dcp = (secret && !shown) ? 0x2022 : cp;
++        int adv = glyph_get(&f_ui, 52, dcp)->adv;
++        if (pen + adv > FIELD_X + FIELD_W) break;
++        pen += glyph_draw(&f_ui, 52, pen, base, dcp, BLACK);
++        i = nxt;
++    }
++    if (!caret_set && i == cur) cx = pen;
++    fill(cx + 2, FIELD_Y + 26, 4, 66, BLACK);
+ }
+ 
++static int field_hit(const char *buf, int len, int view, int secret, int shown, int tap_x) {
++    int pen = FIELD_X, i = view, best_i = view, best_d = abs(tap_x - pen);
++    while (i < len) {
++        int nxt, adv = field_adv(buf, len, i, secret, shown, &nxt);
++        if (pen + adv > FIELD_X + FIELD_W) break;
++        pen += adv;
++        int d = abs(tap_x - pen);
++        if (d <= best_d) { best_d = d; best_i = nxt; }
++        i = nxt;
++    }
++    return best_i;
++}
++
++/* Books calls its page selection "words". Keep the dictionary type local. */
++#define words kb_dictionary
++#include "suggest.h"
++#undef words
++
++/* One foreground text field. Keep the dictionary across focus changes, never the field. */
++static suggest entry_words;
++static void entry_open(int set, int mode, const char *buf, int cap, int cur) {
++    suggest *s = &entry_words;
++    kb_reset();
++    if (s->cap < cap) {
++        kb_dictionary *w = s->w;
++        free(s->tx), free(s->ty), free(s->have);
++        sug_init(s, cap);
++        if (w) s->w = w, s->tried = s->on = 1;
++    }
++    sug_clear_buffer(s);
++    sug_kb_open(s, set, mode, buf, (int)strlen(buf), cur);
++}
++static void entry_close(void) {
++    kb_reset();
++    sug_kb_close(&entry_words);
++    sug_clear_buffer(&entry_words);
++}
++static int entry_top(void) { return sug_keys_top(&entry_words); }
++static void entry_draw(void) {
++    kb_draw();
++    quick_draw();
++    if (sug_active(&entry_words)) sug_draw_full(&entry_words);
++}
++static int entry_wait(int wait) {
++    int sm = sug_next_ms(&entry_words);
++    if (sm >= 0 && (wait < 0 || sm < wait)) wait = sm;
++    return quick_wait(quick_now_ms(), kb_wait_ms(wait));
++}
++static int entry_tick(char *buf, int *len, int *cur, int cap) {
++    sug_change ch;
++    if (evq_head == evq_tail) quick_due(quick_now_ms());
++    if (kb_del_due() && !quick_edit_key(K_BACK) && sug_back(&entry_words, buf, len, cur, cap, &ch)) kb_del_mark();
++    sug_tick(&entry_words);
++    return kb_del_flush();
++}
++
++/* K_PASS for the app, K_ENTER to submit, 1 to repaint the line, K_NONE otherwise. */
++static int entry_event(const event *e, char *buf, int *len, int *cur, int cap) {
++    suggest *s = &entry_words;
++    const char *q = NULL;
++    sug_change ch;
++    if (quick_event(e, &q)) return q && sug_quick(s, buf, len, cur, cap, q, &ch);
++    if (e->type == EV_DOWN)
++        sug_path_down(s, e->x, e->y, e->ux, e->uy, !quick_editing() && sug_letter_at(e->x, e->y), kb_now_ms());
++    else if (e->type == EV_MOVE) sug_path_move(s, e->ux, e->uy, kb_now_ms());
++    else if (e->type == EV_TAP) {
++        if (e->x < 0) sug_path_stop(s);
++        else if (sug_slide(s, buf, len, cur, cap, e->ux, e->uy, kb_now_ms(), &ch)) {
++            kb_reset();
++            press_off();
++            return 1;
++        } else if (sug_in_strip(s, e->y))
++            return !gest_moved(e) && sug_tap(s, buf, len, cur, cap, sug_cell_at(e->x), &ch);
++    }
++    int dx, dy, c = kb_event(e, 1, &dx, &dy);
++    if (c == K_PASS || c == K_NONE) return c;
++    if (quick_edit_key(c)) return K_NONE;
++    if (c == K_ENTER) return c;
++    if (c == K_SLIDE) {
++        int old = *cur;
++        if (dy) *cur = dy > 0 ? *len : 0;
++        else kbd_go(buf, cur, dx);
++        sug_cursor(s, buf, *len, *cur);
++        return *cur != old;
++    }
++    if (c == K_BACK) return sug_back(s, buf, len, cur, cap, &ch);
++    sug_type(s, buf, len, cur, cap, c, e->x, e->y, &ch);
++    return ch.ins_char != 0;
++}
++
++
++/* The design of signs that fits the field. The row never sees a password:
++ * it only inserts its own keys, and its edits store those keys. */
++static int quick_set_for(const char *title, const char *prompt, int secret) {
++    (void)prompt;
++    if (secret) return QUICK_NET;
++    if (!strcmp(title, "Rename")) return QUICK_NAME;
++    if (!strcmp(title, "User name") || !strcmp(title, "Login server")) return QUICK_NET;
++    if (!strcmp(title, "Go to")) return QUICK_ADDRESS;
++    return QUICK_TEXT;
++}
++
++/* The Mac's keys in a text entry (apps/SPEC-mackeys.md 3.3, apps/editkeys.h): the hook only queues (it runs inside input_wait); the loop takes one entry a
++ * turn and draws once when the queue is empty. c: a byte of text (a paste's pieces too) or K_ENTER; op: an ek_op. */
++#define TM_Q 1024
++static undo_hist tm_undo; /* Cmd+Z in a text entry; none for a secret */
++static struct { short c, op; } tm_q[TM_Q];
++static int tm_head, tm_n;
++static void tm_put(int c, int op) {
++    if (tm_n < TM_Q) tm_q[(tm_head + tm_n++) % TM_Q] = (typeof(*tm_q)){(short)c, (short)op};
++    ink_push(EV_MOVE, -99999, -99999, -99999, -99999); /* an entry that wakes input_wait(); the loop takes it for no event */
++}
++static int tm_room(void) { return TM_Q - tm_n >= 64; } /* one Mac text line is at most 63 bytes */
++static int tm_next(int *c, int *op) {
++    if (!tm_n) return 0;
++    *c = tm_q[tm_head].c, *op = tm_q[tm_head].op;
++    tm_head = (tm_head + 1) % TM_Q, tm_n--;
++    return 1;
++}
++static int tm_key(const rk_event *ev) {
++    if (ev->type == RK_TEXT) {
++        for (const char *p = ev->text; *p; p++) tm_put((unsigned char)*p, 0);
++        return 1;
++    }
++    if (ev->type != RK_KEY) return 1;
++    if (ev->key == RK_K_ESC && !ev->mods) return 0; /* Back */
++    ek_op op = ek_map(ev);
++    if (op == EK_ENTER) tm_put(K_ENTER, 0);
++    else if (op) tm_put(0, op);
++    return 1;
++}
++
++/* The shell and the keyboard are back as they were before the text entry. */
++static void text_entry_leave(int old_moves) {
++    entry_close();
++    want_moves = old_moves;
++}
++
+ /* A full-screen prompt. Returns 1 when the user taps the enter key, 0 on
+  * back. With secret set the text is masked and a Show button reveals it.
+  * Keys type on the fast A2 waveform, and the field is redrawn in full grey
+  * once typing pauses. */
+-static int text_entry(const char *title, const char *prompt, char *buf, int n, int secret) {
++static int text_entry_run(const char *title, const char *prompt, char *buf, int n, int secret) {
++    if (n <= 0) return 0;
++    const rect field_r = {MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H};
+     const rect show_btn = {W - MARGIN - 200, FIELD_Y + FIELD_H + 28, 200, 80};
+-    int shown = 0, dirty = 0;
++    int len = (int)strlen(buf);
++    if (len >= n) len = n - 1;
++    buf[len] = 0;
++    int cur = len, view = 0, shown = 0, dirty = 0, kb_open = 1;
++    long long dirty_at = 0;
++    int old_moves = want_moves, tm_more = 0;
++    want_moves = 1;
+     kb_shift = kb_sym = 0;
++    int qset = quick_set_for(title, prompt, secret);
++    int mode = secret ? SUG_SECRET : qset == QUICK_TEXT && strcmp(title, "Look up") ? SUG_PROSE : SUG_LITERAL;
++    entry_open(qset, mode, buf, n, cur);
++    tm_head = tm_n = 0;
++    if (!secret) undo_reset(&tm_undo, buf, len, cur);
+     header(title);
+     text(&f_ui, 38, MARGIN, 220, prompt, 0x40);
+-    field_draw(buf, secret, shown);
++    field_draw(buf, len, cur, secret, shown, &view);
+     if (secret) pill(show_btn, "Show", 0);
+-    kb_draw();
++    entry_draw();
+     flip();
+     for (;;) {
+-        event e = input_wait(dirty ? 600 : -1);
++        ink_rk_pump(); /* take a line that was already read into rk_buf_ once there is room again */
++        long long now = kb_now_ms();
++        if (kb_open && entry_tick(buf, &len, &cur, n)) {
++            field_draw(buf, len, cur, secret, shown, &view);
++            refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
++            dirty = 1;
++            dirty_at = now + 600;
++        }
++        if (dirty && !kb_del_active() && now >= dirty_at) {
++            refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GL16, 0, 0);
++            dirty = 0;
++        }
++        int wait_ms = -1;
++        if (dirty && !kb_del_active()) {
++            int m = (int)(dirty_at - now);
++            wait_ms = m > 0 ? m : 1;
++        }
++        if (kb_open) wait_ms = entry_wait(wait_ms);
++        if (tm_n) wait_ms = 0;
++        if (!secret && !(tm_undo.joined && tm_n)) undo_see(&tm_undo, buf, len, cur, kb_now_ms());
++        event e = input_wait(wait_ms);
++        if (e.type == EV_MOVE && e.x == -99999) e.type = EV_NONE;
+         if (e.type == EV_NONE) {
+-            if (dirty) { refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_GL16, 0, 0); dirty = 0; }
++            int tc = 0, top = 0;
++            if (!tm_next(&tc, &top)) continue;
++            if (kb_open) { /* his keys come: ours go (a tap in the field brings them back) */
++                int qtop = entry_top();
++                kb_open = 0;
++                entry_close();
++                fill(0, qtop, W, H - qtop, WHITE);
++                refresh(0, qtop, W, H - qtop, WF_GC16, 0, 0);
++            }
++            if (tc == K_ENTER) {
++                text_entry_leave(old_moves);
++                return 1;
++            }
++            int did = 0;
++            if (top == EK_UNDO || top == EK_REDO || top == EK_PASTE_ON || top == EK_PASTE_OFF) {
++                if (!secret) {
++                    undo_see(&tm_undo, buf, len, cur, kb_now_ms());
++                    if (top == EK_PASTE_ON) undo_join(&tm_undo);
++                    else undo_split(&tm_undo);
++                    if (top == EK_UNDO || top == EK_REDO) did = undo_step(&tm_undo, buf, &len, &cur, n, top == EK_UNDO ? -1 : 1);
++                }
++            } else did = tc > 0 ? utf8_ins(buf, &len, n, &cur, (char)tc) : ek_edit(buf, &len, &cur, (ek_op)top);
++            if (did) tm_more = 1;
++            if (tm_n || !tm_more) continue; /* more of his keys wait: drawn once, after the last */
++            tm_more = 0;
++            field_draw(buf, len, cur, secret, shown, &view);
++            refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
++            dirty = 1;
++            dirty_at = kb_now_ms() + 600;
+             continue;
+         }
++        if (e.type == EV_POWER) {
++            text_entry_leave(old_moves);
++            sleep_now();
++            want_moves = 1;
++            if (kb_open) {
++                entry_open(qset, mode, buf, n, cur);
++                entry_draw();
++                refresh(0, entry_top(), W, H - entry_top(), WF_GC16, 0, 0);
++            }
++            continue;
++        }
++        int c = kb_open ? entry_event(&e, buf, &len, &cur, n) : K_PASS;
++        if (c == K_ENTER) { text_entry_leave(old_moves); return 1; }
++        if (c != K_PASS) {
++            if (c) {
++                field_draw(buf, len, cur, secret, shown, &view);
++                refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
++                dirty = 1;
++                dirty_at = kb_now_ms() + 600;
++            }
++            continue;
++        }
+         if (e.type == EV_DOWN) {
+             if (hit(back_btn, e.x, e.y)) press_on(back_btn);
+             else if (secret && hit(show_btn, e.x, e.y)) press_on(show_btn);
+-            else kb_down(e.x, e.y);
+             continue;
+         }
+         if (e.type != EV_TAP) continue;
+-        if (hit(back_btn, e.x, e.y)) { press_forget(); return 0; }
++        if (gest_nav(&e) == 1 || (!gest_moved(&e) && hit(back_btn, e.x, e.y))) {
++            press_forget();
++            if (secret) mem_wipe(buf, (size_t)n);
++            text_entry_leave(old_moves);
++            return 0;
++        }
++        if (gest_moved(&e)) { press_off(); continue; }
+         if (secret && hit(show_btn, e.x, e.y)) {
+             press_forget();
+             shown = !shown;
+             pill(show_btn, shown ? "Hide" : "Show", 0);
+-            field_draw(buf, secret, shown);
++            field_draw(buf, len, cur, secret, shown, &view);
+             refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H + 28 + 80, WF_GL16, 0, 0);
++            dirty = 0;
+             continue;
+         }
+-        int c = kb_tap(e.x, e.y), len = strlen(buf);
+-        if (c == K_NONE) continue;
+-        if (c == K_ENTER) return 1;
+-        if (c == K_BACK) {
+-            while (len > 0 && (buf[len - 1] & 0xC0) == 0x80) len--;
+-            if (len > 0) buf[len - 1] = 0;
+-        } else if (c > 0 && len < n - 1) {
+-            buf[len] = (char)c;
+-            buf[len + 1] = 0;
++        if (hit(field_r, e.x, e.y)) {
++            press_off();
++            cur = field_hit(buf, len, view, secret, shown, e.x);
++            field_draw(buf, len, cur, secret, shown, &view);
++            if (!kb_open) {
++                kb_open = 1;
++                entry_open(qset, mode, buf, n, cur);
++                entry_draw();
++                refresh(0, FIELD_Y, W, H - FIELD_Y, WF_GC16, 0, 0);
++                dirty = 0;
++            } else {
++                sug_cursor(&entry_words, buf, len, cur);
++                refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
++                dirty = 1;
++                dirty_at = kb_now_ms() + 600;
++            }
++            continue;
+         }
+-        field_draw(buf, secret, shown);
+-        refresh(MARGIN, FIELD_Y, W - 2 * MARGIN, FIELD_H, WF_A2, 0, 0);
+-        dirty = 1;
++        int tog = kb_open ? -kbd_beside(&e, entry_top()) : kb_tap_toggle(&e, 0);
++        if (tog < 0) {
++            press_off();
++            int qtop = entry_top();
++            kb_open = 0;
++            entry_close();
++            fill(0, qtop, W, H - qtop, WHITE);
++            refresh(0, qtop, W, H - qtop, WF_GC16, 0, 0);
++            continue;
++        }
++        if (tog > 0) {
++            press_off();
++            kb_open = 1;
++            entry_open(qset, mode, buf, n, cur);
++            entry_draw();
++            int qtop = entry_top();
++            refresh(0, qtop, W, H - qtop, WF_GC16, 0, 0);
++            continue;
++        }
++        press_off();
+     }
+ }
+ 
++/* The Mac's keys work in it, and the hooks of the app are back when it ends. */
++static int text_entry(const char *title, const char *prompt, char *buf, int n, int secret) {
++    int (*old_key)(const rk_event *) = ink_key;
++    void (*old_wheel)(int, int, int) = ink_wheel;
++    int (*old_room)(void) = ink_key_room;
++    ink_key = tm_key, ink_wheel = NULL, ink_key_room = tm_room;
++    int r = text_entry_run(title, prompt, buf, n, secret);
++    ink_key = old_key, ink_wheel = old_wheel, ink_key_room = old_room;
++    return r;
++}
++
+ #endif
