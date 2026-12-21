@@ -12,4 +12,6 @@ int main(void) {
     fh_down(&f, 536, 300, 8000); a = fh_move(&f, 536, 330, 8050); ok(a.what == FH_MOVED, "scroll"); a = fh_up(&f, 8100); ok(!a.what, "nothing");
     fh_box(&f, 128, 0, 816, 1448, 1); ok(fh_part(&f, 140, 700) == 2 && fh_part(&f, 900, 100) == -1 && fh_part(&f, 900, 1400) == 1 && fh_part(&f, 900, 700) == 0, "sideways parts");
     f.rate = 100; fh_down(&f, 600, 700, 9000); fh_turn(&f, 9500); a = fh_move(&f, 600, 860, 9600); ok(a.value == 150, "sideways faster"); fh_up(&f, 9700);
+    fh_box(&f, 0, 96, 1072, 604, 0); fh_down(&f, 900, 300, 20000); fh_up(&f, 20080); a = fh_down(&f, 900, 300, 20200); ok(a.what == FH_JUMP, "jump again"); fh_up(&f, 20280);
+    a = fh_down(&f, 536, 300, 20400); ok(!a.what, "middle after a jump: no pause at the landing"); a = fh_up(&f, 20480); ok(a.what == FH_PRESS, "one pause at the lift"); a = fh_turn(&f, 21000); ok(!a.what, "and no second one");
     printf(bad ? "%d failed\n" : "all ok\n", bad); return bad; }

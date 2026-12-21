@@ -39,7 +39,7 @@ static int fh_part(const film_hand *f, int x, int y) {
 static fh_act fh_down(film_hand *f, int x, int y, double now) {
     fh_act a = {FH_NONE, 0};
     int part = fh_part(f, x, y), again = f->waits && now - f->up <= FH_TWICE && part == f->part && (part == 1 || part == -1);
-    if (f->waits && !again) a.what = FH_PRESS; /* the tap before was a single one */
+    if (f->waits && !again && f->mode != 4) a.what = FH_PRESS; /* the tap before was a single one, and not the end of a jump */
     f->down = 1, f->x0 = x, f->y0 = y, f->t0 = now, f->part = part, f->from = f->rate, f->waits = 0, f->mode = again ? 3 : 0;
     if (again) a = (fh_act){FH_JUMP, part * 10};
     return a;
