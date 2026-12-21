@@ -134,12 +134,28 @@ globalThis.alpineLive ??= (() => {
   let said = null, spoken = true, drawn = {};   // said: {id, cues: [[from, to, words] ...] in ms}, from live.py
   addEventListener('click', e => { if (e.target.closest?.('ytm-closed-captioning-button, yt-closed-captions-toggle-button, .ytp-subtitles-button')) spoken = !spoken; }, true);   // the player's own CC button
   const words = (v, at) => {
-    if (!spoken) return '';
+    if (!spoken || (tube && v.closest('.ad-showing, .ad-interrupting'))) return '';   // an advertisement has its own clock: the film's words do not belong to it
     if (said && said.id === tubeId()) { const t = at * 1000; return said.cues.find(c => t >= c[0] && t < c[1])?.[2] || ''; }
     if (tube) return '';
     const all = [...v.textTracks].filter(t => /captions|subtitles/.test(t.kind)), track = all.find(t => t.mode === 'showing') || all.find(t => /^en/.test(t.language)) || all[0];
     if (track?.mode === 'disabled') track.mode = 'hidden';   // read, not drawn by the browser
     return [...track?.activeCues || []].map(c => (c.text || '').replace(/<[^>]*>/g, '')).join('\n').trim();
+  };
+  // A film in full screen on an upright Kindle has room under it: there the words lie on nothing (his, 21 Dec 2026). Else they are in the picture.
+  let line = null;
+  const below = (v, text) => {
+    const f = document.fullscreenElement, r = v.getBoundingClientRect(), room = f && innerHeight > innerWidth && f.contains(v) ? innerHeight - r.bottom : 0;
+    if (room < 90 || f === v) { line?.remove(); return false; }
+    if (!line) {
+      line = document.createElement('div');
+      for (const [k, c] of Object.entries({ position: 'fixed', left: '4vw', width: '92vw', height: 'auto', margin: 0, padding: 0, 'z-index': 2147483000, 'pointer-events': 'none', background: 'none', 'text-align': 'center',
+        'white-space': 'pre-line', font: '300 20px/26px "Helvetica Neue", Helvetica, Arial, sans-serif' })) line.style.setProperty(k, c, 'important');
+    }
+    if (line.parentNode !== f) f.append(line);
+    let c = '#fff'; for (let e = f; e; e = e.parentElement) { const g = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); if (g && g[3] !== '0') { c = +g[0] > 127 ? '#000' : '#fff'; break; } }
+    line.style.setProperty('color', c, 'important'); line.style.setProperty('top', Math.round(r.bottom + 14) + 'px', 'important');
+    text = text.replace(/\s+/g, ' ').trim(); if (line.textContent !== text) line.textContent = text;
+    return true;
   };
   const write = (x, w, h, text) => {
     if (!text) { drawn = {}; return; }
@@ -174,7 +190,7 @@ globalThis.alpineLive ??= (() => {
     if (f !== toldFrames) { toldFrames = f; tell(f || { frames: {}, view: view() }); }
     if (!eye) { if (!frames.size && timer) { clearInterval(timer); timer = 0; } return; }
     if (!eye.isConnected) { stop(); eye = null; told = ''; tell({ gone: 1 }); return; }
-    voice(eye);
+    voice(eye); if (line?.isConnected) below(eye, line.textContent);
     const [r, part] = place(eye), s = state(eye);
     if (s === 'play' && now() - overAt > 1000) overAt = now(), over = round(covers(eye, r));
     ids.get(eye) ?? ids.set(eye, ++count);
@@ -183,7 +199,7 @@ globalThis.alpineLive ??= (() => {
     if (o !== told) tell(told = o);
   };
   const moved = () => { if (eye || frames.size) { overAt = -1e9; see(); } };
-  addEventListener('scroll', moved, true); addEventListener('resize', moved); visualViewport.addEventListener('scroll', moved); visualViewport.addEventListener('resize', moved);
+  addEventListener('scroll', moved, true); addEventListener('resize', moved); document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) line?.remove(); moved(); }); visualViewport.addEventListener('scroll', moved); visualViewport.addEventListener('resize', moved);
   addEventListener('pagehide', () => { clearInterval(timer); timer = 0; stop(); eye = null; told = ''; tell({ gone: 1 }); });
 
   // ---- its pictures: w x h greys, at most `rate` in a second of the film ----
@@ -205,7 +221,7 @@ globalThis.alpineLive ??= (() => {
     j.last = k;
     const { w, h, x, grey, part } = j;
     const fw = j.v.videoWidth, fh = j.v.videoHeight;
-    try { x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, w, h); write(x, w, h, words(j.v, at)); } catch { return; }
+    try { x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, w, h); const t = words(j.v, at); write(x, w, h, below(j.v, t) ? '' : t); } catch { return; }
     let d; try { d = new Uint32Array(x.getImageData(0, 0, w, h).data.buffer); } catch { return refuse('foreign'); }
     let light = 0;
     for (let i = 0; i < d.length; i++) { const p = d[i]; light |= p; grey[i] = ((p & 255) * 77 + (p >> 8 & 255) * 150 + (p >> 16 & 255) * 29) >> 8; }

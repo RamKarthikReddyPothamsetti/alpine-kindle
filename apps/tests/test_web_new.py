@@ -124,6 +124,18 @@ def bar():
 
 
 @test
+def standing():
+    """`still T B`: a player on top of the page, or all that is outside a list in it, does not go along with the finger."""
+    def answer(c, l):
+        if l.startswith("look"): c.line("still 600 200")
+        return l.startswith("drag")   # says nothing while the finger moves: this page would move whole, the player too
+    r = Run("standing", "wait 1500\ndump\ndown 500 1100\nwait 40\n" + "".join(f"move 500 {1100 - 30 * i}\nwait 40\n" for i in range(1, 11)) + "wait 700\ndump\nup\nwait 900", FakeMac(answer))
+    a, b = r.px[:2]
+    check("standing: the rows above and below stay", rows(a, 0, 600) == rows(b, 0, 600) and rows(a, H - 200, H) == rows(b, H - 200, H))
+    check("standing: the rows between go along", rows(a, 600, H - 200) != rows(b, 600, H - 200))
+
+
+@test
 def bar_moves():
     """The page moves under the bar, a drag never paints over it, and Back from the left edge works up there too."""
     r = Run("bar drag", "wait 1500\ntap 500 20\nwait 600\ndump\ndown 500 1000\nwait 40\n" + "".join(f"move 500 {1000 - 30 * i}\nwait 40\n" for i in range(1, 11)) + "wait 700\ndump\nup\nwait 900\ndump\ntap 500 20\nwait 700\ndump", FakeMac())

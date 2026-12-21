@@ -2,7 +2,7 @@
 //   Every player: no shadow over the picture; its signs and times are white with a black rim, so they can be read on any film.
 //   Shorts: the film first and whole, nothing lies on it; who made it, like, comments and share stand beside it; the play head and the title are below.
 globalThis.alpineTube ??= (() => {
-  if (self !== top || !/(^|\.)youtube\.com$/.test(location.hostname)) return { keep() {}, light: () => false };
+  if (self !== top || !/(^|\.)youtube\.com$/.test(location.hostname)) return { keep() {}, short: () => false, light: () => false };
   const player = new CSSStyleSheet(), shorts = new CSSStyleSheet(), rim = 'drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000)';
   player.replaceSync(`.YtmCommentRendererTitle { background: none !important; color: inherit !important; }
     html:not([alpine-dim]) :is(#player-container-id, #player) { background: #fff !important; }   /* beside a film that is narrower than the page */
@@ -100,5 +100,5 @@ globalThis.alpineTube ??= (() => {
   };
   keep(); setInterval(() => { keep(); if (bar?.isConnected) show(); }, STEP);
   addEventListener('navigate', keep); document.addEventListener('yt-navigate-finish', keep); document.addEventListener('seeked', () => { at = -1; show(); }, true);
-  return { keep, light: () => /^\/shorts\/./.test(location.pathname) };   // light: this page has our own colours
+  return { keep, short: () => /^\/shorts\/./.test(location.pathname) && !document.documentElement.hasAttribute('alpine-talk'), light: () => /^\/shorts\/./.test(location.pathname) };   // light: this page has our own colours
 })();

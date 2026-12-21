@@ -347,6 +347,17 @@ def part_voice():   # YouTube begins silent, with a button for the sound that th
     t = time.time(); mac.go("https://other.test/shorts/abc"); mac.js("document.querySelector('#v').play(), 1"); ok(not a.until(lambda a: running(a, t), 2), "a silent one that repeats elsewhere is a drawing as before")
     t = time.time(); mac.go("https://other.test/"); mac.js("document.querySelector('#v').play(), 1"); time.sleep(1.5); ok(get() == "true,", "another site's silent video is left alone", get()); mac.end()
 
+def part_below():   # captions: under the film in full screen on an upright screen; none while an advertisement plays
+    f = film("w.mp4", 60)
+    html = "<body style='margin:0;background:#fff'><div id=box class=html5-video-player style='background:#fff;display:flex;align-items:center;height:302px'>" + player("/w.mp4", "width:100%;height:auto") + "</div><button id=full style='font:40px Georgia' onclick='box.requestFullscreen()'>full</button>"
+    PAGES["https://m.youtube.com/watch"] = VIEW + html; site("m.youtube.com", html, f); mac = Mac(); a = mac.app
+    mac.go("https://m.youtube.com/watch?v=aaaaaaaaaaa"); mac.li.words["aaaaaaaaaaa"] = [[0, 60000, "said in the film"]]
+    line = "(d => d ? [d.textContent, Math.round(d.getBoundingClientRect().top), Math.round(document.querySelector('#v').getBoundingClientRect().bottom), getComputedStyle(d).color] : null)([...document.querySelectorAll('#box > div')].at(-1))"
+    mac.js("document.querySelector('#v').play(), 1"); ok(a.until(running, 4), "it runs"); mac.js("alpineLive.words('aaaaaaaaaaa', [[0, 60000, 'said in the film']]), 1"); time.sleep(.5); ok(mac.js(line) is None, "in the page the words are in the picture")
+    mac.tap("#full"); ok(until(lambda: mac.js(line), 4), "in full screen they are a line of the page"); got = mac.js(line); ok(got and got[0] == "said in the film" and got[1] >= got[2] + 10 and got[3] == "rgb(0, 0, 0)", "under the film, black on white", got)
+    mac.js("document.querySelector('#box').classList.add('ad-showing'), 1"); ok(until(lambda: mac.js(line)[0] == "", 3), "an advertisement has none", mac.js(line))
+    mac.js("document.querySelector('#box').classList.remove('ad-showing'), 1"); ok(until(lambda: mac.js(line)[0] != "", 3), "the film has them again"); mac.js("document.exitFullscreen(), 1"); ok(until(lambda: mac.js(line) is None, 3), "out of full screen the line is gone"); mac.end()
+
 def part_app():   # the app goes and comes; it was never there; its line is slow
     f = film("g.mp4", 60); url = site("app.test", "<body style='margin:0'>" + player("/g.mp4"), f); paused = lambda: mac.js("document.querySelector('#v').paused")
     mac = Mac(app=False); mac.go(url); mac.js("document.querySelector('#v').play(), 1"); ok(until(paused, 1), "no app: the video waits at once"); ok(mac.box == live.NONE, "and nothing is told"); mac.join(); time.sleep(.6); ok(paused() or mac.app.until(running, 3), "an app comes")

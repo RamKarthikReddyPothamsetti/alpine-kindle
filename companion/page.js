@@ -349,6 +349,19 @@ globalThis.alpine ??= (() => {
       && movable(page, down);
   };
 
+  // A row that scrolls to the side under this point goes on by so much (px, to the right is more); one that stops at each picture goes on by at least one. False: there is no such row.
+  const aside = (x, y, by) => {
+    let there = false;
+    for (let e = reading() ? null : under(x, y); e && e !== document.body && e !== document.documentElement; e = e.assignedSlot || e.parentElement || e.getRootNode().host) {
+      if (e.nodeType !== 1 || e.scrollWidth <= e.clientWidth + 1) continue;
+      const st = getComputedStyle(e); if (!/auto|scroll/.test(st.overflowX)) continue;
+      there = true; const was = e.scrollLeft, w = e.clientWidth;
+      e.scrollBy({ left: Math.sign(by) * Math.min(.9 * w, Math.max(1.5 * Math.abs(by), st.scrollSnapType !== 'none' ? .6 * w : 0)), behavior: 'instant' });
+      if (Math.abs(e.scrollLeft - was) > .5) return true;
+    }
+    return there;
+  };
+
   // ---- read ahead: what does not scroll with the page ----
   // [top, bottom] in dots: how far down a fixed or stuck element covers the top of the view, and how far up one covers its bottom. Found where such
   // things sit (some points near both edges); one that is higher than 60 % of the view is no bar but a sheet, and left out.
@@ -382,6 +395,20 @@ globalThis.alpine ??= (() => {
   const scrolls = () => {
     const root = document.scrollingElement || document.documentElement, flow = getComputedStyle(document.documentElement).overflowY;
     return !reading() && root.scrollHeight > innerHeight + 1 && flow !== 'hidden' && !(flow === 'visible' && getComputedStyle(document.body).overflowY === 'hidden');
+  };
+
+  // Rows at the top and at the bottom of the view that stay where they are when he scrolls: the Kindle moves only the others with his finger. Bars, or all that is outside of
+  // a list that scrolls inside the page (comments in a panel); in a Short everything (it is no page: a swipe brings the next one).
+  const stands = (z, getBars) => {
+    const v = visualViewport, vh = innerHeight;
+    if (reading() || v.scale > 1.01) return [0, 0];
+    if (globalThis.alpineTube.short()) return [Math.round(vh * z), 0];
+    for (let e = under(innerWidth / 2, vh * .75); e && e !== document.body && e !== document.documentElement; e = e.assignedSlot || e.parentElement || e.getRootNode().host) {
+      if (e.nodeType !== 1 || e.scrollHeight <= e.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(e).overflowY)) continue;
+      const r = e.getBoundingClientRect(), top = Math.max(0, r.top), end = Math.min(vh, r.bottom);
+      if (r.width > .8 * innerWidth && end - top > .25 * vh) return [Math.ceil(top * z), Math.ceil((vh - end) * z)];
+    }
+    return scrolls() ? getBars() : [0, 0];
   };
 
   // ---- the article of a page: the smallest element that holds most of its running text ----
@@ -764,7 +791,7 @@ globalThis.alpine ??= (() => {
 
   let mark = null;
   return {
-    place, field, loose, still, room: here(room), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
+    place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
     pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
     press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
     look: (z, moving, ahead, live) => {
@@ -772,7 +799,7 @@ globalThis.alpine ??= (() => {
       if (!kind(active()) && ruler) { ruler.remove(); ruler = null; }
       const all = pictures(z);
       let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
-      return { place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      return { still: stands(z, getBars), short: globalThis.alpineTube.short(), place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.

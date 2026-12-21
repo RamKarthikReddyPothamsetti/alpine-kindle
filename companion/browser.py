@@ -27,7 +27,7 @@ MODS = {"": 0, "a": 1, "m": 4}   # CDP modifiers: Alt 1, Meta 4
 HISTORY = {"undo": 4, "redo": 12}   # Cmd+Z, Cmd+Shift+Z as the keys they are: editors with a history of their own (X, Claude, Docs) take the key themselves
 POPUPS, CLICK = 3, 5.0             # pop-ups on top of the main tab; seconds after a click a pop-up may open
 TAB = ("frame", "frames", "worlds", "loading", "scale", "going", "opening", "failed", "rest", "nav", "field_at", "base", "leaving", "arrived",
-       "held", "backed", "bounced", "previews", "tones", "verdicts", "lit", "moving", "bits", "shot", "quiet", "edges", "inline")
+       "held", "backed", "bounced", "previews", "tones", "verdicts", "lit", "short", "moving", "bits", "shot", "quiet", "edges", "inline")
 WHY = {"NAME_NOT_RESOLVED": "address not found", "INTERNET_DISCONNECTED": "the Mac is offline", "CONNECTION_REFUSED": "the site refuses",
        "TIMED_OUT": "the site does not answer", "CONNECTION_TIMED_OUT": "the site does not answer", "ADDRESS_UNREACHABLE": "the site does not answer",
        "CERT": "its certificate is not valid", "SSL": "no safe connection"}
@@ -206,7 +206,7 @@ class Page:
         self.leaving, self.arrived = False, 0   # another page is on its way; when the last one came
         self.held = None   # a finger drags: [where it is, how much of that was scrolled, the page's place before, could it scroll that way]
         self.backed, self.bounced = None, set()   # the page that Back went to, until he touches something; pages that send him forward again
-        self.watching, self.previews, self.tones, self.verdicts, self.lit, self.looking = False, {}, {}, {}, False, threading.Lock()
+        self.watching, self.previews, self.tones, self.verdicts, self.lit, self.short, self.looking = False, {}, {}, {}, False, False, threading.Lock()
         self.quiet, self.edges = 0.0, False   # no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         self.w, self.h, self.zoom = w, h, zoom
@@ -252,7 +252,7 @@ class Page:
     def new_tab(self, target, session):
         return {"target": target, "session": session, "frame": None, "frames": {}, "worlds": {}, "loading": False, "scale": 1.0, "going": 0,
                 "opening": None, "failed": False, "rest": [0, 0], "nav": 0, "field_at": None, "base": None, "leaving": False, "arrived": 0,
-                "held": None, "backed": None, "bounced": set(), "previews": {}, "tones": {}, "verdicts": {}, "lit": False, "moving": moving.Moving(),
+                "held": None, "backed": None, "bounced": set(), "previews": {}, "tones": {}, "verdicts": {}, "lit": False, "short": False, "moving": moving.Moving(),
                 "bits": None, "shot": None, "quiet": 0.0, "edges": False, "inline": False}
     def in_popup(self): return len(getattr(self, "stack", ())) > 1
     def hidden_tab(self, session):
@@ -506,6 +506,7 @@ class Page:
         else: return None
         self.scale = after[2]
         for scheme in got["refused"]: self.refuse(scheme)
+        self.short = got["short"]
         if got["lit"] != self.lit: self.lit = got["lit"]; self.verdicts.clear(); self.tones.clear()   # the page was turned round: what was found out about its pictures is wrong now
         got["field"] = self.field(got["field"])
         m, grey = self.moving, picture.greys(png, self.w, self.h)
@@ -675,6 +676,7 @@ class Page:
 
     def drag(self, x, y, d, e=None):
         """The finger that landed there has moved d dots (down is more) and is still down: the page goes along. e: to the right, in a page he has zoomed into."""
+        if self.short: return   # a YouTube Short does not scroll: the swipe brings the next one when he lifts (swipe)
         e = e or 0 if self.base else 0
         if not self.held: self.held_at = x, y; self.held = [d, 0, self.js("alpine.place()"), self.more(x, y, "false" if d > 0 else "true"), 0]
         self.scroll(x, y, self.held[1] - d, self.held[4] - e); self.held[:2], self.held[4] = (d, d), e
@@ -691,15 +693,31 @@ class Page:
 
     def pulled(self, x, y, ux, uy):
         """Was it a long pull down on a page that stood at its top from the start?"""
-        return not self.base and uy - y >= PULL * self.h and not self.more(x, y, "false") and (not self.held or self.dragged()[0] < 24)
+        return not self.base and not self.short and uy - y >= PULL * self.h and not self.more(x, y, "false") and (not self.held or self.dragged()[0] < 24)
 
     def swipe(self, x, y, dots, flick=True, aside=0):
         """A swipe. Short ones move the page by what the finger did, so that he can place it; longer ones move it up to 1 + REACH times as far
         (his wish, 20 Dec 2026), but never over something he has not seen: one page at most, or the finger's own way if that is longer."""
+        if self.short and not self.held:
+            if abs(dots) > 120:
+                key = {"key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40} if dots > 0 else {"key": "ArrowUp", "code": "ArrowUp", "windowsVirtualKeyCode": 38}
+                for kind in ("rawKeyDown", "keyUp"): self.chrome.call("Input.dispatchKeyEvent", {"type": kind, **key})
+            return
+        if not self.base and not dots and aside and not self.held: self.sideways(x, y, aside); return
         far = abs(dots)
         if self.held: self.dragged()   # did it come to its top or end?
         gone, over, self.held = -self.held[1] if self.held else 0, -self.held[4] if self.held else 0, None   # what it has gone with the finger already
         self.scroll(x, y, (math.copysign(max(far, min(round(TURN * self.h), round(far * (1 + (REACH if flick else 0) * min(1, far / 300))))), dots) if dots else 0) - gone, (aside if self.base else 0) - over)
+
+    def sideways(self, x, y, aside):
+        """A swipe to the side: the row under the finger goes along. No such row: the page gets the finger itself, as some rows are moved by the site's own code."""
+        at = self.point(x, y); by = aside / self.zoom / self.scale
+        if self.js("alpine.aside(%f, %f, %f)" % (at["x"], at["y"], by)): return
+        touch = lambda kind, *p: self.chrome.call("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": a, "y": at["y"]} for a in p]})
+        touch("touchStart", at["x"])
+        try:
+            for i in range(1, 7): touch("touchMove", at["x"] - by * i / 6); time.sleep(.012)
+        finally: touch("touchEnd")
 
     def turn(self, x, y, down):
         """A tap at the edge: on a button there it is a tap (cookie bars). Else one screen further, or a tap when there is nothing further."""

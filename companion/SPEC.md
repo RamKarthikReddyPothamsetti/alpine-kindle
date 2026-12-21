@@ -48,6 +48,8 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
 - Flow: at most one frame is under way: the next one is sent after `shown N`, and only the newest picture is sent. A change smaller than a third of the view
   is sent as its bounding box, and so is every change inside the picture that plays, however big it is.
 - Read ahead (rows for later; both sides optional): the Kindle says `ahead 1` right after its first line; an old Mac ignores it, and without it the Mac sends none of this.
+  `still T B` (Mac to Kindle, when it has changed): so many rows at the top and the bottom of the view stay where they are when he scrolls: a site's bars, a player, or all that is outside of a list that
+  scrolls inside the page; the whole view in a YouTube Short (a swipe there brings the next or the last one). The Kindle moves only the other rows with his finger. A `swipe` to the side (UY = Y) moves the row under the finger.
   `place V P L T B` (Mac to Kindle): the picture on the screen (with the frame that follows in the same write, if any) begins at page row P (page dots); the page is L rows long;
   the top T and bottom B rows of the view are covered by things that do not scroll (fixed or stuck bars). V changes whenever rows sent before are no longer right (new document, zoom,
   reader, scale, width, page length, a list inside the page scrolled, or the rows differ from what a later look shows). L = 0: the page itself does not scroll (a list in it does): keep nothing.

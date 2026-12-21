@@ -77,6 +77,7 @@ class Kindle:
                 elif word == "ahead":
                     m = re.fullmatch(r"(\d+) (\d+)", text); self.check(m and not self.expect, line)
                     self.expect = tuple(int(n) for n in m.groups()) if m else None
+                elif word == "still": self.check(re.fullmatch(r"\d{1,4} \d{1,4}", text), line)
                 elif word == "field": self.check(re.fullmatch("0|1 (text|search|url|email|number|password|area)", text), line)
                 elif word == "caret": self.check(re.fullmatch(r"\d+( \d+ -?\d+ \d+ -?\d+ \d+ \d+)?", text), line)
                 else: self.check(word in ("film", "ok", "no", "url", "title", "say", "saved"), "unknown line " + line)
@@ -1529,7 +1530,34 @@ def formats():
     finally: k.close(); mac.stop()
 
 
-SUITES = {"pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
+# A row to the side, a list inside the page, and Shorts (apps/SPEC-web.md: his asks of 21 Dec 2026, noon). Written by the author of the code.
+ROW = "<div id=%s style='display:flex;overflow-x:auto;%s'>%s</div>"
+PAGES["https://sides.test/"] = VIEW + "<title>Sides</title><style>body{margin:0}</style>" + ROW % ("snap", "scroll-snap-type:x mandatory;height:200px", "".join(
+    "<div style='flex:0 0 440px;scroll-snap-align:start;font:60px Georgia'>Picture %d</div>" % i for i in range(5))) + ROW % ("free", "height:80px", "".join("<b style='flex:0 0 130px'>Sort %d</b>" % i for i in range(12))) \
+    + "<div id=own style='height:120px;border:1px solid'>own</div>" + LONG + "<script>let x0; own.addEventListener('touchstart', e => x0 = e.touches[0].clientX); own.addEventListener('touchend', e => document.title = 'own ' + Math.round(e.changedTouches[0].clientX - x0))</script>"
+PAGES["https://innerlist.test/"] = VIEW + "<title>List</title><style>body{margin:0;overflow:hidden}</style><div style='height:300px;font:60px Georgia'>A film</div><div id=list style='height:424px;overflow-y:auto'>" + LONG + "</div>"
+PAGES["https://m.youtube.com/shorts/one"] = VIEW + "<title>One</title><p style='font:60px Georgia'>A Short</p><script>addEventListener('keydown', e => document.title += ' ' + e.key)</script>"
+
+def sides():
+    mac = Mac(); k = Kindle(mac.sock)
+    try:
+        ok("the page is there", go(mac, k, "https://sides.test/", "Sides"), k.last); at = lambda e: mac.js("document.querySelector('#%s').scrollLeft" % e)
+        act(k, "swipe 800 200 500 200 200"); ok("a row of pictures goes on by one", until(lambda: at("snap") == 440, 3), at("snap"))
+        act(k, "swipe 300 200 600 200 200"); ok("and back by one", until(lambda: at("snap") == 0, 3), at("snap"))
+        act(k, "swipe 800 480 500 480 200"); ok("a row of buttons goes on by a little more than the finger", until(lambda: 200 < at("free") < 260, 3), at("free"))
+        ok("the page itself has not moved", mac.js("scrollY") == 0)
+        k.say("swipe 800 640 400 640 200"); ok("a row moved by the site's own code gets the finger", until(lambda: k.last.get("title") == "own -200", 4), k.last.get("title"))
+        ok("a page with nothing that stands still", k.last.get("still") == "0 0", k.last.get("still"))
+        ok("a list inside the page", go(mac, k, "https://innerlist.test/", "List") and until(lambda: k.last.get("still") == "600 0", 3), k.last.get("still"))
+        k.say("drag 500 1200 -200"); time.sleep(.3); k.say("swipe 500 1200 500 1000 600"); ok("goes with the finger", until(lambda: mac.js("document.querySelector('#list').scrollTop") > 90, 3))
+        ok("a Short", go(mac, k, "https://m.youtube.com/shorts/one", "One") and until(lambda: k.last.get("still") == "%d 0" % H, 3), k.last)
+        k.say("drag 500 1200 -200"); time.sleep(.2); k.say("drag 500 1200 -300"); k.say("swipe 500 1200 500 800 300"); ok("up brings the next, once", until(lambda: k.last.get("title") == "One ArrowDown", 4), k.last.get("title"))
+        k.say("swipe 500 400 500 800 300"); ok("down brings the last one", until(lambda: k.last.get("title") == "One ArrowDown ArrowUp", 4), k.last.get("title"))
+        k.say("swipe 500 400 500 460 300"); time.sleep(.5); ok("a small move does nothing", k.last.get("title") == "One ArrowDown ArrowUp", k.last.get("title"))
+        ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
+    finally: k.close(); mac.stop()
+
+SUITES = {"sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
 
 def main(names):
     if names:

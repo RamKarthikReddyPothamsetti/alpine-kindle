@@ -62,7 +62,7 @@ class Ahead:
         if ok:
             self.T = T if T >= self.T else (self.T + T) // 2
             self.B = B if B >= self.B else (self.B + B) // 2
-            ok = self.T + self.B <= self.h // 2
+            ok = self.T + self.B <= self.h * 3 // 5
         T, B, h, row = self.T, self.B, self.h, self.row
         if ok:
             if self.P is not None and P != self.P: self.dir = 1 if P > self.P else -1
@@ -111,7 +111,7 @@ class Ahead:
         t, b = T if T >= self.T else (self.T + T) // 2, B if B >= self.B else (self.B + B) // 2
         if t != self.T or b != self.B:   # a bar that is only there at this place: from now on it is counted
             self.T, self.B = t, b
-            if self.T + self.B > self.h // 2: self.ok = False
+            if self.T + self.B > self.h * 3 // 5: self.ok = False
         lo, hi, piece = max(first, P + T), min(stop, P + self.h - B), None
         if side > 0:
             a = self.gap_after(lo, hi)

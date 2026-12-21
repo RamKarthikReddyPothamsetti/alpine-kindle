@@ -275,6 +275,9 @@ static void tall_clear(void) { tall_wipe(), tall.off = 0, tall.paged = 0; }
  * the rows above and below (`ahead V P` and a frame 0), and they go into the ring by their row in the page: at rest tall.off = P, so that p = y - d + off is always
  * the page's row. A V that changes means: the rows before are no longer right. */
 static struct { int ok, v, p, l, t, b, in_v, in_p; struct { int set, v, p, l, t, b; } pend; } ah; /* ok: a place is known and the page scrolls; pend: came, but its picture is not here yet */
+/* `still T B`: so many rows at the top and the bottom of the view stay where they are when he scrolls (a site's bar, a player, all that is outside of a list in the page). */
+static struct { int t, b; } stand;
+static int stands(int j) { return page.scale <= 100 && (j < stand.t || j >= link_h - stand.b); }
 static int ah_keep(void) { return ah.ok && page.scale <= 100; }
 static int ah_bar(int j) { return ah.ok && (j < ah.t || j >= link_h - ah.b); } /* a row of the view that a bar covers */
 /* The place that came goes with the picture that is in `view` now. 1: the rows of the view stand elsewhere than before. */
@@ -291,6 +294,7 @@ static void ah_rest(int y, int h) {
     int row = link_w / 8;
     if (!ah.ok) return;
     for (int j = y; j < y + h && j < link_h; j++) {
+        if (stands(j)) continue; /* what lies under it is not known */
         int p = ah.p + j, i = p & (TALL - 1);
         if (tall.is[i] == p && (ah_bar(j) || !memcmp(tall.rows + i * row, view + j * row, row))) continue;
         tall.is[i] = p, tall.aside[i] = 0, memcpy(tall.rows + i * row, view + j * row, row);
@@ -312,6 +316,7 @@ static void ah_store(void) {
 static void tall_put(void) { /* the view, as drag.base and drag.abase say */
     int row = link_w / 8, top = tall.off - drag.shown;
     for (int j = 0; j < link_h; j++) {
+        if (stands(j)) continue;
         int p = j - drag.base + tall.off, i = p & (TALL - 1);
         if (tall.is[i] == p && ((tall.aside[i] == drag.abase && !memcmp(tall.rows + i * row, view + j * row, row)) || ah_bar(j))) continue;
         if (p >= top && p < top + link_h) tall.news = 1;
@@ -339,13 +344,14 @@ static void drag_draw(void) {
     int by = drag.d - drag.base, end = view_end(), white = 0;
     ink_before_draw();
     for (int y = view_top(); y < end; y++) {
+        if (stands(y)) { dots_draw(fb + (y + VIEW_Y) * PITCH, view + y * (link_w / 8), 0, link_w / 8); continue; }
         int p = y - drag.d + tall.off, i = p & (TALL - 1);
         if (tall.is[i] != p) { memset(fb + (y + VIEW_Y) * PITCH, WHITE, W), white++; continue; }
         int aside = (int)lround((drag.a - tall.aside[i]) / 8.0);
         dots_draw(fb + (y + VIEW_Y) * PITCH, tall.rows + i * (link_w / 8), -aside, link_w / 8 - aside);
     }
     /* The page did not go along and he pulls on: it is at its top, and a lift from here loads it again (the Mac's PULL). */
-    if (drag.told && page.scale <= 100 && abs(drag.base) < GEST_DEAD && drag.d * 2 >= link_h) ink_center(&f_ui_bold, 34, W / 2, VIEW_Y + by / 2 - 20, "Let go to load again", BLACK, 0);
+    if (drag.told && page.scale <= 100 && stand.t < link_h && abs(drag.base) < GEST_DEAD && drag.d * 2 >= link_h) ink_center(&f_ui_bold, 34, W / 2, VIEW_Y + by / 2 - 20, "Let go to load again", BLACK, 0);
     view_wait(), way_step(white);
     view_refresh(0, view_top(), W, end - view_top(), WF_A2, 0);
     drag.shown = drag.d, drag.ashown = drag.a, tall.news = 0;
@@ -1193,7 +1199,7 @@ static void lost(int how) {
     if (link_st == LINK_ON) fprintf(stderr, how == L_SILENT ? "web: the Mac does not answer\n" : "web: the connection ended\n");
     video_close(), link_close();
     frame_waits = focus = focus_news = focus_sugg = focus_sugg_news = rest.w = spot_came = 0;
-    memset(&page, 0, sizeof page), page.scale = 100;
+    memset(&page, 0, sizeof page), page.scale = 100, memset(&stand, 0, sizeof stand);
     memset(&ah, 0, sizeof ah), link_ahead = 0, tall_wipe(); /* a new connection starts with nothing */
     if (how == L_SILENT) next_try = now_ms() + RETRY;
     else if (how == L_SLEPT || now_ms() - last_try >= RETRY) try_now(); /* often the Mac's side has only started again: the page stays */
@@ -1382,6 +1388,10 @@ static void mac_says(const char *s) {
         int got = sscanf(t, "%d %d %d %d %d %d %d", &c.n, &c.x, &c.y, &c.h, &c.l, &c.r, &c.px);
         c.ok = got == 7 && c.x >= 0 && c.x < link_w && c.y > -20000 && c.y < 20000 && c.h >= 8 && c.h <= 400 && c.r > c.l && c.r <= link_w + 40 && c.px >= 10 && c.px <= 100;
         if (got >= 1 && c.n >= 0) spot_new = c, spot_came = 1;
+    }
+    else if ((t = after(s, "still"))) {
+        int a, b;
+        if (sscanf(t, "%d %d", &a, &b) == 2 && a >= 0 && b >= 0 && a <= link_h && b <= link_h) stand.t = a, stand.b = b;
     }
     else if (link_ahead_on && (t = after(s, "place"))) {
         int v[5];
@@ -1612,6 +1622,7 @@ static void view_lift(const event *e) {
             if (keys) tell("swipe %d %d %d %d %d\n", x, y, clamp(e->ux, link_w), y + (e->uy - e->y) * GAIN / 100, held_ms());
             else drag_start(), drag_up((e->uy - e->y) * GAIN / 100, 0); /* so quick that no place on its way came before the lift */
         }
+        else if (!keys && abs(e->ux - e->x) >= 2 * GEST_DEAD) tell("swipe %d %d %d %d %d\n", x, y, x + e->ux - e->x, y, held_ms()); /* a row that goes to the side; the Mac knows if one is there */
         return;
     }
     if (stopped) return;

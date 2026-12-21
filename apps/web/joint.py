@@ -8,9 +8,9 @@ sys.path[:0] = [os.path.join(ROOT, 'companion'), os.path.join(APPS, 'tests')]
 import service  # noqa: E402
 service.browser.REACH = 0   # swipes move the page by exactly their length, so that places can be compared
 from test_harness import load_pgm, write_png_grey  # noqa: E402
-PARTS = [a for a in sys.argv[1:] if a in ('front', 'type', 'article', 'ahead', 'coast')]
+PARTS = [a for a in sys.argv[1:] if a in ('front', 'type', 'article', 'ahead', 'coast', 'stand', 'inner')]
 if not PARTS:   # each by itself, side by side: one starts on the page where the one before it ended
-    sys.exit(any([p.wait() for p in [subprocess.Popen([sys.executable, __file__, a, *sys.argv[1:]]) for a in ('front', 'type', 'article', 'ahead', 'coast')]]))
+    sys.exit(any([p.wait() for p in [subprocess.Popen([sys.executable, __file__, a, *sys.argv[1:]]) for a in ('front', 'type', 'article', 'ahead', 'coast', 'stand', 'inner')]]))
 SHOTS = sys.argv[sys.argv.index('--shots') + 1] if '--shots' in sys.argv else None
 D = tempfile.mkdtemp(prefix='joint-', dir='/tmp'); n = bad = 0
 V = '<meta name=viewport content="width=device-width">'   # so one CSS unit is 2 dots
@@ -18,6 +18,10 @@ PAGES = {'/': V + '<title>Front</title><h1>Front page</h1><a href="/long" style=
               '<form action="/found"><input name=q style="position:absolute;top:300px;left:50px;width:300px;height:40px"></form>',
          '/stripes': V + '<title>Stripes</title><style>body { margin: 0; height: 12000px; background: repeating-linear-gradient(#fff 0, #fff 28px, #000 28px, #000 30px) }</style>',   # a black line every 60 dots: a white run over 70 rows is a hole
          '/long': V + '<title>A long article</title><article><h1>A long article</h1>' + ''.join(f'<p>Paragraph {i}. ' + 'The quick brown fox jumps over the lazy dog. ' * 6 + '</p>' for i in range(40)) + '</article>'}
+STICK = 'position:sticky;z-index:9;background:#fff;'   # as YouTube's page: its bar, the player and, once they are there, the buttons stand still; the list goes on under them
+PAGES['/tube'] = V + '<title>Tube</title><style>body { margin: 0; font: 20px Georgia }</style><div style="' + STICK + 'top:0;height:48px">Bar</div><div style="' + STICK + 'top:48px;height:302px;background:#000"></div><div style="height:260px">About the film</div>' \
+    '<div style="' + STICK + 'top:350px;height:48px;border-bottom:1px solid"><b style="background:#000;color:#fff;padding:8px">All</b> From the series</div>' + ''.join(f'<div style="height:150px;border-bottom:3px solid">Film number {i} <b style="font-size:60px">{i * 37}</b></div>' for i in range(60))
+PAGES['/inner'] = V + '<title>Inner</title><style>body { margin: 0; overflow: hidden; font: 20px Georgia }</style><div style="height:300px;background:#000"></div><div style="height:424px;overflow-y:auto">' + ''.join(f'<div style="height:90px;border-bottom:3px solid">Comment {i} <b style="font-size:50px">{i * 37}</b></div>' for i in range(60)) + '</div>'
 hits = []
 
 
@@ -38,7 +42,7 @@ web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Pages); threading.Thread
 BASE = f'http://127.0.0.1:{web.server_port}'
 said, saved = [], {}
 def save(name, data): saved[name] = data; return name + '.epub'
-sock = D + '/web.sock'; json.dump({'url': BASE + ('/stripes' if PARTS in (['ahead'], ['coast']) else '/'), 'y': 0}, open(D + '/state.json', 'w'))
+sock = D + '/web.sock'; json.dump({'url': BASE + ('/stripes' if PARTS in (['ahead'], ['coast']) else '/tube' if PARTS == ['stand'] else '/inner' if PARTS == ['inner'] else '/'), 'y': 0}, open(D + '/state.json', 'w'))
 S = service.Service(sock, D + '/profile', D + '/state.json', log=said.append, save=save); S.start()
 ear = socket.create_server(('127.0.0.1', 0))
 
@@ -94,6 +98,20 @@ try:
         check('the page follows the swipe by its length (600 px times 1.5, 2 dots at most off)', k and abs(k - 900) <= 2, k)
         check('a tap at the bottom goes on by a page', view(p['d']) != view(p['c']))
         check('Back shows the front page again', view(p['e']) == view(p['a']))
+    rest = ['wait 1100']; top = lambda k, b=700: p[k][:b * W]
+    def slide(n, by, at=1250):   # a finger that goes up by `by` in n steps, and stays
+        return [f'down 500 {at}', 'wait 60'] + [x for i in range(1, n + 1) for x in (f'move 500 {at - by * i // n}', 'wait 60')]
+    if 'stand' in PARTS:
+        r = run('tube', 'wait 4000', 'dump a', *slide(14, 700), 'dump b', *rest, 'dump c', 'up', 'wait 1800', 'dump d', *slide(10, 500), 'dump e', *rest, 'dump f', 'up', 'wait 1800', 'dump g', *slide(8, -400, 850), 'dump h', *rest, 'up', *rest, 'dump i')
+        p = r.pics
+        check('bar and player stand still, with the finger down and after it', all(top(k) == top('a') for k in 'bcdefghi'), [k for k in 'bcdefghi' if top(k) != top('a')])
+        chip = lambda k: sum(all(v == 0 for v in p[k][y * W + 30:y * W + 40]) for y in range(700, 1448))   # rows of the black button
+        check('the row of buttons is there once', all(chip(k) <= chip('d') + 4 for k in 'bcdefgh'), {k: chip(k) for k in 'abcdefghi'})
+        check('what he holds is what stays when he lifts', p['c'][800 * W:] == p['d'][800 * W:] and p['f'][800 * W:] == p['g'][800 * W:])
+    if 'inner' in PARTS:
+        r = run('inner', 'wait 4000', 'dump a', *slide(12, 500), 'dump b', *rest, 'dump c', 'up', 'wait 1800', 'dump d'); p = r.pics
+        check('what is above a list in the page stands still', all(top(k, 600) == top('a', 600) for k in 'bcd'), [k for k in 'bcd' if top(k, 600) != top('a', 600)])
+        check('the list goes with the finger and stays there', p['b'][600 * W:] != p['a'][600 * W:] and p['c'][600 * W:] == p['d'][600 * W:])
     if 'type' in PARTS:
         r = run('type', *far, *far, 'dump a', 'tap 250 680', *far, 'keys', 'dump k')
         keys = {m[0]: ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) for m in re.findall(r'(?m)^key (.+) (\d+) (\d+) (\d+) (\d+)$', r.stdout)}
