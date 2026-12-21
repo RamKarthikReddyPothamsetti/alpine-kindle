@@ -388,6 +388,7 @@ def make_field_bytes(w, h, fields, seed=1, fn=None):
 
 TAP_ROW1 = 'tap 300 260'
 TAP_ROW2 = 'tap 300 420'
+TAP_SHOW = 'tap 536 760'  # near the film's bottom edge: the controls
 TAP_PLAY = 'tap 279 1270'
 TAP_MINUS = 'tap 109 1270'
 TAP_PLUS = 'tap 449 1270'
@@ -648,12 +649,13 @@ def t_turned_controls_and_gestures():
     swipe = lambda x, y, x2, y2: 'swipe %d %d %d %d 200' % (*held(x, y), *held(x2, y2))
     key = lambda i: tap(32 + i * 134 + 59, 1072 - 240 + 187)
     turn = ['wait 300', TAP_ROW1, 'wait 200', TAP_TURN, 'wait 500']
+    show = [tap(700, 771), 'wait 300']  # the controls are hidden until a tap near the film's bottom edge
     lines = lambda r: [l for l in r.app_lines() if l.split()[0] in ('seek', 'pause', 'play', 'speed', 'close', 'ink', 'mute')]
     base = len(lines(run_with(turn, PlayMac())))
-    r = run_with(turn + ['dump on', key(2), 'wait 300', key(0), 'wait 300', key(1), 'wait 300', key(5), 'wait 300', key(3), 'wait 300', key(6), 'wait 300', key(6), 'wait 300'], PlayMac())
+    r = run_with(turn + show + ['dump on', key(2), 'wait 300', key(0), 'wait 300', key(1), 'wait 300', key(5), 'wait 300', key(3), 'wait 300', key(6), 'wait 300', key(6), 'wait 300'], PlayMac())
     got = lines(r)[base:]
     check('turned: + 10 s, - 10 s, pause, faster, slower, mute and sound again', [l.split()[0] for l in got] == ['seek', 'seek', 'pause', 'speed', 'speed', 'mute', 'mute'] and got[-2:] == ['mute 1', 'mute 0'], 'one line for each key', got)
-    r = run_with(turn + [tap(724, 1072 - 240 + 120), 'wait 300', swipe(500, 1072 - 240 + 120, 182, 1072 - 240 + 120), 'wait 300'], PlayMac())
+    r = run_with(turn + show + [tap(724, 1072 - 240 + 120), 'wait 300', swipe(500, 1072 - 240 + 120, 182, 1072 - 240 + 120), 'wait 300'], PlayMac())
     got = lines(r)[base:]
     at = [int(l.split()[1]) for l in got if l.startswith('seek')]
     check('turned: the time line: its middle, and a slide to its beginning', len(at) == 2 and abs(at[0] - 30000) < 600 and at[1] < 300, 'seek 30000, seek 0', got)
@@ -681,7 +683,7 @@ def t_turned_controls_and_gestures():
 
 
 def t_mute():
-    r = run_with(['wait 300', TAP_ROW1, 'wait 400', 'dump a', 'tap 190 1370', 'wait 300', 'dump b', SWIPE_CLOSE, 'wait 400', TAP_ROW1, 'wait 400', 'dump c', 'tap 190 1370', 'wait 300', 'dump d'], PlayMac())
+    r = run_with(['wait 300', TAP_ROW1, 'wait 400', TAP_SHOW, 'wait 300', 'dump a', 'tap 190 1370', 'wait 300', 'dump b', SWIPE_CLOSE, 'wait 400', TAP_ROW1, 'wait 400', TAP_SHOW, 'wait 300', 'dump c', 'tap 190 1370', 'wait 300', 'dump d'], PlayMac())
     said = [l for l in r.app_lines() if l.startswith('mute')]
     box = (32, 1330, 356, 1424)
     d = lambda x, y: diff_box(r.pics[x], r.pics[y], *box)[0]
@@ -853,7 +855,7 @@ def t_buttons_play_pause():
         elif line == 'play':
             st['paused'] = 0
             conn.send(msg_c(1, 0, 0))
-    script = ['wait 300', TAP_ROW1, 'wait 300', 'dump a', TAP_PLAY, 'wait 200', 'dump b',
+    script = ['wait 300', TAP_ROW1, 'wait 300', TAP_SHOW, 'wait 200', 'dump a', TAP_PLAY, 'wait 200', 'dump b',
               TAP_PLAY, 'wait 200', 'dump c', 'wait 50']
     r = run_with(script, h)
     events = [x for x in r.app_lines() if x in ('pause', 'play')]
@@ -866,7 +868,7 @@ def t_buttons_play_pause():
     check('2 after play the button label returns to Pause', pa is not None and pc is not None and
           diff_box(pa, pc, *lab)[0] == 0, 'same Pause label', diff_box(pa, pc, *lab) if pa and pc else None)
     # tapping the film picture (not a button) also toggles pause/play
-    r2 = run_with(['wait 300', TAP_ROW1, 'wait 200', 'tap 65 125', 'wait 200', 'tap 65 125', 'wait 200'], h)
+    r2 = run_with(['wait 300', TAP_ROW1, 'wait 200', 'tap 536 125', 'wait 200', 'tap 536 125', 'wait 200'], h)
     ev2 = [x for x in r2.app_lines() if x in ('pause', 'play')]
     check('2 a tap on the picture toggles pause then play', ev2 == ['pause', 'play'], ['pause', 'play'], ev2)
 
@@ -1162,7 +1164,7 @@ def t_paused_nothing_moves():
             conn.send(msg_c(1, 1, 2000))
         elif line == 'play':
             conn.send(msg_c(1, 0, 700))
-    script = ['wait 300', TAP_ROW1, 'wait 600', 'dump a', TAP_PLAY, 'wait 2000', 'dump b', TAP_PLAY,
+    script = ['wait 300', TAP_ROW1, 'wait 550', 'dump a', TAP_PLAY, 'wait 60', TAP_PLAY, 'wait 2000', 'dump b', TAP_PLAY,  # the first tap only shows the controls
               'wait 1200', 'dump c', 'wait 50']
     r = run_with(script, cb)
     ev = [x for x in r.app_lines() if x in ('pause', 'play')]

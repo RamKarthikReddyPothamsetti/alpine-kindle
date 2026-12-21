@@ -65,3 +65,9 @@ Mac to app: messages: 1 byte type, 4 bytes length of the rest (little endian), t
 Another app may start this one with a film: `/root/apps/video ID`. It plays at once, and leaving it ends the app (Web does that for a tap on a video).
 `alpine video SOURCE` adds a film (file or address) and tells its title; `alpine video` alone lists them; `alpine video remove ID` takes a film off the list without touching its file or address. List with places in `run/films.json` (0600). Places are kept every 5 s and at the end; a film seen to its end shows `seen`. Nothing is downloaded for good: addresses are played from the net
 (yt-dlp finds the stream; take the one in pieces, m3u8: the direct files are refused with 403, seen 20 Dec 2026). At most 720 lines high.
+
+## 7. Fingers, controls, boxes
+- Fingers on the film box go through apps/filmhand.h: double tap a side ±10 s (quick ones add up, one `seek`), a tap pauses/plays (`pause`/`play`), a resting finger changes speed (`speed %g`, nearest of 0.5 0.75 1 1.25 1.5 2), a bottom-edge tap shows the controls. A finger moved off before it rests is a plain finger as before.
+- The controls (play head with line and times, all keys) are hidden while the film plays; a bottom-edge tap shows them and they go 4 s after the last touch (paused shows them for 4 s too). The tap that brings them presses no button. The title, subtitles and notices stay.
+- A resting finger or a jump shows a white, black-framed box with black letters in the upper film (jump: on the tap's side), gone 1 s (jump 700 ms) after the lift; film fields never draw over it.
+- The play head is computed from the film clock in whole dots at equal film-time steps, never backwards while playing, and only its own small box is refreshed.

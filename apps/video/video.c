@@ -10,6 +10,7 @@ static event video_input(int ms);
 #define LIST_INPUT video_input
 #include "list.h"
 #include "removebox.h"
+#include "filmhand.h"
 #include <arpa/inet.h>
 #include <limits.h>
 #include <netinet/in.h>
@@ -83,8 +84,29 @@ static int have_place;
 static struct { unsigned from, to; char text[400]; } subs[SUBS];
 static int nsubs, sub_on = -1;
 static int shown, left_out; static double told;
-static double line_at;                    /* the progress line is drawn again then */
 static char seen_ids[200][40];            /* films shown as seen in this run, by id */
+/* Fingers on the film, the controls, the little boxes over the film, and the play head. */
+static film_hand hand;                    /* what a finger on the film means (filmhand.h) */
+static int hand_own;                      /* 0 none, 1 filmhand.h follows the finger, 2 a plain finger after FH_MOVED */
+static int only_shows;                    /* this finger brought the hidden controls: it presses none of them */
+static int controls_on, controls_once;    /* the controls show; they have shown once in this film */
+static double controls_at;                /* they go then unless touched */
+static int controls_self;                 /* a pause brought them, not his finger: they go when the film goes on */
+static int jump_sum, jump_pending;        /* seconds added by quick taps; one seek when they stop */
+static double jump_base;                  /* film time when the burst began */
+static int fh_was_jump;
+static int ov_on;                         /* 0 none, 1 speed, 2 jump: the little box over the film */
+static char ov_text[32];
+static double ov_until;                   /* it goes then; 0: while the finger is down */
+static int ov_raw_x, ov_raw_y, ov_raw_w, ov_raw_h; /* its place on the glass, as the glass lies */
+static int ov_cw, ov_ch;                  /* its upright size, as he reads it */
+static unsigned char *ov_canvas;
+static int head_x, head_valid;            /* where the play head is drawn, a whole dot */
+static double head_at;                    /* the film time it belongs to */
+static int clock_seen;                    /* a C message came for this film/M */
+static int prior_paused, prior_valid;     /* the pause state before an M (which resets it) */
+static double prior_at;                   /* and the film's place before it */
+static int app_seek;                      /* we asked for a seek: its C may move the head back */
 static int nseen_ids;
 static int id_seen(const char *id) { for (int i = 0; i < nseen_ids; i++) if (!strcmp(seen_ids[i], id)) return 1; return 0; }
 static void note_seen(const char *id) { if (!id_seen(id) && nseen_ids < 200) snprintf(seen_ids[nseen_ids++], sizeof *seen_ids, "%s", id); }
@@ -123,6 +145,88 @@ static void call(void) {
     if (connect(fd, (struct sockaddr *)&a, sizeof a) && errno != EINPROGRESS) hang_up();
 }
 
+/* ---- the little box over the film: speed or jump --------------------------------------------------------------- */
+
+static unsigned char film_under(int x, int y) { /* what the film has in this dot, as the display last got it */
+    if (!have_m) return WHITE;
+    int x1 = m.x + m.w * m.dot, y1 = m.y + m.h * m.dot;
+    if (x < m.x || x >= x1 || y < m.y || y >= y1) return WHITE;
+    if (m.fields == 1) {
+        if (!glass) return WHITE;
+        int dx = (x - m.x) / m.dot, dy = (y - m.y) / m.dot;
+        return (glass[(size_t)dy * row + (dx >> 3)] & (0x80 >> (dx & 7))) ? 0 : WHITE;
+    }
+    if (!mem) return WHITE;
+    return mem[(size_t)((y - m.y) / m.dot) * mem_row + (x - m.x)];
+}
+static void overlay_restore(int send) {
+    if (!ov_on) return;
+    int x0 = ov_raw_x < 0 ? 0 : ov_raw_x, y0 = ov_raw_y < 0 ? 0 : ov_raw_y;
+    int x1 = ov_raw_x + ov_raw_w > W ? W : ov_raw_x + ov_raw_w;
+    int y1 = ov_raw_y + ov_raw_h > H ? H : ov_raw_y + ov_raw_h;
+    for (int y = y0; y < y1; y++) {
+        unsigned char *r = fb + (size_t)y * PITCH;
+        for (int x = x0; x < x1; x++) r[x] = film_under(x, y);
+    }
+    if (send) refresh(x0, y0, x1 - x0, y1 - y0, WF_DU, 0, 0);
+    ov_on = 0, ov_until = 0;
+}
+static void overlay_blit(void) { /* after a film field wrote the screen: put the box back on top */
+    if (!ov_on || !ov_canvas) return;
+    if (!turned) {
+        for (int yy = 0; yy < ov_raw_h; yy++) {
+            int sy = ov_raw_y + yy, dx = ov_raw_x;
+            if (sy < 0 || sy >= H) continue;
+            int from = dx < 0 ? -dx : 0, to = ov_raw_w; if (dx + to > W) to = W - dx;
+            if (to > from) memcpy(fb + (size_t)sy * PITCH + dx + from, ov_canvas + (size_t)yy * ov_cw + from, to - from);
+        }
+    } else {
+        for (int ux = 0; ux < ov_cw; ux++) for (int uy = 0; uy < ov_ch; uy++) {
+            int sx = ov_raw_x + (ov_ch - 1 - uy), sy = ov_raw_y + ux;
+            if (sx >= 0 && sx < W && sy >= 0 && sy < H) fb[(size_t)sy * PITCH + sx] = ov_canvas[(size_t)uy * ov_cw + ux];
+        }
+    }
+}
+static void overlay_apply(void) { overlay_blit(); }
+static void overlay_show(int kind, const char *txt, int side) {
+    if (ov_on == kind && !strcmp(ov_text, txt)) return;
+    overlay_restore(1);
+    int px = 34, padx = 22, pady = 14;
+    int tw = text_width(&f_ui_bold, px, txt);
+    int cw = tw + 2 * padx, ch = px + 2 * pady;
+    int fbx = m.x, fby = m.y, fbw = m.w * m.dot, fbh = m.h * m.dot;
+    int hx = turned ? fby : fbx, hy = turned ? W - fbx - fbw : fby;
+    int hw = turned ? fbh : fbw, hh = turned ? fbw : fbh;
+    if (hw < 16 || hh < 16) return;
+    if (cw > hw - 12) { cw = hw - 12; if (cw < 8) return; }
+    if (ch > hh - 12) { ch = hh - 12; if (ch < 8) return; }
+    int margin = hh / 10; if (margin < 8) margin = 8;
+    int by = hy + margin;
+    if (by + ch > hy + hh - 8) by = hy + hh - 8 - ch;
+    if (by < hy + 4) by = hy + 4;
+    int cx = side < 0 ? hx + hw / 4 : side > 0 ? hx + hw * 3 / 4 : hx + hw / 2;
+    int bx = cx - cw / 2;
+    if (bx < hx + 6) bx = hx + 6;
+    if (bx + cw > hx + hw - 6) bx = hx + hw - 6 - cw;
+    if (by + ch > hy + hh - 4) by = hy + hh - 4 - ch;
+    if (bx < hx + 2) bx = hx + 2;
+    unsigned char *buf = malloc((size_t)cw * ch);
+    if (!buf) return;
+    unsigned char *s_fb = fb; int s_W = W, s_H = H, s_P = PITCH, s_paper = hand_paper, s_quiet = hand_quiet;
+    fb = buf, W = cw, H = ch, PITCH = cw, hand_paper = 0, hand_quiet = 1;
+    fill(0, 0, cw, ch, WHITE);
+    frame(0, 0, cw, ch, 3, BLACK);
+    text(&f_ui_bold, px, (cw - tw) / 2, (ch - px) / 2, txt, BLACK);
+    fb = s_fb, W = s_W, H = s_H, PITCH = s_P, hand_paper = s_paper, hand_quiet = s_quiet;
+    free(ov_canvas); ov_canvas = buf, ov_cw = cw, ov_ch = ch;
+    snprintf(ov_text, sizeof ov_text, "%s", txt);
+    if (!turned) ov_raw_x = bx, ov_raw_y = by, ov_raw_w = cw, ov_raw_h = ch;
+    else ov_raw_x = W - by - ch, ov_raw_y = bx, ov_raw_w = ch, ov_raw_h = cw;
+    ov_on = kind, ov_until = 0;
+    overlay_blit();
+    refresh(ov_raw_x, ov_raw_y, ov_raw_w, ov_raw_h, WF_DU, 0, 0);
+}
+
 /* ---- the film on the screen ---------------------------------------------------------------------------------------- */
 
 static double clock_ms(double now) { double t = paused || !have_place ? place : place + (now - place_at) * pace; return t < 0 ? 0 : t > INT_MAX ? INT_MAX : t; }
@@ -137,6 +241,7 @@ static void clock_set(double at, int stop) {
 
 static unsigned raw_refresh(int x, int y, int w, int h, int wf) { /* real rows; past panel.h */
     struct mxcfb_update_data u;
+    overlay_apply();
     memset(&u, 0, sizeof u);
     u.region = (struct mxcfb_rect){y, x, w, h}, u.waveform = wf, u.marker = ++marker, u.hist_bw = WF_DU, u.hist_gray = WF_GC16, u.temp = strength[step_now].told;
     if (ioctl(fbfd, MXCFB_SEND_UPDATE, &u) < 0) perror("video: send");
@@ -379,32 +484,135 @@ static void key_draw(int i, int send) {
     if (turned) side_out(r, send);
     else if (send) refresh(r.x, r.y, r.w, r.h, WF_DU, 0, 0);
 }
-static void key_show(int i) { key_draw(i, 1); }
-static void speed_change(int d) {
-    int i = clampi(speed_i + d, 0, (int)(sizeof speeds / sizeof *speeds) - 1);
+static void key_show(int i) { if (controls_on && !aside && screen == PLAY) key_draw(i, 1); }
+static void speed_set_i(int i, int tell_mac) {
+    i = clampi(i, 0, (int)(sizeof speeds / sizeof *speeds) - 1);
     if (i == speed_i) return;
     double now = now_ms(), at = clock_ms(now);
     speed_i = i, speed = speeds[i], pace = speed;
     place = at, place_at = now;
-    tell("speed %g\n", speed);
-    if (screen == PLAY && !aside) key_draw(B_SPEED, 1);
+    if (!hand.down) hand.rate = (int)lround(speed * 100);
+    if (tell_mac) tell("speed %g\n", speed);
+    if (screen == PLAY && !aside && controls_on) key_draw(B_SPEED, 1);
+}
+static void speed_change(int d) { speed_set_i(speed_i + d, 1); }
+/* The play head: its place comes from the film clock, a whole dot at a time, only its own small box refreshed. */
+static void track_geom(int *y, int *x0, int *w) { /* inside side_in() when turned */
+    if (turned) { *y = SIDE_LINE; *x0 = 32 + SIDE_TIME; *w = W - 2 * (*x0); }
+    else { *y = LINE_Y; *x0 = MARGIN + KNOB; *w = W - 2 * (*x0); }
+}
+static void track_out(int *y, int *x0, int *w) { /* not in side_in(): the screen's own width/height */
+    if (turned) { *y = SIDE_LINE; *x0 = 32 + SIDE_TIME; *w = H - 2 * (*x0); }
+    else { *y = LINE_Y; *x0 = MARGIN + KNOB; *w = W - 2 * (*x0); }
+}
+static int head_pos(double at, int x0, int w) {
+    if (on.length <= 0 || at < 0) return x0;
+    if (at > on.length) at = on.length;
+    int off = (int)lround(at * w / on.length);
+    return x0 + clampi(off, 0, w);
 }
 static void progress_draw(int send) {
     if (turned && !side_in()) return;
-    int y = turned ? SIDE_LINE : LINE_Y, x0 = turned ? 32 + SIDE_TIME : MARGIN + KNOB, w = W - 2 * x0; char a[16], b[16];
-    int at = clampi((int)clock_ms(now_ms()), 0, on.length);
+    int y, x0, w; track_geom(&y, &x0, &w); char a[16], b[16];
+    double atd = clock_ms(now_ms());
+    int at = clampi((int)atd, 0, on.length);
     rect r = turned ? (rect){0, y - 18, W, 36} : (rect){0, y - 24, W, 82};
     fill(r.x, r.y, r.w, r.h, WHITE);
     fill(x0, y - 2, w, 4, BLACK);
-    int x = x0 + (on.length > 0 ? (int)((double)at * w / on.length) : 0);
+    int x = head_pos(atd, x0, w);
     disc(x, y, KNOB, BLACK);
     clock_text(a, sizeof a, at), clock_text(b, sizeof b, on.length);
     int ty = turned ? y - 18 : y + 20, tx = turned ? 32 : MARGIN;
     text(&f_ui, 30, tx, ty, a, BLACK), text_right(&f_ui, 30, W - tx, ty, b, BLACK);
     if (turned) side_out(r, send);
     else if (send) refresh(r.x, r.y, r.w, r.h, WF_DU, 0, 0);
-    line_at = now_ms() + 5000;
+    head_x = x, head_valid = 1, head_at = atd;
 }
+static void head_step_draw(int oldx, int newx) { /* the old and new head's small box only */
+    if (turned && !side_in()) return;
+    int y, x0, w; track_geom(&y, &x0, &w);
+    int lo = (oldx < newx ? oldx : newx) - KNOB - 3, hi = (oldx > newx ? oldx : newx) + KNOB + 3;
+    if (!turned) { if (lo < 0) lo = 0; if (hi >= W) hi = W - 1; }
+    rect r = {lo, y - KNOB - 4, hi - lo + 1, 2 * KNOB + 9};
+    fill(r.x, r.y, r.w, r.h, WHITE);
+    int l = lo > x0 ? lo : x0, h = hi < x0 + w ? hi : x0 + w;
+    if (l <= h) fill(l, y - 2, h - l + 1, 4, BLACK);
+    disc(newx, y, KNOB, BLACK);
+    if (turned) side_out(r, 1);
+    else refresh(r.x, r.y, r.w, r.h, WF_DU, 0, 0);
+}
+/* Steps: K whole dots of film each, the same K everywhere, K chosen so the time between two steps is at least 150 ms
+ * of film time; every step is equally far apart in time, and its place is computed from the film clock (rounded to the
+ * nearest step, so never more than K/2 dots behind). */
+enum { HEAD_STEP_MS = 150 };
+static int head_step_dots(int w) {
+    if (on.length <= 0 || w <= 0) return 1;
+    int k = (int)ceil((double)HEAD_STEP_MS * w / on.length);
+    if (k < 1) k = 1;
+    if (k > w) k = w;
+    return k;
+}
+static double head_dt_ms(int w, int *k) {
+    *k = head_step_dots(w);
+    return (double)(*k) * on.length / w;
+}
+static void head_tick(double now) {
+    if (screen != PLAY || !have_m || !controls_on || !head_valid || on.length <= 0 || aside) return;
+    int y, x0, w; track_out(&y, &x0, &w);
+    double at = clock_ms(now); if (at < 0) at = 0; if (at > on.length) at = on.length;
+    int nx;
+    if (paused) nx = head_pos(at, x0, w);
+    else {
+        int k; double dt = head_dt_ms(w, &k);
+        double n = floor(at / dt + 0.5);
+        if (n < 0) n = 0;
+        int off = (int)lround(n * k);
+        nx = x0 + clampi(off, 0, w);
+        if (nx < head_x) nx = head_x; /* never backwards while it plays */
+    }
+    if (nx != head_x) { head_step_draw(head_x, nx); head_x = nx, head_at = at; }
+}
+static int head_wait(double now) { /* ms to the next step; -1: none */
+    if (screen != PLAY || !have_m || !controls_on || !head_valid || paused || aside || on.length <= 0 || !have_place) return -1;
+    int y, x0, w; track_out(&y, &x0, &w);
+    if (head_x >= x0 + w) return -1;
+    double at = clock_ms(now); if (at < 0) at = 0; if (at > on.length) at = on.length;
+    if (at >= on.length) return -1;
+    int k; double dt = head_dt_ms(w, &k);
+    double n = floor(at / dt + 0.5);
+    double boundary = (n + 0.5) * dt;
+    while (boundary <= at + 1e-6) boundary += dt;
+    if (boundary > on.length) boundary = on.length;
+    double p = pace > 0.01 ? pace : 0.01;
+    double d = (boundary - at) / p;
+    int ms = (int)ceil(d - 0.0005);
+    if (ms < 1) ms = 1;
+    if (ms > 1000) ms = 1000;
+    return ms;
+}
+static void controls_show(double now) {
+    if (screen != PLAY || !have_m || aside) return;
+    if (controls_on) { controls_at = now + 4000; return; }
+    controls_on = 1, controls_once = 1, controls_at = now + 4000;
+    progress_draw(1);
+    for (int i = 0; i < KEYS; i++) key_draw(i, 1);
+}
+static void controls_hide(void) {
+    if (!controls_on) return;
+    controls_on = 0, controls_at = 0, head_valid = 0;
+    if (aside) return;
+    if (turned) {
+        if (!side_in()) return;
+        rect r = {0, SIDE_SUBS, W, SIDE - SIDE_SUBS};
+        fill(r.x, r.y, r.w, r.h, WHITE);
+        side_out(r, 1);
+    } else {
+        int y0 = LINE_Y - 30;
+        fill(0, y0, W, H - y0, WHITE);
+        refresh(0, y0, W, H - y0, WF_DU, 0, 0);
+    }
+}
+static void controls_touch(double now) { if (controls_on) controls_at = now + 4000, controls_self = 0; }
 static int wrap_y; /* where the next line of a wrapped text goes */
 static int wrap_px, wrap_x;
 static void wrap_line(const char *l, int n, void *ctx) {
@@ -446,6 +654,19 @@ static void title_draw(int send) {
     fill(0, TITLE_Y - 10, W, SUB_Y - TITLE_Y, WHITE), text_center(&f_serif_bold, 48, W / 2, TITLE_Y, t, BLACK);
     if (send) refresh(0, TITLE_Y - 10, W, SUB_Y - TITLE_Y, WF_DU, 0, 0);
 }
+static void hand_box_setup(void) { /* the film's box as the glass lies, for filmhand.h */
+    if (!have_m) { fh_box(&hand, 0, 0, 0, 0, turned); return; }
+    fh_box(&hand, m.x, m.y, m.w * m.dot, m.h * m.dot, turned);
+    if (!hand.down) hand.rate = (int)lround(speed * 100);
+}
+static void film_fingers_forget(int restore_ov) {
+    fh_forget(&hand);
+    hand_own = 0, fh_was_jump = 0;
+    jump_pending = 0, jump_sum = 0;
+    if (ov_on) { if (restore_ov) overlay_restore(1); else ov_on = 0, ov_until = 0; }
+    controls_on = 0, controls_once = 0, controls_at = 0;
+    head_valid = 0, clock_seen = 0, app_seek = 0;
+}
 static void page_draw(void) { /* whole page, with a flash: what the film left is gone */
     film_rest(), press_forget();
     view_wait = 0;
@@ -457,11 +678,15 @@ static void page_draw(void) { /* whole page, with a flash: what the film left is
         const char *t = fd < 0 || joining ? "The Mac is not there. I keep trying." : say[0] ? say : !nfilms ? "No films yet. On the Mac: alpine video ADDRESS" : "";
         if (*t && (!nfilms || say[0])) wrap_px = 40, wrap_x = W / 2, wrap_y = H / 2 - 60, text_wrap(&f_ui_bold, 40, t, W - 4 * MARGIN, wrap_line, 0);
     } else {
+        if (ov_on) ov_on = 0, ov_until = 0;
         fill(0, 0, W, H, WHITE);
         picture_again();
         title_draw(0); /* upright only */
-        progress_draw(0);
-        for (int i = 0; i < KEYS; i++) key_draw(i, 0);
+        if (turned && side) memset(side, WHITE, (size_t)H * SIDE);
+        if (controls_on) {
+            progress_draw(0);
+            for (int i = 0; i < KEYS; i++) key_draw(i, 0);
+        }
         subs_draw(0);
     }
     flip_flash();
@@ -474,20 +699,24 @@ static void film_forget(void) { owed = 0; if (into >= 0) skip = size - into_n, i
 static void film_open(const film *f) {
     ink_bar_hide(), turned = ink_turned(), ink_side(turned);
     on = *f, screen = PLAY, say[0] = 0, film_forget(), place = f->place, shown = left_out = 0, told = now_ms();
+    film_fingers_forget(0);
+    hand_box_setup();
     hold_row = -1;
     view_tell(), tell("open %s\n", f->id);
     page_draw();
 }
-static void film_close(void) { ink_side(0), tell("close\n"); if (only) exit(0); tell("list\n"), ink_bar_show(), screen = LIST, say[0] = 0, film_forget(), page_draw(); }
+static void film_close(void) { film_fingers_forget(0), ink_side(0), tell("close\n"); if (only) exit(0); tell("list\n"), ink_bar_show(), screen = LIST, say[0] = 0, film_forget(), page_draw(); }
 static void view_new(void) {
+    film_fingers_forget(1);
     film_forget(), place = clampi((int)place, 0, on.length), view_tell();
+    hand_box_setup();
     if (turned) view_wait = 1; /* keep the old page up until the Mac's new M comes */
     else page_draw();
 }
 static void play_turn(void) {
     tell(paused ? "play\n" : "pause\n");
 }
-static void jump(int to) { tell("seek %d\n", clampi(to, 0, on.length)); }
+static void jump(int to) { app_seek = 1; tell("seek %d\n", clampi(to, 0, on.length)); }
 static void jump_by(int by) { double t = clock_ms(now_ms()) + by; jump((int)(t < 0 ? 0 : t > INT_MAX ? INT_MAX : t)); }
 
 /* ---- what the Mac says -------------------------------------------------------------------------------------------------- */
@@ -551,11 +780,30 @@ static int message(int type, unsigned char *p, int n) { /* a whole one, with a 0
     p[n] = 0;
     switch (type) {
     case 'L': list_take((char *)p); break;
-    case 'M': return screen == PLAY ? film_take(p, n) : 0;
+    case 'M':
+        if (screen != PLAY) return 0;
+        { int op = paused; double oat = clock_ms(now_ms()); int r = film_take(p, n); if (!r) { prior_paused = op, prior_at = oat, prior_valid = 1; hand_box_setup(); } return r; }
     case 'C':
         if (n < 8) return -1;
         if (screen != PLAY || !have_m || p[0] != m.gen) break;
-        { int was = paused; clock_set(u32_(p + 4), p[1]); if (was != paused || paused) { if (!aside) key_show(B_PLAY), progress_draw(1); } }
+        {
+            int was = prior_valid ? prior_paused : paused, from_m = prior_valid, sought = app_seek;
+            prior_valid = 0, app_seek = 0;
+            double now = now_ms(), before = from_m ? prior_at : clock_ms(now);
+            clock_set(u32_(p + 4), p[1]);
+            double after = clock_ms(now);
+            if (paused) {
+                if (!was || !clock_seen) {
+                    if (controls_on) controls_at = now + 4000, key_show(B_PLAY);
+                    else controls_show(now), controls_self = controls_on;
+                } else if (controls_on && !aside && (sought || fabs(after - before) > 50)) progress_draw(1);
+            } else {
+                if (was && controls_on && controls_self) controls_hide();
+                else if (was) key_show(B_PLAY); /* he brought them: they stay until 4 s after the last touch */
+                if (controls_on && !aside && (was || (sought && fabs(after - before) > 50))) progress_draw(1);
+            }
+            clock_seen = 1;
+        }
         break;
     case 'S':
         if (n < 12) return -1;
@@ -563,7 +811,7 @@ static int message(int type, unsigned char *p, int n) { /* a whole one, with a 0
         if (nsubs == SUBS) memmove(subs, subs + 1, sizeof subs - sizeof *subs), nsubs--, sub_on = sub_on >= 0 ? sub_on - 1 : -1;
         subs[nsubs].from = u32_(p + 4), subs[nsubs].to = u32_(p + 8), snprintf(subs[nsubs].text, sizeof subs->text, "%s", (char *)p + 12), nsubs++;
         break;
-    case 'E': screen = LIST, film_forget(), snprintf(say, sizeof say, "%s", (char *)p), page_draw(); break;
+    case 'E': screen = LIST, film_fingers_forget(0), film_forget(), snprintf(say, sizeof say, "%s", (char *)p), page_draw(); break;
     case 'I': snprintf(say, sizeof say, "%s", (char *)p); if (screen == PLAY) subs_draw(1); else page_draw(); break;
     default: return -1;
     }
@@ -677,20 +925,120 @@ static void list_touch(const event *e) {
     else press_off();
 }
 
+static void jump_flush(double now) {
+    (void)now;
+    if (!jump_pending) return;
+    int to = (int)lround(jump_base + jump_sum * 1000.0);
+    jump_pending = 0, jump_sum = 0;
+    if (on.length > 0) jump(clampi(to, 0, on.length));
+}
+static int nearest_speed_i(int pct) {
+    static const int sp[] = {50, 75, 100, 125, 150, 200};
+    int best = 0, bd = 100000;
+    for (int i = 0; i < (int)(sizeof sp / sizeof *sp); i++) { int d = abs(sp[i] - pct); if (d < bd) bd = d, best = i; }
+    return best;
+}
+static void apply_fh_action(fh_act a, double now) {
+    switch (a.what) {
+    case FH_JUMP: {
+        if (!jump_pending) jump_base = clock_ms(now), jump_sum = 0;
+        jump_sum += a.value, jump_pending = 1, fh_was_jump = 1;
+        char b[32]; snprintf(b, sizeof b, "%+d s", jump_sum);
+        overlay_show(2, b, jump_sum > 0 ? 1 : -1);
+        ov_until = 0;
+        break;
+    }
+    case FH_PRESS:
+        jump_flush(now);
+        play_turn();
+        break;
+    case FH_RATE: {
+        int i = nearest_speed_i(a.value);
+        if (i != speed_i) speed_set_i(i, 1);
+        char b[32]; snprintf(b, sizeof b, "%gx", speeds[i]);
+        overlay_show(1, b, 0);
+        ov_until = 0;
+        break;
+    }
+    case FH_RATE_END:
+        hand.rate = (int)lround(speeds[speed_i] * 100);
+        if (ov_on == 1) ov_until = now + 995;
+        break;
+    case FH_CONTROLS:
+        controls_show(now), controls_self = 0;
+        break;
+    case FH_MOVED:
+        hand_own = 2;
+        fh_forget(&hand);
+        break;
+    default: break;
+    }
+}
 static void on_event(const event *e) {
-    if (e->type == EV_POWER) { if (screen == PLAY && !paused) tell("pause\n"); film_rest(), sleep_now(); hang_up(), next_try = 0; return; }
+    if (e->type == EV_POWER) { if (screen == PLAY && !paused) tell("pause\n"); film_rest(), sleep_now(), hang_up(), next_try = 0; return; }
     if (screen == LIST) { if (e->type == EV_DOWN || e->type == EV_MOVE || e->type == EV_TAP) list_touch(e); return; }
+    double now = now_ms();
+    if (e->type == EV_MOVE) {
+        if (hand_own == 1) {
+            fh_act a = fh_move(&hand, e->x, e->y, now);
+            if (a.what != FH_NONE) apply_fh_action(a, now);
+        }
+        if (controls_on) {
+            int fx = turned ? e->y : e->x, fy = turned ? SIDE - 1 - e->x : e->y;
+            int on_line = turned ? fy >= SIDE_SUBS - 10 && fy < SIDE_KEYS : fy > LINE_Y - 50 && fy < LINE_Y + 50;
+            int at = -1;
+            for (int i = 0; i < KEYS; i++) if (hit(btn(i), fx, fy)) at = i;
+            if (at >= 0 || on_line) controls_touch(now);
+        }
+        return;
+    }
     if (e->type != EV_DOWN && e->type != EV_TAP) return;
+
+    if (e->type == EV_DOWN) {
+        if (have_m && screen == PLAY && !aside && fh_in(&hand, e->x, e->y)) {
+            hand_own = 1, fh_was_jump = 0;
+            hand.rate = (int)lround(speed * 100);
+            fh_act a = fh_down(&hand, e->x, e->y, now);
+            if (a.what != FH_NONE) apply_fh_action(a, now);
+            return;
+        }
+        hand_own = only_shows = 0; /* a plain finger outside the film */
+    }
+
+    if (e->type == EV_TAP && hand_own == 1) {
+        fh_act a = fh_move(&hand, e->ux, e->uy, now); /* a quick swipe may come without a move */
+        if (a.what != FH_NONE) apply_fh_action(a, now);
+        if (hand_own == 1) {
+            hand_own = 0;
+            a = fh_up(&hand, ink_on && ink_held > 0 ? hand.t0 + ink_held : now); /* the panel's clock: it joins two quick taps into one longer touch */
+            if (a.what != FH_NONE) apply_fh_action(a, now);
+            if (fh_was_jump && ov_on == 2) ov_until = now + 695;
+            fh_was_jump = 0;
+            return;
+        }
+    }
+
     int nav = e->type == EV_TAP ? gest_nav(e) : 0, moved = e->type == EV_TAP && gest_moved(e);
     /* Turned: the finger's place as he holds it, in the strip's own places (fy below 0: on the film). */
     int fx = turned ? e->y : e->x, fy = turned ? SIDE - 1 - e->x : e->y, ux = turned ? e->uy : e->ux;
     int on_line = turned ? fy >= SIDE_SUBS - 10 && fy < SIDE_KEYS : fy > LINE_Y - 50 && fy < LINE_Y + 50;
+    int line_hit = on_line || (!turned && fy > LINE_Y - 50 && fy < LINE_Y + 70);
     int at = -1;
     for (int i = 0; i < KEYS; i++) if (hit(btn(i), fx, fy)) at = i;
-    if (e->type == EV_DOWN) { if (at >= 0 && at != B_SPEED) press_on(turned ? side_rect(btn(at)) : btn(at)); return; }
+    if (e->type == EV_DOWN) {
+        if ((at >= 0 || line_hit) && screen == PLAY) {
+            if (!controls_on && !aside) controls_show(now), only_shows = 1;
+            if (controls_on) controls_touch(now);
+            if (controls_on && !only_shows && at >= 0 && at != B_SPEED) press_on(turned ? side_rect(btn(at)) : btn(at));
+        } else if (at >= 0 && at != B_SPEED && controls_on) press_on(turned ? side_rect(btn(at)) : btn(at));
+        return;
+    }
+    if (hand_own == 2) hand_own = 0;
     press_off();
     if (nav > 0) { film_close(); return; }
     if (moved && !on_line) return;
+    if (!controls_on || only_shows) { only_shows = 0; return; }
+    if (controls_on && (at >= 0 || line_hit)) controls_touch(now);
     if (at == B_BACK10) jump_by(-STEP);
     else if (at == B_PLAY || (!turned && fy < PIC_H)) play_turn();
     else if (at == B_ON10) jump_by(STEP);
@@ -699,7 +1047,7 @@ static void on_event(const event *e) {
     else if (at == B_MUTE) muted = !muted, tell("mute %d\n", muted), key_show(B_MUTE);
     else if (at == B_DOTS) looks = (looks + 1) % LOOKS, dot = 1, view_new();
     else if (at == B_INK) tell("ink %s\n", ink_paper ? "film" : "paper");
-    else if (on_line || (!turned && fy > LINE_Y - 50 && fy < LINE_Y + 70)) {
+    else if (line_hit) {
         int x0 = turned ? 32 + SIDE_TIME : MARGIN, x1 = (turned ? H : W) - x0;
         jump((int)((double)(clampi(ux, x0, x1) - x0) / (x1 - x0) * on.length));
     } else if (turned && fy < 0) { if (fx < H / 3) jump_by(-STEP); else if (fx > H * 2 / 3) jump_by(STEP); else play_turn(); }
@@ -729,17 +1077,49 @@ static void turn(void) {
     if (screen == PLAY && have_m && have_place && on.length > 0 && !on.seen && clock_ms(now) >= on.length - 60) mark_seen(on.id);
     if (ink_on && sh_sheet_up() != aside) { /* the shell's sheet takes the screen: the film waits for it */
         aside = !aside;
-        if (screen == PLAY) { static int ran; if (aside) { if ((ran = !paused)) tell("pause\n"); } else { if (ink_turned() != turned) turned = !turned, ink_side(turned), view_new(); else page_draw(); if (ran) tell("play\n"); } }
+        if (screen == PLAY) {
+            static int ran;
+            if (aside) {
+                fh_forget(&hand), jump_flush(now);
+                hand_own = 0, fh_was_jump = 0;
+                if (ov_on) ov_on = 0, ov_until = 0;
+                controls_on = 0, controls_at = 0, head_valid = 0;
+                if ((ran = !paused)) tell("pause\n");
+            } else {
+                if (ink_turned() != turned) turned = !turned, ink_side(turned), view_new();
+                else page_draw();
+                if (ran) tell("play\n");
+            }
+        }
     }
+    if (screen == PLAY && !aside) {
+        int burst = hand.waits && hand.mode == 4;
+        fh_act a = fh_turn(&hand, now);
+        if (a.what != FH_NONE) apply_fh_action(a, now);
+        if (burst && !hand.waits && !hand.mode && a.what == FH_NONE) jump_flush(now);
+    }
+    if (!aside && controls_on && controls_at > 0 && now >= controls_at) controls_hide();
+    if (ov_on && ov_until > 0 && now >= ov_until) overlay_restore(1);
+    if (screen == PLAY && !aside) head_tick(now);
     int due = field_due(now);
     if (due >= 0 && due < wait) wait = due;
     if (owed && have_m && !aside && owed_at() - now < wait) wait = clampi((int)ceil(owed_at() - now), 0, wait);
+    if (screen == PLAY && !aside) {
+        int fw = fh_wait(&hand, now);
+        if (fw >= 0 && fw < wait) wait = fw;
+        int hw = head_wait(now);
+        if (hw >= 0 && hw < wait) wait = hw;
+        if (controls_on && controls_at > 0) { int cw = (int)ceil(controls_at - now); if (cw < 0) cw = 0; if (cw < wait) wait = cw; }
+        if (ov_on && ov_until > 0) { int ow = (int)ceil(ov_until - now); if (ow < 0) ow = 0; if (ow < wait) wait = ow; }
+    }
     if (fd < 0) { if (now >= next_try) call(); if (next_try - now < wait) wait = clampi((int)(next_try - now), 0, 1000); }
     if (screen == PLAY && !paused) {
         idle_touch();
-        if (!aside && now >= line_at) progress_draw(1);
         if (now - told >= 2000) tell("state %d %d %d\n", shown, left_out, count && m.rate ? (int)(slot[(head + count - 1) % cap].ms - clock_ms(now)) : 0), told = now;
-        if (wait > 100) wait = 100; /* subtitles */
+        double sd = told + 2000 - now;
+        int sw = sd <= 0 ? 0 : (int)ceil(sd - 0.0005);
+        if (sw < wait) wait = sw;
+        if (nsubs > 0 && wait > 100) wait = 100; /* subtitles that are here */
     }
     if (screen == PLAY && have_m && !aside) subs_turn();
     int full = have_m && into < 0 && count >= cap; /* no room: the Mac waits */
