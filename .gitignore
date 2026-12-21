@@ -31,9 +31,12 @@
 !/design/dots/
 !/design/early/
 !/design/inkos/
+!/design/illusions/
 !/design/keyboard/
 !/design/README.md
 !/design/look-back.png
+/design/illusions/work/
+/design/illusions/out/*.pgm
 /design/inkos/HANDOVER.md
 /design/inkos/work/
 /design/inkos/out/
