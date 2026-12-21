@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""kindle: short commands for the Kindle, from any folder on this Mac.
+
+  kindle                 is it connected, its battery, and which app is open
+  kindle web             opens the page the Kindle shows (or showed last) in this Mac's browser
+  kindle watch           a live window of the Kindle's screen; close the window to end it
+  kindle shot [NAME]     saves a picture of its screen in ~/Pictures/Kindle
+  kindle send WHAT...    a file, an address, a text in quotes, or --clipboard
+  kindle video [URL]     adds a film (address or file); without one: the list of films
+  kindle log [N]         the newest N messages of the Kindle and of the Mac half (default 12)
+"""
+import gzip, json, os, re, shlex, shutil, socket, subprocess, sys, tempfile, threading, time
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+import link
+
+ALPINE, RUN = os.path.join(HERE, "alpine"), os.path.join(HERE, "run")
+WAYS = {"kindle-usb": "the cable", "kindle": "Wi-Fi", "kindle-ts": "Tailscale"}
+NAMES = {"term": "Terminal", "ai": "Sonnet", "wifi": "Wi-Fi", "desk": "Home"}
+ROW, TALL, WIDE = 1088, 1448, 1072                    # a row in the Kindle's memory is 16 dots longer than the glass
+SIZE = ROW * TALL
+
+# On the Kindle: every program of ours with its parent, so that a Terminal in the background is not taken for the open app.
+LOOK = r"""for p in /proc/[0-9]*; do x=$(readlink $p/exe 2>/dev/null); case "$x" in /root/desk/desk*|/root/apps/*) k=1;; *) k=0;; esac
+echo "p ${p#/proc/} $(sed -n 's/^PPid:[^0-9]*//p' $p/status 2>/dev/null) $k $x"; done
+b=/sys/class/power_supply/max77696-battery; echo "b $(cat $b/capacity) $(cat $b/status)"; [ -e /run/own/turned ] && echo turned; true"""
+# On the Kindle, for `watch`: length, turned or not, then the packed picture; length 0 while nothing changed. `nice`: his taps come first.
+FILM = r"""f=/tmp/.watch-$$; trap 'rm -f $f $f.old $f.gz' EXIT; trap 'exit 0' HUP INT TERM PIPE; : > $f.old
+while :; do t=0; [ -e /run/own/turned ] && t=1; head -c %d /dev/fb0 > $f
+if cmp -s $f $f.old; then echo "0 $t" || exit; else nice -n 19 gzip -1 < $f > $f.gz; echo "$(wc -c < $f.gz) $t" && cat $f.gz || exit; mv $f $f.old; fi; sleep 0.4; done""" % SIZE
+
+
+def way():
+    """(host, ssh command) of the best way that answers; the one the Mac half uses now is asked first."""
+    if os.environ.get("ALPINE_SSH"): return "kindle-usb", shlex.split(os.environ["ALPINE_SSH"])   # tests: a pretend ssh
+    try: now = json.load(open(os.path.join(RUN, "status.json"))).get("link")
+    except (OSError, ValueError, AttributeError): now = None
+    for _ in range(3):                                # its Wi-Fi naps between two looks when it runs on battery
+        for host in sorted(link.HOSTS, key=lambda h: h != now):
+            if link.reachable(host): return host, ["ssh", *link.to(host)]
+    sys.exit("The Kindle does not answer. Is it awake? (Press its power button once.)")
+
+
+def on_kindle(ssh, what):
+    try: got = subprocess.run([*ssh, what], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    except subprocess.TimeoutExpired: sys.exit("The Kindle stopped answering.")
+    if got.returncode: sys.exit("The Kindle did not answer as expected: " + (got.stderr.decode("utf-8", "replace").strip()[-200:] or "no reason given"))
+    return got.stdout
+
+
+def open_app(lines):
+    """The app in front: the deepest child of Home among our programs."""
+    kids, ours = {}, {}
+    for l in lines:
+        m = re.fullmatch(r"p (\d+) (\d+) ([01]) ?(.*)", l)
+        if not m: continue
+        kids.setdefault(m[2], []).append(m[1])
+        if m[3] == "1": ours[m[1]] = os.path.basename(m[4].replace(" (deleted)", ""))
+    home = next((p for p, n in ours.items() if n.startswith("desk")), None)
+    if home is None: return None
+    name, todo = "desk", [home]
+    while todo:
+        p = todo.pop(0); name = ours.get(p, name); todo += kids.get(p, [])
+    name = re.sub(r"\.(old|new|prev).*", "", name)
+    return NAMES.get(name, name.capitalize())
+
+
+def status():
+    host, ssh = way()
+    lines = on_kindle(ssh, LOOK).decode("utf-8", "replace").splitlines()
+    b = next((l.split() for l in lines if l.startswith("b ")), [])
+    app = open_app(lines)
+    print("Connected over %s." % WAYS.get(host, host))
+    if len(b) > 1: print("Battery: %s %%%s" % (b[1], ", charging" if len(b) > 2 and b[2] in ("Charging", "Full") else ""))
+    print("Open: %s%s" % (app or "not our Home (Inkwell or Amazon's screen)", ", turned" if "turned" in lines else ""))
+    on = subprocess.run([sys.executable, ALPINE, "status"], capture_output=True, text=True).stdout
+    print("Mac half: running" if re.search(r"^alpine on: running", on, re.M) else "Mac half: NOT running. Web, Video and Sonnet need it: %s on" % shlex.quote(ALPINE))
+
+
+def web():
+    try: url = json.load(open(os.path.join(HERE, "state.json"))).get("url") or ""
+    except (OSError, ValueError, AttributeError): url = ""
+    if not url.startswith(("http://", "https://")): sys.exit("The Kindle's browser has no web page open.")
+    print(url, flush=True); subprocess.run(["open", url], check=False)
+
+
+def shot(name=None):
+    name = re.sub(r"[/\0]", "-", name or time.strftime("kindle %Y-%m-%d %H.%M.%S")).removesuffix(".png").lstrip(".") or "kindle"
+    folder = os.path.expanduser("~/Pictures/Kindle"); os.makedirs(folder, exist_ok=True)
+    out, n = os.path.join(folder, name + ".png"), 2
+    while os.path.exists(out): out, n = os.path.join(folder, "%s %d.png" % (name, n)), n + 1      # never over an older picture
+    got = on_kindle(way()[1], "[ -e /run/own/turned ] && echo 1 || echo 0; head -c %d /dev/fb0 | gzip -1" % SIZE)
+    turned, _, packed = got.partition(b"\n")
+    try: raw = gzip.decompress(packed)
+    except (OSError, EOFError): raw = b""
+    if len(raw) != SIZE: sys.exit("The picture did not arrive whole. Try again.")
+    subprocess.run([link_tool("ffmpeg"), "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "%dx%d" % (ROW, TALL), "-i", "-", "-frames:v", "1",
+                    "-vf", "crop=%d:%d:0:0%s" % (WIDE, TALL, ",transpose=2" if turned == b"1" else ""), out], input=raw, check=True)
+    print(out)
+
+
+def link_tool(name):
+    return shutil.which(name) or shutil.which(name, path="/opt/homebrew/bin:/usr/local/bin") or sys.exit("I need %s: brew install %s" % (name, name))
+
+
+def pictures(pipe):
+    """What FILM sends: (picture or None when nothing changed, turned), until the line ends."""
+    while True:
+        head = pipe.readline().split()
+        if len(head) != 2: return
+        n = int(head[0]); packed = pipe.read(n) if n else b""
+        if len(packed) != n: return
+        raw = gzip.decompress(packed) if n else None
+        if raw is None or len(raw) == SIZE: yield raw, head[1] == b"1"
+
+
+def watch():
+    ssh = way()[1]; mpv = link_tool("mpv")
+    folder = tempfile.mkdtemp(prefix="kindle-watch-"); ear = os.path.join(folder, "mpv")
+    far = subprocess.Popen([*ssh, FILM], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    win, now, seen = None, {"raw": None, "turned": False}, threading.Event()
+    def listen():
+        try:
+            for raw, turned in pictures(far.stdout):
+                now["raw"], now["turned"] = raw or now["raw"], turned; seen.set()
+        except (OSError, ValueError, EOFError): pass
+        now["over"] = True; seen.set()
+    threading.Thread(target=listen, daemon=True).start()
+    try:
+        if not seen.wait(15) or not now["raw"]: sys.exit("No picture came from the Kindle.")
+        shown = now["turned"]
+        win = subprocess.Popen([mpv, "--no-config", "--no-terminal", "--title=Kindle", "--force-window=yes", "--autofit-larger=90%x85%", "--untimed", "--cache=no", "--no-osc",
+                                "--demuxer=rawvideo", "--demuxer-rawvideo-w=%d" % ROW, "--demuxer-rawvideo-h=%d" % TALL, "--demuxer-rawvideo-mp-format=gray", "--demuxer-rawvideo-fps=5",
+                                "--vf=crop=%d:%d:0:0" % (WIDE, TALL), "--video-rotate=%d" % (270 if shown else 0), "--input-ipc-server=" + ear, *shlex.split(os.environ.get("KINDLE_MPV", "")), "-"],
+                               stdin=subprocess.PIPE)
+        print("Live. Close the window (or press q in it) to end.")
+        while win.poll() is None and "over" not in now:
+            if now["turned"] != shown:                      # he turned the Kindle's screen: turn ours
+                try:
+                    with socket.socket(socket.AF_UNIX) as s: s.connect(ear); s.sendall(json.dumps({"command": ["set_property", "video-rotate", 270 if now["turned"] else 0]}).encode() + b"\n")
+                    shown = now["turned"]
+                except OSError: pass
+            win.stdin.write(now["raw"]); win.stdin.flush(); time.sleep(0.2)     # again and again: mpv then always shows the newest one
+        if "over" in now: print("The Kindle went to sleep or lost its connection.")
+    except (BrokenPipeError, KeyboardInterrupt): pass
+    finally:
+        for p in (win, far):
+            if p and p.poll() is None: p.terminate()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def alpine(*args, text=None):
+    return subprocess.run([sys.executable, ALPINE, *args], input=text, text=True).returncode
+
+
+def what_is(words):
+    """How `send` understands its words: ("files", paths), ("address", url), ("text", text), or ("clipboard", None)."""
+    if words == ["--clipboard"]: return "clipboard", None
+    if all(os.path.exists(os.path.expanduser(w)) for w in words): return "files", [os.path.expanduser(w) for w in words]
+    one = words[0]
+    if len(words) == 1 and re.match(r"(https?://|www\.)\S+$", one, re.I): return "address", one if "://" in one else "https://" + one
+    lost = [w for w in words if re.search(r"^[~./]|^\S+/|^\S+\.[A-Za-z0-9]{1,5}$", w) and not re.search(r"\s", w)]
+    if len(words) == 1 and lost or len(words) > 1 and any(os.path.exists(os.path.expanduser(w)) for w in words): raise FileNotFoundError(next((w for w in words if not os.path.exists(os.path.expanduser(w))), one))
+    return "text", " ".join(words)
+
+
+def send(words):
+    try: kind, it = what_is(words)
+    except FileNotFoundError as e: sys.exit("There is no file %s." % e)
+    if kind == "text": return alpine("send", "-", text=it)
+    return alpine("send", *({"files": it, "address": [it], "clipboard": ["--clipboard"]}[kind]))
+
+
+def log(n=12):
+    try:
+        with open(os.path.join(HERE, "alpine.log"), errors="replace") as f: mine = f.read().splitlines()[-n:]
+    except OSError: mine = []
+    print("The Mac half:"); print("\n".join("  " + l for l in mine) or "  nothing", flush=True)
+    got = on_kindle(way()[1], "for f in /var/log/own.log /tmp/desk.log; do echo \"== $f\"; tail -n %d $f 2>/dev/null; done" % n)
+    print("The Kindle:"); print("\n".join("  " + l for l in got.decode("utf-8", "replace").splitlines()))
+
+
+def main(args):
+    word, rest = (args[0], args[1:]) if args else ("status", [])
+    if word == "status" and not rest: status()
+    elif word == "web" and not rest: web()
+    elif word == "watch" and not rest: watch()
+    elif word == "shot" and len(rest) <= 1: shot(*rest)
+    elif word == "send" and rest: return send(rest)
+    elif word == "video" and len(rest) <= 1: return alpine("video", *rest)
+    elif word == "log" and (not rest or len(rest) == 1 and rest[0].isdigit() and 0 < int(rest[0]) <= 1000): log(*map(int, rest))
+    else: print(__doc__.strip()); return 0 if word in ("help", "-h", "--help") else 2
+    return 0
+
+
+if __name__ == "__main__":
+    try: sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt: sys.exit(130)

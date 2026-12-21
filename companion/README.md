@@ -10,8 +10,21 @@ One command, `alpine`. It opens an ssh line to the Kindle and does the heavy wor
 ./alpine             # shows every command
 ```
 
+For daily use there is a second, shorter command, `kindle`. Put it on your path once: `ln -s "$PWD/kindle" ~/bin/kindle`.
+
+| Command | What it does |
+|---|---|
+| `kindle` | Is it connected, its battery, and which app is open |
+| `kindle web` | Opens the page the Kindle shows (or showed last) in this Mac's browser |
+| `kindle watch` | A live window of its screen |
+| `kindle shot [NAME]` | A picture of its screen, into `~/Pictures/Kindle` |
+| `kindle send WHAT` | A file, an address, a text in quotes, or `--clipboard` |
+| `kindle video [URL]` | Adds a film; without a URL, the list of films |
+| `kindle log [N]` | The newest messages of the Kindle and of the Mac half |
+
 | File | What it does |
 |---|---|
+| `kindle` | The short command above; it uses `alpine` and `link.py` |
 | `alpine` | The command; starts and watches the services |
 | `link.py` | The ssh line: tries cable, Wi-Fi and Tailscale and takes the one that answers |
 | `browser.py`, `service.py`, `page.js` | Chrome without a window, and the service for the Web app; `page.js` runs inside each page |
