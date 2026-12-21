@@ -8,7 +8,7 @@
 5. Back = one finger that lands at x < 120 and goes right; Next = lands at x >= W-120 and goes left (EV_BACK, EV_NEXT). At the first screen of an app Back leads Home (exit 0).
    On the open keys either one counts only within 250 ms from landing to lift: a slower stroke is a word slid over the letters ("people", "please" and "pizza" begin at the
    right edge and go left; his quickest recorded slide took 270 ms).
-6. Two fingers (the panel reports two of his three): down together = screenshot, up together = Send to Mac (EV_SEND; an app without its own way gets a screenshot sent). While two fingers are decided the app sees neither, and never the
+6. Two fingers (the panel reports two of his three): both to the right or both to the left (100 px, at least twice as far as up or down) = clear the screen, one full flash, in every app and as he holds it (his, 21 Dec 2026; not on open keys or a sheet); down together = screenshot, up together = Send to Mac (EV_SEND; an app without its own way gets a screenshot sent). While two fingers are decided the app sees neither, and never the
    start of that stroke. EXCEPTION, and the most important rule here: on the keyboard (ink_kb_top set, a finger landing at or below it) every finger reaches the app at once and at its own place, with no
    wait and no holding back (this beats "held back" from y 1350 on in SPEC-1A.md 4), also when two or more overlap: he types with two fast thumbs (apps/tests/real-typing.json) and slides over words (test_slides.py). A pinch in Web and Books stays as it is.
 7. A gesture that begins on the keys is recognised later. The app gets EV_TAP with x < 0 for the finger it still has, so that key types nothing.

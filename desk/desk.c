@@ -630,7 +630,7 @@ static int shell_says(int r) {
 static int finger_down(const report *r) {
     active = steady_ms();
     sh_hand_id(&sh_fingers, r->slot, 1, !sh_sheet_up(), r->when);
-    sh_hand_y(&sh_fingers, r->slot, r->y);
+    sh_hand_y(&sh_fingers, r->slot, r->y), sh_hand_x(&sh_fingers, r->slot, r->x);
     if (followed >= 0 && !sh_sheet_up()) {
         int together = r->when - landed <= HOLD_MS;
         waiting[r->slot] = !sh_fingers.done && !together;
@@ -681,13 +681,13 @@ static int handle(const report *r) {
     else if (r->what == DOWN) code = finger_down(r);
     else if (r->what == UP) code = finger_up(r);
     else {
-        sh_hand_y(&sh_fingers, r->slot, r->y);
+        sh_hand_y(&sh_fingers, r->slot, r->y), sh_hand_x(&sh_fingers, r->slot, r->x);
         if (waiting[r->slot]) sh_path_add(&waiting_at[r->slot], r->x, r->y);
         if (r->slot == followed && sh_place(r->x, r->y, r->when) == SH_HOME) go_home(); /* given up: it stays a tap, at its lift */
     }
     if (!code) {
         int gesture = sh_report();
-        if (gesture == SH_SHOT || gesture == SH_SEND) held = 0, memset(waiting, 0, sizeof waiting);
+        if (gesture == SH_SHOT || gesture == SH_SEND || gesture == SH_WIPED) held = 0, memset(waiting, 0, sizeof waiting);
     }
     return code;
 }

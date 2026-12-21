@@ -5,7 +5,7 @@
  *   to date. A tap on "Alpine" goes Home; a double tap right of it cleans the screen.
  * - A swipe down from the top's right third opens the Control Panel (brightness, Wi-Fi, Screenshot, Clean screen,
  *   Sleep, Restart, Power off), from its left two-thirds the Glance sheet (a picture the Mac draws).
- * - A swipe up from the bottom edge goes Home. A swipe down with three fingers takes a screenshot.
+ * - A swipe up from the bottom edge goes Home. Two fingers down take a screenshot, up send to the Mac, to the right or left clear the screen.
  * The panel's pictures (panel.bit) and the bar's letters (font.json) are made on the Mac by desk/build.sh. The look
  * is design/retro's, dot for dot.
  *
@@ -52,9 +52,9 @@
  *   3. For every screen the host draws: draw it, then sh_bar_draw() (the bar's live part goes on top), then
  *      refresh. For a screen without the bar (a sleeping screen), call sh_bar_off() instead.
  *   4. The input loop. Wait for input at most sh_wait_ms() ms. Then:
- *      a. For every record of every finger: sh_hand_id() and sh_hand_y() on sh_fingers, and sh_report() at the end
+ *      a. For every record of every finger: sh_hand_id(), sh_hand_y() and sh_hand_x() on sh_fingers, and sh_report() at the end
  *         of each touch report. SH_MANY: the followed finger is frozen, and no longer a swipe or a tap of the
- *         shell's. SH_SHOT or SH_SEND: the gesture has fired, ignore the fingers until they lift.
+ *         shell's. SH_SHOT, SH_SEND or SH_WIPED: the gesture has fired, ignore the fingers until they lift.
  *      b. For the finger you follow:
  *         - It lands: sh_landing(x, y, when, home), after your own guard against too-early taps, if any (while a
  *           sheet is up, count from SH_OPENED). SH_YOURS: your page's. SH_TAKEN: the shell's. SH_HELD: the shell
@@ -190,6 +190,8 @@ enum {
     SH_DOUBLE_PX = 48,  /* ...and between the two landings, at most */
     SH_SETTLE = 100,    /* ms after a screenshot's last finger has lifted: a landing is still one of its fingers */
     SH_SHOT_DOWN = 60,  /* a screenshot: each finger is this far below its landing (of his three real swipes one finger came only 94 px) */
+    SH_WIPE_FAR = 100,  /* clearing the screen: each finger is this far to the right or left of its landing, and at least twice as far as up or down */
+    SH_WIPE_WAIT = 60,  /* the flash waits, for the same reason as the picture */
     SH_SHOT_WAIT = 300, /* the picture waits, so that the app can undo a pressed look first */
     SH_NOTE_MS = 2000,  /* how long "Screenshot saved" shows */
     SH_HIDDEN_PULL = 120, /* with the bar hidden, a longer pull than this opens Glance or the panel */
@@ -243,14 +245,14 @@ static int sh_is_double(int x1, int y1, double lift1, int x2, int y2, double lan
  * y that did not change since that slot's last report, so the last one is kept. */
 #define SH_SLOTS 16
 typedef struct {
-    struct { int down, counts, fresh, known, y, y0; double when; } f[SH_SLOTS]; /* counts: it landed on no sheet; fresh: its first report is not over; when: its landing */
+    struct { int down, counts, fresh, known, y, y0, x_known, x, x0; double when; } f[SH_SLOTS]; /* counts: it landed on no sheet; fresh: its first report is not over; when: its landing */
     int done;    /* the screenshot was taken: nothing more from these fingers until all have lifted */
     double over; /* ...and when they had; 0: never */
 } sh_hand;
 /* The finger in this slot lands (down = 1) or lifts. */
 static void sh_hand_id(sh_hand *h, int slot, int down, int counts, double when) {
     if (slot < 0 || slot >= SH_SLOTS) return;
-    h->f[slot].down = h->f[slot].fresh = down, h->f[slot].counts = counts, h->f[slot].y0 = h->f[slot].y, h->f[slot].when = when;
+    h->f[slot].down = h->f[slot].fresh = down, h->f[slot].counts = counts, h->f[slot].y0 = h->f[slot].y, h->f[slot].x0 = h->f[slot].x, h->f[slot].when = when;
     for (int i = 0; i < SH_SLOTS; i++) if (h->f[i].down) return;
     if (h->done) h->done = 0, h->over = when;
 }
@@ -259,25 +261,34 @@ static void sh_hand_y(sh_hand *h, int slot, int y) {
     if (h->f[slot].fresh || !h->f[slot].known) h->f[slot].y0 = y;
     h->f[slot].y = y, h->f[slot].known = 1;
 }
+/* The same across the screen, as he holds it. */
+static void sh_hand_x(sh_hand *h, int slot, int x) {
+    if (slot < 0 || slot >= SH_SLOTS) return;
+    if (h->f[slot].fresh || !h->f[slot].x_known) h->f[slot].x0 = x;
+    h->f[slot].x = x, h->f[slot].x_known = 1;
+}
 /* The first row of the host's open keys, 0: none. Fingers that land there are two thumbs that type: they are no pair, and two that
  * roll down are no screenshot. Only two that landed together and both go up are a gesture there. */
 static int sh_keys_top;
 /* Claim a second finger at landing, before either finger can drag the page. */
-enum { SH_SINGLE, SH_PAIR, SH_DOWNWARD, SH_UPWARD };
+enum { SH_SINGLE, SH_PAIR, SH_DOWNWARD, SH_UPWARD, SH_SIDEWAYS };
 static int sh_hand_state(sh_hand *h) {
-    int low = 0, high = 0, off = 0, off_low = 0, keys_high = 0; /* off: not on the keys */
+    int low = 0, high = 0, off = 0, off_low = 0, keys_high = 0, right = 0, left = 0; /* off: not on the keys */
     double first = 0, last = 0;
     for (int i = 0; i < SH_SLOTS; i++) {
         h->f[i].fresh = 0;
         if (!h->f[i].down || !h->f[i].counts || !h->f[i].known) continue;
         int dy = h->f[i].y - h->f[i].y0;
         int keys = sh_keys_top && h->f[i].y0 >= sh_keys_top;
+        int dx = h->f[i].x_known ? h->f[i].x - h->f[i].x0 : 0;
+        if (!keys && abs(dx) >= SH_WIPE_FAR && abs(dx) >= 2 * abs(dy)) right += dx > 0, left += dx < 0;
         off += !keys, low += dy >= SH_SHOT_DOWN, off_low += !keys && dy >= SH_SHOT_DOWN;
         if (dy > -SH_SHOT_DOWN) continue;
         if (!high || h->f[i].when < first) first = h->f[i].when;
         if (!high || h->f[i].when > last) last = h->f[i].when;
         high++, keys_high += keys;
     }
+    if (right >= 2 || left >= 2) return SH_SIDEWAYS; /* both the same way (apart or together is a pinch); first, because a wipe may droop */
     if (low >= SH_SHOT_FINGERS && (off_low || low > 2)) return SH_DOWNWARD;
     if (high >= 2 && (!keys_high || last - first <= SH_TOGETHER)) return SH_UPWARD;
     return off >= 2 ? SH_PAIR : SH_SINGLE;
@@ -673,6 +684,7 @@ static void sh_bar_redraw(void) {
 #define SH_SHOT_DIR "/mnt/us/screenshots" /* INK_SHOT_DIR overrides */
 static sh_hand sh_fingers;  /* every finger on the glass (the host reports them) */
 static int sh_share_due;    /* a screenshot waits in the queue for `go` */
+static double sh_wipe_due;  /* steady clock: when the screen is cleared; 0 = not wanted */
 static double sh_shot_due;  /* steady clock: when the picture is taken; 0 = none is wanted */
 
 /* Writes the screen as it is now to a new file, named after the time. Returns 1 if that went well. */
@@ -894,7 +906,7 @@ static void sh_arm(int which, double when) {
 /* ---- the gestures ------------------------------------------------------------------------------------------------ */
 
 enum { SH_YOURS, SH_TAKEN, SH_HELD };                                                    /* sh_landing */
-enum { SH_NOTHING, SH_OPENED, SH_TAP, SH_HOME, SH_GIVEN_UP, SH_SHORT, SH_MANY, SH_SHOT, SH_SEND }; /* the others */
+enum { SH_NOTHING, SH_OPENED, SH_TAP, SH_HOME, SH_GIVEN_UP, SH_SHORT, SH_MANY, SH_SHOT, SH_SEND, SH_WIPED }; /* the others */
 static sh_path sh_at;       /* the followed finger */
 static int sh_zone;         /* what that finger may still become (SH_ZONE_HOST: nothing of the shell's) */
 static int sh_sliding;      /* it landed on the slider: the knob follows it */
@@ -916,7 +928,7 @@ static void sh_sleep(void) {
     if (light >= 0) sh_dev_light_set(light);
     sh_dark_reload();
     sh_drop();
-    sh_up = 0, sh_armed = 0, sh_shot_due = 0, sh_note = 0;
+    sh_up = 0, sh_armed = 0, sh_shot_due = sh_wipe_due = 0, sh_note = 0;
     memset(&sh_fingers, 0, sizeof sh_fingers);
     sh_host_sleep(0);
 }
@@ -1051,7 +1063,7 @@ static int sh_lift(int x, int y, double when) {
     return sh_at.y0 < SH_BAR_ROWS ? sh_bar_lift(when) : SH_TAP;
 }
 
-/* Decide once per group of fingers. Down takes a screenshot. Up offers Send to
+/* Decide once per group of fingers. Sideways clears the screen. Down takes a screenshot. Up offers Send to
  * the app first, then uses the same delayed capture if it was not handled. */
 static int sh_report(void) {
     int state = sh_hand_state(&sh_fingers);
@@ -1059,6 +1071,11 @@ static int sh_report(void) {
     if (sh_zone != SH_ZONE_HOST) sh_drop();
     if (sh_fingers.done || state == SH_PAIR) return SH_MANY;
     sh_fingers.done = 1;
+    if (state == SH_SIDEWAYS) {
+        sh_wipe_due = sh_dev_steady_ms() + SH_WIPE_WAIT;
+        fprintf(sh_logf(), "2 fingers sideways: clear the screen\n");
+        return SH_WIPED;
+    }
     int send = state == SH_UPWARD;
     if (!send || !sh_host_send()) sh_shot_due = sh_dev_steady_ms() + SH_SHOT_WAIT;
     fprintf(sh_logf(), "%s\n", send ? "2 fingers up: Send to Mac" : "2 fingers down: screenshot");
@@ -1068,6 +1085,7 @@ static int sh_report(void) {
 /* At the end of every turn of the host's loop. */
 static void sh_tick(void) {
     if (sh_armed && sh_dev_steady_ms() - sh_armed_when >= SH_ARM_MS) sh_arm(0, 0); /* "Sure?" was not answered in time */
+    if (sh_wipe_due && sh_dev_steady_ms() >= sh_wipe_due) sh_wipe_due = 0, sh_host_flash();
     if (sh_shot_due && sh_dev_steady_ms() >= sh_shot_due) sh_shot_now();
     if (sh_note && sh_dev_steady_ms() >= sh_note_until) {
         sh_note = 0, sh_status_now(&sh_drawn);
@@ -1082,6 +1100,7 @@ static int sh_wait_ms(void) {
     if (sh_next_bar - now < ms) ms = sh_next_bar - now;
     if (sh_armed && sh_armed_when + SH_ARM_MS - now < ms) ms = sh_armed_when + SH_ARM_MS - now;
     if (sh_shot_due && sh_shot_due - now < ms) ms = sh_shot_due - now;
+    if (sh_wipe_due && sh_wipe_due - now < ms) ms = sh_wipe_due - now;
     if (sh_note && sh_note_until - now < ms) ms = sh_note_until - now;
     return ms < 1 ? 1 : (int)ceil(ms);
 }

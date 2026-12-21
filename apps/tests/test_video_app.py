@@ -670,6 +670,8 @@ def t_turned_controls_and_gestures():
     r = run_with(turn + two(500, 250), PlayMac())
     check('turned: two fingers up, as he holds it: Send to Mac', '2 fingers up: Send to Mac' in r.err and 'fingers down' not in r.err, 'Send', r.err[-300:])
     r = run_with(turn + two(250, 500), PlayMac())
+    r2 = run_with(turn + ['slot 0', 'down %d %d' % held(300, 400), 'slot 1', 'down %d %d' % held(500, 450), 'wait 60', 'slot 0', 'move %d %d' % held(600, 410), 'slot 1', 'move %d %d' % held(800, 455), 'wait 60', 'up', 'slot 0', 'up', 'wait 900'], PlayMac())
+    check('turned: two fingers to the right, as he holds it: the screen is cleared', r2.err.count('2 fingers sideways: clear the screen') == 1 and '2 fingers up' not in r2.err and '2 fingers down' not in r2.err, 'cleared', r2.err[-300:])
     check('turned: two fingers down: a picture', '2 fingers down: screenshot' in r.err, 'screenshot', r.err[-300:])
     # Back: right from the held left edge; nowhere else; the glass's own left edge does nothing
     r = run_with(turn + [swipe(700, 400, 1100, 400), 'wait 300', 'swipe 20 700 500 700 200', 'wait 300'], PlayMac())

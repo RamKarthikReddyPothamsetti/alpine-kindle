@@ -371,7 +371,7 @@ static void ink_forget(void) {
     ink_start.n = ink_last.on = 0;
     ink_ptr_reset(), ink_mouse_forget();
     sh_drop();
-    sh_up = sh_armed = 0, sh_shot_due = 0, sh_note = 0, sh_note_until = 0;
+    sh_up = sh_armed = 0, sh_shot_due = sh_wipe_due = 0, sh_note = 0, sh_note_until = 0;
     memset(&sh_fingers, 0, sizeof sh_fingers);
     sh_bar_off();
     ink_hidden = sh_bar_hidden = 0;
@@ -1054,13 +1054,14 @@ static void ink_pinch_turn(void) {
 
 /* Keep all slots current, but only the followed one moves the app's finger. The two-finger gestures count up and down as he holds it. */
 static int ink_hand_y(int slot) { return sh_side ? W - 1 - ink_x[slot] : ink_y[slot]; }
+static int ink_hand_x(int slot) { return sh_side ? ink_y[slot] : ink_x[slot]; }
 static void ink_place(const struct input_event *e) {
     if (e->code == ABS_MT_POSITION_X) {
         ink_x[ink_slot] = ink_in_synth ? e->value : (e->value - tx0) * (W - 1) / (tx1 - tx0 ? tx1 - tx0 : 1);
-        if (sh_side) sh_hand_y(&sh_fingers, ink_slot, ink_hand_y(ink_slot));
+        if (sh_side) sh_hand_y(&sh_fingers, ink_slot, ink_hand_y(ink_slot)); else sh_hand_x(&sh_fingers, ink_slot, ink_x[ink_slot]);
     } else if (e->code == ABS_MT_POSITION_Y) {
         ink_y[ink_slot] = ink_in_synth ? e->value : (e->value - ty0) * (ink_real_h - 1) / (ty1 - ty0 ? ty1 - ty0 : 1);
-        if (!sh_side) sh_hand_y(&sh_fingers, ink_slot, ink_y[ink_slot]);
+        if (sh_side) sh_hand_x(&sh_fingers, ink_slot, ink_y[ink_slot]); else sh_hand_y(&sh_fingers, ink_slot, ink_y[ink_slot]);
     } else return;
     if (ink_slot == ink_own) t_x = ink_x[ink_slot], t_y = ink_y[ink_slot], t_moved = 1, ink_saved = 0;
 }
@@ -1127,7 +1128,7 @@ static int ink_touch(int quiet) {
                 if ((unsigned)ink_slot >= SH_SLOTS) continue;
                 if (e->code == ABS_MT_TRACKING_ID) {
                     sh_hand_id(&sh_fingers, ink_slot, e->value >= 0, !sh_sheet_up() && !ink_in_synth, when); /* the mouse's finger is no screenshot finger */
-                    if (e->value >= 0) sh_hand_y(&sh_fingers, ink_slot, ink_hand_y(ink_slot));
+                    if (e->value >= 0) sh_hand_y(&sh_fingers, ink_slot, ink_hand_y(ink_slot)), sh_hand_x(&sh_fingers, ink_slot, ink_hand_x(ink_slot));
                     if (ink_slot != ink_own && (t_down || e->value < 0)) {
                         if (e->value >= 0 && !quiet && ink_kb_top && (ink_new || ink_fate == INK_APP || ink_fate == INK_HELD))
                             ink_other = ink_slot;

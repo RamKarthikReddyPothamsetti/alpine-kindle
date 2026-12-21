@@ -246,138 +246,95 @@ def t2_sheet_first():
            [opening, closing] + [l[4:] for l in LATER_APP])
         r = run(f't2-{sheet}-double3', op + tap(500, 20) + ['wait 100'] + tap(500, 20) + ['wait 100'] + tap(500, 20) +
                 ['wait 900'], glance=g)
-        eq(f'{n} the two taps after the closing one are a pair: one Clean Screen', r.toks(start=False),
-           [opening, closing, 'FLASH'])
+        eq(f'{n} the two taps after the closing one are no pair: no Clean Screen', r.toks(start=False),
+           [opening, closing])
 
 
-# ==== 3: taps on the bar ================================================================================================
+# ==== 3: no bar in apps ================================================================================================
 
-def t3_alpine():
-    """Bar tap with the landing at x < 160: Go Home at the lift."""
-    home = [  # (name, gesture, lift place)
-        ('a tap on the word', tap(60, 20), (60, 20)), ('x 0, y 0', tap(0, 0), (0, 0)),
-        ('x 159, y 39', tap(159, 39), (159, 39)), ('x 159, y 0', tap(159, 0), (159, 0)),
-        ('23 px right', F(100, 20, (123, 20)), (123, 20)), ('23 px left', F(100, 20, (77, 20)), (77, 20)),
-        ('23 px down', F(100, 10, (100, 33)), (100, 33)), ('23 px up', F(100, 30, (100, 7)), (100, 7)),
-        ('23 px right and 23 down', F(100, 10, (123, 33)), (123, 33)),
-        ('23 px down, out of the bar', F(100, 39, (100, 62)), (100, 62)),
-        ('landing at x 159, lift at x 175', F(159, 20, (175, 20)), (175, 20)),
-        ('23 px seen only at the lift', ['down 100 20', 'wait 50', 'move 123 20', 'up'], (123, 20)),
-        ('landing and lift in one read', ['down 100 20', 'up'], (100, 20)),
-        ('held for 3 s', tap(100, 20, 3000), (100, 20)),
-    ]
-    other = [
-        ('x 160', tap(160, 20)), ('landing at x 160, lift at x 140', F(160, 20, (140, 20))),
-        ('24 px right', F(100, 20, (124, 20))), ('24 px left', F(100, 20, (76, 20))),
-        ('24 px down', F(100, 10, (100, 34))), ('24 px up', F(100, 30, (100, 6))),
-        ('24 px right and back', F(100, 20, (124, 20), (100, 20))),
-        ('24 px seen only at the lift', ['down 100 20', 'wait 50', 'move 124 20', 'up']),
-        ('99 px down', F(100, 20, (100, 119))),
-    ]
+def t3_top_band():
+    """In an app there is no bar: rows 0..39 are blank and nothing there is a button of the shell. A tap or a short pull
+    does not go Home and does not clean; the top band still opens Glance (left) or the Control Panel (right) at 100 px."""
     for g, pic in (('no glance.bit', None), ('a usable glance.bit', PIC)):
-        for name, gesture, at in home:
-            r = run('t3-alpine-home', gesture + ['wait 5'], glance=pic, ends=False)
-            goes_home(f'3/5 {g}, Alpine: {name}: Go Home', r, at)
-            eq(f'3 {g}, Alpine: {name}: the app gets nothing, nothing is refreshed', r.toks(start=False), ['exit 13'])
-        for name, gesture in other:
-            r = run('t3-alpine-not', gesture + LATER, glance=pic, args=['moves'])
-            eq(f'3 {g}: {name}: no Go Home, the app gets nothing', r.toks(start=False), [l[4:] for l in LATER_APP])
-        r = run('t3-y40', tap(100, 40) + LATER, glance=pic)
-        eq(f'3 {g}: a tap at x 100, y 40 (below the bar) is the app\'s', r.app(),
-           app_lines(100, 40, up=(100, 40)) + LATER_APP)
-    r = run('t3-alpine-glance', F(100, 20, (100, 120)) + ['wait 400'] + CLOSE_TAP + LATER, glance=PIC)
-    eq('3 a pull of 100 px from Alpine opens Glance and does not go Home', r.toks(start=False),
-       ['GLANCE', 'GCLOSE'] + [l[4:] for l in LATER_APP])
-    r = run('t3-alpine-glance-back', F(100, 20, (100, 120), (100, 20)) + ['wait 400'], glance=PIC)
-    eq('3 ... also when the finger comes back to its landing before it lifts', r.toks(start=False), ['GLANCE'])
+        for name, x, y in (('the InkOS place', 60, 20), ('corner 0,0', 0, 0), ('x 159, y 39', 159, 39),
+                           ('x 160', 160, 20), ('x 400', 400, 20), ('x 714', 714, 20), ('split x 715', 715, 20),
+                           ('x 1071', 1071, 20), ('y 39 left', 100, 39), ('y 39 right', 900, 39)):
+            r = run('t3-top', tap(x, y) + ['wait 50'], glance=pic, ends=False)
+            eq(f'3 {g}: a tap at {name} is no shell button: no Go Home, no Clean Screen, no bar refresh, the app gets nothing',
+               (r.toks(start=False), r.app(), r.exits()), ([], [], []))
+        for name, gesture in (('23 px right', F(100, 20, (123, 20))), ('23 px left', F(100, 20, (77, 20))),
+                              ('23 px down', F(100, 10, (100, 33))), ('23 px up', F(100, 30, (100, 7))),
+                              ('23 px seen only at the lift', ['down 100 20', 'wait 50', 'move 123 20', 'up']),
+                              ('landing and lift in one read', ['down 100 20', 'up']),
+                              ('held for 3 s', tap(100, 20, 3000))):
+            r = run('t3-top-drag', gesture + ['wait 50'], glance=pic)
+            eq(f'3 {g}, {name}: no bar action and the app gets nothing', (r.toks(start=False), r.app()), ([], []))
+        r = run('t3-top-blank', ['wait 100', 'down 80 20', 'wait 60', 'up', 'wait 100', 'dump d'], glance=pic)
+        no_bar(f'3 {g}: rows 0..39 stay blank: there is no bar', r.dump('d'))
+        for name, gesture in (('24 px at left', F(300, 20, (300, 44))), ('99 px at left', F(300, 20, (300, 119))),
+                              ('99 px at right', F(900, 20, (900, 119))), ('24 px at right', F(900, 20, (900, 44)))):
+            r = run('t3-short', gesture + ['wait 120', 'dump d'], glance=pic)
+            eq(f'3 {g}, {name}: no sheet and no bar', (r.toks(start=False), r.app()), ([], []))
+            no_bar(f'3 {g}, {name}: rows 0..39 stay blank', r.dump('d'))
+        if pic:
+            r = run('t3-left100', F(300, 20, (300, 120)) + ['wait 120'] + CLOSE_TAP + LATER, glance=pic)
+            eq('3 a 100 px pull on the left opens Glance and never goes Home', r.toks(start=False),
+               ['GLANCE', 'GCLOSE'] + [l[4:] for l in LATER_APP])
+        else:
+            r = run('t3-left100', F(300, 20, (300, 120)) + ['wait 120', 'dump d'], glance=pic)
+            eq('3 no glance.bit: a 100 px pull on the left is swallowed, one `glance: no picture` line',
+               (r.toks(start=False), r.app(), r.err.count('glance: no picture')), ([], [], 1))
+            no_bar('3 no glance.bit: still no bar', r.dump('d'))
+        r = run('t3-right100', F(900, 20, (900, 120)) + ['wait 400'] + CLOSE_TAP + LATER, glance=pic)
+        eq(f'3 {g}: a 100 px pull on the right opens the Control Panel and never goes Home', r.toks(start=False),
+           ['PANEL', 'CLOSE'] + [l[4:] for l in LATER_APP])
+    r = run('t3-glance-return', F(100, 20, (100, 120), (100, 20)) + ['wait 400'], glance=PIC)
+    eq('3 a pull of 100 px on the left that comes back before it lifts still opened Glance', r.toks(start=False), ['GLANCE'])
 
 
-def t3_alpine_time():
-    """At the lift, not before, and without waiting for a second tap."""
-    r = run('t3-time', tap(100, 20, 2500) + ['wait 1'], args=['ticker'], ends=False)
-    eq('3 Alpine held 2.5 s: the app goes on until the lift, then ends at once', r.toks(start=False), ['T', 'T', 'exit 13'])
-
-
-def flashes(name, gesture, n, glance=None, args=()):
-    r = run('t3-double', gesture + ['wait 1500'], glance=glance, args=args)
-    t = [x for x in r.toks(start=False) if x != 'T']
-    return check(f'3 {name}: {n} Clean Screen' + ('' if n == 1 else 's'), t == ['FLASH'] * n, ['FLASH'] * n, t)
-
-
-def t3_double():
+def t3_double_gone():
+    """Taps in the top rows never clean: there is no bar and no double tap. Any number, gap or drift: no flash, no exit,
+    nothing for the app. The Control Panel's Clean screen button is the way to clean."""
     def two(x1, y1, x2, y2, gap=200, h1=60, h2=60):
         return tap(x1, y1, h1) + [f'wait {gap}'] + tap(x2, y2, h2)
+
+    def ok(r):
+        return (r.toks(start=False), r.app(), r.exits()) == ([], [], [])
+
     for g, pic in (('no glance.bit', None), ('a usable glance.bit', PIC)):
         for x in (160, 400, 714, 715, 1071):
-            flashes(f'{g}: two taps at x {x}', two(x, 20, x, 20), 1, pic)
-        flashes(f'{g}: one tap', tap(500, 20), 0, pic)
-    flashes('400 ms from the first lift to the second landing', two(500, 20, 500, 20, 400), 1)
-    flashes('401 ms', two(500, 20, 500, 20, 401), 0)
-    flashes('both taps in one read', ['down 500 20', 'up', 'down 500 20', 'up'], 1)
-    flashes('the first held 2 s, then 390 ms (the time counts from its lift)', two(500, 20, 500, 20, 390, 2000), 1)
-    flashes('the second held 2 s', two(500, 20, 500, 20, 390, 60, 2000), 1)
-    flashes('48 px to the right', two(500, 20, 548, 20), 1)
-    flashes('49 px to the right', two(500, 20, 549, 20), 0)
-    flashes('48 px to the left', two(500, 20, 452, 20), 1)
-    flashes('49 px to the left', two(500, 20, 451, 20), 0)
-    flashes('y 0 and y 39 (39 px apart)', two(500, 0, 500, 39), 1)
-    flashes('48 px in x and 39 in y', two(500, 0, 548, 39), 1)
-    flashes('over the split, x 700 and 740', two(700, 20, 740, 20), 1)
-    flashes('the landings count, not the lifts: 49 px from landing to landing, 29 from the first lift',
-            F(500, 20, (520, 20)) + ['wait 200'] + tap(549, 20), 0)
-    flashes('... 48 px from landing to landing, 68 from the first lift',
-            F(500, 20, (480, 20)) + ['wait 200'] + tap(548, 20), 1)
-    flashes('each finger moves 23 px', F(500, 20, (523, 20)) + ['wait 200'] + F(500, 20, (477, 20)), 1)
-    flashes('the first moves 24 px', F(500, 20, (524, 20)) + ['wait 200'] + tap(500, 20), 0)
-    flashes('the second moves 24 px', tap(500, 20) + ['wait 200'] + F(500, 20, (524, 20)), 0)
-    flashes('three taps', (tap(500, 20) + ['wait 200']) * 3, 1)
-    flashes('four taps', (tap(500, 20) + ['wait 200']) * 4, 2)
-    flashes('five taps', (tap(500, 20) + ['wait 200']) * 5, 2)
-    flashes('a tap, 401 ms, then two close together', tap(500, 20) + ['wait 401'] + two(500, 20, 500, 20, 100), 1)
-    flashes('a tap too far away counts as the first of the next pair', tap(300, 20) + ['wait 100'] + two(400, 20, 410, 20, 100), 1)
-    r = run('t3-double-alpine', two(170, 20, 150, 20), ends=False)
-    goes_home('3 a tap at x 170 and one at x 150 (20 px apart): the second is on Alpine: Go Home, no Clean Screen', r, (150, 20))
-    eq('3 ... and no flash', r.toks(start=False), ['exit 13'])
-
-
-def t3_double_at_the_lift():
-    r = run('t3-double-lift', tap(500, 20) + ['wait 100'] + tap(500, 20, 1500) + ['wait 100'], args=['ticker'])
-    eq('3 Clean Screen comes at the lift of the second tap, not at its landing', r.toks(start=False), ['T', 'FLASH'])
-    r = run('t3-double-screen', ['dump a'] + tap(500, 20) + ['wait 100'] + tap(500, 20) + ['wait 1500', 'dump b'])
-    same('3 Clean Screen leaves the picture as it is', r.dump('b'), r.dump('a'))
-
-
-def t3_between():
-    """Any other landing between the two taps forgets the first one."""
-    t = tap(500, 20)
-    for what, mid, also in (
-            ('a tap in the app', tap(500, 700, 40), app_lines(500, 700, up=(500, 700))),
-            ('a tap below the bar in the Glance zone', tap(300, 80, 40), app_lines(300, 80, up=(300, 80))),
-            ('a tap below the bar in the panel zone', tap(900, 80, 40), app_lines(900, 80, up=(900, 80))),
-            ('a tap in the Home zone', tap(500, 1400, 40), app_lines(500, 1400, up=(500, 1400)))):
-        for g, pic in (('no glance.bit', None), ('a usable glance.bit', PIC)):
-            r = run('t3-between', t + ['wait 50'] + mid + ['wait 50'] + t + ['wait 900'], glance=pic)
-            eq(f'3 {g}: bar tap, {what}, bar tap (190 ms apart): no Clean Screen, the app gets its tap',
-               r.toks(start=False), [l[4:] for l in also])
-        r = run('t3-between3', t + ['wait 50'] + mid + ['wait 50'] + t + ['wait 100'] + t + ['wait 900'])
-        eq(f'3 ... {what}, then two more bar taps: the last two are a pair', r.toks(start=False).count('FLASH'), 1)
-    sheet = ['down 900 60', 'wait 20', 'move 900 160', 'wait 20', 'up', 'wait 40'] + tap(500, 1000, 40) + ['wait 40']
-    r = run('t3-between-panel', t + ['wait 20'] + sheet + t + ['wait 900'])
-    eq('3 bar tap, the panel opened and closed, bar tap (200 ms apart): no Clean Screen', r.toks(start=False),
-       ['PANEL', 'CLOSE'])
-    sheet = ['down 300 60', 'wait 20', 'move 300 160', 'wait 20', 'up', 'wait 40'] + tap(500, 1000, 40) + ['wait 40']
-    r = run('t3-between-glance', t + ['wait 20'] + sheet + t + ['wait 900'], glance=PIC)
-    eq('3 bar tap, Glance opened and closed, bar tap: no Clean Screen', r.toks(start=False), ['GLANCE', 'GCLOSE'])
-
-
-def t3_record_times():
-    """The times are the touch records' own: two taps that wait together (the app is busy with the flash of 670 ms) are
-    judged by when they happened."""
-    first = tap(500, 20) + ['wait 100'] + tap(500, 20)          # the flash starts at this lift
-    flashes('during the flash: two taps 410 ms apart, read together afterwards',
-            first + ['wait 30'] + tap(500, 20, 40) + ['wait 410'] + tap(500, 20, 40), 1)
-    flashes('during the flash: two taps 400 ms apart, read together afterwards',
-            first + ['wait 30'] + tap(500, 20, 40) + ['wait 400'] + tap(500, 20, 40), 2)
+            r = run('t3-double', two(x, 20, x, 20) + ['wait 50'], glance=pic)
+            check(f'3 {g}: two taps at x {x} do not clean or go Home', ok(r), 'nothing', (r.toks(start=False), r.app(), r.exits()))
+    for name, gesture in (
+            ('one tap', tap(500, 20)),
+            ('400 ms apart', two(500, 20, 500, 20, 400)),
+            ('401 ms apart', two(500, 20, 500, 20, 401)),
+            ('both taps in one read', ['down 500 20', 'up', 'down 500 20', 'up']),
+            ('first held 2 s', two(500, 20, 500, 20, 390, 2000)),
+            ('second held 2 s', two(500, 20, 500, 20, 390, 60, 2000)),
+            ('48 px to the right', two(500, 20, 548, 20)),
+            ('48 px to the left', two(500, 20, 452, 20)),
+            ('y 0 and y 39', two(500, 0, 500, 39)),
+            ('over the split', two(700, 20, 740, 20)),
+            ('landings 48 px apart, lifts 68', F(500, 20, (480, 20)) + ['wait 200'] + tap(548, 20)),
+            ('each finger moves 23 px', F(500, 20, (523, 20)) + ['wait 200'] + F(500, 20, (477, 20))),
+            ('three taps', (tap(500, 20) + ['wait 200']) * 3),
+            ('four taps', (tap(500, 20) + ['wait 200']) * 4),
+            ('five taps', (tap(500, 20) + ['wait 200']) * 5),
+            ('a tap, 401 ms, then two close together', tap(500, 20) + ['wait 401'] + two(500, 20, 500, 20, 100)),
+            ('x 170 then x 150', two(170, 20, 150, 20))):
+        r = run('t3-double', gesture + ['wait 50'])
+        check(f'3 {name}: no Clean Screen, no Go Home, the app gets nothing', ok(r), 'nothing',
+              (r.toks(start=False), r.app(), r.exits()))
+    # An app tap between two top-row taps is the app's (and is not barred by anything).
+    r = run('t3-between-app', tap(500, 20) + ['wait 50'] + tap(500, 700, 40) + ['wait 50'] + tap(500, 20) + ['wait 50'])
+    eq('3 a tap in the app between two top-row taps still reaches the app', r.app(), app_lines(500, 700, up=(500, 700)))
+    eq('3 ... and neither top-row tap cleaned or went Home', (r.exits(), r.toks(start=False)),
+       ([], [l[4:] for l in app_lines(500, 700, up=(500, 700))]))
+    # Cleaning still exists: the Control Panel's Clean screen button (grid x 60..279 -> px 120..559, rows 366..495).
+    r = run('t3-clean-panel', PANEL_OPEN + tap(150, 430) + ['wait 300'])
+    eq("3 the Control Panel's Clean screen: one full flash (GC16, full, waited) with the panel still open",
+       r.toks(start=False), ['PANEL', 'FLASH'])
 
 
 # ==== 4: the Home swipe ==================================================================================================
@@ -511,10 +468,13 @@ def t5_exit():
     arm = PANEL_OPEN + tap(650, 430) + ['wait 600'] + tap(650, 430)
     off = PANEL_OPEN + tap(900, 430) + ['wait 600'] + tap(900, 430)
     for prog, pn in ((PROBE, 'probe'), (TERM, 'Terminal')):
-        for name, g, code in (('Alpine', tap(100, 20), 13), ('Restart', arm, 11), ('Power off', off, 12)):
+        for name, g, code in (('Restart', arm, 11), ('Power off', off, 12)):
             r = run('t5-atexit', ['wait 500'] + g + ['wait 50'], env=env, prog=prog, ends=False)
-            eq(f'5 {pn}, {name}: ends with {code} and the atexit handlers run (SPEC.md 3.1: for 11, 12 and 13)',
+            eq(f'5 {pn}, {name}: ends with {code} and the atexit handlers run (SPEC.md 3.1: for 11 and 12)',
                (r.exits(), r.err.count('ATEXIT RAN')), ([f'exit {code}'], 1))
+    r = run('t5-atexit-top', ['wait 500'] + tap(100, 20) + ['wait 50'], env=env, ends=False)
+    eq('5 probe, a tap in the top rows (no bar): the app goes on to its normal end',
+       (r.exits(), r.err.count('ATEXIT RAN')), ([], 1))
     r = run('t5-atexit', F(500, 1400, (500, 1250)) + ['wait 50'], env=env, ends=False)
     eq('5 probe, the Home swipe: ends with 13 and the atexit handlers run', (r.exits(), r.err.count('ATEXIT RAN')),
        (['exit 13'], 1))
@@ -544,6 +504,11 @@ def plain_bar(name, dump, query):
     home = 's=home' in query
     return check(name, bar_plain_ok(dump, home), 'plain bar: InkOS left, time middle' + (' (none on Home)' if home else '') + ', icons right, gap clear',
                  'bar layout wrong' if dump else 'no dump')
+
+def no_bar(name, dump):
+    """In an app the top bar is gone: rows 0..39 stay blank (no InkOS, time, icons or note)."""
+    ok = dump is not None and all(v == 255 for y in range(BAR) for v in dump.row(y))
+    return check(name, ok, 'rows 0..39 blank: no bar', 'bar ink in rows 0..39' if dump else 'no dump')
 
 def one_shot(name, r, day='2026-12-18', hhmm=('1542',), n=1, suffix=None):
     """The output line, the folder and the file of one screenshot (the newest of n). Returns the decoded picture."""
@@ -578,14 +543,14 @@ def t7_button():
     r = run('t7-button', PANEL_OPEN + ['down %d %d' % SHOT_AT, 'wait 500', 'up', 'wait 1400', 'dump n', 'wait 900', 'dump z']
             + LATER)
     pic = one_shot('button', r)
-    eq('7 button, in this order: picture, closing refresh, note, (the finger lifts,) bar without the note',
+    eq('7 button, in this order: picture, closing refresh, no bar or note, (the finger lifts,) a later app tap',
        r.toks('touchfile 800 300', start=False),
-       ['PANEL', 'SHOT', 'CLOSE', 'BAR', 'touchfile 800 300', 'BAR'] + [l[4:] for l in LATER_APP])
+       ['PANEL', 'SHOT', 'CLOSE', 'touchfile 800 300'] + [l[4:] for l in LATER_APP])
     z = r.dump('z')
-    same('7 button: the picture = the bar and the page, without the panel and without the note', pic, z)
-    same('7 button: 1.9 s after the landing the page is back', r.dump('n'), z, BAR)
-    has_note('7 button: 1.9 s after the landing the note is in the bar', r.dump('n'), barq())
-    plain_bar('7 button: 2.8 s after the landing the note is gone', z, barq())
+    same('7 button: the picture = the page, without the panel and without a bar', pic, z)
+    same('7 button: 1.9 s after the landing the page is back, unchanged', r.dump('n'), z, BAR)
+    no_bar('7 button: 1.9 s after the landing there is still no bar or note', r.dump('n'))
+    no_bar('7 button: 2.8 s after the landing no bar or note', z)
 
 
 def t7_button_place():
@@ -607,7 +572,7 @@ def t7_button_armed():
     r = run('t7-armed', PANEL_OPEN + tap(650, 430) + ['wait 600'] + tap(*SHOT_AT) + ['wait 900', 'dump p'] + tap(*SHOT_AT) +
             ['wait 400'])
     eq('7 with "Sure?" armed the landing on Screenshot only disarms; the next one takes the picture', r.toks(start=False),
-       ['PANEL', 'BUTTONS', 'BUTTONS', 'SHOT', 'CLOSE', 'BAR'])
+       ['PANEL', 'BUTTONS', 'BUTTONS', 'SHOT', 'CLOSE'])
 
 
 def t7_newest_page():
@@ -620,7 +585,7 @@ def t7_newest_page():
     pic = one_shot('ticker under the panel', r)
     same('7 the picture shows the page as it is after the closing', pic, r.dump('now'), BAR)
     if pic:
-        plain_bar('7 ... and the bar without the note', pic, barq())
+        no_bar('7 ... and no bar or note in the picture', pic)
 
 
 def t7_names():
@@ -653,7 +618,7 @@ def t7_names():
 
 
 def t7_failed():
-    """No picture can be written: `shot failed`, the other note, nothing left behind, the app goes on."""
+    """No picture can be written: `shot failed`, the panel closes, no bar note in an app, nothing left behind, the app goes on."""
     ro = os.path.join(WORK, 'shots-readonly')
     os.makedirs(ro)
     os.chmod(ro, 0o555)
@@ -661,10 +626,10 @@ def t7_failed():
     open(blocked, 'w').write('x')
     for what, d in (('a folder that cannot be written', ro), ('a folder that cannot be made', os.path.join(blocked, 'shots'))):
         r = run('t7-failed', PANEL_OPEN + tap(*SHOT_AT) + ['wait 1500', 'dump n', 'wait 1300', 'dump z'] + LATER, shots=d)
-        eq(f'7 {what}: `shot failed`, the panel closes, the note comes and goes, the app goes on', r.toks(start=False),
-           ['PANEL', 'NOSHOT', 'CLOSE', 'BAR', 'BAR'] + [l[4:] for l in LATER_APP])
-        has_note(f'7 {what}: the note says "{FAILED}"', r.dump('n'), barq(), FAILED)
-        plain_bar(f'7 {what}: then the bar is plain again', r.dump('z'), barq())
+        eq(f'7 {what}: `shot failed`, the panel closes, no bar or note, the app goes on', r.toks(start=False),
+           ['PANEL', 'NOSHOT', 'CLOSE'] + [l[4:] for l in LATER_APP])
+        no_bar(f'7 {what}: no bar or note for the failure', r.dump('n'))
+        no_bar(f'7 {what}: and no bar afterwards', r.dump('z'))
         eq(f'7 {what}: no file is left', r.files(), [])
     os.chmod(ro, 0o755)
 
@@ -733,7 +698,7 @@ HIS_RUNS = [('A', False), ('B', False), ('B', True), ('C', False)]
 
 
 def t7_his_swipes():
-    """One picture each, and no tap gets through, in an app and in the Terminal."""
+    """One picture each, and no app finger gets through (two fingers are decided at once, in an app and in the Terminal)."""
     for which, first in HIS_RUNS:
         g, now = [], 0
         for q, s, w, p in his(which, first):
@@ -742,9 +707,8 @@ def t7_his_swipes():
         g += ['slot 0', 'wait 900']
         name = f'his swipe {which}' + (', the third touch lands before the second lifts' if first else '')
         r = run('t7-his', g + LATER)
-        x, y = HIS[which][0][2]
-        eq(f'7 {name}: one picture; the app gets its down, one cancelled tap, and later a normal tap', (len(r.shot_lines()), r.app()),
-           (1, [f'app down {x} {y - BAR}', CANCEL] + LATER_APP))
+        eq(f'7 {name}: one picture; the app sees neither finger, only a later normal tap', (len(r.shot_lines()), r.app()),
+           (1, LATER_APP))
         for hidden in (False, True):
             r = run('t7-his-term', ['wait 1000'] + (tap(900, 95) + ['wait 800']) * hidden + ['keys'] + g + ['keys', 'wait 100'], prog=TERM, env={'SIM_PTY': '1'})
             eq(f'7 Terminal, keys {"hidden" if hidden else "open"}, {name}: one picture, nothing typed, the keys stay',
@@ -754,67 +718,125 @@ def t7_his_swipes():
 def t7_three():
     r = run('t7-three', ['dump a'] + fingers(PL, down(50), down(SD)) + ['wait 1750', 'dump n', 'wait 700', 'dump z'] + LATER,
             args=['moves'])
-    eq(f'7 {SHOT_FINGERS} fingers {SD} px down: the app had a down, gets one cancelled tap, then the picture, then the note comes '
-       'and goes; a later tap is normal', calm(r.toks(start=False), down(50)[0]),
-       ['down 300 560', CANCEL[4:], 'SHOT', 'BAR', 'BAR'] + [l[4:] for l in LATER_APP])
+    eq(f'7 {SHOT_FINGERS} fingers {SD} px down: the app sees neither, then the picture, no bar or note; a later tap is normal',
+       r.toks(start=False), ['SHOT'] + [l[4:] for l in LATER_APP])
     pic = one_shot('the swipe', r)
-    same('7 the picture = the screen before the fingers (the probe draws nothing for a cancelled tap)', pic, r.dump('a'))
-    same('7 ... = the screen after the note has gone', pic, r.dump('z'))
-    has_note('7 2.1 s after the fingers got there the note is in the bar', r.dump('n'), barq())
-    plain_bar('7 2.8 s after it the note is gone', r.dump('z'), barq())
+    same('7 the picture = the screen before the fingers (the app never saw them)', pic, r.dump('a'))
+    same('7 ... = the screen after the picture is due', pic, r.dump('z'))
+    no_bar('7 2.1 s after the fingers got there there is still no bar or note', r.dump('n'))
+    no_bar('7 2.8 s after it no bar or note', r.dump('z'))
 
 
 def t7_three_limits():
     n = SHOT_FINGERS
     first = PL[0]
+    later = [l[4:] for l in LATER_APP]
     for i in range(n):
         by = [SD] * n
         by[i] = SD - 1
-        end = down(*by)
-        r = run('t7-99', fingers(PL, down(50), end) + LATER, args=['moves'])
-        eq(f'7 finger {i + 1} only {SD - 1} px down: no screenshot; the app\'s finger ends as a normal one, without moves', calm(r.toks(start=False), down(50)[0]),
-           [l[4:] for l in app_lines(*first, up=end[0]) + LATER_APP])
+        r = run('t7-99', fingers(PL, down(50), down(*by)) + LATER, args=['moves'])
+        eq(f'7 finger {i + 1} only {SD - 1} px down: no screenshot; the app sees neither finger', r.toks(start=False), later)
     two = PL[:n - 1]
     r = run('t7-fewer', fingers(two, down(150, places=two)) + LATER)
-    eq(f'7 only {n - 1} finger(s) 150 px down: no screenshot', r.toks(start=False),
+    eq(f'7 only {n - 1} finger(s) 150 px down: no screenshot; it is an ordinary single finger', r.toks(start=False),
        [l[4:] for l in app_lines(*first, up=(first[0], first[1] + 150)) + LATER_APP])
     r = run('t7-up', fingers(PL, down(-150)) + LATER)
-    eq('7 150 px up: no screenshot', r.toks(start=False),
-       [l[4:] for l in app_lines(*first, up=(first[0], first[1] - 150)) + LATER_APP])
-    # Not down at the same time: the last finger lifts and lands again as the others get there.
+    eq('7 150 px up together: Send to Mac; the app without its own way gets a screenshot sent, the app sees neither',
+       r.toks(start=False), ['SHOT'] + later)
+    # Not down at the same time: the last finger lifted before the others got there.
     g = fingers(PL, up=False) + [f'slot {n - 1}', 'up', 'wait 20']
     for i in range(n - 1):
         g += [f'slot {i}', f'move {PL[i][0]} {PL[i][1] + 150}']
     g += ['wait 600'] + lift(n - 1)
     r = run('t7-notsame', g + LATER)
     eq('7 one finger lifted before the others got there: no screenshot', r.shot_lines(), [])
-    r = run('t7-aside', fingers(PL, [(x + 200, y + 100) for x, y in PL]) + ['wait 500'])
-    eq('7 only the way down counts: 100 px down and 200 aside is a screenshot', len(r.shot_lines()), 1)
+    r = run('t7-aside', fingers(PL, [(x + 150, y + 100) for x, y in PL]) + ['wait 500'])
+    eq('7 only the way down counts: 100 px down and 150 aside is a screenshot', len(r.shot_lines()), 1)
+    r = run('t7-wipe', fingers(PL, [(x + 200, y + 100) for x, y in PL]) + ['wait 500'])
+    eq('7 twice as far aside as down is no screenshot: it clears the screen (his, 21 Dec 2026)', (len(r.shot_lines()), 'clear the screen' in r.err), (0, True))
     r = run('t7-order', fingers(PL, [down(100)[0]] + [None] * (n - 1), [None] + down(SD)[1:]) + ['wait 500'], args=['moves'])
-    eq('7 the fingers get there one after the other: one screenshot; the way of the first before the other sets out is the app\'s',
-       r.toks(start=False)[:4], ['down 300 560', 'move 300 660', CANCEL[4:], 'SHOT'])
+    eq('7 the fingers get there one after the other: one screenshot; the app sees neither', r.toks(start=False), ['SHOT'])
 
 
 def t7_set_out():
-    """Nothing is frozen until both fingers are 24 px or more below their landings (with `moves`). steps: px down of the two at each
-    read (None: no report); seen: the moves that the app must get."""
+    """Two fingers freeze the app's finger at once: the app never sees a start of their stroke, however little each moves."""
     x, y = PL[0]
-    for what, steps, seen in (('the second one rests', [(40, None), (200, None)], (40, 200)),
-                              ('the second one 23 px down', [(40, 23), (200, None)], (40, 200)),
-                              ('the second one 300 px down, the first 23', [(10, 300), (23, None)], (10, 23)),
-                              ('the second one sets out later', [(24, None), (60, None), (None, 24), (90, None), (70, None)], (24, 60))):
+    for what, steps in (('the second one rests', [(40, None), (200, None)]),
+                        ('the second one 23 px down', [(40, 23), (200, None)]),
+                        ('the second one 300 px down, the first 23', [(10, 300), (23, None)]),
+                        ('the second one sets out later', [(24, None), (60, None), (None, 24), (90, None), (70, None)])):
         g = fingers(PL, *[[None if d is None else (px, py + d) for d, (px, py) in zip(q, PL)] for q in steps])
-        last = [q[0] for q in steps if q[0] is not None][-1]
         r = run('t7-setout', g + LATER, args=['moves'])
-        eq(f'7 two fingers, {what}: the app\'s finger gets its moves until both are 24 px down, then only its tap', r.toks(start=False),
-           [l[4:] for l in app_lines(x, y, *[(x, y + d) for d in seen], up=(x, y + last)) + LATER_APP])
+        eq(f'7 two fingers, {what}: the app sees neither finger, only its later tap', r.toks(start=False),
+           [l[4:] for l in LATER_APP])
+    # Two fingers that rest and lift without moving: nothing for the app and no picture.
+    r = run('t7-rest', fingers(PL, down(0)) + LATER)
+    eq('7 two fingers down and up without moving: no screenshot, the app sees neither', (r.shot_lines(), r.toks(start=False)),
+       ([], [l[4:] for l in LATER_APP]))
+
+
+def t7_send():
+    """Two fingers up together = Send to Mac (EV_SEND). An app that takes it sends nothing else; one that declines, or has
+    no way of its own, gets a screenshot sent; the app sees neither finger."""
+    up = fingers(PL, down(-110)) + ['wait 700']
+    r = run('t7-send-default', up + LATER)
+    eq('7 two fingers up, no handler: the app has no way of its own, so a screenshot is sent and the app sees neither finger',
+       r.toks(start=False), ['SHOT'] + [l[4:] for l in LATER_APP])
+    r = run('t7-send-events', up + LATER, args=['events'])
+    eq('7 two fingers up, handler declines EV_SEND: it hears `send`, and a screenshot is sent',
+       r.toks(start=False), ['send', 'SHOT'] + [l[4:] for l in LATER_APP])
+    r = run('t7-send-handle', up + LATER, args=['handle'])
+    eq('7 two fingers up, handler takes EV_SEND: it hears `send` once and no screenshot is taken',
+       (r.toks(start=False), r.shot_lines()), (['send'] + [l[4:] for l in LATER_APP], []))
+
+
+def term_key_centers():
+    """The centers of the Terminal's letter keys, from its own `keys` lines (any key height)."""
+    r = run('t7-keys-layout', ['wait 1000', 'keys', 'wait 100'], prog=TERM, ends=False)
+    out = {}
+    for l in r.lines:
+        p = l.split()
+        if len(p) == 6 and p[0] == 'key':
+            x0, y0, x1, y1 = map(int, p[2:])
+            out[p[1]] = ((x0 + x1) // 2, (y0 + y1) // 2)
+    return out
+
+
+def t7_keyboard_fingers():
+    """On the keyboard (a finger landing at or below ink_kb_top) every finger reaches the app at once at its own place,
+    with no wait and no holding back (SPEC-shell2 6, SPEC-keys 6): a landing ends the previous key at its own place and
+    starts its own key, so overlapping thumbs type in landing order, and no key waits for a lift."""
+    K = term_key_centers()
+    (ax, ay), (dx, dy), (gx, gy) = K['a'], K['d'], K['g']
+    # Both thumbs land; the second lifts first. Trading key a then d, in landing order.
+    keys = ['wait 1000', 'slot 0', f'down {ax} {ay}', 'wait 20', 'slot 1', f'down {dx} {dy}', 'wait 80',
+            'slot 1', 'up', 'wait 20', 'slot 0', 'up', 'wait 300']
+    r = run('t7-kb-fingers', keys, prog=TERM, env={'SIM_PTY': '1'})
+    eq('7 keyboard: overlapping a and d, d lifts first: both reach the app in landing order; a then d are typed',
+       r.starting('pty'), ['pty 61', 'pty 64'])
+    # At the second landing the first key has already reached the app: the keys print of the marker line (at y) comes after it.
+    keys = ['wait 1000', 'slot 0', f'down {ax} {ay}', 'wait 20', 'slot 1', f'down {dx} {dy}', 'wait 100',
+            'keys', 'wait 100', 'slot 1', 'up', 'wait 20', 'slot 0', 'up', 'wait 300']
+    r = run('t7-kb-nohold', keys, prog=TERM, env={'SIM_PTY': '1'})
+    mark = max((i for i, l in enumerate(r.lines) if l == 'keys end'), default=-1)
+    first = min((i for i, l in enumerate(r.lines) if l == 'pty 61'), default=-1)
+    check('7 keyboard: the first key types at the second landing, not held back to a lift', mark >= 0 and 0 <= first < mark,
+          f'pty 61 before line {mark} (the later keys)', (first, mark, r.lines[-8:]))
+    # Three overlapping thumbs: each landing counts (SPEC-keys 6: repeat in landing order).
+    keys = ['wait 1000', 'slot 0', f'down {ax} {ay}', 'wait 20', 'slot 1', f'down {dx} {dy}', 'wait 20',
+            'slot 2', f'down {gx} {gy}', 'wait 80', 'slot 1', 'up', 'wait 20', 'slot 0', 'up', 'wait 20',
+            'slot 2', 'up', 'wait 300']
+    r = run('t7-kb-fingers3', keys, prog=TERM, env={'SIM_PTY': '1'})
+    eq('7 keyboard: three overlapping thumbs, the middle lifts first: each landing counts, a then d then g typed',
+       r.starting('pty'), ['pty 61', 'pty 64', 'pty 67'])
 
 
 def t7_three_after():
     """Nothing more from these fingers until all have lifted."""
+    later = [l[4:] for l in LATER_APP]
     r = run('t7-after', fingers(PL, down(100), down(300), down(0), down(400)) + ['wait 900'] + LATER, args=['moves'])
     eq('7 the fingers go on moving after the screenshot: one picture, nothing for the app until a later tap',
-       [x for x in calm(r.toks(start=False), down(100)[0]) if x != 'BAR'], ['down 300 560', CANCEL[4:], 'SHOT'] + [l[4:] for l in LATER_APP])
+       r.toks(start=False), ['SHOT'] + later)
     g = fingers(PL, down(100)) + ['wait 1500']
     r = run('t7-twice', g + g)
     names = r.files()
@@ -831,41 +853,41 @@ def t7_three_wait():
     r = run('t7-lift-early', fingers(PL, down(100), step=20) + ['wait 400'])
     eq('7 the fingers lift 20 ms after they got there: the picture is still taken', len(r.shot_lines()), 1)
     r = run('t7-next', ['dump a'] + fingers(PL, down(100), step=20) + ['wait 130'] + tap(500, 700, 30) + ['wait 20'])
-    eq('7 a landing 180 ms after: the picture is taken before the app hears of it', [x for x in r.toks(start=False) if x != 'BAR'],
-       ['down 300 560', CANCEL[4:], 'SHOT', 'down 500 660', 'tap 500 660 500 660'])
+    eq('7 a landing 180 ms after: the picture is taken before the app hears of it',
+       r.toks(start=False), ['SHOT', 'down 500 660', 'tap 500 660 500 660'])
     pic = one_shot('taken early', r)
     same('7 ... and it shows the page without what that tap drew', pic, r.dump('a'))
     r = run('t7-next-late', fingers(PL, down(100), step=20) + ['wait 400'] + tap(500, 700, 30) + ['wait 20'])
     eq('7 a landing after the 300 ms: one picture only', len(r.shot_lines()), 1)
-    r = run('t7-next-alpine', fingers(PL, down(100), step=20) + ['wait 130'] + tap(100, 20, 30) + ['wait 20'], ends=False)
-    eq('7 a tap on Alpine 180 ms after: first the picture, then Go Home', [x for x in r.toks(start=False) if x != 'BAR'][-2:],
-       ['SHOT', 'exit 13'])
+    r = run('t7-next-top', fingers(PL, down(100), step=20) + ['wait 130'] + tap(100, 20, 30) + ['wait 20'], ends=False)
+    eq('7 a tap in the top rows 180 ms after: the picture is taken, and the top tap is no button of the shell',
+       r.toks(start=False), ['SHOT'])
 
 
 def t7_held_dropped():
-    """A held finger (top band, Home zone) is dropped when both fingers have set out, not before."""
-    for what, land, steps, alone, glance in (
-            ('in the Glance zone, pulls 150 px', (300, 60), [(50, 0), (150, 0)], ['GLANCE'], PIC),
-            ('in the panel zone, pulls 150 px, the second goes 23 px down', (900, 60), [(50, 23), (150, 23)], ['PANEL'], None),
-            ('on Alpine, only lifts', (100, 20), [], ['exit 13'], None),
-            ('in the Home zone, goes 150 px up', (300, 1400), [(-60, 0), (-150, 0)], ['exit 13'], None),
-            ('in the Home zone, only lifts', (300, 1400), [], ['down 300 1360', 'tap 300 1360 300 1360'], None),
-            ('below the bar, only lifts', (900, 60), [], ['down 900 20', 'tap 900 20 900 20'], None),
-            ('in the panel zone; both go 24 px down, then the first 150', (900, 60), [(24, 24), (150, 24)], [], None),
-            ('in the Glance zone; both go 24 px down, then the first 150', (300, 60), [(24, 24), (150, 24)], [], PIC)):
+    """A finger in the top band or the Home zone is dropped as soon as a second finger lands; the app sees neither."""
+    for what, land, steps, glance in (
+            ('in the Glance zone, pulls 150 px', (300, 60), [(50, 0), (150, 0)], PIC),
+            ('in the panel zone, pulls 150 px, the second goes 23 px down', (900, 60), [(50, 23), (150, 23)], None),
+            ('in the top rows, only lifts', (100, 20), [], None),
+            ('in the Home zone, goes 150 px up', (300, 1400), [(-60, 0), (-150, 0)], None),
+            ('in the Home zone, only lifts', (300, 1400), [], None),
+            ('below the top rows, only lifts', (900, 60), [], None),
+            ('in the panel zone; both go 24 px down, then the first 150', (900, 60), [(24, 24), (150, 24)], None),
+            ('in the Glance zone; both go 24 px down, then the first 150', (300, 60), [(24, 24), (150, 24)], PIC)):
         places = [land, (500, 600)]
         g = fingers(places, *[[(px, py + d) for d, (px, py) in zip(q, places)] for q in steps], up=False)
         r = run('t7-held', g + ['slot 0', 'up', 'wait 300', 'slot 1', 'up', 'wait 10', 'slot 0', 'wait 300'], glance=glance, args=['moves'], ends=None)
-        eq(f'7 two fingers, the first {what}: {"dropped" if not alone else "followed as if alone"}', r.toks(start=False), alone)
+        eq(f'7 two fingers, the first {what}: held finger dropped, no sheet, nothing for the app', r.toks(start=False), [])
     for what, places in (('Glance zone', [(200, 40), (400, 60)]), ('panel zone', [(800, 60), (980, 40)]), ('both zones', [(600, 60), (850, 70)])):
         r = run('t7-held-shot', fingers(places, *[down(d, places=places) for d in range(15, 121, 15)], step=10) + ['wait 900'] + LATER, glance=PIC)
-        eq(f'7 two fingers swipe down from the top band ({what}): a screenshot, no sheet, no cancelled tap (the app had no down)',
-           [x for x in r.toks(start=False) if x != 'BAR'], ['SHOT'] + [l[4:] for l in LATER_APP])
-    for what, places, by, exp in (('from the Home zone up: Go Home (the first finger)', [(300, 1400), (480, 1410)], range(-20, -201, -20), (True, 0)),
+        eq(f'7 two fingers swipe down from the top band ({what}): a screenshot, no sheet, nothing for the app',
+           r.toks(start=False), ['SHOT'] + [l[4:] for l in LATER_APP])
+    for what, places, by, exp in (('from the Home zone up: Send to Mac, screenshot sent, no Go Home', [(300, 1400), (480, 1410)], range(-20, -201, -20), (False, 1)),
                                   ('from y 1390 down to the edge, 48 px: nothing', [(300, 1390), (480, 1395)], range(12, 49, 12), (False, 0)),
                                   ('from y 1380 down to the edge, 65 px: a screenshot', [(300, 1380), (480, 1382)], range(13, 66, 13), (False, 1))):
         r = run('t7-bottom', fingers(places, *[down(d, places=places) for d in by], step=20) + ['wait 900'] + LATER, ends=None)
-        eq(f'7 two fingers swipe {what}', (bool(r.exits()), len(r.shot_lines()), r.app()[-2:] == LATER_APP), (*exp, not exp[0]))
+        eq(f'7 two fingers swipe {what}', (bool(r.exits()), len(r.shot_lines()), r.app()[-2:] == LATER_APP), (*exp, True))
 
 
 def t7_three_sheet():
@@ -889,17 +911,17 @@ def t7_term():
 
 
 def t7_term_keys():
-    """The fingers of a screenshot never open or close the Terminal's keys (SPEC-keys 2): the app's finger is cancelled. Fingers
-    that lift without getting there leave the first one a normal tap."""
+    """Fingers off the keyboard follow the two-finger rule: the app sees neither, the keys stay as they are; on the
+    keyboard every finger reaches the app at once (t7_keyboard_fingers)."""
     for hidden in (False, True):
         pre, y, s = (tap(900, 95) + ['wait 800'], 1290, 'hidden') if hidden else ([], 400, 'open')
         places = [(x, y + 5 * i) for i, x in enumerate((300, 500, 700)[:SHOT_FINGERS])]
         for by, shot in ((110, True), (0, False)):
             r = run('t7-term-keys', ['wait 1000'] + pre + ['keys'] + fingers(places, down(by, places=places)) + ['wait 900', 'keys', 'wait 100'],
                     prog=TERM, env={'SIM_PTY': '1'})
-            want = [not hidden, (not hidden) if shot else hidden]
+            want = [not hidden, not hidden]
             eq(f'7 Terminal, keys {s}, {SHOT_FINGERS} fingers at y {y} {by} px down: ' +
-               ('a screenshot, the keys stay as they are' if shot else 'no screenshot, the first finger is a normal tap'),
+               ('a screenshot, the keys stay as they are' if shot else 'no screenshot, the app sees neither finger, the keys stay'),
                (len(r.shot_lines()), keys_shown(r), r.starting('pty')), (int(shot), want, []))
 
 
@@ -1025,11 +1047,12 @@ def t8_hooks():
         goes_home(f'8 `{word} {off}`, then `{word} {on}`: Go Home works again', r, (500, 1200))
         r = run('t8-default', [f'{word} {on}', 'wait 100'] + up + ['wait 50'], ends=False)
         goes_home(f'8 `{word} {on}` is the start value', r, (500, 1200))
-        r = run('t8-alpine', [f'{word} {off}', 'wait 100'] + tap(100, 20) + ['wait 50'], ends=False)
-        goes_home(f'8 `{word} {off}`: Alpine still goes Home', r, (100, 20))
+        r = run('t8-toprows', [f'{word} {off}', 'wait 100'] + tap(100, 20) + ['wait 50'], ends=False)
+        eq(f'8 `{word} {off}`: a tap in the top rows is still no button of the shell (no Go Home, nothing for the app)',
+           (r.exits(), r.app(), r.toks(start=False)), ([], [], []))
         r = run('t8-top', [f'{word} {off}', 'wait 100'] + PANEL_OPEN + CLOSE_TAP + tap(500, 20) + ['wait 100'] + tap(500, 20) +
                 ['wait 900'])
-        eq(f'8 `{word} {off}`: the panel and Clean Screen still work', r.toks(start=False), ['PANEL', 'CLOSE', 'FLASH'])
+        eq(f'8 `{word} {off}`: the panel still opens and closes; top taps never clean', r.toks(start=False), ['PANEL', 'CLOSE'])
     r = run('t8-both', ['kb 1', 'homeswipe 0', 'wait 50', 'kb 0', 'wait 50'] + up + LATER, args=['moves'])
     eq('8 the two do not undo each other: `homeswipe 0` stays after `kb 1`, `kb 0`', r.app(), plain + LATER_APP)
 
@@ -1129,7 +1152,8 @@ def t4_keys_open():
 
 
 def t4_keys_open_fingers():
-    """kb 1: two thumbs on the keys: both count, also when the first one lands where a flick goes Home (SPEC-keys 6)."""
+    """kb 1: two thumbs on the keys (SPEC-keys 6, SPEC-shell2 6): the second landing ends the first with EV_TAP at its
+    landing and place, then starts the new finger as usual; the old slot is ignored until its lift."""
     for y in (1349, 1400, 1430):
         for what, order, by in (('the first lifts first', (0, 1), 0), ('the second lifts first', (1, 0), 0), ('both roll 17 px down', (0, 1), 17)):
             places = [(500, y), (300, 1200)]
@@ -1137,7 +1161,9 @@ def t4_keys_open_fingers():
             want = app_lines(500, y, up=(500, y)) + app_lines(300, 1200, up=(300, 1200 + by))
             eq(f'4/7 keys open, two thumbs, the first at y {y}, {what}', run('t4k-thumbs', KB + g + LATER).app(), want + LATER_APP)
     g = fingers([(500, 1400), (300, 600)], [(500, 1330), None], [(500, 1270), None], step=50)
-    goes_home('4/7 keys open, a second finger rests, the first flicks 130 px up from y 1400: Go Home', run('t4k-flick2', KB + g + ['wait 300'], ends=False), (500, 1270))
+    r = run('t4k-flick2', KB + g + ['wait 300'], ends=False)
+    eq('4/7 keys open, a second finger rests, the first flicks up from y 1400: two fingers, no Go Home, the app sees neither',
+       (r.exits(), r.app(), r.toks(start=False)), ([], [], []))
 
 
 def keys_shown(r):
@@ -1172,8 +1198,9 @@ def t8_terminal():
             eq(f'8 Terminal, {how}: no Home swipe from the space bar in 300 ms', r.exits(), [])
         else:
             goes_home(f'8 Terminal, {how}: the Home swipe works, also in 300 ms', r, (500, 1260))
-    r = run('t8-term-alpine', ['wait 1000'] + tap(100, 20) + ['wait 50'], prog=TERM, ends=False)
-    goes_home('3 Terminal with its keys on the screen: Alpine goes Home', r, (100, 20))
+    r = run('t8-term-top', ['wait 1000'] + tap(100, 20) + ['wait 50'], prog=TERM, ends=False)
+    eq('3 Terminal with its keys on the screen: a tap in the top rows does not go Home (no bar)',
+       (r.exits(), r.app(), r.toks(start=False)), ([], [], []))
 
 
 def t2_terminal_sheet():
@@ -1214,7 +1241,7 @@ def t9_sleep():
     r = run('t9-held-home', z + ['down 500 1400', 'wait 50'] + WAKE + ['move 500 1200', 'wait 50', 'up'] + LATER, args=['moves'])
     eq('9 a finger held in the Home zone is gone after a sleep: no Go Home, nothing for the app', r.app(), ['app power'] + LATER_APP)
     r = run('t9-held-alpine', z + ['down 100 20', 'wait 50'] + WAKE + ['up'] + LATER)
-    eq('9 a finger held on Alpine: its lift after the sleep does nothing', r.app(), ['app power'] + LATER_APP)
+    eq('9 a finger held in the top rows: its lift after the sleep does nothing', r.app(), ['app power'] + LATER_APP)
     r = run('t9-sure', z + PANEL_OPEN + tap(650, 430) + ['wait 600'] + WAKE + PANEL_OPEN + tap(650, 430) + ['wait 600'])
     eq('9 an armed "Sure?" is gone: after the wake the first tap on Restart arms again', r.toks(start=False),
        ['PANEL', 'BUTTONS', 'power', 'FLASH', 'sleep', 'wake', 'FLASH', 'PANEL', 'BUTTONS'])
@@ -1222,10 +1249,10 @@ def t9_sleep():
     eq('9 a pending screenshot is dropped by a sleep', (r.shot_lines(), r.files()), ([], []))
     r = run('t9-note', z + PANEL_OPEN + tap(*SHOT_AT) + ['wait 600', 'dump n'] + ['wait 100'] + WAKE + ['dump z'])
     t = r.toks(start=False)
-    eq('9 the note is gone after a sleep, and no refresh of the bar comes for it later', t[t.index('wake'):] if 'wake' in t else t,
+    eq('9 no bar or note in an app, also not after a sleep: only the quiet wake flash', t[t.index('wake'):] if 'wake' in t else t,
        ['wake', 'FLASH'])
-    has_note('9 (setup) the note was there before the sleep', r.dump('n'), barq())
-    plain_bar('9 the bar after the wake is plain', r.dump('z'), barq())
+    no_bar('9 (setup) no bar or note before the sleep', r.dump('n'))
+    no_bar('9 no bar or note after the wake', r.dump('z'))
     # The records of which fingers are down: the lifts of these fingers are never reported.
     r = run('t9-records', z + fingers(PL, down(100), up=False) + ['wait 600'] + WAKE + ['slot 0'] + tap(500, 700) + ['wait 600'])
     eq('9 fingers of a screenshot whose lifts got lost in the sleep do not block the next tap', r.app()[-2:], LATER_APP)
@@ -1236,8 +1263,8 @@ def t9_sleep():
         got = r.app()
         check('9 fingers that were down before a sleep are not counted after it: a new finger is a normal tap',
               got[-2:] == LATER_APP, LATER_APP, got)
-        r = run('t9-count-alpine', z + fingers(two, up=False) + WAKE + [f'slot {n}'] + tap(100, 20) + ['wait 50'], ends=False)
-        goes_home('9 ... and on Alpine it goes Home', r, (100, 20))
+        r = run('t9-count-top', z + fingers(two, up=False) + WAKE + [f'slot {n}'] + tap(100, 20) + ['wait 50'], ends=False)
+        eq('9 ... and a tap in the top rows is no button of the shell (no Go Home)', (r.exits(), r.app()), ([], ['app power']))
 
 
 def t9_lost():
@@ -1559,8 +1586,8 @@ def desk_every_page():
                 r = DeskRun(pre + dswipe(3000, places, by, gap), glance=PIC)
                 eq(f'7 Desk, {page}: two fingers land {gap} ms apart at {places} and swipe {by} px down: {"a picture" if exp else "nothing"}, no other page, no sheet',
                    r.words(2000), ['SHOT', 'bar', 'bar'] * exp)
-        eq(f'7 Desk, {page}: two fingers swipe 200 px up from the bottom zone: nothing, no app starts',
-           DeskRun(pre + dswipe(3000, [(300, 1400), (480, 1410)], -200)).words(2000), [])
+        eq(f'7 Desk, {page}: two fingers swipe 200 px up from the bottom zone: Send to Mac, a screenshot and note, no app starts',
+           DeskRun(pre + dswipe(3000, [(300, 1400), (480, 1410)], -200)).words(2000), ['SHOT', 'bar', 'bar'])
         for which, first in HIS_RUNS:
             ev, ids = [], {}
             for ms, slot, w, p in his(which, first):  # Desk's script names fingers, not slots
@@ -1569,11 +1596,11 @@ def desk_every_page():
                 ev.append((3000 + ms, f'{w} {ids[slot]}' + (' %d %d' % p if p else '')))
             eq(f'7 Desk, {page}: his swipe {which}{", the third touch lands before the second lifts" if first else ""}: one picture, no other page',
                DeskRun(pre + ev).words(2000), ['SHOT', 'bar', 'bar'])
-    for other, drop in ((23, False), (24, True)):  # held until both have set out
+    for other in (0, 23, 24):  # a second finger on the glass drops the held one at once, however little it moves
         o = [(3020, 'down 1 %d %d' % pl[0]), (3150, f'move 1 {pl[0][0]} {pl[0][1] + other}'), (3900, 'up 1')]
         g = [(3000, 'down 0 300 20'), (3170, 'move 0 300 50'), (3400, 'move 0 300 300'), (3600, 'up 0')]
-        eq(f'7 Desk: a finger in the Glance zone goes 30, then 280 px down, another one {other} px: {"dropped" if drop else "Glance"}',
-           DeskRun(g + o, glance=PIC).words(), [] if drop else [f'glance {BAR}-{BAR + GN - 1}'])
+        eq(f'7 Desk: a finger in the Glance zone goes 30, then 280 px down, another one lands and moves {other} px: dropped, no Glance',
+           DeskRun(g + o, glance=PIC).words(), [])
 
 
 def dswipe(t, places, total, gap=20, ms=200):
@@ -1635,9 +1662,9 @@ def desk_never_13():
     eq('5 Desk: every run of this suite ended with code 0', {k: len(v) for k, v in DESK_CODES.items() if k != 0}, {})
 
 
-TESTS = [t2_sheet_first, t2_terminal_sheet, t3_alpine, t3_alpine_time, t3_double, t3_double_at_the_lift, t3_between, t3_record_times, t4_commits,
+TESTS = [t2_sheet_first, t2_terminal_sheet, t3_top_band, t3_double_gone, t4_commits,
          t4_not, t4_when, t5_exit, t7_button, t7_button_place, t7_button_armed, t7_newest_page, t7_names, t7_failed, t7_three,
-         t7_his_swipes, t7_three_limits, t7_set_out, t7_three_after, t7_three_wait, t7_held_dropped, t7_three_sheet, t7_closing_finger, t7_term, t7_term_keys, t7_shot_h, t8_hooks, t8_terminal, t4_keys_open, t4_keys_open_fingers,
+         t7_his_swipes, t7_three_limits, t7_set_out, t7_send, t7_keyboard_fingers, t7_three_after, t7_three_wait, t7_held_dropped, t7_three_sheet, t7_closing_finger, t7_term, t7_term_keys, t7_shot_h, t8_hooks, t8_terminal, t4_keys_open, t4_keys_open_fingers,
          t8_no_shell, t9_sleep, t9_lost, desk_alpine, desk_double, desk_home_swipe, desk_app_ends, desk_glance,
          desk_shot_button, desk_shot_note_ends, desk_three, desk_every_page, desk_press, desk_lost]
 def main():

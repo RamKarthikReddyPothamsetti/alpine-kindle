@@ -704,6 +704,27 @@ def t5_keys_at_once():
     check('shell2 6: keys open, a finger that rests on the page does not lose the letter', told(r) == exp, exp, told(r))
 
 
+def t5_wipe():
+    """Two fingers to one side clear the screen: one full flash. Nothing else reaches the app but the cancelled first finger."""
+    two = lambda a, b, a2, b2, steps=5: (['down %d %d' % a, 'wait 20', 'slot 1', 'down %d %d' % b, 'wait 20'] +
+        [x for i in range(1, steps + 1) for x in ('slot 0', 'move %d %d' % tuple(p + (q - p) * i // steps for p, q in zip(a, a2)), 'slot 1',
+                                                  'move %d %d' % tuple(p + (q - p) * i // steps for p, q in zip(b, b2)), 'wait 15')] + ['up', 'slot 0', 'up', 'wait 900'])
+    say = '2 fingers sideways: clear the screen'
+    flashes = lambda r: [d for d in r.refreshes()[1:] if match(d, FLASH)]
+    cases = [('right', two((200, 700), (420, 760), (600, 720), (820, 770)), 1), ('left, from the edge', two((1060, 500), (900, 560), (500, 480), (400, 560)), 1),
+             ('right, with a drop of 40 px in 100', two((200, 500), (420, 560), (600, 660), (820, 720)), 1), ('80 px only', two((200, 700), (420, 760), (280, 700), (500, 760)), 0),
+             ('apart', two((500, 700), (560, 700), (200, 700), (860, 700)), 0), ('one rests', two((500, 700), (700, 700), (500, 700), (780, 700)), 0),
+             ('down', two((300, 500), (600, 500), (340, 800), (640, 800)), 0)]
+    for what, script, n in cases:
+        r = run('t5-wipe', PROBE, ['wait 300'] + script)
+        got = (r.err.count(say), len(flashes(r)), bool(r.starting('exit 1')))
+        check(f'139: two fingers {what}: {"one full flash" if n else "no flash"}', got == (n, n, False), (n, n, False), got)
+    r = run('t5-wipe-tap', PROBE, ['wait 300'] + cases[0][1] + ['tap 500 900', 'wait 300'])
+    check('139: after it the next tap counts, and no picture was taken', told(r)[-1:] == ['tap 500 860 500 860'] and not r.starting('shot'), 'a tap', told(r)[-3:])
+    r = run('t5-wipe-keys', PROBE, KB + two((200, 1100), (420, 1100), (500, 1110), (720, 1110)))
+    check('139: on the open keys it is typing', say not in r.err and not flashes(r), 'no flash', r.err[-200:])
+
+
 def t5_keys_gestures():
     """What begins on the keys and is a gesture takes the letter back; what only looks like one stays typing."""
     two = lambda dy, gap=20: (['down 300 1100', f'wait {gap}', 'slot 1', 'down 460 1100', 'wait 20', 'slot 0', f'move 300 {1100 + dy}', 'slot 1',
@@ -1000,7 +1021,7 @@ def t9_term():
 
 TESTS = [t2_page, t2_fallback, t3_status_pictures, t3_battery, t3_nothing_changed, t3_minute, t4_ticker,
          t5_cases, t5_held_tap_timing, t5_moves, t5_open_variants, t5_panel_landings, t5_quiet_read,
-         t5_touch_file_start, t5_keys_at_once, t5_keys_gestures, t6_panel, t6_dark_box, t6_slider_drag, t6_newest_place, t6_sure, t6_ticker_while_open,
+         t5_touch_file_start, t5_keys_at_once, t5_wipe, t5_keys_gestures, t6_panel, t6_dark_box, t6_slider_drag, t6_newest_place, t6_sure, t6_ticker_while_open,
          t7_power, t7_panel_sleep, t7_power_panel_open, t7_idle, t8_leave, t9_term]
 
 
