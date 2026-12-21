@@ -27,8 +27,7 @@ with open(os.path.join(HERE, "live.js")) as f: JS = f.read()
 # In the page's own world: a sound that is in no page (new Audio(...).play()) tells nobody that it plays.
 QUIET = "(() => { const p = HTMLMediaElement.prototype, play = p.play; p.play = function () { if (this.tagName === 'AUDIO' && !this.isConnected) this.muted = true; return play.call(this); }; })();"
 # For every session of a page (browser.Page.setup), before its first page. Chrome itself: FLAGS, and no --mute-audio.
-BOARD = 6   # seconds
-TURNS = False   # his word, 20 Dec 2026: a video in a page never turns round by itself; a dark scene looks like a board to any rule. True only in the test
+PAPER = 1   # film.c looks at each picture by itself: what is drawn on black comes as black ink on white, also when only half of it is; real scenes stay as filmed (his, 21 Dec 2026)
 SETUP = [("Runtime.enable", {}), ("Runtime.addBinding", {"name": BINDING, "executionContextName": "alpine"}), ("Page.addScriptToEvaluateOnNewDocument", {"source": JS, "worldName": "alpine"}),
          ("Page.addScriptToEvaluateOnNewDocument", {"source": QUIET})]
 FLAGS = ("--autoplay-policy=no-user-gesture-required",)   # the player begins by itself with its sound, as he is used to; all others are silent (live.js)
@@ -63,14 +62,14 @@ class Lag:
 class Film:
     """film.c at work on one video in one place. Only the newest picture waits for it: what comes too fast is left out, never late.
     The film's time is cut into turns, `rate` a second; each turn has a field. A video with fewer pictures than that gives some of them several turns, so that all its dots come."""
-    def __init__(self, key, gen, box, rate, fields, pace, paper, votes, done):
-        self.key, self.gen, self.box, self.rate, self.fields, self.pace, self.paper, self.votes, self.done = key, gen, box, rate, fields, max(0.05, float(pace or 0)), paper, votes, done
+    def __init__(self, key, gen, box, rate, fields, pace, done):
+        self.key, self.gen, self.box, self.rate, self.fields, self.pace, self.done = key, gen, box, rate, fields, max(0.05, float(pace or 0)), done
         x, y, w, h, dot = box
         self.size, self.clock, self.cond = w * h // 8 // fields, Clock(), threading.Condition()
         self.next, self.shut, self.off, self.zero, self.last = None, False, False, None, 0   # shut: he jumps, what comes is neither here nor there; last: the time of the last field
-        self.times, self.voted = collections.deque(), 0
+        self.times = collections.deque()
         self.born, self.first, self.waits, self.stands = time.monotonic(), None, None, False   # waits: since when the player waits for the net; stands: the app's clock stands
-        self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, paper))], stdin=video.subprocess.PIPE)
+        self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, PAPER))], stdin=video.subprocess.PIPE)
         self.grey = w * h
         for work in (self.feed, self.read): threading.Thread(target=work, daemon=True).start()
 
@@ -99,7 +98,6 @@ class Film:
                 at -= self.zero; self.clock.add(float(wall), at)
                 new = base64.b64decode(data)
                 if len(new) != self.grey: continue
-                if time.monotonic() - self.voted > 1: self.voted = time.monotonic(); self.votes.append(video.is_board(new[::41]))
                 k = max(0, int((at + min(gap, 1000 / self.rate) / 2) * self.rate / 1000))
                 grey, again = new, self.fields
                 if turn is not None and k <= turn: continue   # its turn is given away: the next one's comes, and if there is none, this one gets it
@@ -196,7 +194,7 @@ class Live:
     def clear(self):
         self.eyes, self.holds, self.up, self.worlds = {}, {}, {}, {}   # by (session, context): the video of each frame, the frames in it, what it lies in, and which frame it is
         self.eye, self.was, self.since, self.asked = None, None, 0, {}   # eye: the key of the one he watches; where it was, and since when; asked: when for 720p, and for the way out of a frame
-        self.video, self.votes, self.paper, self.waits = None, collections.deque(maxlen=30), 0, None   # which one it is; if its pictures were boards, and how it is shown; since when it waits for the net
+        self.video, self.waits, self.words, self.worded = None, None, {}, None   # which one it is; if its pictures were boards, and how it is shown; since when it waits for the net
 
     # ---- connections ----
     def start(self):
@@ -359,7 +357,7 @@ class Live:
         if old and old["s"] == "pause" and o["s"] != "pause": self.paused = None   # he has started it himself: from now on it is his
         if o["sound"] != (old or {}).get("sound"): self.lag.to(self.lags[o["sound"]], at_once=True); self.ask("late(%d, true)" % self.lag.b); self.margins.clear()
         if self.video and self.video[:2] != (key, o["id"]): self.hold()
-        if (key, o["id"], o["ms"]) != self.video: self.video, self.paper, self.most = (key, o["id"], o["ms"]), 0, 99; self.votes.clear()
+        if (key, o["id"], o["ms"]) != self.video: self.video, self.most = (key, o["id"], o["ms"]), 99
 
     # ---- where it is in the view ----
     def place(self, e):
@@ -427,10 +425,10 @@ class Live:
         if lonely and now - self.alone > (LOST if self.web else 0): self.rest_for(app); self.log("live: no app, the video waits"); return
         if self.paused and self.web and app and app is not self.paused[1]: self.go_on()
         if runs and self.web: self.sharpen(e, now)
+        if runs and e.get("tube"): self.speak(e["tube"])
         if not shown or not app or not app.view: return
-        film, turn = self.film, self.other_paper()
-        if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1] or turn): self.hold(); film = None
-        if turn: self.paper = 1 - self.paper
+        film = self.film
+        if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1]): self.hold(); film = None
         if film: self.beat(e, film, now)
         elif e["s"] != "seek" and app.view[2:4] == [box[2], box[3]]: self.begin(e, at[1])
 
@@ -439,22 +437,15 @@ class Live:
         if self.paused and self.eye == self.paused[2] and time.monotonic() - self.paused[0] < BACK: self.ask("play()")
         self.paused = None
 
-    def other_paper(self):
-        """White ink on black: should it be shown the other way from now on? Only when it has been a board for BOARD seconds without a break (one vote a second): a film that begins
-        in black, or a title on black, is none. Back after as long without a board, which nobody sees: such a scene looks the same both ways."""
-        if not TURNS: return False
-        last = list(self.votes)[-BOARD:]
-        return len(last) == BOARD and (not any(last) if self.paper else all(last))
-
     def begin(self, e, part):
         X, Y, W, H, _, dot, rate, fields = self.app.view
         rate, fields, w, h = max(4, min(rate or RATE, self.most, 30)), fields or FIELDS, W // dot // 16 * 16, H // dot // 2 * 2
         if w < 16 or h < 2: return
         pace = max(0.05, float(e.get("pace") or 0))
         self.gen = (self.gen + 1) % 256
-        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.paper, self.votes, self.done); self.film.part = part
+        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part
         self.app.forget()
-        self.app.say(message(b"M", struct.pack("<BBBBHHHHHHI", self.gen, fields, dot, 0, X, Y, w, h, rate * 100, self.paper, min(2**31 - 1, round(e["ms"] / pace)))))
+        self.app.say(message(b"M", struct.pack("<BBBBHHHHHHI", self.gen, fields, dot, 0, X, Y, w, h, rate * 100, PAPER, min(2**31 - 1, round(e["ms"] / pace)))))
         self.ask("take(%d, %d, %s, %r)" % (w, h, json.dumps(part), rate / pace))
         self.told = 0
 
@@ -517,6 +508,19 @@ class Live:
             return
         self.margins.clear()
         if new != lag: self.lag.to(new); self.lags[sound] = new; self.ask("late(%d)" % new); self.log("live: fields %d ms early, the lag is %d ms now" % (early, new))
+
+    # ---- what is said ----
+    def speak(self, id):
+        """The captions of a YouTube video, on by default (his, 21 Dec 2026): fetched once, given to live.js, which writes them into the picture."""
+        if id not in self.words:
+            self.words[id] = None
+            def get():
+                try: cues = video.net_cues(video.resolve("https://www.youtube.com/watch?v=" + id)[-1], lambda p: None)
+                except Exception as e: self.log("live: no captions (%s)" % type(e).__name__); return
+                if len(self.words) > 20: self.words.clear()
+                self.words[id] = cues; self.log("live: %d captions" % len(cues)); self.wake()
+            threading.Thread(target=get, daemon=True).start()
+        elif self.words[id] and self.worded != (self.eye, id): self.worded = self.eye, id; self.ask("words(%s, %s)" % (json.dumps(id), json.dumps(self.words[id])))
 
     # ---- how sharp ----
     def sharpen(self, e, now):

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ground.h"
 enum { N = 64, MOVES = 11 }; /* MOVES: so many of 255 steps are a movement, not grain */
 static int blue[N * N];
 static void make_blue(void) { /* void and cluster (Ulichney 1993) */
@@ -41,16 +42,9 @@ static int blur(const float *in, float *out, int w, int h, int r) {
     return 0;
 }
 
-/* A board: most of the picture is one flat dark shade (black slides, a black drawing board, a dark code editor). Gives that shade, or -1. */
-static int board(const int *n, int size, double part) {
-    int best = 0, at = -1;
-    for (int i = 0; i <= 70; i++) { int s = 0; for (int j = i - 6; j <= i + 6; j++) if (j >= 0) s += n[j]; if (s > best || (s == best && n[i] > n[at < 0 ? 0 : at])) best = s, at = i; }
-    return best > size * part ? at : -1;
-}
-
 int main(int c, char **v) {
     if (c < 8) return 2;
-    int paper = c > 11 ? atoi(v[11]) : 0, light_now = 0, other_way = 0; /* paper: 1 = boards become black ink on white, 2 = every dark scene does */
+    int paper = c > 11 ? atoi(v[11]) : 0, light_now = 0, other_way = 0; /* paper: 1 = what is drawn on black becomes black ink on white (ground.h), 2 = every dark scene does */ ground_t G = {0};
     int w = atoi(v[1]), h = atoi(v[2]), K = atoi(v[3]), rate = atoi(v[4]), x0 = atoi(v[5]), y0 = atoi(v[6]), dot = atoi(v[7]), bay = c > 8 && !strcmp(v[8], "bayer");
     double light = c > 9 ? atoi(v[9]) / 100.0 : 1; long long hold = c > 10 ? atoi(v[10]) : 8;
     static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};
@@ -59,8 +53,9 @@ int main(int c, char **v) {
     int size = w * h; wide = (w < h ? w : h) / 10;
     unsigned char *in = malloc(size), *was = calloc(size, 1), *T = malloc(size);
     float *calm = malloc(sizeof *calm * size), *tone = malloc(sizeof *tone * size), *near = malloc(sizeof *near * size), *far = malloc(sizeof *far * size), curve[257];
-    double lo = 0, hi = 255, bend = 1; int old[64] = {0};
-    if (!in || !was || !T || !calm || !tone || !near || !far) return 1;
+    float *last = malloc(sizeof *last * size), *from = malloc(sizeof *from * size);
+    double lo = 0, hi = 255, bend = 1, mean = 0; int old[64] = {0}, fade = 0, fades = rate * 28 / 10000 < 2 ? 2 : rate * 28 / 10000; /* .28 s */
+    if (!in || !was || !T || !calm || !tone || !near || !far || !last || !from) return 1;
     if (!bay) make_blue();
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) T[y * w + x] = bay ? (bayer(x & 7, y & 7) * 4 + 2) : (blue[(y % N) * N + x % N] * 255 + 127) / (N * N);
     uint16_t head[8] = {(uint16_t)x0, (uint16_t)y0, (uint16_t)w, (uint16_t)h, (uint16_t)dot, (uint16_t)K, (uint16_t)rate, 0};
@@ -70,20 +65,20 @@ int main(int c, char **v) {
         for (int i = 0; i < size; i++) n[in[i]]++;
         int ground = -1, moved = 0;
         if (paper) {
-            ground = board(n, size, .55);
-            int half = 0, mid = 0, want = ground >= 0;
-            if (paper == 2 && !want) { while (mid < 255 && (half += n[mid]) < size / 2) mid++; want = mid < 100; }
-            other_way = want == light_now ? 0 : other_way + 1;
-            for (int i = 0; i < 64; i++) now[i] = 0;
-            for (int i = 0; i < 256; i++) now[(light_now ? 255 - i : i) / 4] += n[i];
-            for (int i = 0; i < 64; i++) other += abs(now[i] - old[i]);
-            if (other_way && (!f || other > size * 7 / 10 || other_way * 100 > rate)) light_now = want, other_way = 0, moved = 1; /* at a cut at once, else after a second */
-            if (light_now) {
-                for (int i = 0; i < size; i++) in[i] = 255 - in[i];
-                for (int i = 0; i < 128; i++) { int z = n[i]; n[i] = n[255 - i], n[255 - i] = z; }
-                if (ground >= 0) ground = 255 - ground;
-            } else ground = -1;
-            other = 0, memset(now, 0, sizeof now);
+            int before = light_now; ground = ground_light(&G, in, w, h, w);
+            if (ground >= 0) light_now = 1, other_way = 0;
+            else if (paper != 2) light_now = 0;
+            else {
+                int half = 0, mid = 0; while (mid < 255 && (half += n[mid]) < size / 2) mid++;
+                other_way = (mid < 100) == light_now ? 0 : other_way + 1;
+                for (int i = 0; i < 256; i++) now[(light_now ? 255 - i : i) / 4] += n[i];
+                for (int i = 0; i < 64; i++) other += abs(now[i] - old[i]);
+                if (other_way && (!f || other > size * 7 / 10 || other_way * 100 > rate)) light_now = mid < 100, other_way = 0; /* at a cut at once, else after a second */
+                if (light_now) for (int i = 0; i < size; i++) in[i] = 255 - in[i];
+                other = 0, memset(now, 0, sizeof now);
+            }
+            moved = before != light_now;
+            if (light_now) { memset(n, 0, sizeof n); for (int i = 0; i < size; i++) n[in[i]]++; }
         }
         for (int i = 0; i < 256; i++) now[i / 4] += n[i];
         for (int i = 0; i < 64; i++) other += abs(now[i] - old[i]), old[i] = now[i];
@@ -107,11 +102,16 @@ int main(int c, char **v) {
             for (int i = 0; i < 256; i++) if (n[i]) { double u = (i - a) / (double)(b - a); sum += n[i] * (u <= 0 ? 0 : u >= 1 ? 1 : pow(u, g)); }
             if (sum / size > want) g1 = g; else g2 = g;
         }
-        if (ground >= 0) a = ground - 115 < 0 ? 0 : ground - 115, b = ground - 5, g1 = g2 = 1.3; /* the ground is paper, pure white; coloured ink gets dark enough to read */
+        if (ground >= 0) a = ground - 115 - G.white, a = a < 0 ? 0 : a, b = ground - 5, g1 = g2 = 1.3 - .007 * G.white; /* the ground is paper, pure white; coloured ink gets dark enough to read */
         double k = cut ? 1 : .06; /* a cut: at once; else slowly, so that the picture does not pump */
         lo += (a - lo) * k, hi += (b - hi) * k, bend += ((g1 + g2) / 2 - bend) * k;
         for (int i = 0; i <= 256; i++) { double u = (i - lo) / (hi - lo); curve[i] = (float)(255 * pow(u < 0 ? 0 : u > 1 ? 1 : u, bend)); }
         for (int i = 0; i < size; i++) { int j = (int)calm[i]; tone[i] = curve[j] + (curve[j + 1] - curve[j]) * (calm[i] - j); }
+        /* From a light scene to a dark one or back: a quick fade, no hard switch (his, 21 Dec 2026). */
+        double now_mean = 0; for (int i = 0; i < size; i++) now_mean += tone[i] / size;
+        if (paper && f && cut && fabs(now_mean - mean) > 80) memcpy(from, last, sizeof *from * size), fade = fades;
+        if (fade) { float u = (float)fade-- / (fades + 1); for (int i = 0; i < size; i++) tone[i] += (from[i] - tone[i]) * u; }
+        mean = now_mean, memcpy(last, tone, sizeof *last * size);
         /* Edges and faces: what differs from its surroundings is made to differ more. */
         if (blur(tone, near, w, h, 1) || blur(tone, far, w, h, wide)) return 1;
         for (int i = 0; i < size; i++) tone[i] += 1.8f * (tone[i] - near[i]) + .9f * (tone[i] - far[i]);

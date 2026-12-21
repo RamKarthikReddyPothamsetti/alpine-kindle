@@ -30,7 +30,7 @@ def tool(name):
 def film_tool():
     """film.c, compiled once into the cache folder."""
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "film.c")
-    with open(src, "rb") as f: name = "film-" + hashlib.sha1(f.read()).hexdigest()[:12]
+    with open(src, "rb") as f, open(os.path.join(os.path.dirname(src), "ground.h"), "rb") as g: name = "film-" + hashlib.sha1(f.read() + g.read()).hexdigest()[:12]
     folder = os.environ.get("ALPINE_CACHE") or os.environ.get("ALPINE_CACHE_DIR") or os.path.expanduser("~/Library/Caches/alpine")
     path = os.path.join(folder, name)
     if not os.path.exists(path):
@@ -398,9 +398,11 @@ def fit(f, view):
     return {"x": x, "y": y, "w": w, "h": h, "dot": dot, "turned": turned, "steps": ",".join(steps + ["format=gray"])}
 
 
+PAPER = 1
+
 def paper(f):
-    """film.c's way with white ink on black: 0 as filmed, 1 boards become black ink on white paper, 2 every dark scene does (he asked for it)."""
-    return {"paper": 2, "film": 0}.get(f.get("ink"), 1 if f.get("board") else 0)
+    """film.c's way with white ink on black: 0 as filmed, 1 what is drawn on black becomes black ink on white paper, picture by picture, 2 every dark scene does (he asked for it)."""
+    return {"paper": 2, "film": 0}.get(f.get("ink"), PAPER)
 
 
 class Pictures:

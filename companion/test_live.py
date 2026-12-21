@@ -324,15 +324,17 @@ def part_refused():   # pictures that nobody may read; a player that has its sou
     mac.go("https://hands.test/"); mac.tap("#b"); ok(until(lambda: mac.js("document.title") == "ready"), "a player with its sound in its own hands"); t = time.time(); mac.js("document.querySelector('#v').play(), 1"); ok(a.until(lambda a: running(a, t), 4), "plays"); time.sleep(1)
     ok(mac.li.eyes[mac.li.eye]["sound"] == "own" and mac.li.lag.b <= live.OWN, "its sound stays there, and the lag is short", mac.li.lag.b); time.sleep(6); ok(60 <= mac.li.lag.b < live.OWN, "as short as it goes", (mac.li.lag.b, "%.0f" % min(p[3] for p in a.pics[-60:]))); mac.end()
 
-def part_paper():   # white ink on black becomes black ink on paper, after six seconds without a break; a film that only begins black never does (his report of 20 Dec)
-    f, g, h = film("board.mp4", 14, board=lambda t: True), film("mixed.mp4", 20, board=lambda t: t < 2), film("turns.mp4", 24, board=lambda t: t < 9)
-    for n, x in (("board", f), ("mixed", g), ("turns", h)): site(n + ".test", "<body style='margin:0'>" + player("/%s.mp4" % n), x)
+def part_paper():   # what is drawn on black comes as black ink on white from its first picture on; a cut to a real scene and back is a quick fade (his, 21 Dec 2026)
+    f, g = film("board.mp4", 14, board=lambda t: True), film("mixed.mp4", 16, board=lambda t: t < 3 or 6 <= t < 9)
+    for n, x in (("board", f), ("mixed", g)): site(n + ".test", "<body style='margin:0'>" + player("/%s.mp4" % n), x)
     mac = Mac(); a = mac.app; go = lambda n: (mac.go("https://%s.test/" % n), mac.js("document.querySelector('#v').play(), 1"))
-    t = time.time(); go("board"); ok(a.until(lambda a: running(a, t), 3) and not a.until(lambda a: a.m["flags"] == 1, 9), "by itself nothing is ever turned round"); live.TURNS = True
-    t = time.time(); go("board"); ok(a.until(lambda a: running(a, t) and a.m["flags"] == 0, 3), "a board: first as filmed"); ok(a.until(lambda a: a.m["flags"] == 1, 10), "then on paper", "%.1f s" % (time.time() - t)); time.sleep(1)
-    ok(sum(x.bit_count() for x in a.pics[-1][4]) < len(a.pics[-1][4]) * 8 * .3, "mostly white now"); n = len(a.gens); time.sleep(3); ok(len(a.gens) == n, "and it stays so")
-    t = time.time(); go("mixed"); ok(a.until(lambda a: running(a, t) and a.m["flags"] == 0, 3), "a film that begins with a board"); ok(not a.until(lambda a: a.m["flags"] == 1, 10), "is never turned round")
-    t = time.time(); go("turns"); ok(a.until(lambda a: running(a, t) and a.m["flags"] == 1, 11), "nine seconds of board"); ok(a.until(lambda a: a.m["flags"] == 0, 12), "as filmed again, when it has been none for a while", "%.1f s" % (time.time() - t)); mac.end()
+    black = lambda p: sum(x.bit_count() for x in p[4]) / (len(p[4]) * 8)
+    t = time.time(); go("board"); ok(a.until(lambda a: running(a, t), 4), "a board"); n = len(a.gens); time.sleep(4); mine = [black(p) for p in a.pics if p[0] > t and p[1] > 450]   # number 0 is nothing but black, then the fade
+    ok(mine and max(mine) < .3, "white paper from its first picture on", mine and "%.2f" % max(mine)); ok(len(a.gens) == n, "and it never begins anew for that")
+    t = time.time(); go("mixed"); ok(a.until(lambda a: running(a, t) and a.pics[-1][1] > 8500, 16), "boards and scenes in turn"); mine = [(p[1], black(p)) for p in a.pics if p[0] > t]
+    part = lambda x, y: [b for ms, b in mine if x <= ms < y and not (3000 <= ms < 6000 and ms % 1000 < 250)]   # a scene begins each second with a white flash
+    ok(max(part(450, 2900) + part(6350, 8500)) < .3, "the boards are paper", "%.2f" % max(part(450, 2900) + part(6350, 8500))); ok(min(part(3300, 5900)) > .3, "the scene is as filmed", "%.2f" % min(part(3300, 5900)))
+    ok(max(part(6330, 6600)) < .3 and max(part(6050, 6120)) > .3, "in a fade of a quarter of a second", ["%.2f" % b for b in part(6000, 6500)]); mac.end()
 
 def part_voice():   # YouTube begins silent, with a button for the sound that the moving picture covers: it is pressed once; what he mutes later stays so
     f = film("y.mp4", 30)
@@ -435,7 +437,7 @@ PARTS = {k[5:]: v for k, v in list(globals().items()) if k.startswith("part_")}
 if __name__ == "__main__":
     args = sys.argv[1:]
     try:
-        if len(args) == 1: t0 = time.monotonic(); print(args[0] + ":", flush=True); PARTS[args[0]](); print("%s: %s (%.0f s)" % (args[0], "%d FAILED" % bad if bad else "ok", time.monotonic() - t0)); sys.exit(bad > 0)
+        if len(args) == 1: t0 = time.monotonic(); print(args[0] + ":", flush=True); live.PAPER = int(args[0] == "paper"); PARTS[args[0]](); print("%s: %s (%.0f s)" % (args[0], "%d FAILED" % bad if bad else "ok", time.monotonic() - t0)); sys.exit(bad > 0)
         t0, worst = time.monotonic(), 0
         ps = [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for n in args or PARTS]
         for n, p in ps: out = p.communicate()[0]; print(out, end=""); worst = worst or p.returncode

@@ -27,7 +27,7 @@ MODS = {"": 0, "a": 1, "m": 4}   # CDP modifiers: Alt 1, Meta 4
 HISTORY = {"undo": 4, "redo": 12}   # Cmd+Z, Cmd+Shift+Z as the keys they are: editors with a history of their own (X, Claude, Docs) take the key themselves
 POPUPS, CLICK = 3, 5.0             # pop-ups on top of the main tab; seconds after a click a pop-up may open
 TAB = ("frame", "frames", "worlds", "loading", "scale", "going", "opening", "failed", "rest", "nav", "field_at", "base", "leaving", "arrived",
-       "held", "backed", "bounced", "previews", "tones", "verdicts", "moving", "bits", "shot", "quiet", "edges", "inline")
+       "held", "backed", "bounced", "previews", "tones", "verdicts", "lit", "moving", "bits", "shot", "quiet", "edges", "inline")
 WHY = {"NAME_NOT_RESOLVED": "address not found", "INTERNET_DISCONNECTED": "the Mac is offline", "CONNECTION_REFUSED": "the site refuses",
        "TIMED_OUT": "the site does not answer", "CONNECTION_TIMED_OUT": "the site does not answer", "ADDRESS_UNREACHABLE": "the site does not answer",
        "CERT": "its certificate is not valid", "SSL": "no safe connection"}
@@ -206,12 +206,12 @@ class Page:
         self.leaving, self.arrived = False, 0   # another page is on its way; when the last one came
         self.held = None   # a finger drags: [where it is, how much of that was scrolled, the page's place before, could it scroll that way]
         self.backed, self.bounced = None, set()   # the page that Back went to, until he touches something; pages that send him forward again
-        self.watching, self.previews, self.tones, self.verdicts, self.looking = False, {}, {}, {}, threading.Lock()
+        self.watching, self.previews, self.tones, self.verdicts, self.lit, self.looking = False, {}, {}, {}, False, threading.Lock()
         self.quiet, self.edges = 0.0, False   # no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         self.w, self.h, self.zoom = w, h, zoom
         self.clicked, self.stack = 0.0, []   # last tap; tabs from the main one to the pop-up in front
-        with open(os.path.join(HERE, "page.js")) as f: self.script = f.read()
+        self.script = "\n".join(open(os.path.join(HERE, name)).read() for name in ("tube.js", "page.js"))
         self.chrome = Chrome(profile, self.event, ["--window-size=%d,%d" % self.size(), *flags])
         c = self.chrome
         try:
@@ -252,7 +252,7 @@ class Page:
     def new_tab(self, target, session):
         return {"target": target, "session": session, "frame": None, "frames": {}, "worlds": {}, "loading": False, "scale": 1.0, "going": 0,
                 "opening": None, "failed": False, "rest": [0, 0], "nav": 0, "field_at": None, "base": None, "leaving": False, "arrived": 0,
-                "held": None, "backed": None, "bounced": set(), "previews": {}, "tones": {}, "verdicts": {}, "moving": moving.Moving(),
+                "held": None, "backed": None, "bounced": set(), "previews": {}, "tones": {}, "verdicts": {}, "lit": False, "moving": moving.Moving(),
                 "bits": None, "shot": None, "quiet": 0.0, "edges": False, "inline": False}
     def in_popup(self): return len(getattr(self, "stack", ())) > 1
     def hidden_tab(self, session):
@@ -506,6 +506,7 @@ class Page:
         else: return None
         self.scale = after[2]
         for scheme in got["refused"]: self.refuse(scheme)
+        if got["lit"] != self.lit: self.lit = got["lit"]; self.verdicts.clear(); self.tones.clear()   # the page was turned round: what was found out about its pictures is wrong now
         got["field"] = self.field(got["field"])
         m, grey = self.moving, picture.greys(png, self.w, self.h)
         m.w, m.h = self.w, self.h

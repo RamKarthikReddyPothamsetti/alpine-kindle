@@ -551,7 +551,7 @@ def test_finding_21_understand_c1():
 def test_audit_2_2_live_tiny_view_and_zero_size():
     l = live.Live.__new__(live.Live)
     l.eye = "k"; l.app = types.SimpleNamespace(view=(0, 0, 24, 100, 0, 2, 21, 4), forget=lambda: None, say=lambda *a: None)
-    l.most = 21; l.gen, l.paper, l.votes, l.done, l.told = 0, 0, [], None, 0
+    l.most = 21; l.gen, l.done, l.told = 0, None, 0
     l.ask = lambda *a: None
     orig = live.Film
     def fail(*a, **k): raise AssertionError("Film should not start")
@@ -578,7 +578,7 @@ def test_audit_2_3_live_event_safe_and_pace_and_gone():
     l.event({"method": "Runtime.bindingCalled", "params": {"name": live.BINDING, "executionContextId": 1, "payload": "{bad"}, "sessionId": "s"})
     # pace 0 must not divide by zero
     l.eye = "k"; l.app = types.SimpleNamespace(view=(0, 0, 1072, 100, 0, 1, 21, 4), forget=lambda: None, say=lambda *a: None)
-    l.most = 21; l.gen, l.paper, l.votes, l.done, l.told = 0, 0, [], None, 0
+    l.most = 21; l.gen, l.done, l.told = 0, None, 0
     l.ask = lambda *a: None
     seen = []
     orig = live.Film
@@ -590,7 +590,7 @@ def test_audit_2_3_live_event_safe_and_pace_and_gone():
     # gone clears eye and holds
     key = ("s", 1); film = types.SimpleNamespace(key=key); stopped = []
     l = live.Live.__new__(live.Live); l.eye = key; l.eyes = {key: {"s": "play"}}; l.holds = {key: {"frames": {}}}; l.film = film
-    l.app = None; l.ask = lambda *a: None; l.done = None; l.votes = []
+    l.app = None; l.ask = lambda *a: None; l.done = None
     class FF:
         def stop(self): stopped.append(1)
     FF.key = key

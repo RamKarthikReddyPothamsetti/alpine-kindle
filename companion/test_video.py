@@ -598,7 +598,7 @@ if __name__ == "__main__":
     try:
         if args[:1] == ["play"]: play(args[1], float(args[2]) if len(args) > 2 else 1e9)
         elif len(args) == 1:
-            t0 = time.monotonic(); PARTS[args[0]](); print("%s: %s (%.0f s)" % (args[0], "%d FAILED" % bad if bad else "ok", time.monotonic() - t0)); sys.exit(bad > 0)
+            t0 = time.monotonic(); video.PAPER = 0; PARTS[args[0]](); print("%s: %s (%.0f s)" % (args[0], "%d FAILED" % bad if bad else "ok", time.monotonic() - t0)); sys.exit(bad > 0)
         else:   # side by side, each in a process of its own
             t0, ps = time.monotonic(), [(n, subprocess.Popen([sys.executable, os.path.abspath(__file__), n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for n in args or PARTS]; worst = 0
             for n, p in ps: out = p.communicate()[0]; print(out, end=""); worst = worst or p.returncode

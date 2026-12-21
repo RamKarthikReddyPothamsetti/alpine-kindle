@@ -56,7 +56,7 @@ Mac to app: messages: 1 byte type, 4 bytes length of the rest (little endian), t
 - Dots: fixed pattern per place (blue noise, 64 x 64), so that still parts stand still; a dot turns only when it is clearly over its threshold (hold), else film grain would flicker. Brightness stretched per scene, at once at a cut, slowly otherwise.
 - Dark films are made lighter (e-ink has a narrow range), but never inverted.
 - Boards are (his, 20 Dec 2026, 15:35: "some content is done on a black screen, with white ink on top, and I think we'll have ghosting problems"): a film that shows one flat dark shade over most of its picture in at least half of six places
-  becomes black ink on white paper, scene by scene, so that a face between two slides stays a face. A button turns it on (then for every dark scene) and off.
+  becomes black ink on white paper, scene by scene, so that a face between two slides stays a face. A button turns it on (then for every dark scene) and off. Since 21 Dec 2026 each picture is judged by itself (ground.h), for every film, without asking whether the film is a board; `ink film` turns it off.
 
 ## 5. Sound
 `mpv --no-video` with its JSON socket plays the sound of the same source and is the master clock; pause and seek go to it. No sound in the film: the Mac's own clock.

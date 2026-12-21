@@ -21,7 +21,16 @@ class _C:
         lib.mix.argtypes, lib.mix.restype = [P, P, ctypes.c_void_p, I, I, I, I, ctypes.c_void_p], I
         lib.histogram.argtypes, lib.histogram.restype = [P, I, ctypes.c_void_p], I
         lib.packbits.argtypes, lib.packbits.restype = [P, I, ctypes.c_void_p], I
+        lib.ground_new.restype = V = ctypes.c_void_p
+        lib.ground_end.argtypes = [V]
+        lib.ground_at.argtypes, lib.ground_at.restype = [V, V, I, I, I, I, I, I], I
         self.lib = lib
+    def ground(self, grey, w, h, box):
+        """(the light shade that the film's dark ground got, % of it that was white paper before), or None: it stays as it is. Changes grey (a bytearray)."""
+        g = self.lib.ground_new()
+        try: got = self.lib.ground_at(g, ctypes.addressof(self._out(grey)), w, h, *box)
+        finally: self.lib.ground_end(g)
+        return None if got < 0 else (got % 1000, got // 1000)
     @staticmethod
     def _out(buf): return (ctypes.c_char * len(buf)).from_buffer(buf) if buf else ctypes.c_char_p(b"")
     def unfilter(self, raw, out, rows, n):
@@ -55,7 +64,7 @@ def _load():
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         src = os.path.join(here, "fast.c")
-        with open(src, "rb") as f: code = f.read()
+        with open(src, "rb") as f, open(os.path.join(here, "ground.h"), "rb") as g: code = f.read() + g.read()
         folder = os.environ.get("ALPINE_CACHE") or os.environ.get("ALPINE_CACHE_DIR") or os.path.expanduser("~/Library/Caches/alpine")
         os.makedirs(folder, exist_ok=True)
         lib = os.path.join(folder, "fast-%s.so" % hashlib.sha1(code).hexdigest()[:12])
@@ -192,13 +201,27 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
     else: bits = pack(grey.translate(BLACK))
     places = [(max(0, x), max(0, y), min(w, x + a), min(h, y + b), *more) for x, y, a, b, *more in pictures]
     places = [p for p in places if p[0] < p[2] and p[1] < p[3]]
+    kind = lambda p: p[7] if len(p) > 7 else 0
+    big = [p for p in places if kind(p) not in (SYMBOL, FRAME) and (p[2] - p[0]) * (p[3] - p[1]) > 20000]   # a sign that lies on one of them is a part of it
+    places = [p for p in places if kind(p) != SYMBOL or not any(b[0] <= (p[0] + p[2]) / 2 < b[2] and b[1] <= (p[1] + p[3]) / 2 < b[3] for b in big)]
     if not places: return bits
+    films = {}
+    if fast and any(kind(p) == FILM for p in places):
+        grey = bytearray(grey)
+        for p in places:
+            if kind(p) == FILM: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]))
     top, end = min(p[1] for p in places), max(p[3] for p in places)
     band = bytearray(grey[top * w:end * w])
     for x0, y0, x1, y1, *more in places:   # the biggest first: a small one that lies on it gets its own tone
         more = tuple(more); name, seen, _, never = (more + (None, 1, 0, 0)[len(more):])[:4]
         some = sample(grey, w, (x0, y0, x1 - x0, y1 - y0))
-        ground = verdict(verdicts, name, some, seen, never, more[4:6]) if verdicts is not None and name else None
+        film = films.get((x0, y0, x1, y1))
+        if film:
+            table = paper(*film)
+            for at in range((y0 - top) * w, (y1 - top) * w, w): band[at + x0:at + x1] = grey[top * w + at + x0:top * w + at + x1].translate(table)
+            continue
+        clear = through(grey, w, h, (x0, y0, x1, y1)) if never != FILM else None
+        ground = verdict(verdicts, name, some, seen, never, more[4:6], still=True) if verdicts is not None and name and clear is None else None
         known = tones.get(name) if tones is not None and name else None
         if not known or seen > known[0] + .15 or known[2] != ground:   # a new verdict gives a new tone
             turn = turning(ground)
@@ -207,7 +230,8 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
             if tones is not None and name:
                 if len(tones) > 400: tones.clear()
                 tones[name] = known
-        for at in range((y0 - top) * w, (y1 - top) * w, w): band[at + x0:at + x1] = grey[top * w + at + x0:top * w + at + x1].translate(known[1])
+        table = known[1] if clear is None else follows(known[1], clear)
+        for at in range((y0 - top) * w, (y1 - top) * w, w): band[at + x0:at + x1] = grey[top * w + at + x0:top * w + at + x1].translate(table)
     # ffmpeg's own error diffusion into 1 bit smears each row (ffmpeg 9); its palette filter with black and white does it right.
     row = w // 8
     dots = None
@@ -278,6 +302,33 @@ def sign(bits, w, h, marks):
             out[y * row:y * row + row] = line.to_bytes(row, "big")
     return bytes(out)
 
+FRAME, FILM, SYMBOL = 1, 2, 3   # what page.js says of a place: never turned; a film; a small sign of the page itself
+
+def through(grey, w, h, box):
+    """The shade that a picture has all along its edge, if the page beside it has the same: one sees the page through it, or it could as well be so. Else None."""
+    x0, y0, x1, y1 = box
+    if x1 - x0 < 8 or y1 - y0 < 8: return None
+    def ring(a, b, c, d):   # its rows and columns, as far as they are on the screen
+        a, b, c, d, out = max(0, a), max(0, b), min(w, c), min(h, d), []
+        if y0 > 0 or b >= y0: out.append(grey[b * w + a:b * w + c])
+        if y1 < h or d <= y1: out.append(grey[(d - 1) * w + a:(d - 1) * w + c])
+        if x0 > 0 or a >= x0: out.append(grey[b * w + a:d * w:w][:d - b])
+        if x1 < w or c <= x1: out.append(grey[b * w + c - 1:d * w:w][:d - b])
+        return bytes(b"".join(out))
+    inside, beside = ring(x0 + 1, y0 + 1, x1 - 1, y1 - 1), ring(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
+    shade = main_shade(inside)
+    return shade if share(inside, shade) > .9 and share(beside, shade) > .7 else None
+
+def follows(table, shade):
+    """A picture's greys -> greys, but the page's own ground in it looks as it does beside it: all black or all white."""
+    plain = 0 if shade < CUT else 255
+    return bytes(plain if abs(v - shade) <= 12 else table[v] for v in range(256))
+
+def paper(ground, white):
+    """Greys -> greys of a film whose ground has become light: the same as film.c does."""
+    a, b = max(0, ground - 115 - white), ground - 5
+    return bytes(round(DARK + (LIGHT - DARK) * min(1, max(0, (v - a) / (b - a))) ** (1.3 - .007 * white)) for v in range(256))
+
 def share(some, shade):   # how much of it has this shade (video and GIF palettes are a little off)
     return sum(some.count(v) for v in range(max(0, shade - 4), min(256, shade + 5))) / len(some)
 
@@ -299,12 +350,13 @@ def turning(ground):
     if ground is None: return bytes(range(256))
     return bytes(min(255, (255 - v) * 255 // (251 - ground)) for v in range(256))
 
-def verdict(memory, name, some, seen=1, never=0, size=()):
+def verdict(memory, name, some, seen=1, never=0, size=(), still=False):
     """The dark ground if this picture is shown as a drawing on white, else None. It is decided once for each picture (memory[name] = (state, ground)),
     the first time any part of it is on the screen, and stays: no change from dark to light and back while he scrolls.
     Not turned: small ones (under 64 dots), what `never` says (frames), photos and film (dark_drawing). A strip of one flat dark shade says nothing:
     it is shown light at once, as "maybe" (a drawing begins that way), until other shades come or 30 % of the picture was seen; if that says photo, it changes once."""
     got = memory.get(name)
+    if got and got[0] == "light" and still and seen > .5 and share(some, got[1]) < .25 and not blank(some) and dark_drawing(some) is None: memory[name] = "never", None; return None   # it was judged before it had come (faces as negatives, his picture of 21 Dec 2026)
     if got and got[0] not in ("maybe", "plain"): return got[1]
     drawing = dark_drawing(some)
     flat = blank(some) and main_shade(some) <= 80

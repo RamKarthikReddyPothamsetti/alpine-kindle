@@ -58,7 +58,7 @@ globalThis.alpine ??= (() => {
       const r = e.getBoundingClientRect();
       if (r.width >= innerWidth * .6 && r.height >= 40) lay(e, r.top + scrollY, r.bottom + scrollY);
     }
-    const dark = rows.filter(v => v < 90).length > 44, on = document.adoptedStyleSheets.includes(lit);
+    const dark = rows.filter(v => v < 90).length > 44 && !globalThis.alpineTube.light(), on = document.adoptedStyleSheets.includes(lit);
     if (dark !== on) document.adoptedStyleSheets = dark ? [...document.adoptedStyleSheets, lit] : document.adoptedStyleSheets.filter(s => s !== lit);
     if (dark) for (const [e, v, h] of wide) if (v > 170 && h >= 80 && !e.closest('[alpine-own]')) e.setAttribute('alpine-own', '');
   };
@@ -169,9 +169,26 @@ globalThis.alpine ??= (() => {
 
   // ---- where the pictures are on the screen, in Kindle dots, biggest first ----
   const named = new Map();
+  // A bar or a player that stands still over the picture (at that height), and is not see-through: its box, or null. The picture goes on under it, and must not be judged by it.
+  const lid = (e, r, x, y) => {
+    for (const t of document.elementsFromPoint(x, y)) {
+      if (t === e || t.contains(e) || e.contains(t)) return null;
+      if (!/^(VIDEO|IMG|CANVAS|IFRAME)$/.test(t.tagName) && ink(getComputedStyle(t).backgroundColor) === null) continue;
+      const b = t.getBoundingClientRect();
+      const left = Math.max(r.left, 0), right = Math.min(r.right, innerWidth);
+      if (Math.min(b.right, right) - Math.max(b.left, left) < .6 * (right - left)) continue;   // a film may be narrower than its player
+      for (let u = t; u && !u.contains(e); u = u.parentElement) if (/fixed|sticky/.test(getComputedStyle(u).position)) return b;
+    }
+    return null;
+  };
   const spot = (e, z) => {   // [x, y, w, h] of the part on the screen, and how much of it that is
-    const v = visualViewport, k = v.scale * z, r = e.getBoundingClientRect(), x = Math.max(0, r.left - v.offsetLeft), y = Math.max(0, r.top - v.offsetTop);
-    const w = Math.min(v.width, r.right - v.offsetLeft) - x, h = Math.min(v.height, r.bottom - v.offsetTop) - y;
+    const v = visualViewport, k = v.scale * z, r = e.getBoundingClientRect(), x = Math.max(0, r.left - v.offsetLeft); let y = Math.max(0, r.top - v.offsetTop);
+    const w = Math.min(v.width, r.right - v.offsetLeft) - x; let h = Math.min(v.height, r.bottom - v.offsetTop) - y;
+    if (w * k >= 64 && h * k >= 64 && !reading()) {
+      const mid = x + w / 2 + v.offsetLeft;   // one under the other: the top bar, the player, a row of buttons
+      for (let n = 0, b; n < 5 && h > 0 && (b = lid(e, r, mid, y + v.offsetTop + 1)); n++) { const cut = Math.max(0, Math.min(h, b.bottom - v.offsetTop - y)); if (!cut) break; y += cut; h -= cut; }
+      for (let n = 0, b; n < 5 && h > 0 && (b = lid(e, r, mid, y + h + v.offsetTop - 1)); n++) { const cut = Math.max(0, Math.min(h, y + h - (b.top - v.offsetTop))); if (!cut) break; h -= cut; }
+    }
     return w * k >= 1 && h * k >= 1 ? [[x, y, w, h].map(n => Math.round(n * k)), w * h / (r.width * r.height)] : null;
   };
   // Can this one be a picture that moves? Not while it loads, never text, and no spinners (moving.py finds out if it does move).
@@ -190,7 +207,16 @@ globalThis.alpine ??= (() => {
     return [at[0], on.join()];
   };
   // Film is never turned: a frame, and a video with sound or controls or of a minute and more (not the looping, silent ones that are drawings).
-  const film = e => e.tagName === 'VIDEO' && (e.controls || e.duration >= 60 || (!e.muted && !e.loop));
+  const film = e => e.tagName === 'VIDEO' && (e.controls || e.duration >= 60 || (!e.muted && !e.loop) || !!e.closest('#movie_player'));
+  // Signs of the page itself: they look like what they lie on (picture.py). Drawn ones, up to a finger's size, and everything tiny.
+  const symbol = (e, w, h) => Math.min(w, h) < 64 || (Math.min(w, h) < 170 && Math.max(w, h) < 420 && (e.tagName.toLowerCase() === 'svg' || /^data:image\/svg|\.svg([?#]|$)/i.test(e.currentSrc || '')));
+  // A glow or a pattern behind the page: a drawing nearly as wide as the window with something else on it nearly everywhere. The page's ground, no picture.
+  const behind = (e, r) => {
+    if (/^(IMG|VIDEO|IFRAME)$/.test(e.tagName) || r.width < innerWidth * .8 || r.height < innerHeight * .5) return false;
+    let n = 0;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const t = document.elementFromPoint((i + .5) * innerWidth / 4, (j + .5) * innerHeight / 4); if (t && (t === e || e.contains(t))) n++; }
+    return n < 5;
+  };
   const pictures = (z, store = true) => {
     const root = reading() ? shadow : document, found = new Set(root.querySelectorAll('img, video, canvas, svg, iframe')), out = [];
     // Backgrounds: only the elements under a grid of points are asked, because asking every element is slow on a long page.
@@ -204,8 +230,9 @@ globalThis.alpine ??= (() => {
         if (!ids.has(e)) ids.set(e, ++count);
         const src = e.currentSrc || '', name = performance.timeOrigin + ':' + ids.get(e) + ':' + (src.length > 300 ? src.length + src.slice(-100) : src);
         if (store) named.set(name, e);
-        const r = e.getBoundingClientRect(), k = visualViewport.scale * z;   // and: a frame is never turned; how big the whole picture is
-        out.push([...at[0], name, at[1], can(e, at[0]) && !taken(e), e.tagName === 'IFRAME' || film(e), Math.round(r.width * k), Math.round(r.height * k)]);
+        const r = e.getBoundingClientRect(), k = visualViewport.scale * z, w = Math.round(r.width * k), h = Math.round(r.height * k);   // and: what it is (picture.py: FRAME, FILM, SYMBOL); how big the whole picture is
+        if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || behind(e, r) || (e.tagName === 'IMG' && !(e.complete && e.naturalWidth))) continue;   // one that still loads shows the page behind it: nothing to judge yet
+        out.push([...at[0], name, at[1], can(e, at[0]) && !taken(e) && !film(e), e.tagName === 'IFRAME' ? 1 : film(e) ? 2 : symbol(e, w, h) ? 3 : 0, w, h]);
       }
     }
     return out.sort((a, b) => b[2] * b[3] - a[2] * a[3]).slice(0, 80);
@@ -340,6 +367,15 @@ globalThis.alpine ??= (() => {
           if (r.top < .15 * vh && r.bottom < .6 * vh) top = Math.max(top, r.bottom);
           else if (r.bottom > .85 * vh && r.top > .4 * vh) bottom = Math.max(bottom, vh - r.top);
         }
+    // What stands still right under those at the top, like YouTube's row of buttons under its player: else each strip that is read ahead carries it along.
+    for (let n = 0, more = top > 0; more && n < 4; n++) {
+      more = false;
+      for (const hit of document.elementsFromPoint(innerWidth / 2, top + 4)) for (let e = hit; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+        const st = getComputedStyle(e), r = e.getBoundingClientRect();
+        if (st.position !== 'fixed' && !(st.position === 'sticky' && Math.abs(r.top - parseFloat(st.top)) < 1.5)) continue;
+        if (r.width > .8 * innerWidth && r.top > top - 6 && r.top < top + 4 && r.bottom > top + 4 && r.bottom < .7 * vh) top = r.bottom, more = true;
+      }
+    }
     return [Math.ceil(top * k), Math.ceil(bottom * k)];
   };
   // Does the window itself scroll? (Not when a list inside the page does, or the page is shorter than its window.)
@@ -732,11 +768,11 @@ globalThis.alpine ??= (() => {
     pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
     press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
     look: (z, moving, ahead, live) => {
-      keep(); strips(); lighten();
+      keep(); globalThis.alpineTube.keep(); strips(); lighten();
       if (!kind(active()) && ruler) { ruler.remove(); ruler = null; }
       const all = pictures(z);
       let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
-      return { place: place(), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      return { place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.

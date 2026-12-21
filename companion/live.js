@@ -129,6 +129,34 @@ globalThis.alpineLive ??= (() => {
     return !!cover;
   };
 
+  // ---- what is said, as white letters with a black rim in the picture itself: on by default (his, 21 Dec 2026). The page's own would lie under the moving picture. ----
+  const tubeId = () => tube ? /^\/(?:shorts|embed|live|v)\/([\w-]{11})/.exec(location.pathname)?.[1] || new URLSearchParams(location.search).get('v') || '' : '';
+  let said = null, spoken = true, drawn = {};   // said: {id, cues: [[from, to, words] ...] in ms}, from live.py
+  addEventListener('click', e => { if (e.target.closest?.('ytm-closed-captioning-button, yt-closed-captions-toggle-button, .ytp-subtitles-button')) spoken = !spoken; }, true);   // the player's own CC button
+  const words = (v, at) => {
+    if (!spoken) return '';
+    if (said && said.id === tubeId()) { const t = at * 1000; return said.cues.find(c => t >= c[0] && t < c[1])?.[2] || ''; }
+    if (tube) return '';
+    const all = [...v.textTracks].filter(t => /captions|subtitles/.test(t.kind)), track = all.find(t => t.mode === 'showing') || all.find(t => /^en/.test(t.language)) || all[0];
+    if (track?.mode === 'disabled') track.mode = 'hidden';   // read, not drawn by the browser
+    return [...track?.activeCues || []].map(c => (c.text || '').replace(/<[^>]*>/g, '')).join('\n').trim();
+  };
+  const write = (x, w, h, text) => {
+    if (!text) { drawn = {}; return; }
+    if (drawn.text !== text || drawn.w !== w || drawn.h !== h) {
+      const px = Math.round(Math.max(18, Math.min(34, w / (h > w ? 26 : 33)))), high = Math.round(px * 1.25), c = new OffscreenCanvas(w, high * 3 + px), y = c.getContext('2d'), lines = [];
+      y.font = `300 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`; y.textAlign = 'center'; y.lineJoin = 'round'; y.lineWidth = px * .2;
+      for (const word of text.split(/\s+/)) { const now = lines.at(-1); if (now !== undefined && y.measureText(now + ' ' + word).width < w * .92) lines[lines.length - 1] = now + ' ' + word; else lines.push(word); }
+      const three = lines.slice(-3), top = Math.round(h - h * .03 - high * three.length - px * .3), spot = new OffscreenCanvas(8, 2).getContext('2d', { willReadFrequently: true });
+      spot.drawImage(x.canvas, w * .1, top, w * .8, high * three.length, 0, 0, 8, 2);
+      const g = spot.getImageData(0, 0, 8, 2).data, light = g.reduce((a, v, i) => i % 4 === 1 ? a + v : a, 0) / 16 > 170;   // on white paper: black with a white rim
+      y.fillStyle = light ? '#000' : '#fff'; y.strokeStyle = light ? '#fff' : '#000';
+      three.forEach((l, i) => { y.strokeText(l, w / 2, high * i + px * 1.1); y.fillText(l, w / 2, high * i + px * 1.1); });
+      drawn = { text, w, h, c, top };
+    }
+    x.drawImage(drawn.c, 0, drawn.top);
+  };
+
   // ---- everything that live.py has to know; told when it has changed ----
   const state = v => v.ended ? 'end' : v.paused ? 'pause' : v.seeking ? 'seek' : v.readyState < 3 ? 'wait' : 'play';
   const round = a => a.map(n => Math.round(n * 100) / 100);
@@ -151,7 +179,7 @@ globalThis.alpineLive ??= (() => {
     if (s === 'play' && now() - overAt > 1000) overAt = now(), over = round(covers(eye, r));
     ids.get(eye) ?? ids.set(eye, ++count);
     const o = JSON.stringify({ id: ids.get(eye), s, r: round(r), part: part.map(n => Math.round(n * 1e4) / 1e4), view: round(view()), over, cover: covered(), film: [eye.videoWidth, eye.videoHeight], ms: Number.isFinite(eye.duration) ? Math.round(eye.duration * 1000) : 0,
-      pace: eye.playbackRate, sound: sound.get(eye) ? 'late' : 'own', his: now() - tapped < 2000, host: location.hostname, top: self === top });
+      pace: eye.playbackRate, sound: sound.get(eye) ? 'late' : 'own', his: now() - tapped < 2000, host: location.hostname, tube: tubeId(), top: self === top });
     if (o !== told) tell(told = o);
   };
   const moved = () => { if (eye || frames.size) { overAt = -1e9; see(); } };
@@ -177,7 +205,7 @@ globalThis.alpineLive ??= (() => {
     j.last = k;
     const { w, h, x, grey, part } = j;
     const fw = j.v.videoWidth, fh = j.v.videoHeight;
-    try { x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, w, h); } catch { return; }
+    try { x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, w, h); write(x, w, h, words(j.v, at)); } catch { return; }
     let d; try { d = new Uint32Array(x.getImageData(0, 0, w, h).data.buffer); } catch { return refuse('foreign'); }
     let light = 0;
     for (let i = 0; i < d.length; i++) { const p = d[i]; light |= p; grey[i] = ((p & 255) * 77 + (p >> 8 & 255) * 150 + (p >> 16 & 255) * 29) >> 8; }
@@ -190,6 +218,6 @@ globalThis.alpineLive ??= (() => {
   const pause = () => { if (eye && runs(eye)) { paused = eye; eye.pause(); } };
   const play = () => { if (paused && paused === eye && eye.isConnected) eye.play().catch(() => {}); paused = null; };
   look(); setInterval(look, 1000);
-  return { take, stop, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play,
+  return { take, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play,
     follow: function (name) { frames.set(name, this); timer ||= setInterval(see, 100); see(); }, sound: () => sound.get(eye), ctx: () => ctx, eye: () => eye };
 })();

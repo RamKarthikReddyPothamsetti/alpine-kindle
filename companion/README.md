@@ -30,7 +30,9 @@ For daily use there is a second, shorter command, `kindle`. Put it on your path 
 | `browser.py`, `service.py`, `page.js` | Chrome without a window, and the service for the Web app; `page.js` runs inside each page |
 | `picture.py`, `fast.c`, `moving.py`, `ahead.py`, `keepup.py` | Page to black-and-white dots, and quick scrolling |
 | `video.py`, `film.c` | Films: ffmpeg reads, `film.c` makes the dots, mpv plays the sound and is the clock |
-| `live.py`, `live.js` | A video that plays inside its web page |
+| `live.py`, `live.js` | A video that plays inside its web page, with its captions |
+| `tube.js` | YouTube on paper: no shadow over the player, Shorts laid out for a page |
+| `ground.h` | Drawings on black become drawings on white, picture by picture (used by `film.c` and `fast.c`) |
 | `sync.py`, `share.py`, `share/` | Notes, sketches and screenshots both ways; "Send to Mac" |
 | `ai.py` | The Sonnet app: runs your own `claude` program and passes the answer on |
 | `keys.py`, `keys/` | The Mac's keyboard and mouse on the Kindle |
