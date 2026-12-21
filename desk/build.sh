@@ -7,7 +7,10 @@ ROOT=$(cd .. && pwd)
 export ZIG_GLOBAL_CACHE_DIR="$ROOT/tools/zig-cache" ZIG_LOCAL_CACHE_DIR="$ROOT/tools/zig-cache"
 mkdir -p out
 "$ROOT/tools/zig-aarch64-macos-0.17.1/zig" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -Wall -Wextra -Wno-missing-field-initializers -static -s -o out/desk desk.c
+# The house itself (house.bin, read by house.h) is drawn by its own program; it needs Node. Once is enough until the drawing changes.
+[ -s out/house.bin ] || node "$ROOT/design/inkos/round2/src/house-kit.js" out
 [ "$1" = code ] && exit 0
+mkdir -p "$ROOT/design/retro/out" # a fresh copy from git has none
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 RETRO_URL="file://$(cd "$ROOT/design/retro" && pwd | sed 's/ /%20/g')/index.html"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/desk-build.XXXXXX")

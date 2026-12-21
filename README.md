@@ -42,7 +42,7 @@ renders pages and films, makes dots  <----->  show the dots, send back taps, scr
 ## What you need
 
 - A jailbroken Kindle Paperwhite 3 with Inkwell 1.2.0. Other models are untested; sizes are fixed at 1072 x 1448.
-- A Mac with Python 3, Google Chrome, and `ffmpeg`, `mpv` and `yt-dlp` from Homebrew. The Python code uses only the standard library.
+- A Mac with Python 3, Node, Google Chrome, and `ffmpeg`, `mpv` and `yt-dlp` from Homebrew. The Python code uses only the standard library.
 - [Zig 0.17.1](https://ziglang.org/download/) unpacked as `tools/zig-aarch64-macos-0.17.1/`. It builds the programs for the Kindle.
 - An ssh host `kindle-usb` (cable) in `~/.ssh/config`. The programs also know `kindle` (Wi-Fi) and `kindle-ts` (Tailscale).
 

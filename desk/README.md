@@ -14,7 +14,7 @@ every app: the Control Panel, the top-left sheet, the gestures and screenshots.
 | `sim.h`, `sim_test.py`, `test_*.py`, `test_*.c` | The Mac stand-in and the checks |
 | `drive.py`, `tap.py`, `kcheck.py`, `measure.py` | Tap, look and measure on a real Kindle |
 
-Build: `./build.sh` (program and pictures) or `./build.sh code` (program only). A change in `shell.h`, `panel.h` or `pen.h`
+Build: `./build.sh` (program and pictures; needs Chrome, `ffmpeg` and Node) or `./build.sh code` (program only). A change in `shell.h`, `panel.h` or `pen.h`
 changes **every** app: rebuild and install them all.
 
 **Never let Desk end with exit code 13.** The start script takes that for a crash.
