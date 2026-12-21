@@ -40,9 +40,12 @@ def cc_sim(src, name):
     path = os.path.join(TMP, name + '.c')
     open(path, 'w').write(src)
     exe = os.path.join(TMP, name)
+    ldir = os.path.join(TMP, 'shim', 'linux')
+    os.makedirs(ldir, exist_ok=True)
+    open(os.path.join(ldir, 'wireless.h'), 'w').write('#ifndef SHIM_IW\n#define SHIM_IW\n#define SIOCGIWESSID 0x8B1B\nstruct iwreq { char ifr_name[16]; union { struct { char *pointer; unsigned short length; } essid; } u; };\n#endif\n')
     cmd = ['cc', '-std=gnu11', '-g', '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-Wall', '-Wextra',
            '-Wno-unused-function', '-DINK_SIM_FONT_DIR="%s/third_party/inkwell-1.2.0/fonts"' % ROOT,
-           '-I' + os.path.join(APPS, 'sim', 'shim'), '-I' + os.path.join(APPS, 'sim'), '-I' + APPS, '-I' + os.path.join(ROOT, 'desk'),
+           '-I' + os.path.join(TMP, 'shim'), '-I' + os.path.join(APPS, 'sim', 'shim'), '-I' + os.path.join(APPS, 'sim'), '-I' + APPS, '-I' + os.path.join(ROOT, 'desk'),
            '-I' + UI, '-I' + os.path.join(APPS, 'build', 'third_party', 'stb'), '-o', exe, path, '-lm']
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode or p.stderr.strip():
@@ -86,7 +89,8 @@ def main():
     # c. One finger, second finger moves: the app sees finger 1's own tap, not a mix.
     out, err, rc = run(probe, 'wait 1000\ndown 300 700\nwait 100\nslot 1\ndown 500 900\nwait 60\nmove 520 950\nwait 60\nup\nslot 0\nwait 100\nup\nwait 1500\n', args=['moves'])
     app = [l for l in out if l.startswith('app ')]
-    check('F2c second finger ignored: app down + tap of finger 1 only', app == ['app down 300 660', 'app tap 300 660 300 660'], app)
+    check('F2c second finger lands: two fingers decided, the app\'s finger is cancelled (no tap of its own)',
+          app == ['app down 300 660', 'app tap -1000 -1000 -1000 -1000'], app)
     # d. A lost lift (a new tracking id while the finger is still down). Held finger: the panel must not open.
     out, err, rc = run(probe, 'wait 1000\ndown 900 20\nwait 100\ndown 400 600\nwait 60\nup\nwait 1500\n')
     app = [l for l in out if l.startswith('app ')]
@@ -161,8 +165,8 @@ int main(void) { sim_exit(drain_main()); }
 
     # ---- 7. "#define poll ink_poll" is object-like: every app of Inkwell must still compile with the patched eink.h.
     srcs = sorted(f for f in os.listdir(UI) if f.endswith('.c'))
-    bad = []
-    for f in srcs:
+    bad = [] if os.path.exists(ZIG) else [('no ARM compiler here', ZIG)]  # it fails, and the checks after it still run
+    for f in [] if bad else srcs:
         p = subprocess.run([ZIG, 'cc', '-target', 'arm-linux-musleabihf', '-mcpu=cortex_a9', '-O2', '-c', '-o', os.path.join(TMP, f + '.o'), '-Wall', '-Wno-unused-function',
                             '-I' + APPS, '-I' + os.path.join(ROOT, 'desk'), '-I' + UI, '-I' + os.path.join(APPS, 'build', 'third_party', 'stb'),
                             os.path.join(UI, f)], capture_output=True, text=True,

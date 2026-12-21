@@ -297,7 +297,7 @@ def test_every_way_out():
             check("power-sleep-wake: pre-sleep stroke saved", res[2][200][450] == 0x00)
             check("power-sleep-wake: post-wake stroke saved", res[2][700][450] == 0x00)
 
-    # 3. exit 13 (Go Home): run actual patched sketch.c with a tiny wrapper triggering sh_host_leave(13) on Alpine bar tap
+    # 3. No bar in an app: a tap at the old Alpine place does nothing; Back still saves and leaves (exit 0, never 13).
     with tempfile.TemporaryDirectory(prefix="st-sk-exit13-") as td:
         sdir = make_root(td)
         orig_rows = make_pattern_rows(W, OLD_H, seed=13)
@@ -305,20 +305,20 @@ def test_every_way_out():
         cpath = os.path.join(sdir, "canvas.bmp")
         open(cpath, "wb").write(orig_bytes)
 
-        if True:
-            # Draw at canvas row 400 (real y=590), then tap "Alpine" (real 60, 20) -> exit 13
-            script13 = (
-                f"wait 100\ntap {MARKER_XY[0]} {MARKER_XY[1]}\nwait 100\n"
-                "swipe 200 590 800 590 150\nwait 100\n"
-                "tap 60 20\nwait 200\n"
-            )
-            lines13, _, _ = run_sketch(script13, td, 13, "exit13")
-            check("exit13: prints exit 13", lines13[-1:] == ["exit 13"], lines13[-3:])
-            res13 = read_bmp(cpath)
-            if check("exit13: atexit saved 1298-row BMP", res13 is not None and res13[1] == OLD_H and res13[3] == OLD_SIZE):
-                verify_untouched_rows("exit13", orig_rows, res13[2], 385, 415)
-            check("exit13: backup created identically",
-                  open(os.path.join(sdir, "canvas-old-20261218.bmp"), "rb").read() == orig_bytes)
+        # Draw at canvas row 400 (real y=590), tap the top rows (no bar), then Back
+        script13 = (
+            f"wait 100\ntap {MARKER_XY[0]} {MARKER_XY[1]}\nwait 100\n"
+            "swipe 200 590 800 590 150\nwait 100\n"
+            "tap 60 20\nwait 200\n"
+            f"tap {BACK_XY[0]} {BACK_XY[1]}\nwait 100\n"
+        )
+        lines13, _, _ = run_sketch(script13, td, 0, "exit13")
+        check("no bar: a tap in the top rows does not exit 13; Back exits 0", lines13[-1:] == ["exit 0"] and "exit 13" not in lines13, lines13[-3:])
+        res13 = read_bmp(cpath)
+        if check("exit13: Back saved 1298-row BMP", res13 is not None and res13[1] == OLD_H and res13[3] == OLD_SIZE):
+            verify_untouched_rows("exit13", orig_rows, res13[2], 385, 415)
+        check("exit13: backup created identically",
+              open(os.path.join(sdir, "canvas-old-20261218.bmp"), "rb").read() == orig_bytes)
 
     # 4. Bottom-edge stroke & ink_set_home_swipe(0) call check
     patched_src = open(os.path.join(APPS, "build", "simapp-sketch", "src", "ui", "sketch.c")).read()
@@ -516,7 +516,7 @@ def test_save_toast_gestures_and_clear():
             if check("save-btn: dated BMP has all 1298 rows", rs is not None and rs[1] == OLD_H):
                 verify_untouched_rows("save-btn", orig_rows, rs[2], 285, 315)
         bar_refs = [l for l in lines if "top=0 bottom=39 left=0 right=1071" in l]
-        check("save-btn: top bar refreshed during toast (poll, not usleep)", len(bar_refs) >= 2, bar_refs)
+        check("save-btn: no bar refresh during the toast (there is no bar in an app; only the start-up blank rows)", len(bar_refs) == 1, bar_refs)
 
     # 2. Exiting mid-toast must unsnap toast_under before saving canvas.bmp
     with tempfile.TemporaryDirectory(prefix="st-sk-midtoast-") as td:

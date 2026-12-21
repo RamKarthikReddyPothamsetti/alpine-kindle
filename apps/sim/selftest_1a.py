@@ -121,35 +121,41 @@ THREE = [(300, 600), (500, 620)]  # the panel reports two of his three fingers: 
 still = lambda app: [l for l in app if not l.startswith('move ')]  # the app has the first one's moves until both are 24 px down
 
 
-def bar():  # ---- section 3
+def bar():  # ---- section 3: there is no bar in an app (SPEC-shell2 1)
     r = Run('wait 1000\ntap 80 20\nwait 1500\n')
-    check('3 Alpine tap: the place is saved once, then exit 13', r.rc == 13 and r.out[-2:] == ['touchfile 80 20', 'exit 13'] and r.out.count('touchfile 80 20') == 1 and not r.app, r)
-    check('3 the bar tap is logged with its place', r.log('bar 80,20 (moved 0 px): Go Home') == 1, r)
-    for x, y, home in ((159, 39, 1), (160, 39, 0), (0, 0, 1), (159, 40, 0)):
+    check('3 a tap in the top rows: the place is saved once, no Go Home, the app goes on',
+          r.rc == 0 and r.out[-2:] == ['touchfile 80 20', 'end'] and r.out.count('touchfile 80 20') == 1
+          and not r.app and len(r.refresh) == 2 and r.log('Go Home') == 0, r)
+    check('3 the top rows are no bar button and log no bar tap', r.log('bar 80,20') == 0, r)
+    for x, y, iny in ((159, 39, 1), (160, 39, 1), (0, 0, 1), (159, 40, 0)):
         r = Run('wait 1000\ntap %d %d\nwait 1500\n' % (x, y), dir=GLANCE)
-        check('3 tap %d,%d %s' % (x, y, 'goes Home' if home else 'does not'), (r.rc == 13) == bool(home) and bool(r.app) == (y >= 40), r)
-    for d, rc in ((23, 13), (24, 0)):
+        check('3 tap %d,%d: %s' % (x, y, 'nothing in the top rows' if iny else 'the app\'s'),
+              r.rc == 0 and (bool(r.app) == (not iny)) and (len(r.refresh) == 2 if iny else True), r)
+    for d in (23, 24):
         r = Run('wait 1000\ndown 80 10\nwait 40\nmove 80 %d\nwait 40\nmove 80 10\nwait 40\nup\nwait 1500\n' % (10 + d))
-        check('3 a finger on Alpine that moved %d px and came back: exit %d' % (d, rc), r.rc == rc and not r.app, r)
+        check('3 a finger in the top rows that moved %d px and came back: no Go Home, the app gets nothing' % d, r.rc == 0 and not r.app, r)
     pair = lambda dx, dy, ms, x=500, more='': Run('wait 1000\ntap %d 5\nwait %d\ntap %d %d\n%swait 900\n' % (x, ms, x + dx, 5 + dy, more))
-    for dx, dy, ms, flash in ((0, 0, 400, 1), (0, 0, 401, 0), (48, 0, 100, 1), (49, 0, 100, 0), (0, 34, 100, 1), (-48, 0, 100, 1)):
+    for dx, dy, ms in ((0, 0, 400), (0, 0, 401), (48, 0, 100), (49, 0, 100), (0, 34, 100), (-48, 0, 100)):
         r = pair(dx, dy, ms)
-        check('3 double tap %+d,%+d after %d ms: %s' % (dx, dy, ms, 'Clean screen' if flash else 'nothing'), r.refresh.count(WHOLE) == flash and r.rc == 0 and not r.app, r)
+        check('3 two taps %+d,%+d after %d ms: no Clean Screen, no exit, the app gets nothing' % (dx, dy, ms),
+              r.refresh.count(WHOLE) == 0 and r.rc == 0 and not r.app, r)
     r = pair(0, 0, 100, more='wait 100\ntap 500 5\n')
-    check('3 three taps clean once: the third starts a new pair', r.refresh.count(WHOLE) == 1, r)
+    check('3 three taps: no Clean Screen', r.refresh.count(WHOLE) == 0, r)
     r = pair(0, 0, 100, more='wait 100\ntap 500 5\nwait 100\ntap 500 5\n')
-    check('3 four taps clean twice', r.refresh.count(WHOLE) == 2, r)
+    check('3 four taps: no Clean Screen', r.refresh.count(WHOLE) == 0, r)
     r = pair(0, 0, 100, x=160)
-    check('3 a double tap at x 160, the first place right of Alpine', r.refresh.count(WHOLE) == 1 and r.rc == 0, r)
-    for what, mid in (('an app tap', 'tap 500 700\n'), ('a drag on the bar', 'swipe 500 5 560 5 50\n')):
+    check('3 two taps at x 160: no Clean Screen and no exit', r.refresh.count(WHOLE) == 0 and r.rc == 0, r)
+    for what, mid in (('an app tap', 'tap 500 700\n'), ('a drag in the top rows', 'swipe 500 5 560 5 50\n')):
         r = Run('wait 1000\ntap 500 5\nwait 50\n%swait 50\ntap 500 5\nwait 900\n' % mid)
-        check('3 %s between the two taps forgets the first' % what, r.refresh.count(WHOLE) == 0, r)
+        check('3 %s between the two taps: still no Clean Screen' % what, r.refresh.count(WHOLE) == 0, r)
     r = Run('wait 1000\ntap 900 5\nwait 100\ntap 900 5\nwait 900\n', dir=GLANCE)
-    check('3 the double tap works in the Control Panel zone too', r.refresh.count(WHOLE) == 1 and PANEL not in r.out, r)
+    check('3 two taps in the Control Panel zone open no panel and clean nothing', r.refresh.count(WHOLE) == 0 and PANEL not in r.out, r)
+    r = Run(OPEN + 'tap 150 430\nwait 500\n')
+    check('2 the Control Panel\'s Clean screen button: one full flash and the panel stays', r.refresh.count(WHOLE) == 1 and not r.app, r)
     r = Run(OPEN + 'tap 500 5\nwait 100\ntap 500 5\nwait 900\n')
-    check('2 a bar tap that closes the panel is never the first of two', r.refresh.count(SHUT) == 1 and r.refresh.count(WHOLE) == 0, r)
+    check('2 a tap in the top rows when the panel is open is the panel\'s: it closes and never cleans', r.refresh.count(SHUT) == 1 and r.refresh.count(WHOLE) == 0, r)
     r = Run(OPEN + 'tap 80 5\nwait 900\n')
-    check('2 a tap on Alpine that closes the panel does not go Home', r.refresh.count(SHUT) == 1 and r.rc == 0, r)
+    check('2 a tap on the old Alpine place when the panel is open closes the panel and does not go Home', r.refresh.count(SHUT) == 1 and r.rc == 0, r)
 
 
 def home():  # ---- sections 4, 5 and 8
@@ -177,7 +183,7 @@ def home():  # ---- sections 4, 5 and 8
         r = Run('wait 1000\n%s\nwait 100\nswipe 500 1440 500 1300 200\nwait 900\n' % line)
         check('8 %s: the swipe up %s' % (line.replace('\n', ', '), 'goes Home' if rc else 'is the app\'s'), r.rc == rc and (rc == 13 or r.app == ['down 500 1400', 'tap 500 1400 500 1260']), r)
     r = Run('wait 1000\nkb 1\ntap 80 20\nwait 900\n')
-    check('8 with the keys open, the tap on Alpine still goes Home', r.rc == 13, r)
+    check('8 with the keys open, a tap in the top rows still does not go Home (no bar)', r.rc == 0 and not r.app, r)
     r = Run('wait 1000\ndown 500 1440\nwait 60\npower\nwait 61000\nmove 500 1300\nwait 100\nup\nwait 900\n', args=['moves'])
     check('4 a sleep\'s quiet read drops the held finger', r.rc == 0 and r.app == ['power'], r)
 
@@ -232,41 +238,39 @@ def shots():  # ---- section 7, apps
     line = [l for l in r.out if l.startswith('shot ')]
     f = line[0].split()[1] if line else ''
     i = r.out.index(line[0]) if line else 0
-    check('7 the button: picture, then the panel\'s closing refresh, then the note', len(line) == 1 and r.out[i + 1:i + 3] == [SHUT, BARLINE] and line[0].endswith(' 1072 1448'), r)
-    check('7 the note goes again, with one more bar refresh', r.refresh[-2:] == [BARLINE, BARLINE], r)
+    check('7 the button: picture, then the panel\'s closing refresh, and nothing more (no bar note)', len(line) == 1 and r.out[i + 1] == SHUT and BARLINE not in r.out and line[0].endswith(' 1072 1448'), r)
+    check('7 no bar note refresh comes in the app', r.refresh[-1:] == [SHUT] and BARLINE not in r.refresh, r)
     check('7 the file is named after the local time', re.fullmatch(r'2026-12-18_1542\d\d\.png', os.path.basename(f)), f)
-    check('7 the picture is the bar and the page, without the panel', f and png(f) == (W, H, pgm(d)), f)
+    check('7 the picture is the page (rows 0..39 blank), without the panel', f and png(f) == (W, H, pgm(d)), f)
     check('7 no hidden file is left', os.listdir(r.shots) == [os.path.basename(f)], os.listdir(r.shots))
     d1, d2 = os.path.join(TMP, 'n1.pgm'), os.path.join(TMP, 'n2.pgm')
     r = Run(OPEN + 'tap 800 300\nwait 500\ndump %s\nwait 2500\ndump %s\nwait 10\n' % (d1, d2))
     a, b = pgm(d1), pgm(d2)
-    cols = [i % W for i in range(40 * W) if a[i] != b[i]]
-    check('7 the note stands right of the bar\'s word and is gone later; the rest of the bar stays', cols and 80 <= min(cols) and max(cols) < 450 and a[40 * W:] == b[40 * W:], cols and (min(cols), max(cols)))
+    check('7 no note in rows 0..39 (all blank) and the whole screen stays as it was', a == b and a[:40 * W] == [15] * (40 * W), [i for i in range(W * H) if a[i] != b[i]][:8])
     r = Run(OPEN + 'tap 600 430\nwait 300\ntap 800 300\nwait 900\n')
     check('7 while "Sure?" is armed the button only disarms', not [l for l in r.out if l.startswith('shot')] and SHUT not in r.out, r)
     blocked = os.path.join(TMP, 'file')
     open(blocked, 'w').close()
     r = Run(OPEN + 'tap 800 300\nwait 3000\n', shots=blocked + '/x')
-    check('7 a folder that cannot be made: "shot failed", and the note still comes and goes', 'shot failed' in r.out and r.refresh[-3:] == [SHUT, BARLINE, BARLINE], r)
+    check('7 a folder that cannot be made: "shot failed", the panel closes, and no bar note comes', 'shot failed' in r.out and r.refresh[-1:] == [SHUT] and BARLINE not in r.refresh, r)
 
     r = Run('wait 1000\n' + fingers(THREE) + 'wait 3000\n', args=['moves'])
-    n = r.app.index('tap -1000 -1000 -1000 -1000') if 'tap -1000 -1000 -1000 -1000' in r.app else None
-    check('7 three fingers: the app\'s finger ends at -1000, once', still(r.app) == ['down 300 560', 'tap -1000 -1000 -1000 -1000'], r.app)
+    check('7 three fingers: the app sees neither finger (no down, no cancel)', r.app == [], r.app)
     s = [i for i, l in enumerate(r.out) if l.startswith('shot ')]
-    check('7 one picture, after the app has drawn its answer, then the note', len(s) == 1 and s[0] > r.out.index('app tap -1000 -1000 -1000 -1000') and r.out[s[0] + 1] == BARLINE, r)
+    check('7 one picture and no bar note refresh', len(s) == 1 and BARLINE not in r.refresh and len(r.refresh) == 2, r)
     r = Run('wait 1000\n' + fingers(THREE, dy=59) + 'wait 900\n', args=['moves'])
-    check('7 59 px is not enough: the app\'s finger ends as a normal one', not r.log('shot') and still(r.app) == ['down 300 560', 'tap 300 560 300 619'], r)
+    check('7 59 px is not enough: no picture and the app sees neither finger', not r.log('shot') and r.app == [], r)
     r = Run('wait 1000\n' + fingers(THREE[:1]) + 'wait 900\n')
     check('7 one finger takes no picture', not r.log('shot ') and r.app == ['down 300 560', 'tap 300 560 300 690'], r)
     for what, places in (('the Control Panel zone', [(900, 60), (600, 600), (700, 600)]), ('the bar', [(900, 10), (600, 600), (700, 600)]), ('Glance', [(300, 60), (500, 60), (700, 60)])):
         r = Run('wait 1000\n' + fingers(places) + 'wait 900\n', dir=GLANCE)
         check('7 a finger held at %s is dropped by the third one: a picture, no sheet' % what, r.log('shot ') == 1 and not r.app and GOPEN not in r.out and PANEL not in r.out, r)
     r = Run('wait 1000\n' + fingers([(80, 10), (500, 600), (700, 600)], dy=0) + 'wait 900\n')
-    check('7 a finger on Alpine is a tap though others rest on the glass', r.rc == 13 and not r.app, r)
+    check('7 a finger in the top rows is no button though others rest on the glass', r.rc == 0 and not r.app, r)
     r = Run('wait 1000\ndown 500 1440\nwait 20\nslot 1\ndown 300 600\nwait 20\nslot 2\ndown 700 600\nwait 20\nslot 0\nmove 500 1300\nwait 20\nup\nwait 900\n')
-    check('7 a finger in the Home zone goes Home though others rest on the glass', r.rc == 13 and not r.app, r)
+    check('7 two fingers with one in the Home zone and others resting: no Go Home, the app sees neither', r.rc == 0 and not r.app, r)
     r = Run('wait 1000\n' + fingers(THREE, lift=False) + 'slot 0\nup\nwait 10\ndown 400 900\nwait 60\nup\nslot 1\nup\nslot 2\nup\nwait 900\nslot 0\ntap 400 800\nwait 900\n')
-    check('7 nothing more from the glass until all fingers have lifted, then taps work', r.app == ['down 300 560', 'tap -1000 -1000 -1000 -1000', 'down 400 760', 'tap 400 760 400 760'], r.app)
+    check('7 nothing from the screenshot fingers reaches the app; after all lift a tap works', r.app == ['down 400 760', 'tap 400 760 400 760'], r.app)
     d = os.path.join(TMP, 'p.pgm')
     r = Run('wait 1000\ndump %s\nwait 10\n' % d + fingers(THREE) + 'wait 130\nslot 0\ntap 500 900\nwait 900\n')
     s = [l for l in r.out if l.startswith('shot ')]
@@ -298,11 +302,11 @@ def sleep():  # ---- section 9
     tail = 'slot 0\ntap 400 800\nwait 900\n'
     want = ['down 400 760', 'tap 400 760 400 760']
     r = Run('wait 1000\n' + stuck + tail.replace('tap 400 800', 'down 400 800\nwait 60\nup') )
-    check('9 (control) without the reset, fingers still down keep the touch blocked', r.app[2:] == [], r.app)
+    check('9 (control) without the reset, fingers still down keep the touch blocked', r.app == [], r.app)
     r = Run('wait 1000\n' + stuck + 'lost\nwait 50\n' + tail)
-    check('9 after SYN_DROPPED the lost lifts do not block the touch', r.app[2:] == want, r)
+    check('9 after SYN_DROPPED the lost lifts do not block the touch', r.app == want, r)
     r = Run('wait 1000\n' + stuck + 'power\nwait 62000\n' + tail)
-    check('9 after a sleep the lost lifts do not block the touch', r.app[2:] == ['power'] + want, r)
+    check('9 after a sleep the lost lifts do not block the touch', r.app == ['power'] + want, r)
     r = Run('wait 1000\nslot 1\ndown 300 600\nwait 50\nlost\nwait 50\n' + tail, args=['moves'])
     check('9 a lost lift in another slot: the app\'s finger is cancelled, the next tap works', r.app == ['down 300 560', 'tap -1000 -1000 -1000 -1000'] + want, r)
     r = Run('wait 1000\nslot 1\ndown 900 60\nwait 50\nlost\nwait 50\n' + tail)
@@ -311,7 +315,7 @@ def sleep():  # ---- section 9
 
 def term():  # ---- the Terminal with the present space.patch
     r = Run('out hello\nwait 3000\ntap 80 20\nwait 900\n', exe=TERM)
-    check('T the tap on Alpine ends the Terminal with 13', r.rc == 13 and r.out[-1] == 'exit 13', r)
+    check('T a tap in the top rows does not end the Terminal (no bar)', r.rc == 0 and not [l for l in r.out if l.startswith('exit')] and not [l for l in r.out if l.startswith('pty')], r)
     r = Run('wait 3000\nkeys\nwait 10\n', exe=TERM)
     keys = {l.split()[1]: list(map(int, l.split()[2:])) for l in r.out if l.startswith('key ') and len(l.split()) == 6}
     sp, q = keys['space'], keys['q']
@@ -395,7 +399,10 @@ int main(void) {
 def harness():
     c, exe = os.path.join(TMP, 'reader.c'), os.path.join(TMP, 'reader')
     open(c, 'w').write(READER)
-    p = subprocess.run(['cc', '-g', '-fsanitize=address,undefined', '-Wall', '-Wextra', '-Wno-unused-function', '-I' + DESK, '-I' + os.path.join(SIM, 'shim'), '-o', exe, c], capture_output=True, text=True)
+    shim = os.path.join(TMP, 'shim', 'linux')
+    os.makedirs(shim, exist_ok=True)
+    open(os.path.join(shim, 'wireless.h'), 'w').write('#ifndef SHIM_IW\n#define SHIM_IW\n#define SIOCGIWESSID 0x8B1B\nstruct iwreq { char ifr_name[16]; union { struct { char *pointer; unsigned short length; } essid; } u; };\n#endif\n')
+    p = subprocess.run(['cc', '-g', '-fsanitize=address,undefined', '-Wall', '-Wextra', '-Wno-unused-function', '-I' + DESK, '-I' + os.path.join(TMP, 'shim'), '-I' + os.path.join(SIM, 'shim'), '-o', exe, c], capture_output=True, text=True)
     r = subprocess.run([exe], capture_output=True, text=True) if p.returncode == 0 else p
     check('K Desk\'s device code reads the kernel\'s records in order', p.returncode == 0 and not p.stderr and r.returncode == 0, p.stderr + r.stdout + r.stderr)
     two = os.path.join(TMP, 'desk-two')
@@ -403,7 +410,7 @@ def harness():
     path = os.path.join(TMP, 'two.txt')
     open(path, 'w').write('clock 15:42\nafter 1000\nswipe 60 60 60 125 260\nswipe 120 60 120 125 260\nafter 4000\ntap 471 650\n')
     r = subprocess.run([two, PLAIN], capture_output=True, text=True, env={**os.environ, 'DESK_SIM_SCRIPT': path, 'INK_SHOT_DIR': os.path.join(TMP, 'two')})
-    check('1 built for two fingers, two take a picture', r.returncode == 0 and r.stdout.count('] shot ') == 1, r.stdout + r.stderr)
+    check('1 built for two fingers, two take a picture', r.returncode == 14 and r.stdout.count('] shot ') == 1, r.stdout + r.stderr)
 
 
 # ---- Desk ------------------------------------------------------------------------------------------------------------
@@ -419,16 +426,16 @@ def screens(r): return [(l.split()[1], l.split('picture=')[1].split(' dump=')[0]
 def desk_home():
     A = 'home'
     r = D('tap 40 10\nafter 1500\ntap 40 10\nafter 1500\n' + MORE)
-    check('5 Desk: a tap on InkOS on Home does nothing; Desk does not end with 13', screens(r) == [('GC16', A)] and r.rc == 0 and r.log('it is Home already') == 2, r)
+    check('5 Desk: a tap on InkOS on Home does nothing; Desk does not end with 13', screens(r) == [('GC16', A)] and r.rc == 14 and r.log('it is Home already') == 2, r)
     r = D('swipe 250 720 250 640 200\nafter 1500\n' + MORE)
-    check('4 Desk: no Home zone on Home: a swipe up from the bottom edge does nothing', screens(r) == [('GC16', A)] and r.rc == 0 and not r.ds('start '), r)
+    check('4 Desk: no Home zone on Home: a swipe up from the bottom edge does nothing', screens(r) == [('GC16', A)] and r.rc == 14 and not r.ds('start '), r)
     r = D('installed /root/apps/web\napp 0 10\ntap 134 350\nafter 1500\n' + MORE)
     check('5 Desk: a room tap while the house comes home opens its app at once', [l for _, l in r.ds('start ')] == ['start /root/apps/web'] and screens(r)[:2] == [('GC16', A), ('GC16', A)], r)
     r = D('installed /root/apps/books\napp 0 10\ndown 0 216 924\nafter 50\nup 0\nafter 1500\n' + MORE)
     check('4 Desk: a room tap acts at its lift', r.ds('start ') == [(1050, 'start /root/apps/books')], r)
     r = D('installed /root/apps/web\napp 0 4000\ntap 134 350\nafter 9000\n' + MORE)
     r2 = Run('clock 15:42\ninstalled /root/apps/web\napp 13 4000\nafter 1000\ntap 134 350\nafter 9000\n' + MORE, exe=DSIM)
-    check('5 Desk: an app that ends with 13 brings Home, as any other', screens(r2) == [('GC16', A), ('GC16', A)] and r2.rc == 0 and screens(r) == screens(r2), r2)
+    check('5 Desk: an app that ends with 13 brings Home, as any other', screens(r2) == [('GC16', A), ('GC16', A)] and r2.rc == 14 and screens(r) == screens(r2), r2)
     for code in (10, 11, 12):
         r = Run('clock 15:42\ninstalled /root/apps/web\napp %d 4000\nafter 1000\ntap 134 350\nafter 9000\n' % code, exe=DSIM)
         check('5 Desk: an app\'s %d is handed on' % code, r.rc == code, r)

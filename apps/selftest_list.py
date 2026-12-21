@@ -48,7 +48,7 @@ _info = {}
 
 
 def grid_at(x, y):
-    ay = y - 40  # the app's area starts below the shell's bar
+    ay = y - 40  # the app's area starts below the blank top rows (there is no bar in apps)
     return (ay >= 0 and ay % 4 == 0 and (x - 36) % 48 == 0) or (ay > 0 and ay % 48 == 0 and x % 4 == 0)
 
 
@@ -135,7 +135,10 @@ def t_drag():
         r = Run('files', MANY, GO, 'dump a', drag(1200, 1200 - by), 'dump b', drag(600, 600 + by), 'dump c')
         a, b, c = r.pic('a'), r.pic('b'), r.pic('c')
         check(f'{by} px up: what is shown moves by exactly that', rows(a, TOP + by, H) == rows(b, TOP, H - by), '')
-        check(f'{by} px up: the header and the bar stay', a[:TOP * W] == b[:TOP * W])
+        blank = all(v == 255 for y in range(BAR) for v in a[y * W:(y + 1) * W])
+        check(f'{by} px up: the blank top rows (no bar) and the header stay',
+              blank and all(v == 255 for y in range(BAR) for v in b[y * W:(y + 1) * W]) and
+              a[BAR * W:TOP * W] == b[BAR * W:TOP * W])
         check(f'{by} px and back: as before', a == c)
         f = [x for x in r.refreshes() if x[0] == TOP]
         check(f'{by} px: fast refreshes while the finger moves, a clean one at each lift, all of the list only',

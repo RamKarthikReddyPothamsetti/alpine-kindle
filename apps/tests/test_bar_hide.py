@@ -109,6 +109,11 @@ def is_bar(d):
     return white > 0.7 * W * 35 and line > W // 4
 
 
+def blank_top(d):
+    """No bar in an app: rows 0..39 stay blank white."""
+    return d is not None and all(v == 255 for y in range(BAR) for v in d.row(y))
+
+
 def dump_path(root, name):
     return os.path.join(root, name + '.pgm')
 
@@ -160,7 +165,7 @@ def test_books_hidden_paged():
         'tap 500 500', 'wait 120', dump(root, 'back'),
     ]
     r = run(BOOKS, script, books_env(root))
-    check('books paged: list shows the bar', is_bar(load(root, 'lib')))
+    check('books paged: list has no bar: rows 0..39 blank', blank_top(load(root, 'lib')))
     check('books paged: rows 0..39 belong to the reading page', not is_bar(load(root, 'read')) and load(root, 'read') is not None)
     check('books paged: reading hides the bar with a full-page refresh',
           r.has_refresh(top=0, bottom=H - 1, wf='GC16', full=1))
@@ -184,9 +189,10 @@ def test_books_hidden_scroll():
     read, peek, after = load(root, 'read'), load(root, 'peek'), load(root, 'after')
     check('books scroll: rows 0..39 belong to the reading page', read is not None and not is_bar(read))
     check_page_height(root, 'books scroll')
-    check('books scroll: short pull shows the bar', is_bar(peek) and r.has_refresh(top=0, bottom=39, wf='A2'))
-    check('books scroll: page rows come back after 3 s', not is_bar(after) and
-          common.pic_diff(read, after, 0, 39) == '', 'top rows same as page', common.pic_diff(read, after, 0, 39))
+    check('books scroll: a short pull shows no bar, the page stays as it was', not is_bar(peek) and
+          common.pic_diff(read, peek, 0, H - 1) == '', 'page unchanged, no bar', common.pic_diff(read, peek, 0, H - 1))
+    check('books scroll: still the page after 3 s (no peek, no bar)', not is_bar(after) and
+          common.pic_diff(read, after, 0, H - 1) == '', 'page unchanged', common.pic_diff(read, after, 0, H - 1))
 
 
 def test_books_lists_show_bar():
@@ -201,10 +207,10 @@ def test_books_lists_show_bar():
     ]
     r = run(BOOKS, script, books_env(root))
     read = load(root, 'read')
-    check('books: text settings show the bar', is_bar(load(root, 'settings')))
+    check('books: text settings have no bar (rows 0..39 blank)', blank_top(load(root, 'settings')))
     check('books: text settings return to the hidden page without moving it', not is_bar(load(root, 'read2')) and
           common.pic_diff(read, load(root, 'read2'), 0, H - 1) == '')
-    check('books: highlights list shows the bar', is_bar(load(root, 'hl')))
+    check('books: highlights list has no bar (rows 0..39 blank)', blank_top(load(root, 'hl')))
     check('books: highlights list returns to the hidden page without moving it', not is_bar(load(root, 'read3')) and
           common.pic_diff(read, load(root, 'read3'), 0, H - 1) == '')
 
@@ -240,12 +246,14 @@ def test_books_peek_and_limits():
     ]
     r = run(BOOKS, script, books_env(root))
     read = load(root, 'read')
-    check('books: 24 px pull shows the bar', is_bar(load(root, 'p24')))
-    check('books: bar still shown at 2.9 s', is_bar(load(root, 'p24_still')))
-    check('books: bar gone after 3.2 s', not is_bar(load(root, 'p24_after')) and
-          common.pic_diff(read, load(root, 'p24_after'), 0, 39) == '')
-    check('books: 119 px pull shows the bar', is_bar(load(root, 'p119')))
-    check('books: 119 px pull returns after 3 s', not is_bar(load(root, 'p119_after')))
+    check('books: a 24 px pull shows no bar and leaves the page as it was', not is_bar(load(root, 'p24')) and
+          common.pic_diff(read, load(root, 'p24'), 0, H - 1) == '')
+    check('books: still no bar at 2.9 s', common.pic_diff(read, load(root, 'p24_still'), 0, H - 1) == '')
+    check('books: no bar after 3.2 s either, page unchanged', not is_bar(load(root, 'p24_after')) and
+          common.pic_diff(read, load(root, 'p24_after'), 0, H - 1) == '')
+    check('books: a 119 px pull shows no bar', not is_bar(load(root, 'p119')) and
+          common.pic_diff(read, load(root, 'p119'), 0, H - 1) == '')
+    check('books: ... and still no bar after 3 s', not is_bar(load(root, 'p119_after')))
     check('books: 120 px right opens the Control Panel', r.has_refresh(top=64, bottom=503, wf='A2', wait=1))
     check('books: panel closes back to the hidden page', not is_bar(load(root, 'panel_closed')) and
           common.pic_diff(read, load(root, 'panel_closed'), 0, H - 1) == '')
@@ -256,8 +264,9 @@ def test_books_peek_and_limits():
           common.pic_diff(read, load(root, 'p23'), 0, 150) != '')
     check('books: menu from the 23 px tap closes to the hidden page', not is_bar(load(root, 'p23_closed')) and
           common.pic_diff(read, load(root, 'p23_closed'), 0, H - 1) == '')
-    check('books: page rows come back with A2 (pure black and white)',
-          r.has_refresh(top=0, bottom=39, wf='A2') and not r.has_refresh(top=0, bottom=39, wf='GC16'))
+    check('books: no bar-only refresh comes after the start (no peek, no top bar)',
+          r.count_refresh(top=0, bottom=39, wf='A2') == 1 and not r.has_refresh(top=0, bottom=39, wf='GC16'),
+          1, r.count_refresh(top=0, bottom=39, wf='A2'))
 
 
 def test_books_screenshot_sleep_sheet():
@@ -294,7 +303,7 @@ def test_books_home_and_fresh():
     check('books hidden: flick up from the bottom goes Home (exit 13)', r.code == 13 and 'exit 13' in r.lines,
           13, r.code)
     r2 = run(BOOKS, ['wait 150', dump(root, 'fresh')], books_env(root))
-    check('books: a fresh start after Home shows the bar', is_bar(load(root, 'fresh')))
+    check('books: a fresh start after Home has no bar (rows 0..39 blank)', blank_top(load(root, 'fresh')))
 
 
 # ---- Files ------------------------------------------------------------------------------------------------------------
@@ -349,12 +358,12 @@ def test_files_hidden_picture():
     script = open_picture_script(root) + ['tap 500 20', 'wait 150', dump(root, 'back')]
     r = run(FILES, script, files_env(root), args=('/mnt/us/documents',))
     lst, pic, back = load(root, 'list'), load(root, 'pic'), load(root, 'back')
-    check('files: folder list shows the bar', is_bar(lst))
+    check('files: folder list has no bar (rows 0..39 blank)', blank_top(lst))
     check('files: picture view hides the bar (rows 0..39 black page)', pic is not None and not is_bar(pic) and
           all(v == 0 for v in pic.row(0)) and all(v == 0 for v in pic.row(39)))
     check('files: picture view refreshes the whole screen', r.has_refresh(top=0, bottom=H - 1, wf='GC16', full=0))
-    check('files: a tap in rows 0..39 leaves the picture (belongs to the app)', is_bar(back) and
-          r.has_refresh(top=0, bottom=39, wf='A2'))
+    check('files: a tap in rows 0..39 leaves the picture (belongs to the app), with no bar in the list',
+          blank_top(back) and common.pic_diff(back, pic, 0, H - 1) != '')
 
 
 def test_files_minute_hidden():
@@ -382,11 +391,14 @@ def test_files_peek_limits_waveforms():
     ]
     r = run(FILES, script, files_env(root), args=('/mnt/us/documents',))
     pic = load(root, 'pic')
-    check('files: 24 px pull shows the bar over the picture', is_bar(load(root, 'p24')))
-    check('files: bar still shown at 2.9 s', is_bar(load(root, 'p24_still')))
-    check('files: bar gone after 3.2 s and rows restored', not is_bar(load(root, 'p24_after')) and
-          common.pic_diff(pic, load(root, 'p24_after'), 0, 39) == '')
-    check('files: 119 px pull shows the bar', is_bar(load(root, 'p119')) and not is_bar(load(root, 'p119_after')))
+    check('files: a 24 px pull over the picture shows no bar and draws nothing', not is_bar(load(root, 'p24')) and
+          common.pic_diff(pic, load(root, 'p24'), 0, H - 1) == '')
+    check('files: still no bar at 2.9 s', common.pic_diff(pic, load(root, 'p24_still'), 0, H - 1) == '')
+    check('files: no bar after 3.2 s, picture unchanged', not is_bar(load(root, 'p24_after')) and
+          common.pic_diff(pic, load(root, 'p24_after'), 0, H - 1) == '')
+    check('files: a 119 px pull shows no bar and draws nothing', not is_bar(load(root, 'p119')) and
+          not is_bar(load(root, 'p119_after')) and common.pic_diff(pic, load(root, 'p119'), 0, H - 1) == '' and
+          common.pic_diff(pic, load(root, 'p119_after'), 0, H - 1) == '')
     check('files: 120 px right opens the Control Panel', r.has_refresh(top=64, bottom=503, wf='A2', wait=1))
     check('files: panel closes back to the hidden picture', not is_bar(load(root, 'panel_closed')) and
           common.pic_diff(pic, load(root, 'panel_closed'), 0, H - 1) == '')
@@ -403,12 +415,10 @@ def test_files_peek_limits_waveforms():
         'wait 3100', dump(root2, 'after'),
     ]
     r2 = run(FILES, script2, files_env(root2), args=('/mnt/us/documents',))
-    top_refreshes = [x for x in r2.refreshes if x['top'] == 0 and x['bottom'] == 39]
-    check('files: grey page rows come back with GC16',
-          bool(top_refreshes) and top_refreshes[-1]['wf'] == 'GC16', 'GC16 restore',
-          [x['wf'] for x in top_refreshes])
-    check('files: grey rows restored after peek', not is_bar(load(root2, 'after')) and
-          common.pic_diff(load(root2, 'pic'), load(root2, 'after'), 0, H - 1) == '')
+    check('files: a short pull on a grey page shows no bar, draws nothing, restores nothing (nothing changed)',
+          not is_bar(load(root2, 'peek')) and common.pic_diff(load(root2, 'pic'), load(root2, 'peek'), 0, H - 1) == '' and
+          common.pic_diff(load(root2, 'pic'), load(root2, 'after'), 0, H - 1) == '' and
+          not r2.has_refresh(top=0, bottom=39, wf='GC16'))
 
 
 def test_files_23_is_tap():
@@ -417,8 +427,8 @@ def test_files_23_is_tap():
         'down 500 0', 'wait 20', 'move 500 23', 'wait 20', 'up', 'wait 120', dump(root, 'p23'),
     ]
     r = run(FILES, script, files_env(root), args=('/mnt/us/documents',))
-    check('files: 23 px pull is the app\'s tap, which leaves the picture', is_bar(load(root, 'p23')) and
-          r.has_refresh(top=0, bottom=39, wf='A2'))
+    check('files: 23 px pull is the app\'s tap, which leaves the picture for the list with no bar',
+          blank_top(load(root, 'p23')) and r.has_refresh(top=0, bottom=39, wf='A2'))
 
 
 def test_files_screenshot_sleep_sheet():
@@ -451,7 +461,7 @@ def test_files_home_and_fresh():
     check('files hidden: flick up from the bottom goes Home (exit 13)', r.code == 13 and 'exit 13' in r.lines,
           13, r.code)
     r2 = run(FILES, ['wait 150', dump(root, 'fresh')], files_env(root), args=('/mnt/us/documents',))
-    check('files: a fresh start after Home shows the bar', is_bar(load(root, 'fresh')))
+    check('files: a fresh start after Home has no bar (rows 0..39 blank)', blank_top(load(root, 'fresh')))
 
 
 # ---- Web --------------------------------------------------------------------------------------------------------------
@@ -561,7 +571,7 @@ def test_web_offline_and_hello():
     s.close()
     r = run(WEB, ['wait 400', dump(root, 'off')], web_env(root, port))
     off = load(root, 'off')
-    check('web offline: page shows the bar', is_bar(off) and r.has_refresh(top=0, bottom=39, wf='A2'))
+    check('web offline: no bar in the app (rows 0..39 blank)', blank_top(off) and r.has_refresh(top=0, bottom=39, wf='A2'))
     check('web offline: offline page refreshes rows 40..1447', r.has_refresh(top=40, bottom=H - 1, wf='GC16'))
 
     r2, mac = online_run(open_web_script(root) + ['tap 500 20', 'wait 200', 'keys', 'wait 100'], root)
@@ -601,19 +611,22 @@ def test_web_peek_and_limits():
     ]
     r, mac = online_run(script, root)
     on = load(root, 'on')
-    check('web: 24 px pull shows the bar over the page', is_bar(load(root, 'p24')))
-    check('web: bar still shown at 2.9 s', is_bar(load(root, 'p24_still')))
-    check('web: bar gone after 3.2 s and rows restored', not is_bar(load(root, 'p24_after')) and
-          common.pic_diff(on, load(root, 'p24_after'), 0, 39) == '')
-    check('web: 119 px pull shows the bar', is_bar(load(root, 'p119')) and not is_bar(load(root, 'p119_after')))
+    check('web: a 24 px pull shows no bar and leaves the page as it was', not is_bar(load(root, 'p24')) and
+          common.pic_diff(on, load(root, 'p24'), 0, H - 1) == '')
+    check('web: still no bar at 2.9 s', common.pic_diff(on, load(root, 'p24_still'), 0, H - 1) == '')
+    check('web: no bar after 3.2 s, page unchanged', not is_bar(load(root, 'p24_after')) and
+          common.pic_diff(on, load(root, 'p24_after'), 0, H - 1) == '')
+    check('web: a 119 px pull shows no bar', not is_bar(load(root, 'p119')) and not is_bar(load(root, 'p119_after')) and
+          common.pic_diff(on, load(root, 'p119'), 0, H - 1) == '' and common.pic_diff(on, load(root, 'p119_after'), 0, H - 1) == '')
     check('web: 120 px right opens the Control Panel', r.has_refresh(top=64, bottom=503, wf='A2', wait=1))
     check('web: panel closes back to the hidden page', not is_bar(load(root, 'panel_closed')) and
           common.pic_diff(on, load(root, 'panel_closed'), 0, H - 1) == '')
     check('web: 120 px left opens Glance', r.has_refresh(top=40, bottom=439, wf='A2', wait=1))
     check('web: Glance closes back to the hidden page', not is_bar(load(root, 'glance_closed')) and
           common.pic_diff(on, load(root, 'glance_closed'), 0, H - 1) == '')
-    check('web: pure black and white page rows come back with A2',
-          r.has_refresh(top=0, bottom=39, wf='A2') and not r.has_refresh(top=0, bottom=39, wf='GC16'))
+    check('web: no bar-only refresh comes after the start (no peek, no top bar)',
+          r.count_refresh(top=0, bottom=39, wf='A2') == 1 and not r.has_refresh(top=0, bottom=39, wf='GC16'),
+          1, r.count_refresh(top=0, bottom=39, wf='A2'))
 
 
 def test_web_23_is_tap():
@@ -659,7 +672,7 @@ def test_web_screenshot_sleep_home():
     port = s.getsockname()[1]
     s.close()
     r3 = run(WEB, ['wait 400', dump(root, 'fresh')], web_env(root, port))
-    check('web: a fresh start after Home shows the bar', is_bar(load(root, 'fresh')))
+    check('web: a fresh start after Home has no bar (rows 0..39 blank)', blank_top(load(root, 'fresh')))
 
 
 def main():

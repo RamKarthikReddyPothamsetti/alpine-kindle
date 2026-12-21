@@ -15,10 +15,27 @@ const button = (t, x, y, w, h = 72, o = {}) => { shape([[x, y + 3], [x + w, y], 
 const toggle = (x, y, on, name, k = 2.5) => { shape([[x, y - 25], [x + 96, y - 27], [x + 97, y + 25], [x + 1, y + 27]], { w: 5, f: on ? 1 : 0 }); if (on) disc(x + 70, y, 17, 0); else disc(x + 27, y, 16); write(name, x + 118, y + 16, k); };
 const rule = (y, x = 56, x2 = W - 56) => pen([[x, y], [(x + x2) / 2, y + 2], [x2, y - 1]], { w: 2.6 });
 // People
-const reader = (x, f) => { shape([[x - 44, f - 118], [x - 22, f - 124], [x - 10, f - 52], [x + 46, f - 52], [x + 50, f - 14], [x - 34, f - 12]], { sharp: 1, w: 5, h: { gap: 10 } }); lines([[x - 26, f - 12], [x - 28, f - 1]], { w: 5 }); lines([[x + 42, f - 12], [x + 44, f - 1]], { w: 5 }); man(x, f - 54, 34, { lean: -.22, ll: [1.4, .25], lr: [1.5, .1], al: [.5, 1.9], ar: [.7, 2], tilt: -.25 }, { kind: 'hatch', eyes: 0 }); shape([[x + 18, f - 92], [x + 42, f - 100], [x + 48, f - 76], [x + 24, f - 68]], { w: 3.6 }); };
-const blot = (x, f) => { const m = man(x, f - 4, 40, { lean: .16, ll: [1.5, .3], lr: [1.35, .05], al: [.6, 1.5], ar: [.9, 1.7], tilt: .12 }, { foot: 0 }); lines([[m.rh[0] - 3, m.rh[1] + 6], [m.rh[0] + 18, m.rh[1] - 34]], { w: 4.5 }); return m; };
-const gears = (x, f, k = 1) => { const g = (cx, cy, r, n, t) => { const p = []; for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI + t, s = Math.PI / n; for (const [d, q] of [[-s * .62, .76], [-s * .4, 1], [s * .4, 1], [s * .62, .76]]) p.push([cx + r * q * Math.cos(a + d), cy + r * q * Math.sin(a + d)]); } shape(p, { w: 4.5 }); oval(cx, cy, r * .27, r * .27, { w: 4 }); }; g(x, f - 56, 54, 10, .1); g(x + 74, f - 92, 30, 8, .3); man(x - 74, f - FLOOR(35), 35, { ar: [1.5, 1.8], al: [1.1, 1.5], lean: .1 }, { kind: 'bow', eyes: 2 }); };
-const globe = (x, f) => { const r = 54, y = f - 72; oval(x, y, r, r, { w: 5 }); for (const k of [-.7, 0, .7]) pen([[x, y - r], [x + r * k, y], [x, y + r]], { w: 2.4 }); for (const b of [-.5, 0, .5]) pen([[x - r * Math.sqrt(1 - b * b), y + b * r], [x, y + b * r + 6], [x + r * Math.sqrt(1 - b * b), y + b * r]], { w: 2.4 }); lines([[x, f - 18], [x, f - 4]], { w: 6 }); lines([[x - 36, f - 3], [x + 38, f - 3]], { w: 7 }); man(x - 96, f - FLOOR(34), 34, { lean: .1, ar: [1.6, 1.8] }, { kind: 'plain' }); };
+const reader = (x, f, o = {}) => { const page = o.page || 0, arm = o.arm || 0;
+  shape([[x - 44, f - 118], [x - 22, f - 124], [x - 10, f - 52], [x + 46, f - 52], [x + 50, f - 14], [x - 34, f - 12]], { sharp: 1, w: 5, h: { gap: 10 } });
+  lines([[x - 26, f - 12], [x - 28, f - 1]], { w: 5 });
+  lines([[x + 42, f - 12], [x + 44, f - 1]], { w: 5 });
+  man(x, f - 54, 34, { lean: -.22, ll: [1.4, .25], lr: [1.5, .1], al: [.5, 1.9], ar: [.7 + arm, 2 + arm * .8], tilt: -.25 }, { kind: 'hatch', eyes: 0 });
+  shape([[x + 18, f - 92], [x + 42, f - 100], [x + 48, f - 76], [x + 24, f - 68]], { w: 3.6 });
+  if (page) { const th = page * Math.PI / 8, hx = x + 26, dx = 26 * Math.cos(th), lift = 8 * Math.sin(th);
+    shape([[hx, f - 96], [hx + dx, f - 96 - lift + 4], [hx + dx, f - 72 - lift], [hx, f - 72]], { w: 3.2 }); } };
+const blot = (x, f, o = {}) => { const arm = o.arm || 0, s = o.scribble || 0;
+  const m = man(x, f - 4, 40, { lean: .16, ll: [1.5, .3], lr: [1.35, .05], al: [.6, 1.5], ar: [.9 + arm, 1.7 + arm * .7], tilt: .12 }, { foot: 0 });
+  const tx = m.rh[0] + 18 + (o.tipx || 0), ty = m.rh[1] - 34 + (o.tipy || 0);
+  lines([[m.rh[0] - 3, m.rh[1] + 6], [tx, ty]], { w: 4.5 });
+  if (s) { const pts = []; for (let i = 0; i < 7; i++) { const a = i * 1.7 + s * .8; pts.push([x + 35 + i * 3.1 + Math.sin(a) * 1.4, f - 73 + Math.cos(a * 1.2) * 6 + (i % 2) * 4]); } pen(pts, { w: 3, wob: .4 }); }
+  return m; };
+const gears = (x, f, k = 1, o = {}) => { const turn = o.turn || 0, g = (cx, cy, r, n, t) => { const p = []; for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI + t, s = Math.PI / n; for (const [d, q] of [[-s * .62, .76], [-s * .4, 1], [s * .4, 1], [s * .62, .76]]) p.push([cx + r * q * Math.cos(a + d), cy + r * q * Math.sin(a + d)]); } shape(p, { w: 4.5 }); oval(cx, cy, r * .27, r * .27, { w: 4 }); }; g(x, f - 56, 54, 10, .1 + turn); g(x + 74, f - 92, 30, 8, .3 - turn * 1.25); man(x - 74, f - FLOOR(35), 35, { ar: [1.5, 1.8], al: [1.1, 1.5], lean: .1 }, { kind: 'bow', eyes: 2 }); };
+const globe = (x, f, o = {}) => { const r = 54, y = f - 72, spin = o.spin || 0, push = o.push || 0;
+  oval(x, y, r, r, { w: 5 });
+  for (const k of (spin ? [.92 * Math.sin(spin), .92 * Math.sin(spin + 1.1), .92 * Math.sin(spin + 2.2)] : [-.7, 0, .7])) pen([[x, y - r], [x + r * k, y], [x, y + r]], { w: 2.4 });
+  for (const b of [-.5, 0, .5]) pen([[x - r * Math.sqrt(1 - b * b), y + b * r], [x, y + b * r + 6], [x + r * Math.sqrt(1 - b * b), y + b * r]], { w: 2.4 });
+  lines([[x, f - 18], [x, f - 4]], { w: 6 }); lines([[x - 36, f - 3], [x + 38, f - 3]], { w: 7 });
+  man(x - 96, f - FLOOR(34), 34, { lean: .1 + push * .12, ar: [1.6 + push * .35, 1.8 + push * .3] }, { kind: 'plain' }); };
 
 // --- Books
 function books() {
@@ -69,9 +86,9 @@ const arrow = (x, y) => pen([[x - 8, y - 15], [x + 8, y], [x + 8, y], [x - 8, y 
 const leaf = (x, y, s = 1) => { shape([[x - 26 * s, y - 34 * s], [x + 14 * s, y - 35 * s], [x + 28 * s, y - 20 * s], [x + 27 * s, y + 35 * s], [x - 27 * s, y + 34 * s]], { w: 4.5 }); for (const k of [-8, 6, 20]) lines([[x - 15 * s, y + k * s], [x + (k > 15 ? 4 : 15) * s, y + k * s]], { w: 3 }); };
 const THING = {
   wifi(x, y) { disc(x, y + 24, 6); for (const r of [20, 37, 54]) pen([-.72, 0, .72].map(a => [x + r * Math.sin(a), y + 26 - r * Math.cos(a)]), { w: 5.5 }); },
-  battery(x, y) { shape([[x - 36, y - 18], [x + 30, y - 19], [x + 31, y + 19], [x - 35, y + 20]], { w: 5 }); lines([[x + 38, y - 7], [x + 38, y + 8]], { w: 6 }); fill([[x - 28, y - 11], [x + 17, y - 11], [x + 17, y + 12], [x - 28, y + 12]], 1); },
+  battery(x, y, o = {}) { shape([[x - 36, y - 18], [x + 30, y - 19], [x + 31, y + 19], [x - 35, y + 20]], { w: 5 }); lines([[x + 38, y - 7], [x + 38, y + 8]], { w: 6 }); const r = o.charge === undefined ? 17 : -28 + 45 * o.charge; fill([[x - 28, y - 11], [x + r, y - 11], [x + r, y + 12], [x - 28, y + 12]], 1); },
   // "This Kindle" is the Kindle itself, with arms and legs (his pick out of six, 21 Dec 2026, about.js no. 5)
-  kindle(x, y) { const z = y - 7; shape([[x - 20, z - 31], [x + 20, z - 32], [x + 21, z + 24], [x - 20, z + 25]], { w: 4.6 }); disc(x - 6, z - 12, 3.2); disc(x + 7, z - 12, 3.2); pen([[x - 7, z], [x, z + 5], [x + 8, z - 1]], { w: 3 }); pen([[x + 22, z - 4], [x + 33, z - 12], [x + 36, z - 27]], { w: 4.2 }); pen([[x - 21, z - 2], [x - 33, z + 6], [x - 31, z + 18]], { w: 4.2 }); lines([[x - 9, z + 26], [x - 10, z + 44], [x - 18, z + 45]], { w: 4.2 }); lines([[x + 9, z + 26], [x + 10, z + 44], [x + 19, z + 44]], { w: 4.2 }); },
+  kindle(x, y, o = {}) { const z = y - 7, t = o.turn || 0; shape([[x - 20 + t * 5, z - 31], [x + 20 + t * 5, z - 32], [x + 21 - t * 3, z + 24], [x - 20 - t * 3, z + 25]], { w: 4.6 }); disc(x - 6 + t * 7, z - 12, 3.2); disc(x + 7 + t * 7, z - 12, 3.2); pen([[x - 7 + t * 7, z], [x + t * 7, z + 5], [x + 8 + t * 7, z - 1]], { w: 3 }); pen([[x + 22, z - 4], [x + 33, z - 12], [x + 36, z - 27]], { w: 4.2 }); pen([[x - 21, z - 2], [x - 33, z + 6], [x - 31, z + 18]], { w: 4.2 }); lines([[x - 9, z + 26], [x - 10, z + 44], [x - 18, z + 45]], { w: 4.2 }); lines([[x + 9, z + 26], [x + 10, z + 44], [x + 19, z + 44]], { w: 4.2 }); },
   folder(x, y) { shape([[x - 38, y - 24], [x - 12, y - 26], [x - 4, y - 14], [x + 37, y - 15], [x + 36, y + 28], [x - 37, y + 29]], { w: 5 }); },
   picture(x, y) { rect(x - 36, y - 28, 72, 56, { w: 5 }); pen([[x - 28, y + 20], [x - 10, y - 4], [x - 10, y - 4], [x + 4, y + 12], [x + 14, y + 2], [x + 28, y + 20]], { w: 4 }); disc(x + 16, y - 14, 5); },
   page(x, y) { leaf(x, y, .95); }, book(x, y) { P.zoom(.9, x, y); ICON.Save(0, 0); P.zoom(); },
@@ -99,7 +116,11 @@ function notes() {
   [['Kindle ideas', 'today, 21:10', 'Pages should open in one tap, not in three.'], ['Groceries', 'today, 15:32', 'Milk, bread, coffee, apples'], ['Back to campus', 'yesterday', 'Pack the charger and the spare cable.'], ['Reading list', '16 Dec', 'Three Easy Pieces, chapter 5 to 9'], ['Untitled', '14 Dec', 'fork() returns twice. Once in each.']].forEach(([t, d, l], i, a) => { const y = 240 + i * 184; type(t, 60, y + 68, 40, { face: 'bold' }); type(d, 1012, y + 66, 27, { align: 'r' }); type(l, 60, y + 124, 31); P.reseed(200 + i); if (i < a.length - 1) rule(y + 178); }); setType(); P.png(P.dir + 'app-notes.png');
 }
 // --- Files. The person carries a box.
-const porter = (x, f) => { const r = man(x, f - FLOOR(36), 36, { lean: -.12, al: [1.1, 1.75], ar: [1.2, 1.8], ll: [-.35, -.5], lr: [.35, .2] }, { kind: 'cap' }); shape([[x + 22, f - 108], [x + 88, f - 112], [x + 90, f - 62], [x + 24, f - 58]], { w: 5 }); lines([[x + 23, f - 92], [x + 89, f - 96]], { w: 3 }); return r; };
+const porter = (x, f, o = {}) => { const lift = o.lift || 0, tilt = o.tilt || 0, ar = o.ar || 0, al = o.al || 0, lean = o.lean === undefined ? -.12 : o.lean;
+  const r = man(x, f - FLOOR(36), 36, { lean, al: [1.1 + al, 1.75 + al], ar: [1.2 + ar, 1.8 + ar], ll: [-.35, -.5], lr: [.35, .2] }, { kind: 'cap' });
+  const y = -lift, c = Math.cos(tilt), s = Math.sin(tilt), b = [[22, -108 + y], [88, -112 + y], [90, -62 + y], [24, -58 + y]], cx = x + 56, cy = f - 86 + y, q = b.map(([a, e]) => [x + a, f + e]);
+  const rot = q.map(([px, py]) => [cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c]);
+  shape(rot, { w: 5 }); lines([[x + 23, f - 92 + y], [x + 89, f - 96 + y]], { w: 3 }); return r; };
 function files(menu) {
   START(61); head('Files', f => porter(900, f)); const L = [['folder', 'Documents', '14'], ['folder', 'Notes', '5'], ['folder', 'Sketches', '3'], ['folder', 'Screenshots', '22'], ['folder', 'Saved Web', '8'], ['book', 'alice.epub', '1.2 MB'], ['page', 'todo.txt', '2 kB'], ['bin', 'Trash', '4']]; L.forEach(([a, b, c], i) => row(232 + i * 146, 146, a, b, c, { last: i === L.length - 1, seed: 300 + i * 9 }));
   if (menu) menuBeside(['Send to Mac', 'Rename', 'Move', 'Delete'], menu === 1 ? 232 + 6 * 146 : 232 + 146, 146, 700); setType(); P.png(P.dir + (menu ? `app-menu${menu > 1 ? '-2' : ''}.png` : 'app-files.png'));
@@ -115,9 +136,9 @@ function terminal() {
 // --- AI: the robot sits on the line; what he asks stands in a bubble of his own
 const robot = (x, f) => { for (const d of [-10, 10]) lines([[x + d, f - 24], [x + d, f - 3]], { w: 4.5 }); rect(x - 24, f - 66, 48, 42, { w: 4.5 }); rect(x - 21, f - 106, 42, 34, { w: 4.5 }); disc(x - 7, f - 90, 4.5); disc(x + 9, f - 90, 4.5); lines([[x - 4, f - 80], [x + 8, f - 80]], { w: 2.6 }); lines([[x, f - 107], [x - 1, f - 118]], { w: 3.5 }); disc(x - 1, f - 121, 5.5); pen([[x + 25, f - 58], [x + 38, f - 52], [x + 46, f - 68]], { w: 4.5 }); pen([[x - 25, f - 58], [x - 35, f - 44], [x - 32, f - 32]], { w: 4.5 }); };
 // Sonnet: Claude's mascot by hand (his wish, 21 Dec 2026), a little one for the title line, with a blush
-const sonnet = (x, f) => { const k = .7, P1 = ([a, b]) => [x + a * k, f - 3 + b * k];
-  shape([[-66, -127], [66, -127], [66, -95], [80, -95], [80, -65], [66, -65], [66, 0], [52, 0], [52, -32], [36, -32], [36, 0], [22, 0], [22, -32], [-22, -32], [-22, 0], [-36, 0], [-36, -32], [-52, -32], [-52, 0], [-66, 0], [-66, -65], [-80, -65], [-80, -95], [-66, -95]].map(P1), { w: 4.5 });
-  for (const d of [-1, 1]) { lines([[d * 53, -102], [d * 34, -90], [d * 53, -78]].map(P1), { w: 5 }); for (const e of [0, 12]) lines([[d * (34 + e) + 4, -66], [d * (34 + e) - 4, -56]].map(P1), { w: 2.4 }); } };
+const sonnet = (x, f, o = {}) => { const k = .7, hop = o.hop || 0, wave = o.wave || 0, blink = o.blink || 0, P1 = ([a, b]) => [x + a * k, f - 3 + b * k - hop], wa = wave * 11;
+  shape([[-66, -127], [66, -127], [66, -95 - wa], [80, -95 - wa], [80, -65 - wa], [66, -65 - wa], [66, 0], [52, 0], [52, -32], [36, -32], [36, 0], [22, 0], [22, -32], [-22, -32], [-22, 0], [-36, 0], [-36, -32], [-52, -32], [-52, 0], [-66, 0], [-66, -65 + wa], [-80, -65 + wa], [-80, -95 + wa], [-66, -95 + wa]].map(P1), { w: 4.5 });
+  for (const d of [-1, 1]) { lines((blink ? [[d * 53, -90], [d * 34, -90]] : [[d * 53, -102], [d * 34, -90], [d * 53, -78]]).map(P1), { w: 5 }); for (const e of [0, 12]) lines([[d * (34 + e) + 4, -66], [d * (34 + e) - 4, -56]].map(P1), { w: 2.4 }); } };
 function ai() {
   START(81); head('AI', f => robot(640, f)); button('New talk', 786, 106, 230, 78); white(0, LINE + 6, W, H - LINE - 6); squares = null; P.reseed(82);
   shape([[300, 258], [1014, 254], [1018, 372], [1000, 374], [1016, 404], [960, 375], [302, 376]], { sharp: 1, w: 5 }); type('Why does e-ink flash black', 334, 306, 34); type('when a page turns?', 334, 352, 34);
@@ -136,6 +157,18 @@ function video() {
   START(101); head('Video', f => { const x = 880; shape([[x - 48, f - 112], [x + 74, f - 116], [x + 76, f - 40], [x - 46, f - 38]], { w: 5 }); shape([[x - 2, f - 94], [x + 30, f - 78], [x - 1, f - 60]], { w: 4, f: 1 }); lines([[x - 20, f - 38], [x - 32, f - 2]], { w: 5 }); lines([[x + 48, f - 39], [x + 60, f - 2]], { w: 5 }); man(x - 118, f - 4, 36, { lean: -.2, ll: [1.45, .5], lr: [1.3, .1], al: [-.6, -.3], ar: [-.4, -.1] }, { kind: 'hatch', foot: 0, eyes: 1 }); });
   [['Lecture 12: Page tables', '52 min', 'watched to 31:40'], ['Big Buck Bunny', '10 min', 'new'], ['How a Kindle screen works', '18 min', 'new'], ['Touch the Sky', '1 min', 'watched']].forEach(([t, a, b], i, l) => { row(240 + i * 176, 172, 'film', t, a, { sub: b, seed: 500 + i * 8, last: i === l.length - 1 }); }); setType(); P.png(P.dir + 'app-video.png');
 }
+// The title-line figures of Wi-Fi, Video and Battery, with a pose; the defaults are the still pictures.
+const wifiWho = (x, f, o = {}) => { const wave = o.wave || 0, m = man(x, f - FLOOR(34), 34, { al: [-.3, -.1], ar: o.arm ? [2.2 + o.arm, 2.7 + o.arm] : [2.2, 2.7] }, { kind: 'plain', eyes: 2 });
+  const ca = Math.cos(wave), sa = Math.sin(wave), tx = wave ? m.rh[0] + 10 * ca + 16 * sa : m.rh[0] + 10, ty = wave ? m.rh[1] + 10 * sa - 16 * ca : m.rh[1] - 16;
+  const cx = wave ? tx + 2 : m.rh[0] + 12, cy = wave ? ty + 2 : m.rh[1] - 14;
+  lines([m.rh, [tx, ty]], { w: 4.5 });
+  for (const r of (o.arcs || [14, 26])) pen([-.2, .6, 1.4].map(a => [cx + r * Math.sin(a), cy - r * Math.cos(a)]), { w: 4 }); };
+const videoWho = (x, f, o = {}) => { shape([[x - 48, f - 112], [x + 74, f - 116], [x + 76, f - 40], [x - 46, f - 38]], { w: 5 });
+  shape([[x - 2, f - 94], [x + 30, f - 78], [x - 1, f - 60]], { w: 4, f: 1 });
+  lines([[x - 20, f - 38], [x - 32, f - 2]], { w: 5 }); lines([[x + 48, f - 39], [x + 60, f - 2]], { w: 5 });
+  man(x - 118, f - 4, 36, { lean: o.lean === undefined ? -.2 : o.lean, ll: o.ll || [1.45, .5], lr: o.lr || [1.3, .1], al: o.al || [-.6, -.3], ar: o.ar || [-.4, -.1] }, { kind: 'hatch', foot: 0, eyes: 1 }); };
+const batteryWho = (x, f, o = {}) => { const p = o.pose || {}; THING.battery(x, f - 44 - (o.pump || 0), o.charge === undefined ? {} : { charge: o.charge });
+  man(x - 92, f - FLOOR(34), 34, { ar: p.ar || [1.5, 1.7], al: p.al || [1.2, 1.5], lean: p.lean === undefined ? .15 : p.lean }, { kind: 'plain', eyes: 2 }); };
 // --- Sketch: a table with pens, the rest is paper
 function sketch() {
   START(111); pen([[96, 74], [58, 106], [58, 106], [98, 138]], { w: 7 }); pen([[60, 106], [134, 103]], { w: 7 }); [4, 8, 14].forEach((r, i) => { const x = 250 + i * 92; if (i === 1) oval(x, 106, 34, 33, { w: 4 }); disc(x, 106, r); }); shape([[512, 92], [560, 76], [578, 104], [530, 122]], { w: 4.5 }); lines([[534, 84], [551, 114]], { w: 3.5 }); button('Clear', 660, 68, 168, 76); button('Save', 850, 68, 168, 76); lines([[0, 172], [W, 173]], { w: 5.5 });
@@ -179,4 +212,4 @@ function glance() {
 }
 function dark() { books(); for (let i = 0; i < W * H; i++) P.grid[i] ^= 1; P.png(P.dir + 'app-dark.png'); }
 const ALL = { books, note, web, settings, battery, about, notes, files: () => files(0), menu: () => files(1), menu2: () => files(2), passage, bookmenu, terminal, ai, wifi, video, sketch, more, page: () => page(0), letters: () => page(1), controls, glance, dark }; const want = process.argv.slice(2); module.exports = { P, ICON, THING, reader, blot, gears, globe, porter, robot, bars, FLOOR, man }; if (require.main === module) for (const n of want.length ? want : Object.keys(ALL)) { todo = []; ALL[n](); }
-module.exports.sonnet = sonnet;
+Object.assign(module.exports, { sonnet, wifiWho, videoWho, batteryWho });

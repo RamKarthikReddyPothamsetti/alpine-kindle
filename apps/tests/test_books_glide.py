@@ -47,6 +47,8 @@ def check(name, ok, expected=None, got=None, run=None):
 
 
 ENV = {'INK_BAR_STAYS': '1'}
+COAST = {k: float(v) for k, v in re.findall(r'^#define COAST_([A-Z]+)\s+([0-9.]+)', open(os.path.join(common.APPS, 'coast.h')).read(), re.M)}
+A2_MS = 204  # the stand-in panel's A2 refresh, desk/panel.h at its default temperature
 BOOK = {'b.epub': {'pages': 20, 'content': (1350,)}}
 STRIP = tb.strip(20, (1350,))
 VIEW = H - BAR - 58
@@ -68,8 +70,10 @@ def test_glide_speed_and_stop():
                            'wait 600', 'look c', 'wait 3000', 'look d', 'wait 1500', 'look e', 'wait 100'],
                BOOK, scroll=1, env=ENV)
     a, b, c, d, e = (top(r, x) for x in 'abcde')
-    check('scroll glide: after a fast flick the strip goes on by itself', r.clean and a == 0 and d is not None and d > 1000 + 100,
-          '> 1100', (a, d), r)
+    v = 1000.0 / 200.0               # the swipe's speed: 1000 px in 200 ms
+    want = 1000 + (v - COAST['END'] / A2_MS) * COAST['T']
+    check('scroll glide: after a fast flick the strip glides on for COAST_T and stops', r.clean and a == 0 and d is not None and abs(d - want) <= 5,
+          f'{want:.0f} (COAST_T {COAST["T"]:.0f}, COAST_END {COAST["END"]:.0f})', (a, d), r)
     check('scroll glide: the picture moves on and stops before the next rest', r.clean and
           dots(r.shots['a'], r.shots['b']) > 0 and dots(r.shots['b'], r.shots['c']) > 0 and d == e, 'a,b,c differ; d == e', (d, e), r)
     i = r.out.index('touchfile 500 300')
@@ -108,25 +112,32 @@ def test_remove_highlight():
     notes = ('# Inkwell highlights: h, place, time added, text and note\ntitle Coded\nauthor Auth\n'
              'h\t0.100000000\t1797588700\talpha beta\tmy note\n')
     base = ['wait 700', 'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800', 'tap 400 390', 'wait 800']
-    r = tbn.Run('hl-rm-timeout', base + ['dump {ROOT}/tmp/before.pgm', 'tap 861 252', 'wait 400',
-                                         'dump {ROOT}/tmp/sure.pgm', 'wait 5500', 'dump {ROOT}/tmp/after.pgm', 'wait 100'], notes=notes)
-    before, sure, after = (r.shot(x) for x in ('before', 'sure', 'after'))
-    check('remove box: highlight Delete turns into a question', r.clean and before and sure and dots(before, sure) > 500,
-          '> 500 dots differ', dots(before, sure), r)
-    check('remove box: after 5 s the highlight box is back as before', before and after and dots(before, after) == 0,
+    r = tbn.Run('hl-rm-box', base + ['dump {ROOT}/tmp/before.pgm', 'tap 861 252', 'wait 400', 'dump {ROOT}/tmp/box.pgm',
+                                     'tap 871 465', 'wait 500', 'dump {ROOT}/tmp/after.pgm', 'wait 100'], notes=notes)
+    before, box, after = (r.shot(x) for x in ('before', 'box', 'after'))
+    check('remove box: highlight Delete opens the box with Remove and Cancel', r.clean and before and box and dots(before, box) > 500,
+          '> 500 dots differ', dots(before, box), r)
+    check('remove box: Cancel closes the box and keeps the highlight', before and after and dots(before, after) == 0,
           'same picture', dots(before, after), r)
+    r = tbn.Run('hl-rm-stays', base + ['tap 861 252', 'wait 400', 'dump {ROOT}/tmp/box.pgm', 'wait 5500',
+                                       'dump {ROOT}/tmp/still.pgm', 'tap 871 465', 'wait 500', 'dump {ROOT}/tmp/after.pgm', 'wait 100'], notes=notes)
+    box, still, after = (r.shot(x) for x in ('box', 'still', 'after'))
+    check('remove box: the highlight box stays after 5 s, with no time limit', r.clean and box and still and dots(box, still) == 0,
+          'same box after 5 s', dots(box, still), r)
     left = [l for l in r.notes().splitlines() if l.startswith('h\t')]
-    check('remove box: one tap and a timeout delete nothing', len(left) == 1, 1, len(left), r)
-    r = tbn.Run('hl-rm-second', base + ['tap 861 252', 'wait 600', 'tap 861 252', 'wait 800', 'dump {ROOT}/tmp/gone.pgm', 'wait 100'], notes=notes)
-    check('remove box: the second tap within 5 s deletes the highlight', r.clean and not [l for l in r.notes().splitlines() if l.startswith('h\t')],
+    check('remove box: waiting 5 s and Cancel delete nothing', len(left) == 1, 1, len(left), r)
+    r = tbn.Run('hl-rm-remove', base + ['tap 861 252', 'wait 400', 'tap 649 465', 'wait 800', 'dump {ROOT}/tmp/gone.pgm', 'wait 100'], notes=notes)
+    check('remove box: Remove in the box deletes the highlight', r.clean and not [l for l in r.notes().splitlines() if l.startswith('h\t')],
           'no highlight', r.notes(), r)
 
-    # Another tap disarms it and does not delete.
-    r = tbn.Run('hl-rm-disarm', ['wait 700', 'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800', 'tap 400 390', 'wait 800',
-                                 'tap 861 252', 'wait 400', 'tap 400 700', 'wait 400', 'dump {ROOT}/tmp/a.pgm', 'tap 861 252', 'wait 400',
-                                 'dump {ROOT}/tmp/b.pgm', 'wait 100'], notes=notes)
+    # A tap elsewhere closes the box and leaves the highlight; Delete only opens the box again.
+    r = tbn.Run('hl-rm-away', ['wait 700', 'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800', 'tap 400 390', 'wait 800',
+                               'dump {ROOT}/tmp/before.pgm', 'tap 861 252', 'wait 400', 'tap 400 1000', 'wait 400',
+                               'dump {ROOT}/tmp/closed.pgm', 'tap 861 252', 'wait 400', 'dump {ROOT}/tmp/box.pgm', 'wait 100'], notes=notes)
+    before, closed, box = (r.shot(x) for x in ('before', 'closed', 'box'))
     left = [l for l in r.notes().splitlines() if l.startswith('h\t')]
-    check('remove box: a tap elsewhere disarms it, so the next tap only asks again', r.clean and len(left) == 1, 1, len(left), r)
+    check('remove box: a tap elsewhere closes it, and Delete only asks again', r.clean and len(left) == 1 and
+          before and closed and dots(before, closed) == 0 and box and dots(before, box) > 500, 1, (len(left), dots(before, closed)), r)
 
     # A drag off the box does not confirm.
     r = tbn.Run('hl-rm-drag', ['wait 700', 'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800', 'tap 400 390', 'wait 800',
@@ -134,11 +145,11 @@ def test_remove_highlight():
     left = [l for l in r.notes().splitlines() if l.startswith('h\t')]
     check('remove box: a finger that drags off the box deletes nothing', r.clean and len(left) == 1, 1, len(left), r)
 
-    # The Highlights list row has the same box.
+    # The Highlights list row has the same box after a long press.
     r = tbn.Run('hl-rm-list', ['wait 700', 'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800', 'dump {ROOT}/tmp/a.pgm',
-                               'tap 921 378', 'wait 300', 'dump {ROOT}/tmp/b.pgm', 'tap 921 378', 'wait 800',
-                               'dump {ROOT}/tmp/c.pgm', 'wait 100'], notes=notes)
-    check('remove box: the Highlights list row asks and then removes too',
+                               'down 400 380', 'wait 700', 'dump {ROOT}/tmp/b.pgm', 'up', 'wait 300',
+                               'tap 649 669', 'wait 800', 'dump {ROOT}/tmp/c.pgm', 'wait 100'], notes=notes)
+    check('remove box: a long press on a Highlights list row asks, then Remove removes it',
           r.clean and dots(r.shot('a'), r.shot('b')) > 500 and not [l for l in r.notes().splitlines() if l.startswith('h\t')],
           'no highlight', r.notes(), r)
 
@@ -146,43 +157,49 @@ def test_remove_highlight():
 def test_remove_bookmark():
     tb.NAMES['/mnt/us/documents/b.epub'] = state_name('/mnt/us/documents/b.epub')
     st = tb.state_of(0, 20, (3, 10, 15))
-    base = ['wait 600', 'tap 536 100', 'wait 900', 'tap 412 306', 'wait 900']
-    r = tb.Run('bm-rm', base + ['look a', 'tap 921 310', 'wait 300', 'look b', 'tap 921 310', 'wait 800', 'look c', 'wait 100'],
+    base = ['wait 600', 'tap 536 100', 'wait 900', 'tap 412 346', 'wait 900']
+    press = ['down 400 280', 'wait 700']
+    r = tb.Run('bm-rm', base + ['look a'] + press + ['look box', 'up', 'wait 300', 'tap 649 571', 'wait 900', 'look c', 'wait 100'],
                {'b.epub': {'pages': 20}}, st, 0, env=ENV)
-    check('remove box: a bookmark asks before it goes', r.clean and dots(r.shots['a'], r.shots['b']) > 500, '>500 dots differ', None, r)
-    check('remove box: the second tap removes that bookmark only', r.state().get('marks') == [10, 15], [10, 15], r.state(), r)
-    r = tb.Run('bm-timeout', base + ['look a', 'tap 921 310', 'wait 300', 'wait 5500', 'look c', 'wait 100'],
+    check('remove box: a long press on a bookmark asks before it goes', r.clean and r.shots['a'] and r.shots['box'] and
+          dots(r.shots['a'], r.shots['box']) > 500, '>500 dots', r.state(), r)
+    check('remove box: Remove in the box removes that bookmark only', r.state().get('marks') == [10, 15], [10, 15], r.state(), r)
+    r = tb.Run('bm-stays', base + ['look a'] + press + ['look box', 'up', 'wait 300', 'wait 5500', 'look c', 'wait 100'],
                {'b.epub': {'pages': 20}}, st, 0, env=ENV)
-    check('remove box: a bookmark question ends after 5 s and changes nothing',
-          r.clean and r.state().get('marks') == [3, 10, 15] and dots(r.shots['a'], r.shots['c']) == 0,
-          'same list', r.state(), r)
-    r = tb.Run('bm-disarm', base + ['tap 921 310', 'wait 300', 'tap 400 700', 'wait 400', 'look a', 'wait 100'],
+    check('remove box: a bookmark box stays after 5 s and changes nothing',
+          r.clean and r.state().get('marks') == [3, 10, 15] and r.shots['box'] and r.shots['c'] and
+          dots(r.shots['box'], r.shots['c']) == 0, 'same box, same list', r.state(), r)
+    r = tb.Run('bm-away', base + ['look a'] + press + ['up', 'wait 300', 'tap 400 700', 'wait 400', 'look c', 'wait 100'],
                {'b.epub': {'pages': 20}}, st, 0, env=ENV)
-    check('remove box: a tap elsewhere takes the bookmark question back', r.clean and r.state().get('marks') == [3, 10, 15],
-          [3, 10, 15], r.state(), r)
+    check('remove box: a tap elsewhere closes the bookmark box and keeps it', r.clean and r.state().get('marks') == [3, 10, 15] and
+          r.shots['a'] and r.shots['c'] and dots(r.shots['a'], r.shots['c']) == 0, [3, 10, 15], r.state(), r)
 
 
 def test_remove_book():
     books = {'a.epub': {'pages': 20, 'title': 'Alpha'}, 'b.epub': {'pages': 20, 'title': 'Beta'}}
-    r = tb.Run('bk-rm-one', ['wait 700', 'look a', 'tap 921 280', 'wait 300', 'look b', 'wait 100'],
+    press = ['down 400 280', 'wait 700']
+    r = tb.Run('bk-rm-one', ['wait 700', 'look a'] + press + ['look box', 'up', 'wait 300', 'look b', 'wait 100'],
                books, scroll=0, args=(), env=ENV)
     docs = os.path.join(r.dir, 'mnt/us/documents')
     check('remove box: a book asks before it goes and the first tap deletes nothing',
           r.clean and os.path.exists(os.path.join(docs, 'a.epub')) and os.path.exists(os.path.join(docs, 'b.epub'))
-          and dots(r.shots['a'], r.shots['b']) > 500, 'both books, changed box', os.listdir(docs), r)
-    r = tb.Run('bk-rm-two', ['wait 700', 'look a', 'tap 921 280', 'wait 300', 'tap 921 280', 'wait 800', 'look c', 'wait 100'],
+          and r.shots.get('a') and r.shots.get('box') and dots(r.shots['a'], r.shots['box']) > 500
+          and r.shots.get('b') and dots(r.shots['box'], r.shots['b']) == 0, 'both books, box stays', os.listdir(docs), r)
+    r = tb.Run('bk-rm-two', ['wait 700', 'look a'] + press + ['up', 'wait 300', 'tap 649 571', 'wait 900', 'look c', 'wait 100'],
                books, scroll=0, args=(), env=ENV)
     docs = os.path.join(r.dir, 'mnt/us/documents')
-    check('remove box: the second tap removes that book from the disk and the shelf',
+    tr = r.at('mnt/us/.trash')
+    ids = [n for n in os.listdir(tr) if not n.startswith('.')] if os.path.isdir(tr) else []
+    check('remove box: Remove in the box moves that book to the Trash and off the shelf',
           r.clean and not os.path.exists(os.path.join(docs, 'a.epub')) and os.path.exists(os.path.join(docs, 'b.epub'))
-          and dots(r.shots['a'], r.shots['c']) > 500, 'a gone, b kept', os.listdir(docs), r)
-    r = tb.Run('bk-timeout', ['wait 700', 'look a', 'tap 921 280', 'wait 300', 'wait 5500', 'look c', 'wait 100'],
+          and len(ids) == 1 and os.path.exists(os.path.join(tr, ids[0])) and dots(r.shots['a'], r.shots['c']) > 500,
+          'a in the Trash, b kept', (os.listdir(docs), ids), r)
+    r = tb.Run('bk-stays', ['wait 700', 'look a'] + press + ['look box', 'up', 'wait 300', 'wait 5500', 'look c', 'wait 100'],
                books, scroll=0, args=(), env=ENV)
     docs = os.path.join(r.dir, 'mnt/us/documents')
-    check('remove box: a book question ends after 5 s and deletes nothing',
-          r.clean and os.path.exists(os.path.join(docs, 'a.epub')) and dots(r.shots['a'], r.shots['c']) <= 2,
-          'same shelf', os.listdir(docs), r)
-
+    check('remove box: a book box stays after 5 s and deletes nothing',
+          r.clean and os.path.exists(os.path.join(docs, 'a.epub')) and r.shots['box'] and r.shots['c'] and
+          dots(r.shots['box'], r.shots['c']) == 0, 'same box, both books', os.listdir(docs), r)
 
 TESTS = [test_glide_speed_and_stop, test_remove_highlight, test_remove_bookmark, test_remove_book]
 

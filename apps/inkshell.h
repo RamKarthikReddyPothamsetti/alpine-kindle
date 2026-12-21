@@ -17,6 +17,16 @@
 #include "shell.h"
 #include "realkeys.h"
 
+/* who: the figure on the title line plays on a tap (who.h) */
+static void who_touch(void);
+static void who_drop(void);
+static int who_holding(void);
+static int who_capture(int x, int y);
+static int who_lift(int x, int y, int moved);
+static int who_slice(int slice);
+static void who_tick(void);
+static void who_cancel_all(void);
+
 #define INK_BAR SH_BAR_ROWS /* 40: existing inset page margin */
 #define INK_CANCEL (-1000)  /* the place of the tap that ends a cancelled finger: it hits nothing */
 #define INK_GO_HOME 13      /* the exit code that brings Desk back on its Home */
@@ -324,6 +334,7 @@ static int ink_house(void) {
 static void sh_host_sleep(int going) {
     ink_side_end();
     ink_start.n = ink_last.on = 0;
+    who_cancel_all(); /* who */
     ink_ptr_reset(), ink_mouse_forget(); /* the night picture and the wake's flash cover it; a button that was down is over */
     if (going) {
         /* The page waits in the copy. While a sheet is up it already is there: the sheet closes without a
@@ -366,6 +377,7 @@ static int ink_sleep(void) {
 /* The app gives the screen and the fingers up (apps/session.h). As after a sleep, nothing that was open, held, armed or
  * waited for is left, and no finger counts as down: its lift will go to another app. */
 static void ink_forget(void) {
+    who_cancel_all(); /* who */
     if (t_down && !ink_saved) touch_save();
     rk_close(); /* a hidden app takes no keys: the Mac, which finds that out, gives the keyboard back */
     ink_start.n = ink_last.on = 0;
@@ -706,6 +718,7 @@ static int ink_poll(struct pollfd *p, nfds_t n, int timeout) {
             if (!rk_here()) ink_mouse_cancel();
             else { double left = rk_line_ms + RK_LIFE_MS - rk_now_ms(); if (left < slice) slice = left > 1 ? (int)ceil(left) : 1; }
         }
+        slice = who_slice(slice); /* who */
         if (ink_wake_due || ink_waiting()) { ink_wake_due = 0; int w = ink_wake(p, n); if (w) return w; }
         if (slice > 0) slice = ink_ptr_slice(slice), ink_ptr_settle();
         int r = ink_slice(p, n, slice), err = errno;
@@ -718,6 +731,7 @@ static int ink_poll(struct pollfd *p, nfds_t n, int timeout) {
             return 0; /* it was hidden: p holds the devices of before */
         }
         sh_tick();
+        if (!r) who_tick(); /* who */
         errno = err; /* the app sees poll's own errno, not that of a file sh_tick read */
         if (r) return r;
         if (ink_wake_due || ink_waiting()) { ink_wake_due = 0; int w = ink_wake(p, n); if (w) return w; }
@@ -809,6 +823,7 @@ static void ink_land(int quiet, double when, int push_down) {
     ink_keyed = ink_told = 0, ink_x0 = t_x, ink_y0 = t_y;
     ink_way_to(when, t_y, 1);
     int px = ink_side_px(t_x, t_y), py = ink_side_py(t_x, t_y);
+    if (!quiet) who_touch(); /* who: a new touch ends a moving figure */
     if (!quiet) idle_touch(); /* a touch on the bar or a sheet is a touch too */
     if (sh_sheet_up()) { ink_fate = INK_SHEET, sh_landing(px, py, when, 0); return; } /* also in a quiet read */
     if (quiet) { ink_fate = INK_NONE, sh_drop(); return; }
@@ -825,6 +840,7 @@ static void ink_land(int quiet, double when, int push_down) {
         int x = t_x, y = ink_app_y(t_y);
         ink_on_key(&x, &y), ink_dx = x - t_x, ink_dy = y - ink_app_y(t_y);
     }
+    if (push_down && !ink_keyed && ink_fate == INK_APP && who_capture(t_x, ink_app_y(t_y))) return; /* who */
     if (push_down && (ink_fate == INK_APP || ink_keyed)) ink_push_down(), ink_told = ink_fate == INK_HELD;
 }
 
@@ -836,7 +852,7 @@ static void ink_move(int quiet, int many, double when) {
     if (r == SH_GIVEN_UP) sh_drop(), ink_fate = INK_APP, ink_first_down(); /* from its landing on it is the app's */
     /* On the keys only a climb that may be the flick to Home waits: a cursor that has moved cannot be taken back. */
     int now = ink_fate == INK_APP || (ink_fate == INK_HELD && ink_told && sh_at.y0 - t_y < SH_DEAD);
-    if (now && !quiet && !many) ink_push_move();
+    if (now && !quiet && !many && !who_holding()) ink_push_move(); /* who */
 }
 
 /* The panel joins two quick taps into one touch (measured with his typing, 20 Dec 2026). On another key the finger jumps there within one
@@ -931,7 +947,11 @@ static void ink_lift(int quiet, double when) {
     ink_fate = INK_NONE;
     if (r == SH_OPENED) ink_opened(0);
     if (r == SH_HOME) ink_unsay(), ink_going = 1;
-    if (quiet) { ink_start.n = 0; return; }
+    if (quiet) { ink_start.n = 0; who_drop(); return; } /* who */
+    if (who_holding()) { /* who: a tap on the figure */
+        if (who_lift(t_x, ink_app_y(t_y), sh_at.moved)) return;
+        if (r != SH_GIVEN_UP && r != SH_TAP) ink_push_down();
+    }
     if (!ink_in_synth && (fate == INK_APP || fate == INK_HELD) && r != SH_OPENED && r != SH_HOME) {
         int nav = sh_side ? gest_edge(ink_y0, t_y - ink_y0, t_x - ink_x0, ink_real_h) : gest_edge(ink_x0, t_x - ink_x0, t_y - ink_y0, W);
         if (ink_keyed && when - sh_at.when > SH_FLICK_MS) nav = 0; /* a word slid over the keys ("people" begins at the right edge; his quickest took 270 ms) */
@@ -957,8 +977,10 @@ static void ink_lift(int quiet, double when) {
 /* The screenshot's fingers have taken over: the app's own finger, if it has one, ends on nothing, so that the app undoes
  * its pressed look. */
 static void ink_cancel(void) {
+    int held = who_holding(); /* who: the app has not heard of a finger on the figure */
+    who_drop();
     ink_pend.on = 0;
-    if (t_down && ink_fate == INK_APP && !ink_start.n) ink_push_marked((event){EV_TAP, INK_CANCEL, INK_CANCEL, INK_CANCEL, INK_CANCEL}, sh_at.moved);
+    if (t_down && ink_fate == INK_APP && !ink_start.n && !held) ink_push_marked((event){EV_TAP, INK_CANCEL, INK_CANCEL, INK_CANCEL, INK_CANCEL}, sh_at.moved);
     ink_unsay();
     ink_start.n = 0, ink_fate = INK_SWALLOW;
 }
@@ -1012,6 +1034,7 @@ static struct { int two, on, ended, a, b, ax, ay, bx, by, x0, y0, x, y; double f
 static void ink_lost(int quiet) {
     if (!quiet) ink_cancel();
     ink_start.n = ink_told = 0;
+    who_drop(); /* who */
     sh_drop();
     memset(&sh_fingers, 0, sizeof sh_fingers);
     if (ink_pinch.on) ink_pinch.ended = 1;
@@ -1178,4 +1201,5 @@ static int ink_touch(int quiet) {
     return 1;
 }
 
+#include "who.h" /* who */
 #endif

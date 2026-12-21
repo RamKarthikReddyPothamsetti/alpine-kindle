@@ -277,7 +277,7 @@ def t2_label_ends_on_panel():
     last = next((m for m in reversed(ref) if int(m[1]) >= BAR), None)
     check('4 the last refresh of the page covers the button whose "Sure?" ended', last and int(last[1]) <= p[1] + 3 and int(last[2]) >= p[3] - 3
           and int(last[3]) <= p[0] + 3 and int(last[4]) >= p[2] - 3, p, last and last[0], r)
-    check('4 the bar lives while "Sure?" waits', any(int(m[1]) == 0 and int(m[2]) == 39 for m in ref[2:]), 'a refresh of rows 0..39', None, r)
+    check('4 no bar refresh while "Sure?" waits (there is no bar in an app)', not any(int(m[1]) == 0 and int(m[2]) == 39 for m in ref[2:]), 'no refresh of rows 0..39', None, r)
 
 
 def t3_one_question():
@@ -385,8 +385,8 @@ def t7_leaving():
     check('4 Back leaves with 0, also while a button asks', r.exit == 0, 0, r.exit, r)
     r = Run('edge', ['wait 200', 'swipe 40 600 340 600 200', 'wait 900'])
     check('4 a swipe right from the left edge on Settings leaves with 0', r.exit == 0, 0, r.exit, r)
-    r = Run('alpine', ['wait 200', tap(BTN['off']), 'wait 900', 'tap 60 20', 'wait 900'])
-    check('4 "Alpine" leaves with 13, also while a button asks', r.exit == 13, 13, r.exit, r)
+    r = Run('top-tap', ['wait 200', tap(BTN['off']), 'wait 900', 'tap 60 20', 'wait 900'])
+    check('4 a tap in the top rows is no Go Home (no bar), also while a button asks', r.exit != 13 and r.exit is None, 'still running, not 13', r.exit, r)
     r = Run('power', ['wait 200', tap(BTN['off']), 'wait 900', 'power', 'wait 5000'])
     check('4 the power button never counts as the answer', r.exit not in (10, 11, 12), 'not 10..12', r.exit, r)
 

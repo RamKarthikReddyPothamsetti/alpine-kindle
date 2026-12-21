@@ -35,7 +35,7 @@ def run(prog, script, args=(), env=None, pipe=True):
     RUNS[0] += 1
     d = os.path.join(WORK, f's{RUNS[0]}')
     os.makedirs(d, exist_ok=True)
-    e = dict(os.environ, INK_SHELL_DIR=SHELL, INK_SHOT_DIR=os.path.join(d, 'shots'), INK_BAR_STAYS='1')
+    e = dict(os.environ, INK_SHELL_DIR=SHELL, INK_SHOT_DIR=os.path.join(d, 'shots'))
     if pipe:
         e['INK_SESSION_DIR'] = os.path.join(d, 'run')
     e.update(env or {})
@@ -332,9 +332,14 @@ def t_no_edge_swipes_from_mouse():
         ref = pgm(d2, 'x.pgm')
         box = diff_box(x, ref)
         check(f'mouse drag from {name}: no sheet opened (only the app\'s own square differs, the arrow is gone)', box is None or (box[3] - box[1] < 25 and box[2] - box[0] < 25 and not box[4]), '', box)
-    # the bar: a click on "Alpine" goes Home, as a finger's tap does
+    # there is no bar in an app: a click in the top rows is no shell button and does not go Home
     lines, _, _ = run(PROBE, base + go(50 - 536, 20 - 724) + 'wait 200\nrk b 1\nwait 100\nrk b 0\nwait 500\n')
-    check('a click on Alpine in the bar goes Home', any(l.startswith('exit 13') for l in lines), '', lines[-3:])
+    check('a click on the old Alpine place in the top rows is no Go Home (no bar)', not any(l.startswith('exit 13') for l in lines), '', lines[-3:])
+    check('... and the app gets no click in the blank top rows', not ev(lines, 'app '), '', ev(lines, 'app '))
+    lines, _, _ = run(PROBE, base + go(900 - 536, 20 - 724) + 'wait 200\nrk b 1\nwait 100\nrk b 0\nwait 500\n')
+    check('a click in the top rows right part opens no sheet (no bar button there)',
+          not any(l.startswith('refresh top=64') or l.startswith('refresh top=40 bottom=439') for l in lines),
+          '', lines[-3:])
 
 
 def t_click_on_sheets():

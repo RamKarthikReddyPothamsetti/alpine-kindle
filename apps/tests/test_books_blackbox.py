@@ -444,7 +444,7 @@ HL_BTN = (667, 346)
 SCROLL_BTN = (906, 346)
 HOME_FLICK = ['wait 400', 'swipe 500 1435 500 1100 150', 'wait 1000']
 PANEL_OPEN = ['wait 400', 'swipe 900 20 900 320 300', 'wait 900']
-QUIT = ['wait 400', 'tap 60 20', 'wait 1000']
+QUIT = list(HOME_FLICK)  # no bar in an app: leave by the bottom-edge swipe
 
 
 def open_aa():
@@ -1290,8 +1290,8 @@ def random_scripts(n=200):
                 s += PANEL_OPEN + ['tap 500 1200', 'wait 900']
             else:  # three-finger screenshot
                 s += three_finger_shot() + ['wait 300']
-        way = rnd.choice(('alpine', 'home', 'restart'))
-        if way == 'alpine':
+        way = rnd.choice(('home swipe', 'home', 'restart'))
+        if way == 'home swipe':
             s += QUIT
             code = 13
         elif way == 'home':

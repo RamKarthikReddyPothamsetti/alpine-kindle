@@ -151,11 +151,10 @@ def test_layout():
         if not check("layout: valid PGM", im is not None and im[:2] == (W, H)):
             return
         px = im[2]
-        # Top bar intact
-        white = sum(1 for y in range(35) for x in range(W) if px[y * W + x] == 255)
-        line = max(sum(1 for x in range(W) if px[y * W + x] == 0) for y in range(35, 40))
-        check("layout: top bar rule (hand-drawn: white paper, ink line in rows 35..39)", white > 0.7 * W * 35 and line > W // 4,
-              f"white={white}, line={line}")        # Restart and Power off have dark ink (hand-drawn outline + label) and white interior
+        # No bar in an app: rows 0..39 are blank white
+        white = sum(1 for y in range(40) for x in range(W) if px[y * W + x] == 255)
+        check("layout: rows 0..39 blank white (no bar in an app)", white == 40 * W, f"white={white} of {40 * W}")
+        # Restart and Power off have dark ink (hand-drawn outline + label) and white interior
         for name, r in (("restart", RESTART_R), ("off", OFF_R)):
             d = rect_dark(px, r)
             check(f"layout: {name} button drawn", 1500 < d < 25000, f"dark={d}")

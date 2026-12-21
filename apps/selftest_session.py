@@ -22,7 +22,7 @@ FAST = os.path.join(BASE, 'fast')  # without sanitizers
 results, cases, notes = [], [], []
 
 HOME = 'swipe 500 1430 500 1000 100'
-WAYS = {'swipe': (HOME, 13), 'alpine': ('tap 60 20', 13), 'back': ('tap 68 95', 0), 'power': ('power', 0)}
+WAYS = {'swipe': (HOME, 13), 'back': ('tap 68 95', 0), 'power': ('power', 0)}
 PANEL = 'swipe 900 20 900 320 300'
 
 
@@ -185,6 +185,10 @@ def t_ways(k):
         c.check('one flash, of the whole page', fl[:1] == ['refresh top=40 bottom=1447 left=0 right=1071 wf=GC16 full=1 wait=0'] and len(fl) == 1, fl)
         c.check('the script\'s end ends the session', not alive(c.pid()))
     pool(one, jobs)
+    c = Case('left by a tap in the top rows')
+    rc, _ = c.go('wait 2000', 'dump a', 'tap 60 20', 'wait 500', 'dump b')
+    c.check('a tap in the top rows is no Go Home (no bar): still shown, same page, exit 0',
+            rc == 0 and c.page('a') and c.page('a') == c.page('b'), (rc, c.page('a') == c.page('b')))
 
 
 def t_hidden_output(k):
@@ -233,7 +237,7 @@ def t_moments(k):
     c.go('wait 1000', 'dump a', HOME, 'wait 3600000')
     _, out = c.go('wait 30000', 'dump b', 'wait 600000')
     c.check('it does not fall asleep at once', 'sleep' not in out, out[-5:])
-    c.check('the bar shows the present time', c.page('a', 0) != c.page('b', 0) and c.page('a') == c.page('b'))
+    c.check('no bar: after an hour hidden the page is the same', c.page('a') and c.page('a') == c.page('b'))
 
 
 def t_ends(k):
@@ -438,7 +442,7 @@ def t_measure(k):
     c.go(*[f'out {i} ' + 'y' * 60 for i in range(2500)], 'wait 3000', HOME, 'wait 10')
     pid, seen = c.pid(), []
     for i in range(200):
-        rc, _ = c.go('wait 300', list(WAYS.values())[i % 4][0], 'wait 10')
+        rc, _ = c.go('wait 300', list(WAYS.values())[i % len(WAYS)][0], 'wait 10')
         if rc not in (0, 13) or c.pid() != pid:
             c.check('every round', False, (i, rc))
             break

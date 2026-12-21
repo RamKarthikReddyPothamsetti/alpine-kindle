@@ -312,15 +312,15 @@ def t1_text_settings():
           f'< {v1}', v2, d)
 
     # scroll mode: changing a text setting keeps the reading place and scroll mode
-    sc = ['wait 700', 'swipe 500 1300 500 700 300', 'wait 1300', 'dump {ROOT}/tmp/sc0.pgm',
+    sc = ['wait 700', 'down 500 1300', 'wait 40', 'move 500 700', 'wait 250', 'up', 'wait 1300', 'dump {ROOT}/tmp/sc0.pgm',
           'tap 536 100', 'wait 900', 'tap 857 115', 'wait 800',
           'tap 966 544', 'wait 300', 'tap 966 646', 'wait 300', 'tap 91 123', 'wait 1400', 'dump {ROOT}/tmp/sc.pgm']
     e = Run('f1-scroll', sc, scroll=True)
     st = e.state()
     m = re.search(r'scroll ([0-9.]+)', st)
     check('1 scroll mode: a text setting change keeps scroll on and the place', e.clean and os.path.exists(e.at('mnt/us/linux/books.scroll'))
-          and m and abs(float(m.group(1)) - 600 / 841) < 0.03 and 'font Serif' in e.settings(),
-          round(600 / 841, 3), (st, e.settings()), e)
+          and m and abs(float(m.group(1)) - 600 / 840) < 0.03 and 'font Serif' in e.settings(),
+          round(600 / 840, 3), (st, e.settings()), e)
     check('1 scroll mode: style change reopened with the css', len(e.log('<- open')) >= 2, '>= 2', len(e.log('<- open')), e)
     v0 = e.shot('sc0').row(140)[500] if e.shot('sc0') else -1
     v1 = e.shot('sc').row(140)[500] if e.shot('sc') else -1
@@ -342,31 +342,47 @@ def t2_dictionary():
              dicts=[('linux/dictionaries', 'd1', DICT)])
     check('2 a short press does not look a word up', s0.clean and s0.log('<- words') == [] and diff_region(s0.shot('before'), s0.shot('after'), 0, BAR, W, H) == 0,
           'no words, same picture', (len(s0.log('<- words')), diff_region(s0.shot('before'), s0.shot('after'), 0, BAR, W, H)), s0)
-    # hold 600 ms on a word with a plain StarDict dictionary in /mnt/us/linux/dictionaries
-    script = ['wait 600', 'dump {ROOT}/tmp/before.pgm', 'down 200 270', 'wait 600', 'up', 'wait 900', 'dump {ROOT}/tmp/card.pgm']
+    # hold 600 ms on a word: a small menu opens beside it; Dictionary opens the card.
+    script = ['wait 600', 'dump {ROOT}/tmp/before.pgm', 'down 200 270', 'wait 600', 'up', 'wait 650', 'dump {ROOT}/tmp/menu.pgm',
+              'tap 150 162', 'wait 900', 'dump {ROOT}/tmp/card.pgm']
     a = Run('f2-plain', script, dicts=[('linux/dictionaries', 'd1', DICT)])
     # bottom card: app y 719..1326 -> real 759..1366
     d = card_diff(a, 'card', (24, 759, 1064, 1376))
-    check('2 holding a word 500 ms looks it up and shows the card', a.clean and len(a.log('<- words')) == 1 and d > 2000, '> 2000 changed dots', d, a)
+    m = diff_region(a.shot('before'), a.shot('menu'), 0, BAR, W, H)
+    check('2 holding a word 500 ms opens the word menu, and Dictionary shows the card',
+          a.clean and len(a.log('<- words')) == 1 and m > 2000 and d > 2000, '> 2000 changed dots each', (m, d), a)
 
     # dictzip dictionary in the upstream folder documents/dictionaries
     longdef = 'a greeting from a dictzip dictionary with several chunks'
-    b = Run('f2-dz', ['wait 600', 'dump {ROOT}/tmp/before.pgm', 'down 200 270', 'wait 600', 'up', 'wait 900', 'dump {ROOT}/tmp/card.pgm'],
-            dicts=[('documents/dictionaries', 'd2', [('hello', longdef)], True, 16)])
+    b = Run('f2-dz', script, dicts=[('documents/dictionaries', 'd2', [('hello', longdef)], True, 16)])
     d = card_diff(b, 'card', (24, 759, 1064, 1376))
     check('2 a .dict.dz dictionary (dictzip) is read', b.clean and len(b.log('<- words')) == 1 and d > 2000, '> 2000 changed dots', d, b)
 
-    # magnifier in the menu: type hello
+    # the dictionary book in the menu: type hello
     c = Run('f2-find', ['wait 600', 'dump {ROOT}/tmp/before.pgm', 'tap 536 100', 'wait 900', 'tap 800 110', 'wait 800',
                         type_text('hello'), 'wait 900', 'dump {ROOT}/tmp/card.pgm'], dicts=[('linux/dictionaries', 'd1', DICT)])
     d = card_diff(c, 'card', (24, 759, 1064, 1376))
-    check('2 the magnifier asks for a word and shows the card', c.clean and d > 2000, '> 2000 changed dots', d, c)
+    check('2 the dictionary book in the menu asks for a word and shows the card', c.clean and d > 2000, '> 2000 changed dots', d, c)
 
-    # scroll mode: hold still looks the word up
-    e = Run('f2-scroll', ['wait 700', 'dump {ROOT}/tmp/before.pgm', 'down 200 270', 'wait 600', 'up', 'wait 900', 'dump {ROOT}/tmp/card.pgm'],
-            scroll=True, dicts=[('linux/dictionaries', 'd1', DICT)])
+    # scroll mode: hold still opens the word menu, and Dictionary shows the card
+    e = Run('f2-scroll', script, scroll=True, dicts=[('linux/dictionaries', 'd1', DICT)])
     d = card_diff(e, 'card', (24, 759, 1064, 1376))
-    check('2 scroll mode: holding a word shows the dictionary card', e.clean and len(e.log('<- words')) == 1 and d > 2000, '> 2000 changed dots', d, e)
+    check('2 scroll mode: holding a word and tapping Dictionary shows the dictionary card', e.clean and len(e.log('<- words')) == 1 and d > 2000,
+          '> 2000 changed dots', d, e)
+
+    # his thumb trembles by up to 23 px: that is still a hold; GEST_DEAD (24 px, apps/gest.h) is a drag
+    def edge(c):
+        scroll, moves = c
+        s = ['wait 600', 'dump {ROOT}/tmp/before.pgm', 'down 200 270'] + [x for m in moves for x in ('wait 100', 'move %d %d' % m)] + \
+            ['wait 600', 'dump {ROOT}/tmp/held.pgm', 'up', 'wait 650', 'dump {ROOT}/tmp/after.pgm']
+        r = Run(f'f2-edge-{int(scroll)}-{moves[0][0]}-{moves[0][1]}', s, scroll=scroll)
+        return scroll, moves, r, diff_region(r.shot('before'), r.shot('after'), 0, BAR, W, H)
+    for scroll, moves, r, d in pmap(edge, [(m, t) for m in (False, True) for t in (((223, 270), (177, 293), (200, 247)), ((224, 270),), ((200, 294),))]):
+        name = f'2 {"scroll" if scroll else "page"} mode: a finger that goes {" ".join("%+d,%+d" % (x - 200, y - 270) for x, y in moves)} from its landing '
+        if len(moves) > 1:
+            check(name + 'still holds the word: the word menu opens', r.clean and d > 2000 and len(r.log('<- words')) == 1, '> 2000 changed dots', (d, r.log('<- words')), r)
+        else:  # no word menu: a page stays, the strip goes at most those 24 px (seen in how often the words are asked for)
+            check(name + 'is a drag: no word is held', r.clean and r.log('<- words') == [], 'no words asked for', (d, r.log('<- words')), r)
 
 
 # ---- 3: highlights and notes -----------------------------------------------------------------------------------------
@@ -376,43 +392,49 @@ def t3_highlights():
               'down 200 270', 'wait 600', 'move 200 470', 'wait 200', 'up', 'wait 800', 'dump {ROOT}/tmp/passage.pgm',
               'tap 179 162', 'wait 800', 'dump {ROOT}/tmp/hl.pgm',
               'down 200 270', 'wait 600', 'move 200 470', 'wait 200', 'up', 'wait 800',
-              'tap 417 162', 'wait 800',
+              'tap 179 162', 'wait 800',
+              'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800',
+              'tap 400 586', 'wait 800', 'dump {ROOT}/tmp/detail.pgm',
+              'tap 535 252', 'wait 800',
               type_text('note'), 'wait 900', 'dump {ROOT}/tmp/noted.pgm',
-              'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800', 'dump {ROOT}/tmp/list.pgm',
+              'tap 91 123', 'wait 900', 'dump {ROOT}/tmp/list.pgm',
               'tap 400 270', 'wait 2800', 'dump {ROOT}/tmp/exported.pgm',
-              'tap 400 390', 'wait 800', 'dump {ROOT}/tmp/detail.pgm']
+              'tap 400 390', 'wait 800', 'dump {ROOT}/tmp/detail2.pgm']
     a = Run('f3-all', script)
     notes = a.notes()
     lines = [l for l in notes.splitlines() if l.startswith('h\t')]
     check('3 hold and drag to another word, then Highlight, saves the passage', a.clean and len(lines) == 2 and
           lines[0].endswith('\thello world\t'), '2 highlights, first without note', lines[:2], a)
-    check('3 Note adds a note to the highlight', len(lines) == 2 and lines[1].endswith('\thello world\tnote'), 'second note note', lines[1:2], a)
+    check('3 a note added in the highlight detail page is saved on that highlight',
+          len(lines) == 2 and lines[1].endswith('\thello world\tnote'), 'second note note', lines[1:2], a)
     check('3 the notes file keeps the book title and author', 'title Coded\n' in notes and 'author Auth\n' in notes, 'title/author', notes[:120], a)
     hl = a.shot('hl')
     check('3 a highlight shades its words grey on the page', hl and 150 <= hl.row(260)[150] <= 220 and hl.row(500)[50] == 255,
           'word pixel grey, elsewhere white', (hl.row(260)[150], hl.row(500)[50]) if hl else None, a)
     d = diff_region(a.shot('before'), a.shot('passage'), 0, 100, W, 520)
-    check('3 the passage menu appeared before Highlight was chosen', d > 500, '> 500 changed dots', d, a)
+    check('3 the word menu appeared beside the passage before Highlight was chosen', d > 500, '> 500 changed dots', d, a)
     clip = a.read('mnt/us/documents/Inkwell Clippings.txt')
     check('3 export writes Inkwell Clippings.txt with Highlight and Note entries',
           'Coded (Auth)' in clip and 'Your Highlight on page 1' in clip and 'hello world' in clip and
           'Your Note on page 1' in clip and '\nnote\n' in clip, 'Highlight + Note', clip[:400], a)
-    check('3 the Highlights list and detail screens are drawn', a.shot('list') and a.shot('detail') and
-          diff_region(a.shot('list'), a.shot('detail'), 0, BAR, W, H) > 10000, '> 10000 changed dots',
-          diff_region(a.shot('list'), a.shot('detail'), 0, BAR, W, H), a)
+    check('3 the Highlights list and detail screens are drawn', a.shot('list') and a.shot('detail2') and
+          diff_region(a.shot('list'), a.shot('detail2'), 0, BAR, W, H) > 10000, '> 10000 changed dots',
+          diff_region(a.shot('list'), a.shot('detail2'), 0, BAR, W, H), a)
 
-    # next visit: highlights load and paint; delete asks again, then deletes
+    # next visit: highlights load and paint; Delete opens the remove box, then Remove deletes
     b = Run('f3-del', ['wait 700', 'dump {ROOT}/tmp/reopen.pgm', 'tap 536 100', 'wait 900', 'tap 667 346', 'wait 800',
                        'tap 400 390', 'wait 800', 'dump {ROOT}/tmp/detail.pgm', 'tap 861 252', 'wait 500', 'dump {ROOT}/tmp/sure.pgm',
-                       'tap 861 252', 'wait 800', 'dump {ROOT}/tmp/deleted.pgm'], reuse=a)
+                       'tap 649 465', 'wait 800', 'dump {ROOT}/tmp/deleted.pgm'], reuse=a)
     check('3 highlights load and paint on the next visit', b.clean and b.shot('reopen') and 120 <= b.shot('reopen').row(260)[150] <= 220,
           'grey at the highlight', (b.shot('reopen').row(260)[150] if b.shot('reopen') else None), b)
     left = [l for l in b.notes().splitlines() if l.startswith('h\t')]
-    check('3 Delete asks again, then deletes the highlight', len(left) == 1 and left[0].endswith('\thello world\tnote'), 1, left, b)
+    check('3 Delete opens the remove box beside the button, and Remove deletes the highlight',
+          b.clean and b.shot('detail') and b.shot('sure') and diff_region(b.shot('detail'), b.shot('sure'), 0, BAR, W, H) > 500 and
+          len(left) == 1 and left[0].endswith('\thello world\tnote'), 1, left, b)
 
     # scroll mode: switched off with a short message, nothing saved
     c = Run('f3-scroll', ['wait 700', 'dump {ROOT}/tmp/before.pgm', 'down 200 270', 'wait 600', 'move 200 470', 'wait 200', 'up', 'wait 600',
-                          'dump {ROOT}/tmp/msg.pgm'], scroll=True)
+                          'tap 179 162', 'wait 700', 'dump {ROOT}/tmp/msg.pgm'], scroll=True)
     d = diff_region(c.shot('before'), c.shot('msg'), 0, 400, W, 1200)
     check('3 scroll mode: highlights are off with a message and nothing is saved', c.clean and c.notes() == '' and d > 500,
           '> 500 changed dots and no notes file', (d, c.notes()), c)

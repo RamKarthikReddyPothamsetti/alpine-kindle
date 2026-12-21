@@ -29,7 +29,7 @@ tb.HELPER = _HELPER
 
 Run, check = tb.Run, tb.check
 BOOK = tb.BOOK
-OPEN_MENU, QUIT = tb.OPEN_MENU, tb.QUIT
+OPEN_MENU, QUIT = tb.OPEN_MENU, ['wait 400', 'swipe 20 700 500 700 200', 'wait 1000']
 
 
 def notes_file(r, path=BOOK):
@@ -160,16 +160,19 @@ def test_back_swipe():
              'swipe 60 700 240 700 200', 'wait 1500', 'look after', 'wait 200'] + QUIT, books)
     check('9 Back swipe closes Text settings', r.clean and common.pic_diff(r.shots.get('aa'), r.shots.get('after')) != '',
           'not Text settings', common.pic_diff(r.shots.get('aa'), r.shots.get('after')), r)
-    # passage bar
+    # word menu: a tap elsewhere closes it and clears the selection
     p = [tb.word_box(tb.GRID_WORDS, i) for i in range(4)]
-    r = Run('back-passage', tb.hl_select(p[0], p[3]) + ['look bar', 'wait 100', 'swipe 60 700 240 700 200',
-             'wait 700', 'look after', 'wait 200'] + QUIT, books)
-    check('9 Back swipe closes the passage bar', r.clean and common.pic_diff(r.shots.get('bar'), r.shots.get('after')) != '',
-          'not the bar', common.pic_diff(r.shots.get('bar'), r.shots.get('after')), r)
-    # dictionary card
+    r = Run('back-wordmenu', ['wait 600', 'look before'] + tb.hl_select(p[0], p[3]) + ['look menu', 'wait 100',
+             'tap 500 1200', 'wait 700', 'look after', 'wait 200'] + QUIT, books)
+    check('9 a tap elsewhere closes the word menu and clears its selection',
+          r.clean and common.pic_diff(r.shots.get('before'), r.shots.get('menu')) != '' and
+          common.pic_diff(r.shots.get('before'), r.shots.get('after')) == '',
+          'menu then the same page', (common.pic_diff(r.shots.get('before'), r.shots.get('menu')),
+                                      common.pic_diff(r.shots.get('before'), r.shots.get('after'))), r)
+    # dictionary card: a held word opens the word menu, Dictionary opens the card, Back swipe closes it
     files = tb.make_dict('D', [('alpha', tb.long_def('alpha'))])
-    r = Run('back-card', ['wait 600', 'down 150 365', 'wait 650', 'up', 'wait 700', 'look card', 'wait 100',
-             'swipe 60 700 240 700 200', 'wait 700', 'look after', 'wait 200'] + QUIT, books, files=files)
+    r = Run('back-card', ['wait 600', 'down 150 365', 'wait 650', 'up', 'wait 700', 'look menu', 'tap 150 262', 'wait 800',
+             'look card', 'wait 100', 'swipe 60 700 240 700 200', 'wait 700', 'look after', 'wait 200'] + QUIT, books, files=files)
     check('9 Back swipe closes the dictionary card',
           r.clean and tb.has_card(r.shots.get('card')) and not tb.has_card(r.shots.get('after')),
           'card then page', (r.clean, tb.has_card(r.shots.get('card')), tb.has_card(r.shots.get('after'))), r)
@@ -216,8 +219,8 @@ def test_wheel_after_list_closes():
         os.makedirs(r.at('run/alpine'), exist_ok=True)
     s = ['wait 100', 'tap 400 270', 'wait 300', 'rk on', 'rk w -1', 'wait 200'] + QUIT
     r = Run(name, s, {'b.epub': {'pages': 40}}, env={'INK_SESSION_DIR': envdir, 'SIM_PIPE': '1'}, prep=prep)
-    check('wheel after the library list closed is dropped without a crash', r.clean and r.exit == 13,
-          'clean exit 13', (r.clean, r.exit, r.err[-160:]), r)
+    check('wheel after the library list closed is dropped without a crash', r.clean and r.exit == 0,
+          'clean exit 0', (r.clean, r.exit, r.err[-160:]), r)
 
 
 TESTS = [f for n, f in sorted(globals().items()) if n.startswith('test_')]

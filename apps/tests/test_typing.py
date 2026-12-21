@@ -243,7 +243,7 @@ def cases():
         yield f's, then space at {y}', (finger('down', s) + f'wait 30\nslot 1\ndown {x} {y}\n' + end, b's ')
     yield 'two spaces', (f'down {x-60} 1400\nwait 30\nslot 1\ndown {x+60} 1400\n' + end, b'  ')
     yield 'a flick on its way up', (f'down {x} 1390\nwait 40\nmove {x} 1350\nwait 20\n' + right + f'slot 0\nmove {x} 1250\n', b'', 0, 13)
-    yield 'bar', ('tap 50 20\n', b'', 0, 13)
+    yield 'top rows', ('tap 50 20\n', b'', 0, 0)
     for name, x, rows in [('Glance', 300, '40 bottom=339'), ('Control Panel', 900, '64 bottom=503')]:
         script = f'swipe {x} 20 {x} 200 180\nwait 300\n' + finger('tap', a) * 2
         yield name, (script, b'a', 0, 0, 'refresh top=' + rows)
@@ -279,7 +279,9 @@ def drawing(app):
 def refreshes():
     a = KEYS['term']['a']
     out = term('battery 33\nwait 720\n' + finger('down', a) + 'wait 120\nup\nwait 1100\n', b'a')
-    assert out.count('refresh top=0 bottom=39 ') == 2 and 'wait=1' not in out, out[-600:]
+    # No bar in an app: only the start-up blank clear of rows 0..39; a battery change draws no bar refresh.
+    assert out.count('refresh top=0 bottom=39 ') == 1 and 'wait=1' not in out, out[-600:]
+    assert 'exit 13' not in out, out[-600:]
 
 
 def main():

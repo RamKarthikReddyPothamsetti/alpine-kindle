@@ -414,6 +414,7 @@ def t2_fallback():
         rf = r.refreshes()
         check(f'{n}: still the shell (bar refresh, full page rows 40..1447)',
               bool(rf) and match(rf[0], BAR_START) and any(match(x, PAGE) for x in rf), [BAR_START, PAGE], [show(x) for x in rf[:3]])
+        check_margin(f'{n}: no bar drawn in rows 0..39', r.dump('f0'))
         cmp_page(f'{n}: page below the bar is the probe page', r.dump('f0'), BAR, H - 1)
         opens = [d for d in rf if match(d, OPEN)]
         check(f'{n}: a top-right swipe opens the panel (rows 64..503)', len(opens) == 1, 1, len(opens))
@@ -435,6 +436,7 @@ def t3_status_pictures():
     check_margin('shell2 1: no bar after the Mac link off', d2)
     check('shell2 1: status changes alter nothing in rows 0..39', region_equal(d0, d1, 0, W - 1, 0, BAR - 1) and region_equal(d0, d2, 0, W - 1, 0, BAR - 1), 'equal', 'changed')
     cmp_dumps('3 back to defaults: the bar is as at the start', d3, d0, 0, BAR - 1)
+    cmp_dumps('3 back to defaults: the whole screen is as at the start', d3, d0, 0, H - 1)
     for k in ('d1', 'd2', 'd3'):
         cmp_page(f'3 page under the bar untouched by bar updates ({k})', r.dump(k), BAR, H - 1)
     ups = [d for d in r.refreshes() if match(d, BAR_UP)]
@@ -449,6 +451,7 @@ def t3_battery():
     check('shell2 1: battery change: only the start-up refresh of rows 0..39',
           len(bars) == 1 and match(bars[0], BAR_START), [BAR_START], [show(d) for d in bars])
     check_margin('shell2 1: no bar after the battery change', r.dump('d'))
+    cmp_dumps('3 battery change leaves the screen exactly as it was (no bar to update)', r.dump('d0'), r.dump('d'), 0, H - 1)
     check('shell2 1: a battery change alters nothing in rows 0..39', region_equal(r.dump('d0'), r.dump('d'), 0, W - 1, 0, BAR - 1), 'equal', 'changed')
 
 

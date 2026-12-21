@@ -1551,7 +1551,7 @@ def k5_look():
 
 
 def bar_updates(r):
-    """The nonblocking bar refreshes between the first two `keys` lines."""
+    """Bar refreshes between the first two `keys` lines: there is no bar in an app, so none."""
     out, n = 0, 0
     for l in r.lines:
         n += l == 'keys end'
@@ -1573,23 +1573,22 @@ def k5_busy():
         check(f'K5 held for {ms} ms while the program prints 500 lines a second: single deletes, at most {due(ms)}, at least one',
               seg[1] == one * n and 1 <= n <= due(ms), f'1..{due(ms)}', seg[1])
         check(f'K5 ... nothing after the lift, though the program goes on printing', seg[2:] == [[]], [[]], seg[2:])
-    # While the keys are open the status refresh must leave the repeat timer free.
-    # The one redrawing at ten phases against a hold of 900 ms: before the first delete, among them, across the lift, after it.
+    # A status change while the keys are open must not redraw a bar (there is no bar in an app) and must leave the repeat timer free.
     met = 0
     for wait in range(0, 1000, 100):
         r = scen(f'K5-phase-{wait}', [f'wait {wait}', 'battery 33'] + hold(900) + ['keys', 'wait 2000'])
         seg = r.segments()
         n = len(seg[1])
         met += bar_updates(r)
-        check(f'K5 held for 900 ms, landing {wait} ms later, the bar redrawn once: single deletes, never more than were due', seg[1] == one * n and
+        check(f'K5 held for 900 ms, landing {wait} ms later, a battery change draws no bar: single deletes, never more than were due', seg[1] == one * n and
               1 <= n <= due(900), f'1..{due(900)}', seg[1])
         check('K5 ... nothing after the lift', seg[2:] == [[]], [[]], seg[2:])
-    check('K5 (setup) in most of these runs the bar was redrawn during the hold', met >= 6, '6 of 10 or more', met)
+    check('K5 (setup) no bar refresh came for the battery change while the keys are open (no bar in an app)', met == 0, 0, met)
     g = [f'down {k.cx} {k.cy}', 'wait 500'] + [q for i in range(5) for q in (f'battery {40 + i}', 'wait 1000')] + ['up', 'keys', 'wait 2000']
     r = scen('K5-busy', g)
     seg, busy, n = r.segments(), bar_updates(r), len(r.segments()[1])
-    check('K5 (setup) held for 5.5 s, the battery changes every second: the bar is redrawn at least 4 times', busy >= 4, '4 or more', busy)
-    check('K5 bar updates do not stall the repeat', seg[1] == one * n and due(5500) - 1 <= n <= due(5500), due(5500), n)
+    check('K5 held for 5.5 s, the battery changes every second: no bar is redrawn in the app', busy == 0, 0, busy)
+    check('K5 battery changes do not stall the repeat', seg[1] == one * n and due(5500) - 1 <= n <= due(5500), due(5500), n)
     check('K5 ... and nothing after the lift', seg[2:] == [[]], [[]], seg[2:])
 
 

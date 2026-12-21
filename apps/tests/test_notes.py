@@ -230,7 +230,7 @@ OPEN, NEW, BACK, DEL = row(0), ['wait 500', 'tap 888 120', 'wait 1200'], ['wait 
 PANEL = ['wait 400', 'swipe 900 20 900 320 300', 'wait 900']
 LEAVE = {
     'back': (BACK, None), 'swipe right': (['wait 400', 'swipe 60 600 440 610 200', 'wait 1200'], None),
-    'alpine': (['wait 400', 'tap 60 20', 'wait 900'], 13), 'home swipe': (['wait 400', 'swipe 500 1435 500 1100 150', 'wait 900'], 13),
+    'home swipe': (['wait 400', 'swipe 500 1435 500 1100 150', 'wait 900'], 13),
     'restart': (PANEL + ['tap 650 430', 'wait 900', 'tap 650 430', 'wait 900'], 11),
     'power off': (PANEL + ['tap 900 430', 'wait 900', 'tap 900 430', 'wait 900'], 12),
     'power button': (['wait 400', 'power', 'wait 1500'], None), 'ten seconds': (['wait 10400'], None),
@@ -263,6 +263,10 @@ def s1_ways():
             check(f's1 {way}: an old note is saved', got == {**TWO, 'a.txt': OLD + b'abc'}, 'old + abc', got, r)
         code = LEAVE[way][1]
         check(f's1 {way}: exit {code}', r.exit == code and r.clean, code, (r.exit, r.err[-300:]), r)
+    # The bar is gone in an app: a tap in the top rows is no way out and saves nothing.
+    r = Run('s1 top rows', OPEN + typ('abc') + ['wait 400', 'tap 60 20', 'wait 900', 'snap s'], TWO)
+    only(r, TWO, 's1 a tap in the top rows is no way out: nothing saved, the old note stays', snap='s')
+    check('s1 a tap in the top rows does not end the app (no Go Home)', r.exit is None and r.clean, 'still open', (r.exit, r.clean), r)
 
 
 def s1_power_idle():
@@ -393,7 +397,7 @@ def s4_failed_save():
 def s5_full():
     """The disk is full in the middle of a save: the old file stays whole, and the text is saved once there is room."""
     big = OLD * 300
-    for way in ('back', 'ten seconds', 'power button', 'alpine', 'restart'):
+    for way in ('back', 'ten seconds', 'power button', 'home swipe', 'restart'):
         for new in (0, 1):
             full = os.path.join(WORK, f'full-{way}-{new}')
             open(full, 'w').close()
@@ -445,7 +449,7 @@ def s7_behind():
         common.put_file(q.path('a.txt'), b'written by the Mac')
     r = Run('s7 look', OPEN + [put] + BACK + ['snap e'], TWO)
     check('s7 changed behind, nothing typed: the new file stays', r.files() == {**TWO, 'a.txt': b'written by the Mac'}, 'the Mac\'s text', r.files(), r)
-    for way in ('back', 'ten seconds', 'alpine'):
+    for way in ('back', 'ten seconds', 'home swipe'):
         r = Run('s7 both ' + way, OPEN + typ('abc') + [put] + LEAVE[way][0], TWO)
         v = list(r.files().values())
         check(f's7 changed behind and typed ({way}): my text is saved', OLD + b'abc' in v, 'old + abc', r.files(), r)
@@ -486,7 +490,7 @@ def s9_two():
     got = r.snap.get('e', {})
     check('s9 first note', r.snap.get('a') == {**TWO, 'a.txt': OLD + b'abc'}, 'a', r.snap.get('a'), r)
     check('s9 a, b and a new one', sorted(got.values()) == sorted([OLD + b'abc', b'other notex', b'new']), '3 texts', got, r)
-    r = Run('s9 shorter', OPEN + typ('a') + BACK + row(1) + typ('x') + ['wait 400', 'tap 60 20'], {'a.txt': OLD * 50, 'b.txt': b'hi'})
+    r = Run('s9 shorter', OPEN + typ('a') + BACK + row(1) + typ('x') + BACK, {'a.txt': OLD * 50, 'b.txt': b'hi'})
     only(r, {'a.txt': OLD * 50 + b'a', 'b.txt': b'hix'}, 's9 a short note after a long one has nothing of it')
 
 
@@ -509,7 +513,7 @@ def s10_delete():
     only(r, TWO, 's10 a new note, typed and deleted, leaves nothing', snap='s')
     r = Run('s10 next', OPEN + DEL + BACK + row(1) + DEL + BACK, TWO)
     only(r, TWO, 's10 "Sure?" of one note does not count for the next')
-    r = Run('s10 all', OPEN + typ('abc') + DEL + ['wait 400', 'tap 60 20'], TWO)
+    r = Run('s10 all', OPEN + typ('abc') + DEL + ['wait 400', 'swipe 500 1435 500 1100 150'], TWO)
     only(r, {**TWO, 'a.txt': OLD + b'abc'}, 's10 leaving with "Sure?" on saves and deletes nothing')
 
 

@@ -1,12 +1,26 @@
 /* handui.h: title line, buttons, switches and menus by hand. Included by ui.h, after rect and hit(). Pages and sizes: design/inkos/round2/src/insides.js. */
 #ifndef HANDUI_H
 #define HANDUI_H
+#include "who.h"
 
 /* Who stands on the title line of which page, and where. */
 static const struct { const char *title; const hand_pic *who; int x; } hand_who[] = {
     {"Books", &who_Books, 944}, {"Notes", &who_Notes, 610}, {"Files", &who_Files, 900}, {"Settings", &who_Settings, 890}, {"Sonnet", &who_AI, 640}, {"Wi-Fi", &who_WiFi, 900},
     {"Video", &who_Video, 900}, {"Battery", &who_Battery, 900}, {"This Kindle", &who_Kindle, 930}, {"Web", &who_Web, 900},
 };
+/* A figure put on the page: remember it and its moving pictures, and save the background under its common box before it is drawn. */
+static void hand_put_who(const hand_pic *p, int x, int y) {
+    const unsigned char *const *moves = 0;
+    int n = 0;
+    for (int i = 0; i < (int)(sizeof hand_who_moves / sizeof *hand_who_moves); i++)
+        if (hand_who_moves[i].still == p) { moves = hand_who_moves[i].moves, n = hand_who_moves[i].n; break; }
+    if (moves) who_buttons_reset(), who_begin_put(p->bits, p->x, p->y, p->w, p->h, x, y, moves, n);
+    hand_put(p, x, y);
+    if (moves) who_end_put();
+}
+#undef hand_put
+#define hand_put(p, x, y) hand_put_who((p), (x), (y))
+
 static void hand_back(int x, int cy) { /* the arrow that leads back, its tip at x */
     hand_on(), pen_seed(90);
     pen_line(PEN_P({x + 38.f, cy - 33.f}, {(float)x, (float)cy}, {(float)x, (float)cy}, {x + 40.f, cy + 32.f}), 7, 1.3f, 1);
@@ -15,6 +29,7 @@ static void hand_back(int x, int cy) { /* the arrow that leads back, its tip at 
 /* The title line at the top of a page: back, the name, the line; with person 1 the one who lives there. Draws on what is there. */
 static PEN_U void hand_head(const char *title, int person) {
     char fit[96];
+    who_page_forget();
     hand_back(50, 84);
     hand_fit(title, 3.7f, W - 170 - 60, fit, sizeof fit);
     hand_write(fit, 152, 110, 3.7f, 0, 1);
@@ -24,12 +39,14 @@ static PEN_U void hand_head(const char *title, int person) {
         if (!strcmp(title, hand_who[i].title)) hand_put(hand_who[i].who, hand_who[i].x, HEADER_H - 5);
 }
 static PEN_U void hand_page(const char *title) {
+    who_page_forget();
     fill(0, 0, W, H, WHITE);
     hand_paper = 1, hand_grid(0, 0, W, H);
     hand_head(title, 1);
 }
 static PEN_U void hand_button(rect r, const char *label, int filled) {
     char fit[96];
+    who_button_add(r.x, r.y, r.w, r.h);
     float k = r.h > 90 ? 2.4f : r.h >= 60 ? 2.1f : 1.7f;
     while (k > 1.6f && hand_width(label, k) > r.w - 26) k -= .1f;
     hand_fit(label, k, r.w - 20, fit, sizeof fit);

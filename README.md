@@ -72,7 +72,7 @@ State on 21 December 2026: not every suite passes. Several Books, gesture and to
 
 ## Not finished
 
-- Rotate works in Video only, not yet in Web and Books.
+- Rotate turns films (the Video app, and a film in full screen in Web), not yet other pages and Books.
 - Home's Dining Table and news sheet is an empty template.
 - Inkwell's own "waking up" screen still shows for a moment at the start.
 

@@ -137,15 +137,13 @@ def check_dump(tag, pgm_path, png_path):
     if not check(f"{tag}: valid PGM", im is not None and im[0] == W and im[1] == H, f"{W}x{H}", None if im is None else f"{im[0]}x{im[1]}"):
         return None
     w, h, px = im
-    # Top bar rows 0..39: black rule on rows 38..39, white background and black "Alpine"/status text in rows 4..35
-    rule_ok = all(px[y * w + x] == 0 for y in (38, 39) for x in range(w))
-    check(f"{tag}: top bar separator rule", rule_ok)
-    bar_body = px[4 * w : 36 * w]
-    bar_white = bar_body.count(0xFF)
-    bar_dark = sum(1 for v in bar_body if v < 0x40)
+    # No bar in an app (SPEC-shell2 1): rows 0..39 have no bar's black separator rule and no uninitialised grey 0x80.
+    rule_ok = not all(px[y * w + x] == 0 for y in (38, 39) for x in range(w))
+    check(f"{tag}: no bar separator rule in rows 0..39", rule_ok)
+    bar_body = px[0 : BAR * w]
     bar_grey80 = bar_body.count(0x80)
-    check(f"{tag}: top bar drawn", bar_white > len(bar_body) * 0.7 and bar_dark > 400 and bar_grey80 == 0,
-          "white bg + black text, no 0x80", f"white={bar_white} dark={bar_dark} g80={bar_grey80}")
+    check(f"{tag}: no 0x80 grey in rows 0..39 (no bar drawn)", bar_grey80 == 0, "no 0x80", f"g80={bar_grey80}")
+    check(f"{tag}: rows 0..39 are blank white", bar_body.count(0xFF) == len(bar_body), len(bar_body), bar_body.count(0xFF))
 
     # App area rows 40..1447: drawn (not uninitialized 0x80), has bright and dark pixels
     app_px = px[BAR * w :]

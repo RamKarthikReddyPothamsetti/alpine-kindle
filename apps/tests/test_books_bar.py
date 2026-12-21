@@ -103,6 +103,11 @@ def is_bar(d):
     return line and white > 0.7 * W * 30
 
 
+def blank_top(d):
+    """No bar in an app: rows 0..39 of an inset page stay blank white."""
+    return d is not None and all(v == 255 for y in range(BAR) for v in d.row(y))
+
+
 def page_rows(d):
     """Decode rows 0..1389 of the page area like test_books.rows, for a reflowable book."""
     if not d:
@@ -183,7 +188,9 @@ def learn_keys():
     if HKEYS:
         return
     p = [word_box(w) for w in WORDS]
-    r = base_run('keys-learn', ['wait 600'] + hl_select(p[0], p[3]) + ['tap 417 222', 'wait 900', 'keys', 'wait 100'],
+    r = base_run('keys-learn', ['wait 600'] + hl_select(p[0], p[3]) + ['tap 246 222', 'wait 900',
+                               'tap 536 100', 'wait 900', 'tap 667 306', 'wait 900', 'tap 400 370', 'wait 900',
+                               'tap 535 212', 'wait 900', 'keys', 'wait 100'],
                  BOOKS_WORDS, tb.state_of(0, 39), 0)
     keys = {}
     for l in r.out:
@@ -193,6 +200,18 @@ def learn_keys():
             keys[m[1]] = ((a + c) // 2, (b + d) // 2)
     keys[' '] = keys.get('space')
     HKEYS.update(keys)
+
+
+def hl_button(a, b):
+    """Centre of the Highlight button of the word menu for the selection from word a to word b."""
+    return { (0, 3): (246, 222), (0, 1): (159, 222), (2, 3): (385, 222) }[(a, b)]
+
+
+def add_note(row, text):
+    """From the reading page: open the Highlights list, row (0 or 1), Add note, type, Done and Back to the page."""
+    return ['tap 536 100', 'wait 900', 'tap 667 306', 'wait 900', f'tap 400 {370 + 176 * row}', 'wait 900',
+            'tap 535 212', 'wait 900'] + typ(text) + [f"tap {HKEYS['Done'][0]} {HKEYS['Done'][1]}", 'wait 900',
+                                                     'tap 91 83', 'wait 900', 'tap 91 83', 'wait 900']
 
 
 def shot_script(wait=4000):
@@ -231,22 +250,24 @@ def t1_reading_hidden():
 
 
 def t1_list_height_and_hiding():
-    """A list shows the bar and has 1408 rows below it; opening the book from the list lays the hidden page for 1448 (1390)."""
+    """A list has no bar and uses the full 1448-row screen; opening the book from it lays the page for 1448 (1390 rows)."""
     r = base_run('lib-open', ['wait 700', 'look lib', 'tap 400 270', 'wait 800', 'look read', 'wait 100'], {'b.epub': {'pages': 40}},
                  None, 0, args=())
     lib, read = r.shots.get('lib'), r.shots.get('read')
     below = bool(lib) and any(any(v < 128 for v in lib.row(y)) for y in range(BAR, H))
-    check('library list at 1408 rows: bar in rows 0..39, list content below it; opening the book hides the bar and lays the page 1390 rows (39 pages)',
-          is_bar(lib) and below and not is_bar(read) and open_h(r) == PAGE_H and r.state().get('pages') == 39 and r.state().get('page') == 0 and
+    bottom = bool(lib) and any(any(v < 128 for v in lib.row(y)) for y in range(H - 40, H))
+    check('library list uses the full 1448-row screen with no bar; opening the book lays the page 1390 rows (39 pages)',
+          not is_bar(lib) and below and bottom and not is_bar(read) and open_h(r) == PAGE_H and r.state().get('pages') == 39 and r.state().get('page') == 0 and
           page_rows(read) and page_rows(read)[0] == (0, 3, 0, 0),
-          (True, True, PAGE_H, 39, (0, 3, 0, 0)), (is_bar(lib), below, is_bar(read), open_h(r), r.state()), r)
+          (True, True, PAGE_H, 39, (0, 3, 0, 0)), (is_bar(lib), below, bottom, is_bar(read), open_h(r), r.state()), r)
+    check('library list: rows 0..39 are blank', blank_top(lib), run=r)
 
 
 def t1_lists_and_settings():
-    """Contents, Bookmarks, Highlights lists and text settings show the bar; Back returns to the same hidden page."""
+    """Bookmarks and Highlights lists and text settings have no bar; Back returns to the same page; Contents is gone."""
     b = tb.BTN['epub']
     c = lambda p: ((p[0] + p[2]) // 2, (p[1] + p[3]) // 2)
-    menus = {'contents': [f'tap {c(b["contents"])[0]} {c(b["contents"])[1]}'], 'bookmarks': [f'tap {c(b["marks"])[0]} {c(b["marks"])[1]}'],
+    menus = {'bookmarks': [f'tap {c(b["marks"])[0]} {c(b["marks"])[1]}'],
              'highlights': ['tap 667 306'], 'settings': ['tap 898 74']}
 
     def one(name):
@@ -256,9 +277,17 @@ def t1_lists_and_settings():
 
     for name, r in pmap(one, list(menus)):
         before, opened, back = (r.shots.get(k) for k in ('before', 'open', 'back'))
-        check(f'{name}: the bar is shown; Back returns the hidden page unchanged',
-              is_bar(opened) and not is_bar(back) and before and back and common.pic_diff(before, back) == '' and r.clean,
-              'bar shown then the same hidden page', (is_bar(opened), is_bar(back), common.pic_diff(before, back) if before and back else None), r)
+        check(f'{name}: no bar is shown; Back returns to the same page unchanged',
+              not is_bar(opened) and not is_bar(back) and before and back and common.pic_diff(before, back) == '' and r.clean,
+              'no bar, then the same page', (is_bar(opened), is_bar(back), common.pic_diff(before, back) if before and back else None), r)
+        check(f'{name}: rows 0..39 are blank', blank_top(opened), run=r)
+    r = base_run('scr-contents-gone', ['wait 800', 'look before', 'tap 500 20', 'wait 700', 'look menu', 'tap 157 306', 'wait 700',
+                                       'look after', 'wait 100'], {'b.epub': {'pages': 40}}, tb.state_of(10, 39), 0)
+    before, menu, after = (r.shots.get(k) for k in ('before', 'menu', 'after'))
+    check('contents: there is no Contents button; its old place leaves the menu as it was and opens no list',
+          r.clean and before and menu and after and not is_bar(menu) and not is_bar(after) and
+          common.pic_diff(menu, after) == '' and common.pic_diff(before, menu) != '', 'menu unchanged, no bar',
+          (common.pic_diff(before, menu), common.pic_diff(menu, after), is_bar(after)), r)
 
 
 # ---- t1: tap zones ---------------------------------------------------------------------------------------------------------
@@ -337,13 +366,18 @@ def t2_peek_limits():
           not is_bar(r23.shots.get('a')) and tb.menu(r23.shots.get('a')) and r23.clean, 'menu, no bar',
           (is_bar(r23.shots.get('a')), tb.menu(r23.shots.get('a'))), r23)
     r24 = results['24']
-    check('24 px pull from the top edge (left two thirds): shows the bar over the page', is_bar(r24.shots.get('a')) and r24.clean, 'bar', is_bar(r24.shots.get('a')), r24)
+    check('24 px pull from the top edge (left two thirds): no bar appears and the page stays as before',
+          not is_bar(r24.shots.get('a')) and common.pic_diff(r24.shots.get('before'), r24.shots.get('a')) == '' and r24.clean,
+          'no bar, same page', (is_bar(r24.shots.get('a')), common.pic_diff(r24.shots.get('before'), r24.shots.get('a'))), r24)
     r119 = results['119']
-    check('119 px pull from the top edge (right third): shows the bar, then returns to the page after about 3 s',
-          is_bar(r119.shots.get('a')) and not is_bar(r119.shots.get('b')) and common.pic_diff(r119.shots.get('before'), r119.shots.get('b')) == '',
-          'bar then page', (is_bar(r119.shots.get('a')), is_bar(r119.shots.get('b'))), r119)
+    check('119 px pull from the top edge (right third): no bar appears, then or after 3 s',
+          not is_bar(r119.shots.get('a')) and not is_bar(r119.shots.get('b')) and
+          common.pic_diff(r119.shots.get('before'), r119.shots.get('a')) == '' and common.pic_diff(r119.shots.get('before'), r119.shots.get('b')) == '',
+          'no bar, same page', (is_bar(r119.shots.get('a')), is_bar(r119.shots.get('b'))), r119)
     rst = results['start10']
-    check('short pull starting on row 10 and ending 70 px lower (in the first rows): shows the bar', is_bar(rst.shots.get('a')), 'bar', is_bar(rst.shots.get('a')), rst)
+    check('short pull starting on row 10 and ending 70 px lower (in the first rows): no bar appears and nothing changes',
+          not is_bar(rst.shots.get('a')) and common.pic_diff(rst.shots.get('before'), rst.shots.get('a')) == '', 'no bar, same page',
+          (is_bar(rst.shots.get('a')), common.pic_diff(rst.shots.get('before'), rst.shots.get('a'))), rst)
     rg, rp = results['glance'], results['panel']
     check('120 px pull in the left two thirds (x 300): opens Glance as before, not the bar',
           has_refresh(rg, 40, 439, 'A2', 1) and not is_bar(rg.shots.get('a')), 'Glance refresh rows 40..439', rg.refreshes(), rg)
@@ -352,29 +386,35 @@ def t2_peek_limits():
 
 
 def t2_peek_and_return():
-    """The short pull shows the bar over the page for about 3 s, then the page's rows come back as they were."""
+    """A short pull no longer shows a bar: the page stays exactly as it was."""
     s = ['wait 800', 'look before'] + pull(300, 60) + ['wait 100', 'look peek', 'wait 2800', 'look still', 'wait 300', 'look after', 'wait 100']
     r = base_run('peek-time', s, {'b.epub': {'pages': 40}}, tb.state_of(10, 39), 0)
     b, p, st, a = (r.shots.get(k) for k in ('before', 'peek', 'still', 'after'))
-    check('short pull (60 px): the bar is shown over the page, rows below it unchanged',
-          is_bar(p) and common.pic_diff(b, p, BAR, H - 1) == '', 'bar, page rows below 40 unchanged',
-          (is_bar(p), common.pic_diff(b, p, BAR, H - 1)), r)
-    check('the bar is still shown at 2.94 s (about 3 s)', is_bar(st), 'bar shown', is_bar(st), r)
-    check('by 3.24 s the bar is gone, the page rows 0..39 and the whole page are as before, no bar row left, place unchanged',
+    check('short pull (60 px): no bar is shown and the whole page is unchanged',
+          not is_bar(p) and common.pic_diff(b, p) == '', 'no bar, same page',
+          (is_bar(p), common.pic_diff(b, p)), r)
+    check('at 2.94 s there is still no bar and no change', not is_bar(st) and common.pic_diff(b, st) == '', 'same page', is_bar(st), r)
+    check('by 3.24 s no bar row is left, the whole page is as before, place unchanged',
           not is_bar(a) and common.pic_diff(b, a) == '' and r.state().get('page') == 10 and r.state().get('pages') == 39, 'the same page',
           (is_bar(a), common.pic_diff(b, a), r.state()), r)
 
 
 def t2_bar_taps():
-    """On the shown bar, a tap works as before: the left zone goes Home; a middle tap is the bar's, not the page's."""
-    r = base_run('bar-left', ['wait 800'] + pull(300, 60) + ['wait 100', 'tap 60 20', 'wait 200'], {'b.epub': {'pages': 40}}, tb.state_of(10, 39), 0)
-    check('tap on the shown bar at the left (x 60, y 20) goes Home as before (exit 13)', r.exit == 13 and r.clean, 13, (r.exit, r.clean), r)
-    s = ['wait 800', 'look before'] + pull(300, 60) + ['wait 100', 'tap 500 20', 'wait 150', 'look during', 'wait 3200', 'look after', 'wait 100']
+    """There is no bar: a tap at the top of the page belongs to the reading page and opens its menu."""
+    r = base_run('bar-left', ['wait 800', 'look before'] + pull(300, 60) + ['wait 100', 'tap 60 20', 'wait 200', 'look after', 'wait 100'],
+                 {'b.epub': {'pages': 40}}, tb.state_of(10, 39), 0)
+    a = r.shots.get('after')
+    check('a tap at the top left after a short pull is the page\'s own: it opens the menu and does not leave (no Home exit)',
+          r.exit is None and r.clean and a is not None and not is_bar(a) and tb.menu(a) and r.state().get('page') == 10,
+          'menu, no bar, no exit', (r.exit, is_bar(a), tb.menu(a)), r)
+    s = ['wait 800', 'look before'] + pull(300, 60) + ['wait 100', 'tap 500 20', 'wait 150', 'look during', 'wait 3200', 'look after',
+                                                       'tap 500 1200', 'wait 700', 'look closed', 'wait 100']
     q = base_run('bar-mid', s, {'b.epub': {'pages': 40}}, tb.state_of(10, 39), 0)
-    d, b, a = (q.shots.get(k) for k in ('during', 'before', 'after'))
-    check('tap on the shown bar in the middle: swallowed by the bar (no page menu), page comes back unchanged after it',
-          is_bar(d) and tb.menu(d) is None and not is_bar(a) and tb.menu(a) is None and common.pic_diff(b, a) == '' and q.state().get('page') == 10,
-          'no page menu, same page', (is_bar(d), tb.menu(d), is_bar(a), tb.menu(a), common.pic_diff(b, a)), q)
+    d, b, a, c = (q.shots.get(k) for k in ('during', 'before', 'after', 'closed'))
+    check('a tap in the top middle opens the page menu (nothing swallows it); it stays until tapped away, then the page is unchanged',
+          q.clean and d is not None and a is not None and c is not None and not is_bar(d) and not is_bar(a) and tb.menu(d) and tb.menu(a) and
+          not tb.menu(c) and common.pic_diff(b, c) == '' and q.state().get('page') == 10,
+          'menu stays, then the same page', (is_bar(d), tb.menu(d), is_bar(a), tb.menu(a), tb.menu(c), common.pic_diff(b, c)), q)
 
 
 # ---- t3: long pull (2/3 split, closes), Home flick, sleep and wake while hidden --------------------------------------------
@@ -432,8 +472,9 @@ def t4_marks_notes_events():
               'screenshot': shot_script(4000)}
 
     def one(name):
-        s = ['wait 600'] + hl_select(p[0], p[3]) + ['tap 417 222', 'wait 900'] + typ('event') + \
-            [f"tap {HKEYS['Done'][0]} {HKEYS['Done'][1]}", 'wait 1000', 'look before'] + events[name] + ['look after', 'wait 200']
+        tap = hl_button(0, 3)
+        s = ['wait 600'] + hl_select(p[0], p[3]) + [f'tap {tap[0]} {tap[1]}', 'wait 900'] + add_note(0, 'event') + \
+            ['look before'] + events[name] + ['look after', 'wait 200']
         return name, base_run('ev-' + name, s, BOOKS_WORDS, tb.state_of(0, 39, marks=(1, 5)), 0)
 
     for name, r in pmap(one, list(events)):
@@ -462,8 +503,9 @@ def t4_marks_notes_events():
 def t4_highlight_before_after_peek():
     """A highlight made before the peek, and another made after it, are both on the same words."""
     p = [word_box(w) for w in WORDS]
-    s = ['wait 600'] + hl_select(p[0], p[1]) + ['tap 179 222', 'wait 750', 'look before'] + pull(300, 60) + \
-        ['wait 3400', 'look after'] + hl_select(p[2], p[3]) + ['tap 179 222', 'wait 750', 'look after2', 'wait 200']
+    a1, a2 = hl_button(0, 1), hl_button(2, 3)
+    s = ['wait 600'] + hl_select(p[0], p[1]) + [f'tap {a1[0]} {a1[1]}', 'wait 750', 'look before'] + pull(300, 60) + \
+        ['wait 3400', 'look after'] + hl_select(p[2], p[3]) + [f'tap {a2[0]} {a2[1]}', 'wait 750', 'look after2', 'wait 200']
     r = base_run('hl-peek', s, BOOKS_WORDS, tb.state_of(0, 39, marks=(2,)), 0)
     before, after, after2 = (r.shots.get(k) for k in ('before', 'after', 'after2'))
     n_after = read_notes(r)
@@ -471,7 +513,7 @@ def t4_highlight_before_after_peek():
     # The first highlight is shown in 'before' and 'after'; 'after2' adds the second on gamma/delta.
     ok1 = before and after and common.pic_diff(before, after) == '' and not is_bar(after) and \
         [shade(after, w) for w in WORDS] == [191, 191] + [255] * 8 and r.state().get('marks') == [2]
-    check('a highlight made on alpha beta before the bar came and went (peek) stays on those words, same page, no bar left',
+    check('a highlight made on alpha beta before the peek stays on those words, same page, no bar left',
           ok1, 'alpha beta shaded, same page', ([shade(after, w) for w in WORDS] if after else None, r.state()), r)
     ok2 = len(n_after) == 2 and [n['text'] for n in n_after] == ['alpha beta', 'gamma delta'] and all(n['note'] == '' for n in n_after) and \
         n_after[0]['pos'] < n_after[1]['pos'] and after2 and [shade(after2, w) for w in WORDS] == [191] * 4 + [255] * 6 and not is_bar(after2)
@@ -483,9 +525,10 @@ def t4_note_before_after_panel():
     """A note made before the Control Panel, and another after it, are still on the same words."""
     p = [word_box(w) for w in WORDS]
     panel = ['down 900 0', 'wait 20', 'move 900 120', 'wait 20', 'up', 'wait 200', 'tap 500 1000', 'wait 600']
-    done = [f"tap {HKEYS['Done'][0]} {HKEYS['Done'][1]}", 'wait 1000']
-    s = ['wait 600'] + hl_select(p[0], p[1]) + ['tap 417 222', 'wait 900'] + typ('first') + done + ['look before'] + panel + \
-        ['look after'] + hl_select(p[2], p[3]) + ['tap 417 222', 'wait 900'] + typ('second') + done + ['look after2', 'wait 200']
+    a1, a2 = hl_button(0, 1), hl_button(2, 3)
+    s = ['wait 600'] + hl_select(p[0], p[1]) + [f'tap {a1[0]} {a1[1]}', 'wait 900'] + add_note(0, 'first') + \
+        ['look before'] + panel + ['look after'] + hl_select(p[2], p[3]) + [f'tap {a2[0]} {a2[1]}', 'wait 900'] + \
+        add_note(1, 'second') + ['look after2', 'wait 200']
     r = base_run('note-panel', s, BOOKS_WORDS, tb.state_of(0, 39, marks=(4,)), 0)
     before, after, after2 = (r.shots.get(k) for k in ('before', 'after', 'after2'))
     notes = read_notes(r)

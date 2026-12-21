@@ -388,18 +388,20 @@ runpy.run_path({FAKE_WPA!r}, run_name="__main__")
         make_root(td, slow_wpa)
         lines, _ = run_wifi(f"wait 200\nbattery 55\nwait 1000\ntap {BACK[0]} {BACK[1]}\nwait 3000\n", td, expected_rc=0)
         bar_refs = [l for l in lines if l.startswith("refresh top=0 bottom=39 ")]
+        wait1 = [l for l in bar_refs if "wait=1" in l]
         log = open(os.path.join(td, "run/wpa.log")).read().splitlines()
-        check("back-scan: exited 0 early & bar ticked live", lines[-1] == "exit 0" and len(bar_refs) >= 2 and log.count("scan_results") == 1)
+        check("back-scan: exited 0 early, no bar refresh for the battery change (no bar in an app)", lines[-1] == "exit 0" and len(bar_refs) == 1 and wait1 not in lines and log.count("scan_results") == 1)
 
     with tempfile.TemporaryDirectory(prefix="st-wifi-bconn-") as td:
         make_root(td, slow_wpa)
         open(os.path.join(td, "run/mode.txt"), "w").write("stuck_assoc\n")
         lines, _ = run_wifi(f"wait 2500\ntap {ROW1[0]} {ROW1[1]}\nwait 200\nbattery 44\nwait 1000\ntap {BACK[0]} {BACK[1]}\nwait 25000\n", td, expected_rc=0)
         bar_refs = [l for l in lines if l.startswith("refresh top=0 bottom=39 ")]
+        wait1 = [l for l in bar_refs if "wait=1" in l]
         log = open(os.path.join(td, "run/wpa.log")).read().splitlines()
         st_after = log[log.index("select_network 1") + 1 :].count("status")
-        check("back-connect: exited 0 early, bar live, cleaned up network",
-              lines[-1] == "exit 0" and len(bar_refs) >= 2 and st_after < 6 and "remove_network 1" in log and "enable_network all" in log)
+        check("back-connect: exited 0 early, no bar refresh (no bar in an app), cleaned up network",
+              lines[-1] == "exit 0" and len(bar_refs) == 1 and wait1 not in lines and st_after < 6 and "remove_network 1" in log and "enable_network all" in log)
 
     with tempfile.TemporaryDirectory(prefix="st-wifi-bdhcp-") as td:
         make_root(td, slow_wpa)
@@ -411,16 +413,17 @@ runpy.run_path({FAKE_WPA!r}, run_name="__main__")
 
     with tempfile.TemporaryDirectory(prefix="st-wifi-home-") as td:
         make_root(td)
-        # First-screen drags/swipe-right stay open; Alpine tap -> real exit 13!
+        # First-screen drags and a tap in the top rows (no bar) stay open; the bottom-edge swipe goes Home (13).
         lines, _ = run_wifi(
             "wait 2500\n"
             f"swipe {POWER_BTN[0]} {POWER_BTN[1]} {POWER_BTN[0] - 40} {POWER_BTN[1]} 60\nwait 100\n"
             "swipe 60 600 450 600 100\nwait 100\n"
-            f"tap {ALPINE[0]} {ALPINE[1]}\nwait 200\n",
+            f"tap {ALPINE[0]} {ALPINE[1]}\nwait 200\n"
+            "swipe 500 1430 500 1100 120\nwait 200\n",
             td,
             expected_rc=13,
         )
-        check("home: first-screen drags ignored & Alpine tap exited 13",
+        check("home: first-screen drags and top tap ignored; the bottom-edge swipe exited 13",
               lines[-1] == "exit 13" and not os.path.exists(os.path.join(td, "mnt/us/linux/wifi.off")))
 
     for x in (0, 60, 119):

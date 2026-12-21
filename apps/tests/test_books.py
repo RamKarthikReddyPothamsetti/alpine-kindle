@@ -440,7 +440,8 @@ BACK = OPEN_MENU + ['tap 68 123', 'wait 900']
 PANEL = ['wait 400', 'swipe 900 20 900 320 300', 'wait 900']
 WAYS = {
     'back': (BACK, 0),
-    'alpine': (['wait 400', 'tap 60 20', 'wait 900'], 13),
+    'alpine': (['wait 400', 'swipe 20 700 500 700 200', 'wait 900'], 0),
+    'home swipe': (['wait 400', 'swipe 500 1430 500 1100 150', 'wait 900'], 13),
     'restart': (PANEL + ['tap 650 430', 'wait 900', 'tap 650 430', 'wait 900'], 11),
     'power off': (PANEL + ['tap 900 430', 'wait 900', 'tap 900 430', 'wait 900'], 12),
 }
@@ -561,13 +562,10 @@ def t1_pdf_columns():
 
 
 def t1_lists():
-    """Contents and Bookmarks: swipe right = Back, a moved finger opens nothing; the library: swipe right does nothing."""
+    """Bookmarks: swipe right = Back, a moved finger opens nothing; Contents is gone; the library: swipe right does nothing."""
     start = state_of(10, 40, marks=(3, 20, 30))
     row = 'tap 400 %d'
     cases = {
-        'contents': [(['swipe 60 700 240 700 200'], 10), (['swipe 300 700 480 700 200'], None), (['swipe 60 700 239 700 200', 'wait 900', row % 664], 20), (['tap 68 123'], 10), ([row % 488], 10),
-                     (['down 400 510', 'wait 40', 'move 424 510', 'wait 40', 'up'], None), (['down 400 500', 'wait 40', 'move 400 524', 'up'], None),
-                     (['swipe 700 700 400 700 200'], None), (['swipe 60 600 260 701 200'], None)],
         'marks': [(['swipe 60 700 240 700 200'], 10), (['swipe 300 700 480 700 200'], None), ([row % 270], 3), ([row % 664], 30), (['down 400 270', 'wait 40', 'move 440 270', 'wait 40', 'up'], None),
                   (['swipe 60 600 280 705 200'], 10)]}
     todo = [(k, i) for k in cases for i in range(len(cases[k]))]
@@ -580,6 +578,44 @@ def t1_lists():
         got = (first(r.rows('a')) or [None])[0]
         check(f'0 {k}: {"; ".join(x for x in s if x[:4] != "wait")} -> {"the list stays" if want is None else "page %d" % want}',
               got == want and r.state()['page'] == (10 if want is None else want), want, (got, r.state()['page']), r)
+
+    # The reading menu has no Contents button: its old place opens no outline or list, and changes neither menu nor page.
+    oc = f'tap 157 {306 + _dy()}'
+    opened = OPEN_MENU + [oc, 'wait 300']
+    gone = [
+        ('a left-edge swipe leaves the book (normal end)',
+         ['wait 600'] + opened + ['swipe 60 700 240 700 200', 'wait 1200'], 'exit'),
+        ('swipe 300 700 480 700 leaves the menu as it was',
+         ['wait 600'] + OPEN_MENU + ['look m', oc, 'wait 300', 'swipe 300 700 480 700 200', 'wait 700', 'look a'], 'menu'),
+        ('tap 400 664 closes the menu on the same page, not page 20',
+         ['wait 600', 'look b'] + opened + ['tap 400 664', 'wait 1200', 'look a'], 'page'),
+        ('tap 68 123 leaves the book (normal end)',
+         ['wait 600'] + opened + ['tap 68 123', 'wait 1200'], 'exit'),
+        ('tap 400 488 closes the menu on the same page',
+         ['wait 600', 'look b'] + opened + ['tap 400 488', 'wait 1200', 'look a'], 'page'),
+        ('a 24 px sideways drag leaves the menu as it was',
+         ['wait 600'] + OPEN_MENU + ['look m', oc, 'wait 300', 'down 400 510', 'wait 40', 'move 424 510', 'wait 40', 'up', 'wait 700', 'look a'], 'menu'),
+        ('a 24 px vertical drag leaves the menu as it was',
+         ['wait 600'] + OPEN_MENU + ['look m', oc, 'wait 300', 'down 400 500', 'wait 40', 'move 400 524', 'wait 40', 'up', 'wait 700', 'look a'], 'menu'),
+        ('swipe 700 700 400 700 leaves the menu as it was',
+         ['wait 600'] + OPEN_MENU + ['look m', oc, 'wait 300', 'swipe 700 700 400 700 200', 'wait 700', 'look a'], 'menu'),
+        ('swipe 60 600 260 701 leaves the menu as it was',
+         ['wait 600'] + OPEN_MENU + ['look m', oc, 'wait 300', 'swipe 60 600 260 701 200', 'wait 700', 'look a'], 'menu'),
+    ]
+
+    def one_gone(c):
+        label, s, kind = c
+        return label, kind, Run('nocontents-' + label[:1] + str(abs(hash(label)) % 1000), s, {'b.epub': {'pages': 40}}, start, 0)
+    for label, kind, r in pmap(one_gone, gone):
+        ok = r.clean and r.state()['page'] == 10 and r.log('<- outline') == []
+        if kind == 'exit':
+            ok = ok and r.exit == 0
+        elif kind == 'menu':
+            ok = ok and r.shots.get('m') is not None and r.shots.get('a') is not None and common.pic_diff(r.shots['m'], r.shots['a']) == ''
+        else:
+            ok = ok and r.shots.get('b') is not None and r.shots.get('a') is not None and common.pic_diff(r.shots['b'], r.shots['a']) == ''
+        check(f'0 contents gone: when its old button is touched, {label}', ok, 'no list, page 10', (r.exit, r.state(), r.log('<- outline')), r)
+
     books = {'a.epub': {'pages': 40, 'tag': 1}, 'b.epub': {'pages': 40}}
     for s, opens in ((['swipe 300 900 700 900 200'], None), (['swipe 300 270 700 270 200'], None), (['down 400 270', 'wait 40', 'move 400 294', 'wait 40', 'up'], None),
                      (['down 400 270', 'wait 40', 'move 423 270', 'wait 40', 'up'], 1), (['tap 400 488'], 0)):
@@ -938,7 +974,7 @@ def t4_sleep():
               r.rows('b') in (cut(all_, AT + 100), cut(all_, AT)) and r.rows('c') == cut(all_, (top_of(r, 'b', all_) or 0) + tapped), AT + 100 + tapped,
               (top_of(r, 'b', all_), short(r.rows('c'))), r)
         at = (top_of(r, 'b', all_) or 0) + tapped
-        check('1 scroll: ... and that is what is saved', r.exit == 13 and abs(place(r.state()) - at_place(all_, at)) < .002, round(at_place(all_, at), 3), r.state(), r)
+        check('1 scroll: ... and that is what is saved', r.exit == 0 and abs(place(r.state()) - at_place(all_, at)) < .002, round(at_place(all_, at), 3), r.state(), r)
 
 
 def at_place(all_, top):
@@ -1063,7 +1099,7 @@ def t5_page_count_changed():
     for i, f in enumerate(('1.0', '5', '-0.5', 'nan', 'inf', 'x', '', '0.99999', '1e-9')):
         r = Run(f'odd{i}', ['wait 1200', 'look a', 'swipe 500 900 500 800 200', 'wait 1200'] + WAYS['alpine'][0], None, state_of(10, 40, scroll=f), 1)
         s = r.state()
-        check(f'1 a state file with "scroll {f}": opens at page 10 (or at its end)', r.clean and r.exit == 13 and 10 <= place(s) <= 11.2 and first(r.rows('a')) and first(r.rows('a'))[0] in (10, 11),
+        check(f'1 a state file with "scroll {f}": opens at page 10 (or at its end)', r.clean and r.exit == 0 and 10 <= place(s) <= 11.2 and first(r.rows('a')) and first(r.rows('a'))[0] in (10, 11),
               'about 10', (s, short(r.rows('a'))), r)
 
 
@@ -1083,9 +1119,10 @@ def t5_jumps():
         check(f'1 scroll: the slider at {part:.0%} shows page {p} from its top (or the last view)', got == want, want, (got, short(r.rows('a'))), r)
         check('1 ... and that place is saved', got is not None and abs(place(r.state()) - at_place(all_, got)) < .002, round(at_place(all_, want), 3), r.state(), r)
     r = Run('contents', GO + press('contents') + ['tap 400 664', 'wait 1500', 'look a'], book, scroll=1)
-    check('1 scroll: the third chapter opens at the top of page 20', top_of(r, 'a', all_) == page_top[20], page_top[20], (top_of(r, 'a', all_), short(r.rows('a'))), r)
-    r = Run('contents-back', GO + press('contents') + ['swipe 60 700 600 700 200', 'wait 1500', 'look a'], book, scroll=1)
-    check('1 scroll: Back from the contents: the same rows as before', top_of(r, 'a', all_) == AT, AT, (top_of(r, 'a', all_), short(r.rows('a'))), r)
+    check('1 scroll: the old Contents button opens no list and the place stays', top_of(r, 'a', all_) == AT, AT, (top_of(r, 'a', all_), short(r.rows('a'))), r)
+    r = Run('contents-back', GO + press('contents') + ['tap 536 700', 'wait 1200', 'look a'], book, scroll=1)
+    check('1 scroll: closing the menu after the old Contents button leaves the same rows',
+          r.rows('a') == cut(all_, AT), AT, (top_of(r, 'a', all_), short(r.rows('a'))), r)
     r = Run('marks-back', GO + press('marks') + ['tap 68 123', 'wait 1500', 'look a'], book, state_of(0, 40, (20,)), scroll=1)
     check('1 scroll: Back from the bookmarks: the same rows as before', top_of(r, 'a', all_) == AT, AT, (top_of(r, 'a', all_), short(r.rows('a'))), r)
     # A bookmark set in the middle of a page leads back to something that was on the screen then.
@@ -1204,7 +1241,7 @@ def t6_old_answer():
         r = Run(f'old-slider{ms}', far + [later(ms)] + slider(.5) + ['look a', 'wait 3000', 'look b'] + WAYS['alpine'][0], book, state_of(1, 40), 1)
         check(f'1 scroll: the slider jumps while an older page is still to come ({ms} ms): the right page', where(all_, r.rows('b')) == all_.index((0, 3, 20, 0)), 'page 20', short(r.rows('b')), r)
         check('1 ... in between white or right, never the old page', all(t[2] in (19, 20, 21) for t in r.rows('a') or [] if isinstance(t, tuple)), 'page 20', short(r.rows('a')), r)
-        check('1 ... and the place is saved', r.state()['page'] == 20 and r.exit == 13, 20, r.state(), r)
+        check('1 ... and the place is saved', r.state()['page'] == 20 and r.exit == 0, 20, r.state(), r)
         r = Run(f'old-size{ms}', far + [later(ms)] + press('larger') + ['look a', 'wait 3000', 'look b'] + WAYS['alpine'][0], book, state_of(1, 40), 1)
         check(f'1 scroll: the letters change while an older page is still to come ({ms} ms): pages of the new size only', clean_view(r.rows('b'), em=4) and
               all(t[1] == 4 for t in r.rows('a') or [] if isinstance(t, tuple)), 'size 4', (short(r.rows('a')), short(r.rows('b'))), r)
@@ -1222,7 +1259,11 @@ def t6_old_answer():
         check('1 ... both books keep their own place and page count', r.state().get('pages') == 40 and r.state()['page'] == 0 and s.get('page', 0) >= 1 and s.get('pages') == 40, 'a: page 1 or more, b: page 0',
               (s, r.state()), r)
         r = Run(f'old-lists{ms}', far + [later(ms)] + press('contents') + ['wait 1500', 'tap 400 664', 'wait 3000', 'look b'], book, state_of(1, 40), 1)
-        check(f'1 scroll: the contents while a page is still to come ({ms} ms): the third chapter is page 20', where(all_, r.rows('b')) == all_.index((0, 3, 20, 0)), 'page 20', short(r.rows('b')), r)
+        ctrl = Run(f'old-lists-ctl{ms}', far + [later(ms)] + ['wait 3000', 'look b'], book, state_of(1, 40), 1)
+        got, want = where(all_, r.rows('b')), where(all_, ctrl.rows('b'))
+        check(f'1 scroll: the old Contents button asks for no chapter while a page is still to come ({ms} ms): the place matches the same run without it',
+              r.clean and ctrl.clean and got is not None and got == want and got != all_.index((0, 3, 20, 0)), (want, 'not page 20'),
+              (got, short(r.rows('b'))), r)
         r = Run(f'old-marks{ms}', far + [later(ms)] + press('marks') + ['wait 1500', 'look m', 'tap 400 270', 'wait 3000', 'look b'], book, state_of(1, 40, (30,)), 1)
         check(f'1 scroll: the bookmarks while a page is still to come ({ms} ms): page 30', where(all_, r.rows('b')) == all_.index((0, 3, 30, 0)), 'page 30', short(r.rows('b')), r)
     pmap(one, (30, 300, 1500))
@@ -1255,7 +1296,7 @@ def t6_errors():
         name = f'scroll {"on" if mode else "off"}'
         r = Run(f'err{mode}', ['wait 900'] + on * 3 + ['look a', 'wait 20000', 'look b'] + on * 3 + ['look c'] + WAYS['alpine'][0], None, state_of(10, 40), mode, live={'err': ['render:12']})
         f = first(r.rows('c'))
-        check(f'1 {name}: page 12 cannot be drawn: the pages behind it can be read', f and f[0] >= 14 and r.clean and r.exit == 13, 'page 14 or more', (f, r.exit, r.err[-200:]), r)
+        check(f'1 {name}: page 12 cannot be drawn: the pages behind it can be read', f and f[0] >= 14 and r.clean and r.exit == 0, 'page 14 or more', (f, r.exit, r.err[-200:]), r)
         asked = len(r.log('<- render\t12\t'))
         check(f'1 {name}: ... and it is not asked for again and again', asked <= 12, 'a few times', asked, r)
         for how, live in (('once', {'die': ['render:12']}), ('at every page 12', {'die': ['render:12']}), ('at every command after the opening', {'die_after': 1})):
@@ -1263,7 +1304,7 @@ def t6_errors():
             s = ['wait 900'] + on * 3 + ['wait 3000', 'look a'] + once + ['wait 20000'] + on + ['wait 3000', 'look b']
             r = Run(f'die{mode}-{how[:7]}'.replace(' ', ''), s + OPEN_MENU + ['look m'] + CLOSE_MENU + WAYS['alpine'][0], None, state_of(10, 40, (3, 30)), mode, live=live, timeout=40)
             st, starts = r.state(), len(r.log('start'))
-            check(f'1 {name}: the renderer dies {how}: the app can still be used and left', r.exit == 13 and r.clean and menu(r.shots.get('m')), 'the menu opens, exit 13', (r.exit, r.err[-200:], r.out[-2:]), r)
+            check(f'1 {name}: the renderer dies {how}: the app can still be used and left', r.exit == 0 and r.clean and menu(r.shots.get('m')), 'the menu opens, exit 0', (r.exit, r.err[-200:], r.out[-2:]), r)
             check(f'1 {name}: ... the place is kept (near page 10 to 14), the bookmarks too', 10 <= st.get('page', -1) <= 15 and st.get('pages') == 40 and st['marks'] == [3, 30], '10..15 of 40', st, r)
             check(f'1 {name}: ... and the renderer is not started over and over', starts <= 25, 'a few times', starts, r)
             q = Run('', ['wait 1200', 'look a', 'wait 200'], old=r)
@@ -1300,7 +1341,7 @@ def t7_full_disk():
         finally:
             signal.signal(signal.SIGXFSZ, old)
         text = r.state_text()
-        check(f'0 scroll {"on" if mode else "off"}, no room on the card: the old state file is whole', text == start and r.exit == 13, start, (text, r.exit), r)
+        check(f'0 scroll {"on" if mode else "off"}, no room on the card: the old state file is whole', text == start and r.exit == 0, start, (text, r.exit), r)
         left = [n for n in os.listdir(r.at('mnt/us/linux/reader')) if n != NAMES[BOOK]]
         check('0 ... and no half file is left', not left, 'none', left, r)
 

@@ -2110,10 +2110,11 @@ def ways_out(t):
               'the text view': lambda a: a.docs().row('alpha.txt'), 'a picture': lambda a: a.docs().row('pic.png', 1500), 'a list': lambda a: a.docs()}
     rx, ry = panel_places(t)
     for where, go in t.share(places.items()):
-        peek = ('swipe 60 10 60 70 200', 'wait 500') if where == 'a picture' else ()  # a picture hides the bar: a short pull shows it for 3 s
-        a = go(t.app(d)).do(*peek, 'tap 60 20', 'wait 1500')
-        t.disk(f'"Alpine" in {where}: nothing changes', a, d)
-        t.check(f'"Alpine" in {where} goes home (exit 13)', 'exit 13' in a.run().out, str(a.run().out[-1:]))
+        a = go(t.app(d)).do('tap 60 20', 'wait 1500')
+        t.disk(f'a tap in the top rows in {where}: nothing on disk changes', a, d)
+        r = a.run()
+        t.check(f'a tap in the top rows in {where} is no Go Home (no bar in the app, no exit 13)',
+                'exit 13' not in r.out, str(r.out[-1:]))
         a = go(t.app(d)).do('swipe 536 1440 536 1200 200', 'wait 1500')
         t.disk(f'swipe up from the bottom in {where}: nothing changes', a, d)
         a = go(t.app(d)).do('power', 'wait 1500')

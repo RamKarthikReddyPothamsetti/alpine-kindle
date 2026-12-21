@@ -1,6 +1,6 @@
 --- a/src/ui/books.c
 +++ b/src/ui/books.c
-@@ -9,704 +9,2231 @@
+@@ -9,704 +9,2230 @@
   * Usage: books           the library of /mnt/us/documents
   *        books <file> [title]  open one file, and Back leaves (arXiv uses this) */
  #include "ui.h"
@@ -729,7 +729,6 @@
 +#define REFLOW_PAD 40 /* empty bottom of a reflowable page in scroll mode */
 +#define PDF_SEP 18    /* white + thin grey line + white between PDF pages in scroll mode */
 +#define HOLD_MS 500   /* how long a finger rests on a word to look it up */
-+#define HOLD_SLOP 24  /* dots (2 mm) a resting finger may tremble */
 +#define HOLD_FETCH_MS 300 /* the page's words are fetched from here on, so they are there at HOLD_MS */
 +static int words_held; /* they are, for the finger that rests now */
 +
@@ -2377,10 +2376,10 @@
 +            want_moves = 1;
 +            event next;
 +            long long down_at = kb_now_ms();
-+            for (words_held = 0;;) { /* a resting finger trembles: moves of up to HOLD_SLOP dots are still resting */
++            for (words_held = 0;;) { /* a resting finger trembles: moves of less than GEST_DEAD dots are still resting, more is a drag */
 +                long long left = down_at + (words_held ? HOLD_MS : HOLD_FETCH_MS) - kb_now_ms();
 +                next = wait_event_to(menu, scroll_mode ? 1 : 0, left > 0 ? (int)left : 0);
-+                if (next.type == EV_MOVE && abs(next.x - e.x) <= HOLD_SLOP && abs(next.y - e.y) <= HOLD_SLOP) continue;
++                if (next.type == EV_MOVE && abs(next.x - e.x) < GEST_DEAD && abs(next.y - e.y) < GEST_DEAD) continue;
 +                if (next.type != EV_NONE || words_held) break;
 +                long long t = kb_now_ms();
 +                if (scroll_mode) load_words_scroll(scroll_page_at(e.y)); /* so the word turns black the moment the hold counts */

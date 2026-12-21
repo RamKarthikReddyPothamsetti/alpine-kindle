@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import selftest_notes as sn  # noqa: E402
-from selftest_notes import ALPINE, BACK, ROW0, check, load_pgm, make_root, run_notes  # noqa: E402
+from selftest_notes import BACK, ROW0, check, load_pgm, make_root, run_notes  # noqa: E402
 
 
 def note(text, name="a.txt"):

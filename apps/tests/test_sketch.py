@@ -170,7 +170,6 @@ BACK = ['wait 400', 'tap 68 115', 'wait 900']
 PANEL = ['wait 400', 'swipe 900 20 900 320 300', 'wait 900']
 WAYS = {  # way out -> (script, exit code)
     'back': (BACK, 0),
-    'alpine': (['wait 400', 'tap 60 20', 'wait 900'], 13),
     'restart': (PANEL + ['tap 650 430', 'wait 900', 'tap 650 430', 'wait 900'], 11),
     'power off': (PANEL + ['tap 900 430', 'wait 900', 'tap 900 430', 'wait 900'], 12),
 }
@@ -331,7 +330,7 @@ def t2_broken():
 def t3_full_disk():
     size = 1078 + W * CH
     cases = [(h, lim, way) for h, sizes in ((CH, (200000, size - 1)), (1298, (200000, 1078 + W * 1298 - 1)), (700, (200000, size - 1)))
-             for lim in sizes for way in ('back', 'alpine', 'restart')]
+             for lim in sizes for way in ('back', 'restart')]
 
     def one(c):
         h, lim, way = c
@@ -461,9 +460,9 @@ def t6_sleep():
         ink = [] if isinstance(new, str) else [y for y in range(CH) if min(new[y]) < 255 and not (204 <= y <= 216 or 1104 <= y <= 1116)]
         check(f'5 power in the middle of a stroke, then the finger {tag}: two strokes and no line between them', ok and not ink,
               'two strokes', (r.exit, ok, ink[:3]), r)
-    r = Run('sleep-way', STROKE + PANEL + ['tap 414 430', 'wait 4000', 'look b', 'tap 60 20', 'wait 900'], data)
+    r = Run('sleep-way', STROKE + PANEL + ['tap 414 430', 'wait 4000', 'look b', 'tap 68 115', 'wait 900'], data)
     new = r.canvas()
-    check('5 the panel\'s Sleep, then "Alpine": exit 13 and everything saved', 'sleep' in r.out and r.exit == 13 and not isinstance(new, str) and
+    check('5 the panel\'s Sleep, then Back: exit 0 and everything saved', 'sleep' in r.out and r.exit == 0 and not isinstance(new, str) and
           new[510][240:760].count(0) == 520 and new[CH:] == rows[CH:], 13, (r.exit, new if isinstance(new, str) else ''), r)
     night = [] if isinstance(new, str) else [y for y in range(CH) if abs(y - 510) > 6 and new[y] != rows[y]]
     check('5 ... and nothing of the sleeping picture is in it', not night, 'none', night[:3], r)
@@ -471,6 +470,9 @@ def t6_sleep():
 
 def t7_edges():
     """Strokes may start at the bottom edge, and the sideways swipe belongs to the drawing."""
+    rows0 = noise(300, 5)
+    r = Run('top-tap', STROKE + ['wait 400', 'tap 60 20', 'wait 900'], {'canvas.bmp': bmp(rows0)})
+    check('5 a tap in the top rows is no way out (no bar): the app goes on, not 13', r.exit is None and r.clean and r.exit != 13, 'still running', (r.exit, r.exit == 13), r)
     r = Run('bottom', ['wait 300', 'swipe 500 1447 500 1000 300', 'wait 300'] + BACK, {})
     new = r.canvas()
     check('5 a stroke up from the last row does not leave', r.exit == 0, 0, r.exit, r)

@@ -319,13 +319,13 @@ def t_hidden():
                 pid = None
         # switch dark while hidden
         dark_root(root, True, saved=True, live=True)
-        lines, err, rc = front(['wait 500', 'tap 60 20', 'wait 100'])
+        lines, err, rc = front(['wait 500', 'swipe 500 1430 500 1000 100', 'wait 100'])
         rs = app_refreshes(lines)
         check('term hidden: show again after dark was switched on', len(rs) >= 2, '>=2 refreshes', rs)
         all_inv('term hidden: shown dark', rs, True)
         # switch light while hidden again (remove runtime only; hidden reload reads /run/own/dark)
         os.remove(os.path.join(root, 'run/own/dark'))
-        lines, err, rc = front(['wait 500', 'tap 60 20', 'wait 100'])
+        lines, err, rc = front(['wait 500', 'swipe 500 1430 500 1000 100', 'wait 100'])
         rs = app_refreshes(lines)
         all_inv('term hidden: shown light again', rs, False)
     finally:
@@ -422,7 +422,7 @@ def t_desk():
     scr = [e for e in ev if e['kind'] == 'screen']
     kinds = [(e['wf'], e['full']) for e in scr[1:]]
     want = [('GC16', 1) if n in (6, 12) else ('A2', 0) for n in range(1, 13)]
-    check('Desk dark: 12 changes flash at 6 and 12 (twice as often as 12)', rc == 0 and len(kinds) == 12 and kinds == want, want, kinds)
+    check('Desk dark: 12 changes flash at 6 and 12 (twice as often as 12)', rc == 14 and len(kinds) == 12 and kinds == want, want, kinds)
     check('Desk dark: all page updates have the bit', all(e['inv'] for e in ev if e['kind'] == 'screen' and e['pic'] != 'asleep'))
     shutil.rmtree(root3, ignore_errors=True)
 

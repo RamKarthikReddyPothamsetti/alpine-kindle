@@ -153,7 +153,7 @@ BACK = (90, 123)
 DEL = (905, 135)
 ROW0 = (400, 300)
 NEW_BTN = (888, 120)
-ALPINE = (80, 20)
+HOME_SWIPE = "swipe 500 1430 500 1250 100\nwait 200\n"  # no bar in apps: Home by the bottom edge
 # Space bar with KEY_H=96: real y = 1318..1413.
 # Real y = 1335 is on space bar and < 1350 (immediate app finger).
 # Real y = 1390 is on space bar and in 1350..1417 (Home flick zone when kb_open=1).
@@ -546,7 +546,7 @@ def test_delete_sure_and_save_failure(km):
 
             # Forced end (Go Home exit 13 via Alpine tap) while save fails: tries once and exits 13 without blocking!
             lines13, _ = run_notes(
-                f"wait 100\ntap {ROW0[0]} {ROW0[1]}\nwait 100\n" + tap_key(km, "x") + f"tap {ALPINE[0]} {ALPINE[1]}\nwait 200\n",
+                f"wait 100\ntap {ROW0[0]} {ROW0[1]}\nwait 100\n" + tap_key(km, "x") + HOME_SWIPE,
                 td,
                 expected_rc=13,
             )
@@ -605,11 +605,18 @@ def test_save_paths_go_home_and_autosave(km):
 
         # 4. Real Go Home (exit 13) via Alpine tap -> atexit saves!
         l13a, _ = run_notes(
-            f"wait 100\ntap {ROW0[0]} {ROW0[1]}\nwait 100\n" + tap_key(km, "5") + f"tap {ALPINE[0]} {ALPINE[1]}\nwait 200\n",
+            f"wait 100\ntap {ROW0[0]} {ROW0[1]}\nwait 100\n" + tap_key(km, "5") + HOME_SWIPE,
             td,
             expected_rc=13,
         )
-        check("atexit: Go Home via Alpine tap (exit 13) saved", l13a[-1] == "exit 13" and open(p).read() == "v012345")
+        check("atexit: Go Home via the bottom edge (exit 13) saved", l13a[-1] == "exit 13" and open(p).read() == "v012345")
+        open(p, "w").write("v012345")
+        ltop, _ = run_notes(
+            f"wait 100\ntap {ROW0[0]} {ROW0[1]}\nwait 100\n" + tap_key(km, "9") + "tap 80 20\nwait 500\n",
+            td,
+        )
+        check("no bar: a tap in the top rows does not leave the editor (exit 13)", ltop[-1:] != ["exit 13"] and ltop[-1:] == ["end"], (ltop[-3:], open(p).read()))
+        open(p, "w").write("v012345")  # the 9 was saved at the end of that run
 
         # 5. Real Go Home (exit 13) via quick bottom flick with keys OPEN (ink_set_kb_open(1)) -> atexit saves!
         l13b, _ = run_notes(
@@ -662,7 +669,7 @@ def test_rescue_long_name(km):
         try:
             run_notes(
                 f"wait 100\ntap {ROW0[0]} {ROW0[1]}\nwait 100\n" + tap_key(km, "x")
-                + f"tap {ALPINE[0]} {ALPINE[1]}\nwait 300\n",
+                + HOME_SWIPE,
                 td,
                 expected_rc=13,
             )

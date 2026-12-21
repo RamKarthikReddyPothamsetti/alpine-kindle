@@ -116,7 +116,16 @@ Use: `companion/alpine video FILE-OR-ADDRESS` adds a film. `companion/alpine vid
 The parts are not: interlacing, dithering and overlapping e-ink refreshes all exist. People have played video on e-ink before.
 We have not searched for whether anyone used this exact four-field method on a Kindle, so do not claim a first.
 
-## 11. Not verified
+## 11. A film inside its own web page, and sideways (21 Dec 2026)
+The same trick works for a film that plays in a page of the Mac's hidden Chrome (`companion/live.py`, `live.js`, `apps/live.h`): the page keeps its own player and its sound, a script inside the page copies
+the film's picture into a small canvas, `film.c` makes the dots, and the Kindle draws only the film's box. The rest of the page goes its normal way.
+- **Captions** are written into that canvas, so they cost nothing. In full screen, with room under the film, they are a line of the page instead.
+- **Sideways:** the Kindle's screen cannot turn. So the Mac shows Chrome a wide window (1448 x 1072), turns the finished dots by 90 degrees and turns each touch back. The Kindle draws as always and only knows that its gestures lie
+  on their side now. Turning works on eight rows of bytes at once, with whole numbers as long as the picture, so plain Python is fast enough. The film's canvas is drawn turned from the start.
+- **Measured:** 816 x 1448 dots sideways at about 19.5 refreshes a second over the cable, against about 21 for 1072 x 604 upright.
+- **While the page scrolls** the film stops, but its last picture stays on the glass, because the film stands still in the page too. Without that the box turned white after each swipe.
+
+## 12. Not verified
 
 Playing over Wi-Fi (all tries used the cable), Bluetooth sound delay, losing the network during a film on the Kindle itself,
 and the long-term effect on the panel.
