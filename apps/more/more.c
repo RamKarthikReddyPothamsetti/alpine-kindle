@@ -17,16 +17,17 @@ static const entry all[] = {
     {"Sketch", "/root/apps/sketch", "/usr/local/bin/sketch", 0, 1},
     {"Wi-Fi", "/root/apps/wifi", "/usr/local/bin/wifi", 0, 2},
     {"Video", "/root/apps/video", 0, 0, 3},
+    {"Illusions", "/root/apps/illusions", 0, 0, 4},
     {"Inkwell's home screen", 0, 0, 0, 0},
 };
 enum { MOST = sizeof all / sizeof *all };
 static const entry *shown[MOST];
-static int n;
+static int n, scene_h = SCENE_H;
 
 static int there(const char *path) { return path && access(path, X_OK) == 0; }
 static rect row(int i) {
-    if (i < n - 1) return (rect){0, TOP_Y + i * SCENE_H, W, SCENE_H};
-    int y = TOP_Y + (n - 1) * SCENE_H;
+    if (i < n - 1) return (rect){0, TOP_Y + i * scene_h, W, scene_h};
+    int y = TOP_Y + (n - 1) * scene_h;
     return (rect){0, y, W, H - y < 98 ? H - y : 98};
 }
 
@@ -63,6 +64,27 @@ static void scene_video(int f) {
     hand_write("Video", 720, f - 40, 4, 0, 1);
 }
 
+static void scene_illusions(int f) { /* a wheel that seems to turn: seven bent blades, on a stand */
+    float x = 300, y = f - 142;
+    pen_seed(152);
+    ground(f);
+    pen_lines(PEN_P({x - 8, y}, {x - 62, f}), 5.5f, 1.3f, 1);
+    pen_lines(PEN_P({x + 8, y}, {x + 62, f}), 5.5f, 1.3f, 1);
+    pen_oval(x, y, 86, 86, 5.5f, 0);
+    for (int k = 0; k < 7; k++) {
+        pen_pt b[12];
+        float a = k * 6.2832f / 7, half = 6.2832f / 14;
+        for (int i = 0; i < 6; i++) { /* out along one bent edge, back along the other */
+            float r = 24 + i * 12.4f, t = a + i * .13f;
+            b[i] = (pen_pt){x + r * cosf(t), y + r * sinf(t)};
+            b[11 - i] = (pen_pt){x + r * cosf(t + half), y + r * sinf(t + half)};
+        }
+        pen_shape(b, 12, 1.5f, 1);
+    }
+    pen_oval(x, y, 13, 13, 5, 0);
+    hand_write("Illusions", 720, f - 40, 4, 0, 1);
+}
+
 static void paper_text(font *f, int px, int x, int y, const char *t, unsigned char ink) {
     if (hand_paper) {
         int w = text_width(f, px, t), q = hand_quiet;
@@ -79,15 +101,17 @@ static void paper_text(font *f, int px, int x, int y, const char *t, unsigned ch
 static void draw(void) {
     n = 0;
     for (int i = 0; i < MOST; i++) if (!all[i].ours || there(all[i].ours) || there(all[i].old)) shown[n++] = &all[i];
+    scene_h = n > 4 ? (H - TOP_Y - 98) / (n - 1) : SCENE_H;
     header("More");
     for (int i = 0; i < n; i++) {
         rect r = row(i);
         if (i < n - 1) {
-            int f = r.y + 284;
+            int f = r.y + (r.h >= SCENE_H ? 284 : r.h - 25);
             hand_on();
             if (shown[i]->scene == 1) scene_sketch(f);
             else if (shown[i]->scene == 2) scene_wifi(f);
             else if (shown[i]->scene == 3) scene_video(f);
+            else if (shown[i]->scene == 4) scene_illusions(f);
         } else {
             paper_text(&f_ui, 28, 60, r.y + 32, shown[i]->label, BLACK);
         }
