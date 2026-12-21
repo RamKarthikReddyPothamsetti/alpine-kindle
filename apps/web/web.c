@@ -109,6 +109,7 @@ static struct {
     double late;            /* a step could not be made, its rows are not here: when to look again */
     double asked;           /* when the Mac was asked last */
     int short_, short_d, short_a; /* the page went less far than it was asked to, and where to */
+    int st, sb;             /* rows at the top and the bottom that stood still when it began: the screen keeps them as they are, a film too */
     int left, end;          /* the finger has lifted and the screen still stands between two places; the next frame is the one that ends it */
 } drag;
 
@@ -344,6 +345,7 @@ static void drag_draw(void) {
     int by = drag.d - drag.base, end = view_end(), white = 0;
     ink_before_draw();
     for (int y = view_top(); y < end; y++) {
+        if (stands(y) && (y < drag.st || y >= link_h - drag.sb)) continue;
         if (stands(y)) { dots_draw(fb + (y + VIEW_Y) * PITCH, view + y * (link_w / 8), 0, link_w / 8); continue; }
         int p = y - drag.d + tall.off, i = p & (TALL - 1);
         if (tall.is[i] != p) { memset(fb + (y + VIEW_Y) * PITCH, WHITE, W), white++; continue; }
@@ -441,6 +443,7 @@ static void drag_start(void) {
     if (!playing()) still.w = 0, still_tones = 0; /* the page moves: the old paused box is not where the video is */
     int shown = drag.shown, by = drag.left ? shown - drag.base : 0, aside = drag.left ? drag.ashown - drag.abase : 0; /* the last swipe is not answered yet: go on from what the screen shows */
     memset(&drag, 0, sizeof drag), drag.on = drag.fresh = 1, drag.base = -by, drag.abase = -aside;
+    if (page.scale <= 100) drag.st = stand.t, drag.sb = stand.b;
     if (by || aside) tall.off -= shown; /* the rows that stand there stay */
     else if (ah_keep()) tall.off = ah.p, tall.paged = 1, tall_put(); /* the rows of the page stay, also those that were sent for later */
     else tall_clear(), tall_put();
@@ -1601,7 +1604,7 @@ static void bar_turn(void) {
     if (bar_on) { tools_show(); return; }
     press_forget();
     if (offline) offline_draw();
-    else if (drag.left && !keys) drag_draw(), memset(&way, 0, sizeof way); /* the screen stands between two pictures */
+    else if (drag.left && !keys) drag.st = drag.sb = 0, drag_draw(), memset(&way, 0, sizeof way); /* the screen stands between two pictures */
     else fill(0, 0, W, BAR_H, WHITE), view_draw(0, lift, link_w, BAR_H), line_dirty |= echo.w != 0;
     view_refresh(0, 0, W, BAR_H, WF_A2, 0);
 }

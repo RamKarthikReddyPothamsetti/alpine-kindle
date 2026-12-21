@@ -1535,6 +1535,7 @@ ROW = "<div id=%s style='display:flex;overflow-x:auto;%s'>%s</div>"
 PAGES["https://sides.test/"] = VIEW + "<title>Sides</title><style>body{margin:0}</style>" + ROW % ("snap", "scroll-snap-type:x mandatory;height:200px", "".join(
     "<div style='flex:0 0 440px;scroll-snap-align:start;font:60px Georgia'>Picture %d</div>" % i for i in range(5))) + ROW % ("free", "height:80px", "".join("<b style='flex:0 0 130px'>Sort %d</b>" % i for i in range(12))) \
     + "<div id=own style='height:120px;border:1px solid'>own</div>" + LONG + "<script>let x0; own.addEventListener('touchstart', e => x0 = e.touches[0].clientX); own.addEventListener('touchend', e => document.title = 'own ' + Math.round(e.changedTouches[0].clientX - x0))</script>"
+PAGES["https://chips.test/"] = VIEW + "<title>Chips</title><style>body{margin:0}</style><div style='position:sticky;top:0;height:300px;background:#ccc;z-index:2'>film</div><div style='position:fixed;top:348px;height:0;width:100%;transform:translateY(-48px);z-index:1'><div style='height:44px;background:#fff'>All</div></div>" + LONG
 PAGES["https://innerlist.test/"] = VIEW + "<title>List</title><style>body{margin:0;overflow:hidden}</style><div style='height:300px;font:60px Georgia'>A film</div><div id=list style='height:424px;overflow-y:auto'>" + LONG + "</div>"
 PAGES["https://m.youtube.com/shorts/one"] = VIEW + "<title>One</title><p style='font:60px Georgia'>A Short</p><script>addEventListener('keydown', e => document.title += ' ' + e.key)</script>"
 
@@ -1548,8 +1549,10 @@ def sides():
         ok("the page itself has not moved", mac.js("scrollY") == 0)
         k.say("swipe 800 640 400 640 200"); ok("a row moved by the site's own code gets the finger", until(lambda: k.last.get("title") == "own -200", 4), k.last.get("title"))
         ok("a page with nothing that stands still", k.last.get("still") == "0 0", k.last.get("still"))
+        ok("a row held by something without a height", go(mac, k, "https://chips.test/", "Chips") and until(lambda: k.last.get("still") == "688 0", 3), k.last.get("still"))
         ok("a list inside the page", go(mac, k, "https://innerlist.test/", "List") and until(lambda: k.last.get("still") == "600 0", 3), k.last.get("still"))
         k.say("drag 500 1200 -200"); time.sleep(.3); k.say("swipe 500 1200 500 1000 600"); ok("goes with the finger", until(lambda: mac.js("document.querySelector('#list').scrollTop") > 90, 3))
+        act(k, "swipe 500 1200 500 1000 600"); time.sleep(.5); ok("it is told once, and not taken back at each look", [l[1] for l in k.lines].count("still 600 0") == 1, [l[1] for l in k.lines if l[1].startswith("still")])
         ok("a Short", go(mac, k, "https://m.youtube.com/shorts/one", "One") and until(lambda: k.last.get("still") == "%d 0" % H, 3), k.last)
         k.say("drag 500 1200 -200"); time.sleep(.2); k.say("drag 500 1200 -300"); k.say("swipe 500 1200 500 800 300"); ok("up brings the next, once", until(lambda: k.last.get("title") == "One ArrowDown", 4), k.last.get("title"))
         k.say("swipe 500 400 500 800 300"); ok("down brings the last one", until(lambda: k.last.get("title") == "One ArrowDown ArrowUp", 4), k.last.get("title"))

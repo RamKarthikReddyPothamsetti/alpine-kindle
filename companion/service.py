@@ -685,7 +685,7 @@ class Service:
 
     def tell(self, client, st, got):
         client.line("state", self.state_line({**got, **st}, self.page.loading), once=True)
-        client.line("still", "%d %d" % tuple(got.get("still") or (0, 0)), once=True)   # rows at the top and the bottom that do not go with his finger
+        if "still" in got: client.line("still", "%d %d" % tuple(got["still"]), once=True)   # rows at the top and the bottom that do not go with his finger
         if st["url"] == "about:blank": return   # nothing is open yet
         client.line("url", browser.START if st["url"] == browser.START_URL else st["url"], once=True)
         client.line("title", got.get("title") or st["title"], once=True)

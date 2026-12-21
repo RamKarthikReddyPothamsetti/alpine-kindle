@@ -350,6 +350,11 @@ def turning(ground):
     if ground is None: return bytes(range(256))
     return bytes(min(255, (255 - v) * 255 // (251 - ground)) for v in range(256))
 
+class Verdicts(dict):
+    """What verdict() has decided, for one page. guess: a dark strip is shown light before more is known (drawings on web pages);
+    not on YouTube, where small pictures are mostly photos and would change twice."""
+    guess = True
+
 def verdict(memory, name, some, seen=1, never=0, size=(), still=False):
     """The dark ground if this picture is shown as a drawing on white, else None. It is decided once for each picture (memory[name] = (state, ground)),
     the first time any part of it is on the screen, and stays: no change from dark to light and back while he scrolls.
@@ -360,7 +365,7 @@ def verdict(memory, name, some, seen=1, never=0, size=(), still=False):
     if got and got[0] not in ("maybe", "plain"): return got[1]
     drawing = dark_drawing(some)
     flat = blank(some) and main_shade(some) <= 80
-    unsure = drawing is not None and seen < .3 and share(some, drawing) < .85   # a strip with a good deal of non-ground looks like a drawing, also on a photo
+    unsure = drawing is not None and (seen < .3 and share(some, drawing) < .85 or seen < .9 and not getattr(memory, "guess", True))   # a strip with a good deal of non-ground looks like a drawing, also on a photo
     if not got and (never or any(s < 64 for s in size)): state, ground = "never", None
     elif got and got[0] == "plain":   # a drawing that plays may have begun at a busy moment: it may still turn light, one time
         if drawing is None or unsure: return None
@@ -371,6 +376,7 @@ def verdict(memory, name, some, seen=1, never=0, size=(), still=False):
     else: state, ground = "never" if got else "plain", None
     if name not in memory and len(memory) > 400: del memory[next(iter(memory))]
     memory[name] = state, ground
+    if state == "maybe" and not getattr(memory, "guess", True): return None
     return ground
 
 def curve(some, ground=None):

@@ -8,8 +8,9 @@ globalThis.alpineTube ??= (() => {
     html:not([alpine-dim]) :is(#player-container-id, #player) { background: #fff !important; }   /* beside a film that is narrower than the page */
     [alpine-dim] :is(#player-container-id, #player) { background: #0f0f0f !important; }
     .mobile-topbar-header-background { pointer-events: auto !important; }   /* so that page.js sees that it covers what is under it */
-    [alpine-dusk] .mobile-topbar-header-background { background: #fff !important; }   /* YouTube's bar over a film is black on its light pages too */
-    [alpine-dusk] ytm-mobile-topbar-renderer { filter: invert(1) brightness(1.25) !important; }
+    [alpine-dusk] .mobile-topbar-header-background { background: #fff !important; opacity: 1 !important; }   /* YouTube's bar over a film is black on its light pages too */
+    [alpine-dusk] ytm-mobile-topbar-renderer { filter: invert(1) brightness(1.25) !important; background: #000 !important; }   /* its own ground too, turned to white: beside a playlist the one behind it is see-through */
+    #movie_player .ytp-caption-window-container { opacity: 0 !important; }   /* live.js reads the words there and writes them itself */
     .ytProgressBarLineProgressBarBackground { background: #555 !important; }
     :is(#movie_player, #player-control-container) :not(video, [style*="url("], [class*=rogress]) { background-image: none !important; box-shadow: none !important; }   /* fades over the film's top and bottom, also those of advertisements */
     :is(#movie_player, #player-control-container) :not([class*=rogress])::before, :is(#movie_player, #player-control-container) :not([class*=rogress])::after { background-image: none !important; box-shadow: none !important; }
@@ -100,5 +101,5 @@ globalThis.alpineTube ??= (() => {
   };
   keep(); setInterval(() => { keep(); if (bar?.isConnected) show(); }, STEP);
   addEventListener('navigate', keep); document.addEventListener('yt-navigate-finish', keep); document.addEventListener('seeked', () => { at = -1; show(); }, true);
-  return { keep, short: () => /^\/shorts\/./.test(location.pathname) && !document.documentElement.hasAttribute('alpine-talk'), light: () => /^\/shorts\/./.test(location.pathname) };   // light: this page has our own colours
+  return { keep, thumbs: true, short: () => /^\/shorts\/./.test(location.pathname) && !document.documentElement.hasAttribute('alpine-talk'), light: () => /^\/shorts\/./.test(location.pathname) };   // light: this page has our own colours
 })();

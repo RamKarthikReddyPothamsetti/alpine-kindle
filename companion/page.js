@@ -383,10 +383,15 @@ globalThis.alpine ??= (() => {
     // What stands still right under those at the top, like YouTube's row of buttons under its player: else each strip that is read ahead carries it along.
     for (let n = 0, more = top > 0; more && n < 4; n++) {
       more = false;
-      for (const hit of document.elementsFromPoint(innerWidth / 2, top + 4)) for (let e = hit; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
-        const st = getComputedStyle(e), r = e.getBoundingClientRect();
-        if (st.position !== 'fixed' && !(st.position === 'sticky' && Math.abs(r.top - parseFloat(st.top)) < 1.5)) continue;
-        if (r.width > .8 * innerWidth && r.top > top - 6 && r.top < top + 4 && r.bottom > top + 4 && r.bottom < .7 * vh) top = r.bottom, more = true;
+      for (const hit of document.elementsFromPoint(innerWidth / 2, top + 4)) {
+        let low = 0;   // YouTube's holder of that row has no height itself: what is in it counts
+        for (let e = hit; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+          const st = getComputedStyle(e), r = e.getBoundingClientRect();
+          if (r.top < top - 6 || r.top > top + 14) { if (r.height) low = low && r.top > top - 6 ? low : 0; continue; }
+          if (r.width > .8 * innerWidth) low = Math.max(low, r.bottom);
+          if (st.position !== 'fixed' && !(st.position === 'sticky' && Math.abs(r.top - parseFloat(st.top)) < 1.5)) continue;
+          if (low > top + 4 && low < .7 * vh) top = low, more = true;
+        }
       }
     }
     return [Math.ceil(top * k), Math.ceil(bottom * k)];
@@ -799,7 +804,7 @@ globalThis.alpine ??= (() => {
       if (!kind(active()) && ruler) { ruler.remove(); ruler = null; }
       const all = pictures(z);
       let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
-      return { still: stands(z, getBars), short: globalThis.alpineTube.short(), place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      return { still: stands(z, getBars), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.

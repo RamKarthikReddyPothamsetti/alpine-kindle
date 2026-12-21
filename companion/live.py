@@ -31,6 +31,9 @@ PAPER = 1   # film.c looks at each picture by itself: what is drawn on black com
 SETUP = [("Runtime.enable", {}), ("Runtime.addBinding", {"name": BINDING, "executionContextName": "alpine"}), ("Page.addScriptToEvaluateOnNewDocument", {"source": JS, "worldName": "alpine"}),
          ("Page.addScriptToEvaluateOnNewDocument", {"source": QUIET})]
 FLAGS = ("--autoplay-policy=no-user-gesture-required",)   # the player begins by itself with its sound, as he is used to; all others are silent (live.js)
+SPOKEN = """(() => { const p = document.querySelector('#movie_player'); if (!p || !p.setOption) return; p.loadModule('captions');
+  const all = p.getOption('captions', 'tracklist') || [], en = all.filter(t => /^en/.test(t.languageCode)), t = en.find(t => t.kind !== 'asr') || en[0];
+  if (t && !(p.getOption('captions', 'track') || {}).languageCode) p.setOption('captions', 'track', t); })()"""
 SHARP = "(p => { p?.setPlaybackQualityRange?.('hd720', 'hd720'); p?.setPlaybackQuality?.('hd720'); })(document.querySelector('#movie_player, .html5-video-player'))"   # YouTube: for a small player it would take 360p
 
 
@@ -516,7 +519,12 @@ class Live:
             self.words[id] = None
             def get():
                 try: cues = video.net_cues(video.resolve("https://www.youtube.com/watch?v=" + id)[-1], lambda p: None)
-                except Exception as e: self.log("live: no captions (%s)" % type(e).__name__); return
+                except Exception as e: self.log("live: no captions fetched (%s)" % (str(e) or type(e).__name__)[:80]); cues = []
+                if not cues:   # YouTube asks who is there, or has none: the player on the page may still show its own (live.js reads them)
+                    for _ in range(4):
+                        try: self.page.chrome.send("Runtime.evaluate", {"expression": SPOKEN}, "page", then=lambda m: None)   # in the page's own world
+                        except Exception: pass
+                        time.sleep(1.5)
                 if len(self.words) > 20: self.words.clear()
                 self.words[id] = cues; self.log("live: %d captions" % len(cues)); self.wake()
             threading.Thread(target=get, daemon=True).start()
