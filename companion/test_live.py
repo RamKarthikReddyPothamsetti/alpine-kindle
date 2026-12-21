@@ -5,6 +5,7 @@ import base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import browser, live, video
+os.environ["ALPINE_CAPTIONS"] = "none"   # no test asks YouTube for captions
 
 W, H, BAR = 1072, 1344, 40                                 # the view, and the rows of the Kindle's bar above it
 FLAGS = ["--mute-audio", "--use-mock-keychain", "--host-resolver-rules=MAP * ~NOTFOUND", "--disable-background-networking", "--disable-component-update", *live.FLAGS]

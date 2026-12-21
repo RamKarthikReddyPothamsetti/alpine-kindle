@@ -136,7 +136,7 @@ globalThis.alpineLive ??= (() => {
   const words = (v, at) => {
     if (!spoken || (tube && v.closest('.ad-showing, .ad-interrupting'))) return '';   // an advertisement has its own clock: the film's words do not belong to it
     if (said && said.id === tubeId()) { const t = at * 1000; return said.cues.find(c => t >= c[0] && t < c[1])?.[2] || ''; }
-    if (tube) return [...player(v).querySelectorAll('.ytp-caption-segment')].map(e => e.textContent).join(' ');   // the player's own, when live.py got none
+    if (tube) return '';
     const all = [...v.textTracks].filter(t => /captions|subtitles/.test(t.kind)), track = all.find(t => t.mode === 'showing') || all.find(t => /^en/.test(t.language)) || all[0];
     if (track?.mode === 'disabled') track.mode = 'hidden';   // read, not drawn by the browser
     return [...track?.activeCues || []].map(c => (c.text || '').replace(/<[^>]*>/g, '')).join('\n').trim();

@@ -10,16 +10,20 @@ globalThis.alpineTube ??= (() => {
     .mobile-topbar-header-background { pointer-events: auto !important; }   /* so that page.js sees that it covers what is under it */
     [alpine-dusk] .mobile-topbar-header-background { background: #fff !important; opacity: 1 !important; }   /* YouTube's bar over a film is black on its light pages too */
     [alpine-dusk] ytm-mobile-topbar-renderer { filter: invert(1) brightness(1.25) !important; background: #000 !important; }   /* its own ground too, turned to white: beside a playlist the one behind it is see-through */
-    #movie_player .ytp-caption-window-container { opacity: 0 !important; }   /* live.js reads the words there and writes them itself */
     .ytProgressBarLineProgressBarBackground { background: #555 !important; }
     :is(#movie_player, #player-control-container) :not(video, [style*="url("], [class*=rogress]) { background-image: none !important; box-shadow: none !important; }   /* fades over the film's top and bottom, also those of advertisements */
     :is(#movie_player, #player-control-container) :not([class*=rogress])::before, :is(#movie_player, #player-control-container) :not([class*=rogress])::after { background-image: none !important; box-shadow: none !important; }
     .player-controls-background, .player-controls-background-container, .ytp-gradient-top, .ytp-gradient-bottom, .touch-controls { background: none !important; }
     #player-control-overlay svg, .ytp-chrome-bottom svg { filter: ${rim} !important; overflow: visible !important; }
     #player-control-overlay span, .ytp-time-display { text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, 1px 1px #000, -1px -1px #000 !important; }
+    /* Full screen on a light page: the ground round the film is white, so signs and words are black with a white rim, and nothing lies behind them. */
+    html:not([alpine-dim]) :fullscreen :is(#player-control-overlay svg, .ytp-chrome-bottom svg):not([class*="controls-middle"] svg, [class*="middle-controls"] svg, [class*="play-pause"] svg) { color: #fff !important; filter: invert(1) ${rim.replaceAll('#000', '#fff')} !important; }
+    html:not([alpine-dim]) :fullscreen :is(#player-control-overlay, #player-control-container) :is(span, a, div, button) { color: #000 !important; text-shadow: 1px 0 #fff, -1px 0 #fff, 0 1px #fff, 0 -1px #fff !important; }
+    :fullscreen :is(.action-menu-engagement-buttons-wrapper, button, yt-button-shape, yt-touch-feedback-shape, .ytSpecTouchFeedbackShapeHost, .ytSpecButtonShapeNextHost) { background: none !important; backdrop-filter: none !important; }
+    :fullscreen :is(yt-touch-feedback-shape, .ytSpecTouchFeedbackShapeHost) { display: none !important; }
     #player-control-overlay :is(button, .ytwPlayerTimeDisplayPill, .player-middle-controls-prev-next-visible-area, .player-bottom-controls-fullscreen-icon-visible-area) { background: none !important; backdrop-filter: none !important; }`);
   shorts.replaceSync(`.YtmCommentRendererTitle { background: none !important; color: inherit !important; }   /* the maker's name: white on middle blue, which is black on black here */
-    :root { --high: min(100vh - 78px, (100vw - 164px) * 1.7778); --wide: calc(var(--high) * .5625); --side: calc(var(--wide) + 26px); --column: calc(100vw - var(--side) - 12px); }
+    :root { --high: min(100vh - 78px, (100vw - 164px) * 1.7778); --wide: round(down, calc(var(--high) * .5625), 8px); --side: calc(var(--wide) + 26px); --column: calc(100vw - var(--side) - 12px); }
     html, body, ytm-app, #player-container-id, #player-shorts-container, #player-shorts-container :is(.carousel-item, #carousel-items, #carousel-scrollable-wrapper, #carousel-player-slot, #shorts-video, .video-wrapper, #player)
       { background: #fff !important; }
     #player-shorts-container :is(.layer, .touch-controls, .touch-controls *, #movie_player, #gesture-layer) { background: none !important; }

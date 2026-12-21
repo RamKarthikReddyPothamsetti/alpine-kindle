@@ -2,7 +2,7 @@
 pictures; film.c makes dots of them; the Kindle shows them at their place on the page. The sound waits in the page until its picture is seen there.
 
 Four threads: Chrome's (event(): it only notes down), the engine (think(): it decides), film.c's two ends, and the sender to the app."""
-import base64, collections, json, os, socket, statistics, struct, threading, time
+import atomic, base64, collections, json, os, socket, statistics, struct, threading, time
 import video
 from video import message
 
@@ -31,9 +31,6 @@ PAPER = 1   # film.c looks at each picture by itself: what is drawn on black com
 SETUP = [("Runtime.enable", {}), ("Runtime.addBinding", {"name": BINDING, "executionContextName": "alpine"}), ("Page.addScriptToEvaluateOnNewDocument", {"source": JS, "worldName": "alpine"}),
          ("Page.addScriptToEvaluateOnNewDocument", {"source": QUIET})]
 FLAGS = ("--autoplay-policy=no-user-gesture-required",)   # the player begins by itself with its sound, as he is used to; all others are silent (live.js)
-SPOKEN = """(() => { const p = document.querySelector('#movie_player'); if (!p || !p.setOption) return; p.loadModule('captions');
-  const all = p.getOption('captions', 'tracklist') || [], en = all.filter(t => /^en/.test(t.languageCode)), t = en.find(t => t.kind !== 'asr') || en[0];
-  if (t && !(p.getOption('captions', 'track') || {}).languageCode) p.setOption('captions', 'track', t); })()"""
 SHARP = "(p => { p?.setPlaybackQualityRange?.('hd720', 'hd720'); p?.setPlaybackQuality?.('hd720'); })(document.querySelector('#movie_player, .html5-video-player'))"   # YouTube: for a small player it would take 360p
 
 
@@ -518,17 +515,28 @@ class Live:
         if id not in self.words:
             self.words[id] = None
             def get():
-                try: cues = video.net_cues(video.resolve("https://www.youtube.com/watch?v=" + id)[-1], lambda p: None)
-                except Exception as e: self.log("live: no captions fetched (%s)" % (str(e) or type(e).__name__)[:80]); cues = []
-                if not cues:   # YouTube asks who is there, or has none: the player on the page may still show its own (live.js reads them)
-                    for _ in range(4):
-                        try: self.page.chrome.send("Runtime.evaluate", {"expression": SPOKEN}, "page", then=lambda m: None)   # in the page's own world
-                        except Exception: pass
-                        time.sleep(1.5)
+                cues = self.kept().get(id) or []
+                for wait in () if cues or os.environ.get("ALPINE_CAPTIONS") == "none" else (0, 12, 40):   # YouTube answers with nothing now and then: a little later it may have them
+                    time.sleep(wait)
+                    try: d = video.resolve("https://www.youtube.com/watch?v=" + id)[-1]; cues = video.net_cues(d, lambda p: None)
+                    except Exception as e: self.log("live: no captions fetched (%s)" % (str(e) or type(e).__name__)[:80]); continue
+                    if cues or not (d.get("subtitles") or d.get("automatic_captions")): break
+                if not cues: self.log("live: no captions"); return
                 if len(self.words) > 20: self.words.clear()
+                if id not in self.kept(): self.keep(id, cues)   # once for each film is enough
                 self.words[id] = cues; self.log("live: %d captions" % len(cues)); self.wake()
             threading.Thread(target=get, daemon=True).start()
         elif self.words[id] and self.worded != (self.eye, id): self.worded = self.eye, id; self.ask("words(%s, %s)" % (json.dumps(id), json.dumps(self.words[id])))
+
+    def kept(self):
+        try:
+            with open(os.path.join(os.path.dirname(self.sock), "captions.json")) as f: d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError): return {}
+    def keep(self, id, cues):   # the last 40 films
+        d = {**self.kept(), id: cues}
+        try: atomic.write(os.path.join(os.path.dirname(self.sock), "captions.json"), json.dumps(dict(list(d.items())[-40:])))
+        except OSError: pass
 
     # ---- how sharp ----
     def sharpen(self, e, now):
