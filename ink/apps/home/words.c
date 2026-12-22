@@ -45,7 +45,7 @@ void words_rooms(uint8_t *page) {
 
 /* ---- "More" ---- */
 
-const more_row more_rows[MORE_ROWS] = {{"Sketch", "sketch", 1}, {"Wi-Fi", "wifi", 2}, {"Video", "video", 3}, {"Illusions", "illusions", 4}, {"Inkwell's home", "inkwell", 0},
+const more_row more_rows[MORE_ROWS] = {{"Sketch", "sketch", 1}, {"Wi-Fi", "wifi", 2}, {"Video", "video", 3}, {"Illusions", "illusions", 4}, {"Inkwell", "inkwell", 0},
     {"Waveforms", "waves", 0}, {"Rub test", "rub", 0}, {"Film test", "film", 0}};
 enum { SCENE = 380, TOP = 170, HEAD = 150, LOW = 98, DOWN = HOUSE_BAR, TALL = H - DOWN }; /* the 40 rows of the bar stay free at the top, as today; all below counts from there */
 

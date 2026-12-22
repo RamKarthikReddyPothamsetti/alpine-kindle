@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
         double b = now();
         words_date(h.page, "Wednesday 30 September", 0), words_bar(h.page, &(bar_facts){72, 0, 3, 1});
         double c = now();
-        box q = house_out(&h, all, 1);
+        box q = house_out(&h, all);
         double d = now();
         copy(&h, all);
         double e = now();
@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
     for (int waking = 0; waking < 2; waking++) for (house_draw(&h, waking ? HOUSE_PIECES : HOUSE_RESTS), house_come(&h, waking); h.until; n++) {
         box b[24], u = {0, 0, 0, 0};
         t = now();
-        for (int i = 0, m = house_step(&h, b); i < m; i++) u = box_join(u, house_out(&h, b[i], 1));
+        for (int i = 0, m = house_step(&h, b); i < m; i++) u = box_join(u, house_out(&h, b[i]));
         copy(&h, u), t = now() - t, sum += t, over += t > 5;
         if (t > worst) worst = t;
     }
@@ -39,6 +39,6 @@ int main(int argc, char **argv) {
     static more m = {7, 4, {0, 1, 2, 3, 4, 5, 6}};
     t = now(), more_draw(h.page, &m, 1);
     double d = now();
-    house_out(&h, all, 0), copy(&h, all), printf("more %.1f ms, of it drawing %.1f\n", now() - t, d - t);
+    house_out(&h, all), copy(&h, all), printf("more %.1f ms, of it drawing %.1f\n", now() - t, d - t);
     return 0;
 }

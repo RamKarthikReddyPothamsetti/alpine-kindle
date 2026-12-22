@@ -1,5 +1,5 @@
 /* home.c: Home of Chalk OS, the house (contract of what it does: desk/SPEC-house.md). An app like any other: it paints into its page and says what changed.
- *   house.c   the house, its clock, what moves, the chalk      words.c   bar, date, the page "More"
+ *   house.c   the house, its clock, what moves      words.c   bar, date, the page "More"
  *   facts.c   battery, Wi-Fi, computer, the time               pen.h     with what it is drawn
  * Two files lie beside the program: house.bin (the drawing) and apps.txt (Ink's list: what "More" may show). */
 #include "app.h"
@@ -41,7 +41,7 @@ static void settle(ink_app *a, home *h, int waking) {
         words_date(o->page, h->date, h->page == NIGHT);
         if (h->page != NIGHT) words_bar(o->page, &h->bar); /* asleep it would go stale */
     }
-    ink_change(a, house_out(o, ALL, h->page == THE_HOUSE && o->file));
+    ink_change(a, house_out(o, ALL));
 }
 /* 1: the minute or the day is another one. */
 static int look_at_clock(home *h) {
@@ -72,7 +72,7 @@ static void sleep_until_next(ink_app *a, home *h, double now) {
 static void step(ink_app *a, home *h) {
     box b[24];
     for (int i = 0, n = house_step(&h->house, b); i < n; i++) {
-        box c = house_out(&h->house, b[i], 1);
+        box c = house_out(&h->house, b[i]);
         h->film = box_join(h->film, c), h->filmed = box_join(h->filmed, c), ink_change(a, c);
     }
 }

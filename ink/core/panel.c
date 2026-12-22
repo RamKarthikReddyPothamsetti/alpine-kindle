@@ -26,7 +26,7 @@ static void draws(void *me, paper *on, box part) {
     kit_panel_draw(on, &p->shown);
     if (!p->asks) return;
     kit_inside(on, kit_panel_light(&p->shown).at); /* the question takes the place of the light: nothing grows, nothing lies over anything */
-    kit_hand(on, p->asks == SHEET_OFF ? "Power off. Sure?" : "Restart. Sure?", 60, 198, 28, KIT_LEFT);
+    kit_hand(on, p->asks == SHEET_OFF ? "Power off now?" : "Restart now?", 60, 198, 28, KIT_LEFT);
     kit_button(on, YES, "Yes", KIT_FREE), kit_button(on, NO, "No", KIT_FREE);
 }
 static int touches(void *me, const gesture *g, box *changed) {

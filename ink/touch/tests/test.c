@@ -149,6 +149,7 @@ static void m_switch_slides(void) { hand h = put_down(0, rnd(300, W - 300), rnd(
 static void m_before(void) { swipe(rnd(0, W - 500), rnd(H - 40, H - 1), rnd(210, 480), 0, rnd(-20, 5)); }
 static void m_after(void) { swipe(rnd(500, W - 1), rnd(H - 40, H - 1), -rnd(210, 480), 0, rnd(-5, 20)); }
 static void m_panel(void) { swipe(rnd(W * 2 / 3 + 1, W - 1), rnd(0, 119), 0, rnd(150, 700), deg()); }
+static void m_arc(void) { hand h = put_down(0, rnd(W * 2 / 3 + 1, W - 1), rnd(0, 119), clock0); go(&h, -rnd(26, 66), rnd(0, 12), rnd(.4, 2.5)); go(&h, -rnd(0, 200), rnd(120, 500), rnd(.4, 6)); up(&h); } /* a thumb: first sideways, then down */
 static void m_glance(void) { swipe(rnd(0, W * 2 / 3 - 1), rnd(0, 119), 0, rnd(150, 700), deg()); }
 static void m_scroll(void) { swipe(rnd(0, W), rnd(H * .4, H * .6), 0, (coin() ? 1 : -1) * rnd(60, H * .35), rnd(-40, 40)); }
 static void m_row(void) { int left = coin(); swipe(left ? rnd(W * .4, W - 125) : rnd(125, W * .6), rnd(130, H - 75), left ? -rnd(60, 400) : rnd(60, 400), 0, deg()); }
@@ -193,7 +194,7 @@ static void n_home_above(void) { swipe(rnd(W * .2, W * .8), rnd(H - 300, H - 72)
 static void n_home_back(void) { hand h = put_down(0, rnd(200, W - 200), rnd(H - 50, H - 1), clock0); double d = rnd(150, 500); go(&h, 0, -d, rnd(1, 4)), go(&h, 0, d - rnd(0, 80), rnd(1, 4)); up(&h); }
 static void n_home_slant(void) { swipe(rnd(W * .4, W * .6), rnd(H - 50, H - 1), 0, -rnd(200, 400), (coin() ? 1 : -1) * rnd(34, 55)); }
 static void n_side_short(void) { swipe(rnd(200, W - 200), rnd(H - 40, H - 1), (coin() ? 1 : -1) * rnd(60, 165), 0, rnd(-3, 3)); }
-static void n_top_short(void) { swipe(rnd(0, W), rnd(0, 119), 0, rnd(30, 110), rnd(-10, 10)); }
+static void n_top_short(void) { swipe(rnd(0, W), rnd(0, 119), 0, rnd(31, 46), rnd(-10, 10)); }
 static void n_top_below(void) { swipe(rnd(0, W), rnd(124, 300), 0, rnd(150, H * .5), deg()); }
 static void n_two_short(void) { int d = coin() ? 1 : -1; hand a = put_down(0, W / 2 - 90, H / 2, clock0), b = put_down(1, W / 2 + 90, H / 2, clock0 + rnd(0, 75)); go(&a, 0, d * rnd(10, 54), 1), go(&b, 0, d * rnd(100, 300), 1), both_up(&a, &b); }
 static void n_two_rest(void) { hand a = put_down(0, rnd(200, 500), H / 2, clock0), b = put_down(1, rnd(600, 900), H / 2, clock0 + rnd(0, 75)); stay(&a, rnd(80, 900)), stay(&b, rnd(80, 900)), both_up(&a, &b); }
@@ -372,7 +373,8 @@ int main(void) {
     expect("up, then 100 to 260 ms of rest, lift", m_home_lazy, HOME), expect("up very slowly", m_home_slow, HOME);
     expect("up and hold", m_switch, SWITCHER), expect("up and hold, then away", m_switch_slides, SWITCHER);
     expect("along the bottom to the right", m_before, APP_BEFORE), expect("along the bottom to the left", m_after, APP_AFTER);
-    expect("down, right third", m_panel, PANEL), expect("down, left two thirds", m_glance, GLANCE);
+    expect("down, right third", m_panel, PANEL), expect("down, left two thirds", m_glance, GLANCE), expect("down in an arc, right third", m_arc, PANEL);
+    R.on &= ~TOUCH_ON(GLANCE), expect("down, left two thirds, no Glance there", m_glance, PANEL), usual();
     expect("two fingers up", m_send, SEND), expect("two fingers down", m_shot, SHOT), expect("two fingers sideways", m_clean, CLEAN);
     R.on |= TOUCH_ON(PINCH), expect("two fingers up, pinch on", m_send, SEND), expect("two fingers down, pinch on", m_shot, SHOT), expect("two fingers sideways, pinch on", m_clean, CLEAN);
     expect("pinch apart", m_apart, PINCH_END), expect("pinch together", m_together, PINCH_END), expect("pinch, one finger rests", m_one, PINCH_END), usual();

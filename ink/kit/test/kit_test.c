@@ -19,7 +19,7 @@ static long differ(const paper *a, const paper *b, box in, box not_in) {
 static const box nowhere = {0, 0, 0, 0};
 static box all(const paper *p) { return (box){0, 0, p->w, p->h}; }
 
-/* Whatever the clip is: inside it the same dots as without, outside it nothing. So the grain lies still, and a thing may be drawn in pieces. */
+/* Whatever the clip is: inside it the same dots as without, outside it nothing. So a thing may be drawn in pieces. */
 static void clips(void) {
     paper whole = sheet(SCENE_W, SCENE_H), part = sheet(SCENE_W, SCENE_H), before = sheet(SCENE_W, SCENE_H);
     noise(&before);
@@ -86,28 +86,9 @@ static void boxes(void) {
     }
     free(p.px), free(was.px);
 }
-/* Chalk lies only where the table of measures says so; the ground and all type are clean, the filled button has no holes. */
-static void where_chalk(void) {
-    paper a = sheet(1072, 1448), b = sheet(1072, 1448);
-#define SAME(draw) (kit_use(KIT_DAY), noise(&a), p = &a, (draw), kit_use(KIT_PEN), noise(&b), p = &b, (draw), differ(&a, &b, all(&a), nowhere) == 0)
-    paper *p;
-    kit_ask q = {.thing = {200, 300, 300, 90}};
-    CHECK(SAME(kit_row_draw(p, 300, 0, &scene_rows[4]))), CHECK(SAME(kit_button(p, (box){300, 300, 300, 90}, "Label", KIT_ON))), CHECK(SAME(kit_menu_draw(p, &(kit_menu){{34, 500, 900, 90}, scene_tools, 3, 0, 0})));
-    CHECK(SAME(kit_ask_draw(p, &q))), CHECK(SAME(kit_field_draw(p, &(kit_field){{100, 100, 600, 100}, "text", 0, 2, 0, 0}))), CHECK(SAME(kit_slider(p, &(kit_slide){{60, 132, 952, 88}, 6, 10, 1}))), CHECK(SAME(kit_words(p, "Copied", 500, 500)));
-    CHECK(SAME(kit_ground(p, all(p), 0))), CHECK(SAME(kit_text(p, KIT_PLAIN, 40, 50, 50, "What he reads", 0)));
-    CHECK(!SAME(kit_header(p, &scene_head))), CHECK(!SAME(kit_sheet(p, (box){100, 100, 600, 300})));
-    kit_use(KIT_DAY); /* the panel: only its frame */
-    noise(&a), kit_panel_draw(&a, &scene_panel), kit_use(KIT_PEN), noise(&b), kit_panel_draw(&b, &scene_panel);
-    box o = kit_panel_box();
-    CHECK(differ(&a, &b, (box){o.x + 14, o.y + 14, o.w - 28, o.h - 28}, nowhere) == 0), CHECK(differ(&a, &b, o, nowhere) > 500);
-    /* a chalk line: grain at the edge, nearly full inside, never more than 3 dots wider than the pen */
-    kit_use(KIT_DAY), kit_fill(&a, all(&a), 255);
-    kit_pen k = kit_take(&a, 1);
-    k.chalk = 1, kit_line(&k, KIT_P({100, 700}, {900, 700}), 20, 0, 1);
-    int inside = 0, far = 0;
-    for (int y = 690; y <= 710; y++) for (int x = 200; x < 800; x++) inside += !a.px[y * 1072 + x] && abs(y - 700) < 5;
-    for (int y = 600; y < 800; y++) for (int x = 0; x < 1072; x++) far += !a.px[y * 1072 + x] && abs(y - 700) > 15;
-    CHECK(inside > 9 * 600 * .85 && inside < 9 * 600), CHECK(far == 0);
+/* What is not available is drawn with every second dot, in both looks. */
+static void not_available(void) {
+    paper a = sheet(1072, 1448);
     /* not available: every second dot shows the inside of the thing, never the page behind it */
     for (int look = 0; look < 2; look++) {
         kit_use(look), kit_fill(&a, all(&a), 85), kit_symbol(&a, (box){500, 500, 100, 100}, SIGN_ROTATE, KIT_NOT);
@@ -116,9 +97,9 @@ static void where_chalk(void) {
         for (int y = 494; y < 606; y++) for (int x = 494; x < 606; x++) { const uint8_t *q = a.px + y * 1072 + x; behind += *q == 85 && q[-1] == kit_now()->line && q[1] == kit_now()->line; } /* in the line itself too, half of it lies outside */
         CHECK(behind < 20), CHECK(ink > 200); /* a few lie where the uneven edge has a notch of one dot */
     }
-    free(a.px), free(b.px);
+    free(a.px);
 }
-/* A strip of a long page is the same picture wherever it begins: squares, holes and grain move with the page. */
+/* A strip of a long page is the same picture wherever it begins: squares and holes move with the page. */
 static void strips(void) {
     paper a = sheet(1072, 600), b = sheet(1072, 600);
     long bad = 0, square = 0;
@@ -242,7 +223,7 @@ static void blur(void) {
 int main(void) {
     CHECK(kit_open("/nowhere") == -1), CHECK(kit_width(0, 40, "a") == 0), CHECK(kit_open(FONTS) == 0), CHECK(kit_open(FONTS) == 0);
     CHECK(kit_now() == kit_use(KIT_DAY)), CHECK(kit_use(77) == kit_now());
-    clips(), edges(), boxes(), where_chalk(), strips(), type(), hits(), blur();
+    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), blur();
     kit_close(), CHECK(kit_width(0, 40, "a") == 0);
     printf("kit: %d checks, %d failed\n", checks, failed);
     return failed > 0;

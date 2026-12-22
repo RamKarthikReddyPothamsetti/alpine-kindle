@@ -15,10 +15,9 @@ enum { TWICE = 210, TWICE_MOST = 400, STREAK = 250 };
 enum { DEAD = 24, SLIDE_LEAST = 6, HELD = 500 };  /* chosen: HELD, longer than any double tap */
 /* Held delete: letters first, then whole words (his: "once you start deleting by hold delete ... much faster"). chosen: from LETTERS on. */
 enum { DELETE_FIRST = 400, DELETE_NEXT = 80, LETTERS = 10, DELETE_WORD = 160 };
-/* The space bar: a letter every 24 dots as before, a line every 20 (it was 36), and a quick finger goes two or three lines. To change the direction the
- * finger must clearly mean it. chosen, from FOUNDATION.md 3b; he has no recorded slides of it. */
-enum { STEP_X = 24, STEP_Y = 20, TURN = 36, MOVES_MOST = 64, ROLL = 30 };
-static const float FAST = .55f, FASTER = 1.1f;   /* dots a ms: 2 and 3 lines a step */
+/* The space bar: a letter every 24 dots, a line every 28. By his hands: 36 was too slow, 20 with more lines for a quick finger much too fast.
+ * To change the direction the finger must clearly mean it. */
+enum { STEP_X = 24, STEP_Y = 28, TURN = 36, MOVES_MOST = 64, ROLL = 30 };
 
 static int most(int a, int b) { return a > b ? a : b; }
 static int letter_at(const keys *k, int x, int y) { int i = layout_at(&k->map, &k->hand, x, y); return i >= 0 && key_letter(k->map.k[i].code); }
@@ -33,7 +32,7 @@ static void path_add(key_finger *f, int x, int y, double ms) {
 }
 static void land(keys *k, int slot, int x, int y, double ms) {
     key_finger *f = &k->f;
-    f->slot = slot, f->mode = PRESSED, f->x0 = f->x = f->ax = x, f->y0 = f->y = f->ay = y, f->land = f->still = f->moved = ms;
+    f->slot = slot, f->mode = PRESSED, f->x0 = f->x = f->ax = x, f->y0 = f->y = f->ay = y, f->land = f->still = ms;
     f->far = f->slid = f->hop.n = f->n = f->times = f->axis = f->wait = 0, f->due = 1e18;
     int i = layout_at(&k->map, &k->hand, x, y), c = f->code = i < 0 ? C_NONE : k->map.k[i].code;
     k->pressed = i < 0 ? (box){0, 0, 0, 0} : k->map.k[i].b;
@@ -61,7 +60,7 @@ static void end(keys *k, double ms) {
 
 /* ---- the space bar moves the cursor ---- */
 /* dx, dy: from the anchor. The other direction's drift is forgotten at every step, so that a slanted hand does not jump through the lines. */
-static void cursor_to(keys *k, int x, int y, double ms) {
+static void cursor_to(keys *k, int x, int y) {
     key_finger *f = &k->f;
     int dx = x - f->ax, dy = y - f->ay, ax = abs(dx), ay = abs(dy);
     int across = ax >= (f->axis == 2 ? TURN : STEP_X) && (f->axis == 2 ? 2 * ax > 3 * ay : f->axis == 1 || ax >= ay);
@@ -69,17 +68,16 @@ static void cursor_to(keys *k, int x, int y, double ms) {
     if (across && f->axis == 1 && down) across = 0;
     if (!across && !down) return;
     int n = across ? dx / STEP_X : dy / STEP_Y;
-    float speed = (float)ay / (float)fmax(1, ms - f->moved);
     if (across) f->ax += n * STEP_X, f->ay = y;
-    else f->ay += n * STEP_Y, f->ax = x, n *= speed >= FASTER ? 3 : speed >= FAST ? 2 : 1;
-    f->axis = across ? 1 : 2, f->mode = CURSOR, f->moved = ms;
+    else f->ay += n * STEP_Y, f->ax = x;
+    f->axis = across ? 1 : 2, f->mode = CURSOR;
     n = n > MOVES_MOST ? MOVES_MOST : n < -MOVES_MOST ? -MOVES_MOST : n;
     keys_moved(k, across ? n : 0, across ? 0 : n);
 }
 /* A finger rolls as it lifts: a place counts only when it is not the last one before the lift. */
 static void cursor_wait(keys *k, int x, int y, double ms) {
     key_finger *f = &k->f;
-    if (f->wait) cursor_to(k, f->wx, f->wy, f->wt);
+    if (f->wait) cursor_to(k, f->wx, f->wy);
     f->wait = 1, f->wx = x, f->wy = y, f->wt = ms;
 }
 
@@ -159,7 +157,7 @@ double fingers_next(const keys *k) {
 void fingers_turn(keys *k, double now) {
     key_finger *f = &k->f;
     if (f->hop.n) { split(k); return; } /* it has rested there */
-    if (f->wait && now >= f->wt + ROLL) { f->wait = 0, cursor_to(k, f->wx, f->wy, f->wt); return; }
+    if (f->wait && now >= f->wt + ROLL) { f->wait = 0, cursor_to(k, f->wx, f->wy); return; }
     int c = f->code;
     if (c == C_DELETE) {
         f->mode = SPENT, f->times++, f->due = now + (f->times < LETTERS ? DELETE_NEXT : DELETE_WORD); /* what is late is dropped: nothing is deleted after the lift */

@@ -69,13 +69,13 @@ static void list_read(notes *n) {
     n->many = got < 0 ? 0 : got, n->swiped = -1, n->count = 0;
     memset(n->chosen, 0, sizeof n->chosen);
     for (int k = 0; k < had; k++) for (int i = 0; n->was[k] && i < n->many; i++) if (!strcmp(n->was_file[k], n->item[i].file)) { n->chosen[i] = 1, n->count++; break; }
-    if (got < 0) snprintf(n->line, sizeof n->line, "The notes cannot be read.");
+    if (got < 0) snprintf(n->line, sizeof n->line, "Your notes can't be opened.");
 }
 static void list_show(notes *n, int place) {
     int wait = keep_back(n);
     n->page = LIST, n->keys = 0, n->menu_n = 0, n->word[0] = 0, n->word_until = 0;
     n->line[0] = 0, n->line_until = 0;
-    if (wait) snprintf(n->line, sizeof n->line, wait == 1 ? "The drive is full. One note waits, and comes back." : "The drive is full. %d notes wait, and come back.", wait);
+    if (wait) snprintf(n->line, sizeof n->line, wait == 1 ? "Storage is full. One note hasn't been saved yet." : "Storage is full. %d notes haven't been saved yet.", wait);
     list_read(n), page_new(n, place), alarm_set(n);
 }
 static void choose_end(notes *n) { n->choosing = n->count = 0, memset(n->chosen, 0, sizeof n->chosen), page_new(n, INK_STAY); }
@@ -100,13 +100,13 @@ static int save(notes *n) {
     int r = note_save(&n->file, &n->body);
     if (r != NOTE_FAILED) {
         n->unsaved = 0, keep_drop(n), disk_look(n);
-        if (r == NOTE_BOTH) line_say(n, "Somebody else changed this note too. Both are kept.", now_ms() + LINE_MS);
+        if (r == NOTE_BOTH) line_say(n, "This note was also changed elsewhere. Both are kept.", now_ms() + LINE_MS);
         else if (n->line[0] && !n->line_until) line_say(n, "", 0); /* there is room again */
         return 1;
     }
     int why = n->file.why, kept = keep_copy(n);
-    if (why == ENOSPC) snprintf(says, sizeof says, kept ? "The drive is full. This note is kept as a copy." : "The drive is full. Nothing can be saved now.");
-    else snprintf(says, sizeof says, kept ? "The drive takes nothing. This note is kept as a copy." : "This note cannot be saved now: %s", strerror(why));
+    if (why == ENOSPC) snprintf(says, sizeof says, kept ? "Storage is full. A copy of this note is kept." : "Storage is full. Nothing can be saved right now.");
+    else snprintf(says, sizeof says, kept ? "Saving doesn't work right now. A copy is kept." : "This note can't be saved right now: %s", strerror(why));
     line_say(n, says, 0), n->save_at = now_ms() + AGAIN_MS;
     return kept;
 }
@@ -222,7 +222,7 @@ static void note_fill(notes *n) { /* after note_load() or note_new() */
     text_set(&n->title, n->file.title, (int)strlen(n->file.title)), n->title.frozen = n->body.frozen;
     n->on = &n->body, n->unsaved = n->runs_all = n->runs_done = n->could = 0, n->slot = -1, n->save_at = 0, n->menu_n = 0, n->word[0] = 0, n->word_until = 0;
     disk_look(n), old_news(n);
-    snprintf(n->line, sizeof n->line, "%s", n->file.state == NOTE_LONG ? "Too long to change here: only its beginning is shown." : n->file.state == NOTE_LOCKED ? "This note cannot be read." : "");
+    snprintf(n->line, sizeof n->line, "%s", n->file.state == NOTE_LONG ? "This note is too long to edit. Only the start is shown." : n->file.state == NOTE_LOCKED ? "This note can't be opened." : "");
     n->line_until = 0;
 }
 static void note_open(notes *n, const char *file) { /* 0: a new one, and he begins with its title */
@@ -254,7 +254,7 @@ static void edit(notes *n, int what, int count, const char *s, int k) {
     double now = now_ms();
     int did = 0;
     if (t->frozen) return;
-    if (what != TYPED_DELETE && k && title_full(n, what == TYPED_REPLACE ? count : 0, s, k)) { line_say(n, "A title has 120 letters at most.", now + LINE_MS), alarm_set(n); return; }
+    if (what != TYPED_DELETE && k && title_full(n, what == TYPED_REPLACE ? count : 0, s, k)) { line_say(n, "A title can have up to 120 letters.", now + LINE_MS), alarm_set(n); return; }
     if (what == TYPED_TEXT) did = text_put(t, now, s, k);
     if (what == TYPED_DELETE) did = text_back(t, now, count > 0 ? count : 1);
     if (what == TYPED_REPLACE) did = text_swap(t, now, count, s, k);
@@ -316,7 +316,7 @@ static void trash(notes *n) {
     ask_over(n);
     if (n->page == LIST) n->choosing = 0, list_show(n, INK_STAY);
     else if (there == k) n->unsaved = 0, n->save_at = 0, keep_drop(n), keys_set(n, 0), list_show(n, n->list_place);
-    if (there < k) line_say(n, "The trash takes nothing now. The note is still here.", now_ms() + LINE_MS), alarm_set(n);
+    if (there < k) line_say(n, "The note couldn't be deleted. It's still here.", now_ms() + LINE_MS), alarm_set(n);
 }
 static void share_notes(notes *n) { /* chosen ones, a swiped one, or the open one */
     int more = 0;

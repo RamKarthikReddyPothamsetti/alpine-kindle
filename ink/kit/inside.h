@@ -2,7 +2,6 @@
 #ifndef KIT_INSIDE_H
 #define KIT_INSIDE_H
 #include "kit.h"
-extern const uint8_t kit_grain[256][256];
 box  kit_clip(const paper *);                                  /* its clip, never more than the paper */
 void kit_row_inside(paper *, int y, int x0, int x1);           /* x1 not included, already cut */
 void kit_row_filled(const kit_pen *, int y, int x0, int x1); /* a filled thing */

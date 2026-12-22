@@ -68,11 +68,11 @@ static void beside(const char *what, int nr) {
         n = house_step(&h.house, b);
         ok(n == m && differs() == 0, what, nr * 1000 + k);
         for (int i = 0; i < n && i < m; i++) ok(b[i].x == q[i][0] && b[i].y == q[i][1] && b[i].w == q[i][2] && b[i].h == q[i][3], "the same boxes", nr * 1000 + k);
-        for (int i = 0; i < n; i++) told = box_join(told, house_out(&h.house, b[i], 1));
+        for (int i = 0; i < n; i++) told = box_join(told, house_out(&h.house, b[i]));
         int beyond = 0;
         for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) beyond += before[y * HOUSE_W + x] != h.house.out[y * HOUSE_W + x] && !box_has(told, x, y);
         ok(!beyond, "changed without a word to Ink", beyond);
-        if (k % 6 == 0) memcpy(before, h.house.out, sizeof before), ok(box_empty(house_out(&h.house, INK_ALL, 1)) && !memcmp(before, h.house.out, sizeof before), "the part is as the whole page would be", nr * 1000 + k);
+        if (k % 6 == 0) memcpy(before, h.house.out, sizeof before), ok(box_empty(house_out(&h.house, INK_ALL)) && !memcmp(before, h.house.out, sizeof before), "the part is as the whole page would be", nr * 1000 + k);
     }
     ok(!h.house.until && !old_moves(), "both end together", nr);
 }
@@ -85,7 +85,7 @@ static void same_as_today(void) {
         ok(differs() == 0, "the page as today", i * 10 + how);
     }
     for (int waking = 0; waking < 2; waking++) for (int i = 0; i < 2; i++) {
-        house_time(&h.house, at[i + 2][0], at[i + 2][1]), house_draw(&h.house, waking ? HOUSE_PIECES : HOUSE_RESTS), house_out(&h.house, INK_ALL, 1);
+        house_time(&h.house, at[i + 2][0], at[i + 2][1]), house_draw(&h.house, waking ? HOUSE_PIECES : HOUSE_RESTS), house_out(&h.house, INK_ALL);
         old_draw(at[i + 2][0], at[i + 2][1], 0, "");
         if (waking) old_pieces();
         house_come(&h.house, waking), old_come(waking), ok(h.house.until <= 60, "within ten seconds", h.house.until), beside("he comes Home, picture", waking * 10 + i);

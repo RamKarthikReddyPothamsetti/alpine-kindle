@@ -24,12 +24,12 @@ int main(void) {
     check(b[0].y > row_y(&r, 3) && b[0].x + b[0].w <= b[1].x && b[1].x + b[1].w <= WIRE_W - KIT.edge, "side by side, inside the edges");
     world_read(&s.w);
     rows_of(&s, P_KINDLE, &r);
-    check(r.n == 5 && same(r.row[0].name, "System") && same(r.row[1].name, "Storage") && same(r.row[2].name, "Memory") && same(r.row[3].name, "Up for") && same(r.row[4].name, "Battery age"), "This Kindle: the five rows of today");
-    check(same(r.row[0].right, "Chalk OS on Alpine 3.21") && same(r.row[1].right, "1.7 GB / 3.1 GB used") && same(r.row[2].right, "144 of 512 MB used") && same(r.row[3].right, "1 day 22 h") && same(r.row[4].right, "42 cycles"), "their values");
+    check(r.n == 5 && same(r.row[0].name, "System") && same(r.row[1].name, "Storage") && same(r.row[2].name, "Memory") && same(r.row[3].name, "Running for") && same(r.row[4].name, "Charge cycles"), "This Kindle: the five rows of today");
+    check(same(r.row[0].right, "Chalk OS on Alpine 3.21") && same(r.row[1].right, "1.7 GB of 3.1 GB used") && same(r.row[2].right, "144 of 512 MB used") && same(r.row[3].right, "1 day 22 h") && same(r.row[4].right, "42"), "their values");
     s.w.up = 3 * 3600 + 5 * 60, s.w.cycles = -1, s.w.alpine[0] = 0;
     rows_of(&s, P_KINDLE, &r);
-    check(same(r.row[3].right, "3h 05m") && same(r.row[4].right, "? cycles") && same(r.row[0].right, "Chalk OS on Alpine"), "under a day; no cycles; no version");
-    check(buttons(P_KINDLE, &r, b, label) == 2 && same(label[0], "Open the old Kindle screen once") && same(label[1], "Start Inkwell") && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle");
+    check(same(r.row[3].right, "3h 05m") && same(r.row[4].right, "Unknown") && same(r.row[0].right, "Chalk OS on Alpine"), "under a day; no cycles; no version");
+    check(buttons(P_KINDLE, &r, b, label) == 2 && same(label[0], "Open the original Kindle screen once") && same(label[1], "Open Inkwell") && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle");
     check(buttons(P_BATTERY, &r, b, label) == 0, "the Battery page has no buttons");
     check(b[1].y + b[1].h < WIRE_H, "all of it fits on one screen");
     printf("%d checks, %d failed\n", checks, failed);

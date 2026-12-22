@@ -27,6 +27,7 @@ broken "the keyboard is not asked" 's/if (box_has(k, x, y))/if (0)/'
 broken "lost lifts stay down" 's/r.ms - o->seen >= t->r.lost/0/'
 broken "the sideways page is read upright" 's/^static void hold_of.*/static void hold_of(touch *t, touch_raw r, int *x, int *y) { (void)t; *x = r.x, *y = r.y; }/'
 broken "gestures act before the second finger is there" 's/r.together = 80;/r.together = 0;/'
+broken "a slanted pull opens nothing" 's/if (ax < ARC) return; .*$//'
 echo "broken copies noticed: $K of $M"
 set -- $(tail -1 "$T/log")
 [ "$K" = "$M" ] || R=1

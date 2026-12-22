@@ -1,5 +1,5 @@
 /* kit.h: drawing for Ink and for every app. What a thing looks like is decided here and nowhere else.
- * All places are dots of the paper. Nothing is ever drawn outside paper.clip, and the grain of the chalk lies still on the paper: a thing drawn in two parts, or
+ * All places are dots of the paper. Nothing is ever drawn outside paper.clip, so a thing drawn in two parts, or
  * again under another clip, gives the same dots. Only one thread may draw: fonts, letters already made and the look chosen are the one state kept (kit_open). */
 #ifndef INK_KIT_H
 #define INK_KIT_H
@@ -11,17 +11,13 @@ typedef struct { uint8_t *px; int w, h, stride; box clip; } paper;
 int  kit_open(const char *font_dir);     /* 0, or -1 when the plain type is not there. Again: no harm, nothing is read twice */
 void kit_close(void);
 
-/* ---- the look: one entry of a table (board.c). Chalk on white is every day (his choice, 22 Dec 2026), the blackboard is dark mode, the plain pen is v1.0 ---- */
-enum { KIT_DAY, KIT_DARK, KIT_PEN, KIT_LOOKS };
+/* ---- the look: one entry of a table (board.c). Black ink on white paper is every day, white on black is dark mode ---- */
+enum { KIT_DAY, KIT_DARK, KIT_LOOKS };
 typedef struct {
     const char *name;
     uint8_t board, line, inside;         /* the ground of a page; what the pen leaves, and a filled thing; the inside of buttons and sheets */
     uint8_t text, hint, mark;            /* type somebody reads; weak words; the marker under chosen words */
     uint8_t square;                      /* the dots of the squared paper */
-    int dust;                            /* of 256 dots of the ground so many are one grey lighter or darker: the trace of a sponge. Off (0) */
-    int chalk;                           /* 0: this look has only the clean pen. 1: the numbers below count, where a part asks for chalk */
-    float wider, more;                   /* chalk crumbles at the edge, so the line is a little wider: r * wider + more */
-    int rim, slope, full, fill;          /* of 256: chalk at the edge of a line, more with every dot further in, the most, and in a filled thing */
 } kit_look;
 const kit_look *kit_use(int look);       /* from now on */
 const kit_look *kit_now(void);
@@ -29,15 +25,15 @@ const kit_look *kit_now(void);
 /* ---- grounds. from: which row of a long page row 0 of this paper is (the `from` of a strip; else 0), so the squares move with the page ---- */
 void kit_fill(paper *, box, uint8_t grey);           /* flat, as told: a book, a web page */
 void kit_ground(paper *, box, long from);            /* the ground of every page: with today's dotted squares */
-void kit_bare(paper *, box, long from);              /* the same without squares: around text */
+void kit_bare(paper *, box);              /* the same without squares: around text */
 void kit_inside(paper *, box);                       /* the ground of a sheet */
 void kit_soften(paper *);                            /* everything on it slightly blurred, in the four greys: before a sheet is put on it. Works on whole rows */
 
-/* ---- the pen: black and white only, or what the look has for it ---- */
+/* ---- the pen: black and white only ---- */
 typedef struct { float x, y; } kit_pt;
 #define KIT_P(...) (const kit_pt[]){__VA_ARGS__}, (int)(sizeof((kit_pt[]){__VA_ARGS__}) / sizeof(kit_pt))
-typedef struct { paper *on; unsigned seed; int chalk, calm, pale, turned; float k, x, y; long from; } kit_pen;
-/* seed: how the hand shakes, one more after each line. chalk: with grain, if the look has any; else clean. calm: it hardly shakes. pale: every second dot shows the inside (not available). turned: 1 and 0 change places (on a filled button).
+typedef struct { paper *on; unsigned seed; int calm, pale, turned; float k, x, y; long from; } kit_pen;
+/* seed: how the hand shakes, one more after each line. calm: it hardly shakes. pale: every second dot shows the inside (not available). turned: 1 and 0 change places (on a filled button).
  * k times as big, with 0,0 at x,y. from: as for the grounds */
 kit_pen kit_take(paper *, unsigned seed); /* clean, k 1, the rest 0 */
 /* v: 1 what the pen leaves, 0 the inside of a thing, -1 (only for the inside of a shape) as it was. width in dots, shake: how far the hand strays */
@@ -46,7 +42,7 @@ void kit_line(kit_pen *, const kit_pt *, int n, float width, float shake, int v)
 void kit_lines(kit_pen *, const kit_pt *, int n, float width, float shake, int v);  /* straight from place to place */
 void kit_shape(kit_pen *, const kit_pt *, int n, float width, int inside);          /* closed, straight sides */
 void kit_oval(kit_pen *, float x, float y, float rx, float ry, float width, int inside);
-void kit_stroke(paper *, const float *xy, int points, float width, unsigned seed);  /* a drawing: any number of places; KIT.chalk.drawing says whether in chalk */
+void kit_stroke(paper *, const float *xy, int points, float width, unsigned seed);  /* a drawing: any number of places */
 void kit_rule(paper *, int x0, int x1, int y, float width, unsigned seed);          /* the line between two rows */
 
 /* ---- letters written by hand: what the system says. size: how high a capital is ---- */
@@ -57,7 +53,7 @@ float kit_write(kit_pen *, const char *utf8, float x, float baseline, float size
 int   kit_can(const char *utf8);                                                    /* whether the hand knows every letter; if not, kit_hand and kit_write take the bold type */
 void  kit_hand_fit(const char *utf8, float size, int room, char *out, size_t cap);  /* as much as fits, with "..." */
 
-/* ---- type: what somebody wrote or reads. Clean letters in the four greys, never with grain ---- */
+/* ---- type: what somebody wrote or reads. Clean letters in the four greys ---- */
 enum { KIT_PLAIN, KIT_BOLD, KIT_MONO, KIT_SERIF, KIT_FONTS };
 int  kit_text(paper *, int font, int px, int x, int top, const char *utf8, uint8_t ink);  /* returns where it ends */
 int  kit_width(int font, int px, const char *utf8);
@@ -85,7 +81,6 @@ typedef struct {
     int menu_w, menu_row, menu_pad, menu_away;
     int symbol, symbol_step;                                   /* the squares of the control panel */
     float pen_part, pen_hold, pen_button, pen_carry, pen_sheet;/* between rows; field; button; line of the header; sheet and menu */
-    struct { uint8_t title, line, sheet, drawing, picture, button, label, symbol, row, slider, menu, field, small; } chalk; /* 1: this part is drawn in chalk; 0: clean, as in v1.0. The border between the two is moved here */
 } kit_measures;
 extern const kit_measures KIT;
 

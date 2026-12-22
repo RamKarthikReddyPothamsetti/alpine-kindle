@@ -31,7 +31,7 @@ typedef struct {                       /* fingers.c */
     struct { int n, jump, x[4], y[4]; double t[4]; } hop;   /* a jump that is held back: tap or slide? */
     int path[SLIDE_MOST][2], ms[SLIDE_MOST], n;
     double due; int times;             /* a held key acts again */
-    int ax, ay, axis, wait, wx, wy; double wt, moved;       /* the space bar: from where, which way, the place that waits */
+    int ax, ay, axis, wait, wx, wy; double wt;     /* the space bar: from where, which way, the place that waits */
 } key_finger;
 typedef struct keys {
     word_store words;

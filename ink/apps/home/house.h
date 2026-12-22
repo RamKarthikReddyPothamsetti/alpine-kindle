@@ -1,6 +1,6 @@
 /* house.h: the house, its clock and what moves in it, taken over dot for dot from desk/house.h; its globals are one struct now. Nothing here knows Ink or the time:
  * home.c says what time it is, and calls house_step() once for each picture, HOUSE_MS apart.
- * There are two pages: `page` is the drawing as the pen leaves it (exactly today's), `out` is what he sees: the same with chalk (pen.h). */
+ * There are two pages: `page` is where the pictures are put together, `out` is what he sees; so only what really changed is sent. */
 #ifndef HOME_HOUSE_H
 #define HOME_HOUSE_H
 #include <stdint.h>
@@ -17,7 +17,6 @@ typedef struct {
     struct { int what, at; } plan[12];
     uint64_t eight[256];                      /* 8 dots out of one byte */
     uint8_t page[HOUSE_W * HOUSE_H], out[HOUSE_W * HOUSE_H];
-    uint8_t wide[8][HOUSE_W + 16], low[8][HOUSE_W + 16]; /* for the chalk */
 } house;
 int  house_open(house *, const char *file);   /* 0, or -1: then house_draw() gives rooms with their names, so that he can still go everywhere */
 int  house_time(house *, int hour, int minute);/* 1: another time than before */
@@ -27,5 +26,5 @@ box  house_lamp(int room);                    /* what turns dark while he presse
 void house_come(house *, int waking);         /* he comes Home: everything moves once, within ten seconds */
 int  house_piece(house *, unsigned any);      /* now and then one piece, never the same twice in a row */
 int  house_step(house *, box changed[24]);    /* the next picture; how many boxes changed. until is 0 after the last one */
-box  house_out(house *, box, int chalk);      /* brings this part of `page` to `out`. Returns what of it changed */
+box  house_out(house *, box);                 /* brings this part of `page` to `out`. Returns what of it changed */
 #endif

@@ -22,13 +22,13 @@ static void word_turn(ink *k, double now) {
     if (k->share.word.says[0] && (now >= k->share.word.until || k->share.word.app != k->front)) word_say(k, "", 0);
     if (!k->share.word.id || k->share.word.says[0] || now < k->share.word.since + SENDS_MS) return;
     if (k->share.up && k->share.line.here) word_say(k, "Sending", now + SENDING_MS);
-    else k->share.word.id = 0, word_say(k, "Waits for the computer", now + WAITS_MS);
+    else k->share.word.id = 0, word_say(k, "Waiting for your computer", now + WAITS_MS);
 }
 static void word_begins(ink *k, int app, uint64_t id) {
     word_say(k, "", 0);
     k->share.word.id = id, k->share.word.app = app, k->share.word.since = ink_now(k);
     k->share.word.x = k->finger.tapped_x, k->share.word.y = k->finger.tapped_y;
-    if (!id) word_say(k, "Could not be sent", ink_now(k) + WAITS_MS);
+    if (!id) word_say(k, "Couldn't be sent", ink_now(k) + WAITS_MS);
 }
 
 /* ---- the clipboard ---- */
@@ -82,7 +82,7 @@ static void from_app(ink *k, int i, int fd) {
 static void from_computer(ink *k, const char *path) {
     int fd = open(path, O_RDONLY | O_CLOEXEC), n;
     char *text = all_of(fd, TEXT_MOST, &n), *b = text ? malloc(CLIP_ROOM) : 0;
-    if (b && clip_set(&k->share.clip, "", "", "From the computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM) copied(k, -1, b, n);
+    if (b && clip_set(&k->share.clip, "", "", "From your computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM) copied(k, -1, b, n);
     if (fd >= 0) close(fd);
     free(text), free(b);
 }
@@ -139,7 +139,7 @@ static void happened(void *me, const line_event *e) {
     if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
     if (e->what == LINE_GOT && e->channel == LINE_CLIP) from_computer(k, e->path);
     if (!e->id || e->id != k->share.word.id) return;
-    const char *says = e->what == LINE_SENT ? "Sent" : e->what == LINE_FAILED ? "Could not be sent" : e->what == LINE_WAITS ? "The computer has no room" : 0;
+    const char *says = e->what == LINE_SENT ? "Sent" : e->what == LINE_FAILED ? "Couldn't be sent" : e->what == LINE_WAITS ? "Your computer is full" : 0;
     if (says) k->share.word.id = 0, word_say(k, says, now + (e->what == LINE_SENT ? WORD_MS : WAITS_MS));
 }
 void share_open(ink *k) {

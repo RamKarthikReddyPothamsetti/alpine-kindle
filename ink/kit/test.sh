@@ -25,7 +25,7 @@ pictures "$O/kit-shot" "$O/pic" || { echo "1 checks, 1 failed"; exit 1; }
 if [ "$1" = keep ]; then
     echo "the pictures are in $O"
     for l in 0 1; do for s in 0 1 2 3; do python3 test/pic.py keep "$O/pic-$l-$s.pgm" test/pic-$l-$s.png; done; done
-    "$O/kit-shot" 2 "$O/pen.pgm" && python3 test/pic.py beside kit.png "$O/pic-0-0.pgm" "$O/pic-1-0.pgm" "$O/pen.pgm"
+    python3 test/pic.py beside kit.png "$O/pic-0-0.pgm" "$O/pic-1-0.pgm"
     exit
 fi
 "$O/kit-kit_test" > "$O/out" 2>&1
@@ -48,10 +48,8 @@ broken() { # what is broken, the file, the sed command
     ) > "$O/broken$B" &
 }
 broken "a line runs over the right edge of the clip" pen.c 's/if (b >= c.x + c.w) b = c.x + c.w - 1;//'
-broken "the grain hangs on the clip, not on the paper" pen.c 's/kit_grain\[(j + k->from) \& 255\]/kit_grain[(j - c.y) \& 255]/'
 broken "the squares do not move with the page" board.c 's/long row = y + from;/long row = y;/'
-broken "chalk in the buttons" parts.c 's/\.button = 0/.button = 1/'
-broken "the page behind shows through what is not available" pen.c 's/q\[i\] = look->inside; continue;/continue;/'
+broken "the page behind shows through what is not available" pen.c 's/for (int i = a; i <= b; i++) q\[i\] = (i + j + k->from) \& 1 ? look->inside : look->line;/for (int i = a; i <= b; i++) if (!((i + j + k->from) \& 1)) q[i] = look->line;/'
 broken "the store grows over its own letters" type.c 's/^    while (it.many .*none begins before.*$//'
 broken "a letter is drawn beyond the clip" type.c 's/y < Y + l->h \&\& y < c.y + c.h/y < Y + l->h/'
 broken "text ends elsewhere than it is measured" type.c 's/        x += by, t = next/        x += p ? 0 : by, t = next/'

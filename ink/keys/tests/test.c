@@ -189,10 +189,10 @@ static void test_space(void) {
     const char *s = "one two three four five six seven";
     fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 480, 1266, 455, 1268, 430, 1266, 431, 1266}, 5, 60), same(f.said, "[move -1 0][move -1 0]", "a letter every 24 dots"), num(f.cur, (int)strlen(s) - 2, "the cursor goes there");
     ok(!strstr(f.s, "seven "), "and no space is typed", f.s);
-    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 500, 1246, 501, 1226, 501, 1206, 501, 1206}, 5, 100), same(f.said, "[move 0 -1][move 0 -1][move 0 -1]", "a line every 20 dots");
-    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 500, 1226, 500, 1186, 500, 1186}, 4, 23), same(f.said, "[move 0 -6][move 0 -6]", "a quick finger goes three lines a step");
-    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 500, 1306, 500, 1346, 500, 1386, 500, 1430, 500, 1430}, 6, 200), same(f.said, "[move 0 2][move 0 2][move 0 2][move 0 2]", "down over the free strip");
-    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 526, 1244, 552, 1222, 578, 1200, 604, 1178, 604, 1178}, 6, 60), same(f.said, "[move 1 0][move 1 0][move 1 0][move 1 0]", "a slanted hand stays in its line");
+    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 500, 1238, 501, 1210, 501, 1190, 501, 1190}, 5, 100), same(f.said, "[move 0 -1][move 0 -1]", "a line every 28 dots");
+    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 500, 1210, 500, 1154, 500, 1154}, 4, 23), same(f.said, "[move 0 -2][move 0 -2]", "a quick finger goes no farther than a slow one");
+    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 500, 1306, 500, 1346, 500, 1386, 500, 1430, 500, 1430}, 6, 200), same(f.said, "[move 0 1][move 0 1][move 0 2][move 0 1]", "down over the free strip");
+    fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 526, 1260, 552, 1230, 578, 1200, 604, 1170, 604, 1170}, 6, 60), same(f.said, "[move 1 0][move 1 0][move 1 0][move 1 0]", "a slanted hand stays in its line");
     fresh(KEYS_PROSE, s), space_to((int[]){500, 1266, 510, 1270, 512, 1270}, 3, 60), same(f.said, "[ ]", "less than 24 dots is a space");
     fresh(KEYS_PROSE, s), at(100, 0, 1, 500, 1266), at(23, 0, 1, 530, 1266), at(23, 0, 1, 560, 1266), at(23, 0, 0, 560, 1266), same(f.said, "[move 1 0]", "the place it rolls to at the lift does not count") ;
     fresh(KEYS_PROSE, s), at(100, 0, 1, 500, 1266), at(40, 0, 1, 526, 1266), rest(60), same(f.said, "[move 1 0]", "a finger that rests has moved it"), at(50, 0, 0, 526, 1266);

@@ -16,6 +16,7 @@ enum { HOP = 48, HOP_FILM = 24, HOP_STILL = 10, HOP_REST = 60, CALM = 16, HOP_GO
 enum { SPEED_MS = 90, SPEED_BACK = 150 };
 enum { PAIR_LATE = 150 };  /* chosen: a finger already dragging for longer is not joined by a second one (a palm), except for a pinch */
 enum { EDGE_SLACK = 72 };  /* chosen: so far a slanting start at the left or right edge may still become Back */
+enum { ARC = 140 };        /* chosen: so far sideways may a thumb go at the top edge before it turns down */
 enum { AXIS = 48, AXIS_GIVE_UP = 160 }; /* chosen: from the bottom, up or sideways is told apart after 4 mm; slanting for 14 mm is neither */
 enum { PINCH_NEAR = 120, PINCH_REST = 24 };
 
@@ -26,7 +27,7 @@ touch_rules touch_usual(void) {
     r.dead = 24;        /* 2 mm: moved less = a tap */
     r.edge = 120;       /* Back and Forward begin this near to their edge (his pick, 10 mm) */
     r.top = 120;        /* the sheets are pulled from here ... */
-    r.pull = 120;       /* ... by so much: the longer pull of the apps without a bar. Home had 100 */
+    r.pull = 60;        /* ... by so much, whatever the slant: a thumb pulls in an arc. It was 100 and 120, which felt slow */
     r.tip = 40;         /* a tap this near to the top edge is TOP, if that is on (chosen: the rows of the old bar) */
     r.bottom = 68;      /* without a keyboard: the last rows, for Home, open apps, last app */
     r.low = 10;         /* so far below the keys a finger is still the keyboard's: the last gap. His lowest thumb: 33 below the middle of a key, a key has 42 */
@@ -55,6 +56,7 @@ static int wide(const touch *t) { return t->r.side ? t->r.h : t->r.w; }
 static int high(const touch *t) { return t->r.side ? t->r.w : t->r.h; }
 static int strip(const touch *t) { return t->r.keys.y + t->r.keys.h + t->r.low; } /* the first free row under the keys */
 static touch_finger *lead(touch *t) { return t->lead < 0 ? 0 : &t->f[t->lead]; }
+static int sheet_of(const touch *t, const touch_finger *f) { return f->x0 * 3 >= 2 * wide(t) || !on(t, GLANCE) ? PANEL : GLANCE; } /* without a Glance the whole top edge is the panel's */
 static int box_at(const touch *t, int x, int y) { return box_has(t->r.twice[0], x, y) ? 1 : box_has(t->r.twice[1], x, y) ? 2 : 0; }
 
 static void put(touch *t, gesture g) {
@@ -156,7 +158,7 @@ static void pair_lift(touch *t, touch_finger *f, double ms, int lost) {
 /* Which gesture this finger has made, if it may act now. */
 static int edge_what(const touch *t, const touch_finger *f, int lifts) {
     int dx = f->x - f->x0, dy = f->y - f->y0, side = abs(dx) >= t->r.nav && abs(dx) >= 2 * abs(dy);
-    if (f->edge == E_TOP) return f->reach - f->y0 >= (t->r.follow ? t->r.dead : t->r.pull) ? f->x0 * 3 >= 2 * wide(t) ? PANEL : GLANCE : 0;
+    if (f->edge == E_TOP) return f->reach - f->y0 >= (t->r.follow ? t->r.dead : t->r.pull) ? sheet_of(t, f) : 0;
     if (f->edge == E_LEFT) return side && dx > 0 ? BACK : 0;
     if (f->edge == E_RIGHT) return side && dx < 0 ? FORWARD : 0;
     if (f->axis == A_ACROSS) { int what = dx > 0 ? APP_BEFORE : APP_AFTER; return side && on(t, what) ? what : 0; }
@@ -198,7 +200,10 @@ static void decide(touch *t, touch_finger *f, double ms) {
     int keys = !box_empty(t->r.keys), below = keys ? f->y0 >= strip(t) : f->y0 >= high(t) - t->r.bottom;
     int right = f->x0 >= wide(t) - t->r.edge;
     if (below && (on(t, HOME) || on(t, SWITCHER) || on(t, APP_BEFORE) || on(t, APP_AFTER)) && !(dy > 0 && ay >= ax)) { claim(t, f, E_BOTTOM, ms); return; }
-    if (f->y0 < t->r.top && dy > 0 && ay >= ax && on(t, f->x0 * 3 >= 2 * wide(t) ? PANEL : GLANCE)) { claim(t, f, E_TOP, ms); return; }
+    if (f->y0 < t->r.top && dy > -CALM && on(t, sheet_of(t, f))) {
+        if (!across && dy > 0) { claim(t, f, E_TOP, ms); return; }
+        if (ax < ARC) return; /* it may still turn down */
+    }
     if (f->quiet) { let(t, f); return; }
     int edge = f->x0 < t->r.edge && dx > 0 && on(t, BACK) ? E_LEFT : right && dx < 0 && on(t, FORWARD) ? E_RIGHT : E_NONE;
     if (edge && across) { claim(t, f, edge, ms); return; }

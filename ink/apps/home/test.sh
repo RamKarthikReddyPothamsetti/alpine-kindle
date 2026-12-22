@@ -15,10 +15,10 @@ rules() { # folder of the sources, where to, options: the rules with these sourc
     cc $F $3 -o "$2" "$1/test/rules.c" "$1/house.c" "$1/words.c" "$2.facts.o" "$T/old.o" -lm
 }
 cc $F -w -O2 -c test/old.c -o "$T/old.o" || { echo "1 checks, 1 failed"; exit 1; }
-rules . "$T/plain" "-O2 $SAFE" && rules . "$T/chalk" "-O2 -DHOME_CHALK_FROM=4" && sh ../../core/build.sh mac "$T/bin" > /dev/null &&
+rules . "$T/plain" "-O2 $SAFE" && sh ../../core/build.sh mac "$T/bin" > /dev/null &&
     cc $F -O1 $SAFE '-DHOME_NAME="InkOS"' -o "$T/bin/home-today" home.c house.c words.c facts.c $APP && cc $F -O2 -o "$T/bin/home-quick" home.c house.c words.c facts.c $APP || { echo "1 checks, 1 failed"; exit 1; }
-"$T/plain" "$T" 7 > "$T/1" 2>&1 & "$T/chalk" "$T" 7 > "$T/2" 2>&1 &
-python3 test/test_home.py "$T/bin" > "$T/3" 2>&1 &
+"$T/plain" "$T" 7 > "$T/1" 2>&1 &
+python3 test/test_home.py "$T/bin" > "$T/2" 2>&1 &
 N=0
 broken() { # what is broken, the file, the sed command
     N=$((N + 1))
@@ -41,8 +41,8 @@ broken "what rests again is still called a film" home.c 's/    else if (!box_emp
 broken "it fidgets although nobody is there" home.c 's/now - h->active <= STILL_MS/1/'
 broken "Ink is told only half of what changed" house.c 's/changed = (box){l, t, r - l + 1, u - t + 1}/changed = (box){l, t, (r - l + 1) \/ 2, u - t + 1}/'
 wait
-cat "$T/1" "$T/2" "$T/3" "$T"/broken*
-set -- $(tail -1 "$T/1") $(tail -1 "$T/2") $(tail -1 "$T/3")
+cat "$T/1" "$T/2" "$T"/broken*
+set -- $(tail -1 "$T/1") $(tail -1 "$T/2")
 B=$(cat "$T"/broken* | grep -vc '^noticed')
-echo "$(($1 + $5 + $9 + N)) checks, $(($3 + $7 + ${11} + B)) failed"
-[ $(($3 + $7 + ${11} + B)) = 0 ]
+echo "$(($1 + $5 + N)) checks, $(($3 + $7 + B)) failed"
+[ $(($3 + $7 + B)) = 0 ]

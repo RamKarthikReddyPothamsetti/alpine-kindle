@@ -4,7 +4,6 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "grain.h"
 #include "house.h"
 #include "pen.h"
 
@@ -171,67 +170,16 @@ int house_step(house *h, box *out) {
     return n;
 }
 
-/* ---- chalk ---- */
+/* ---- what he sees ---- */
 
-/* The chalk is laid over the finished drawing, so no line can stand elsewhere than today, and it only takes dots away. A dot belongs to
- * a wide line when a square of HOME_CHALK_FROM dots of ink fits in there. The grain lies still on the page, so a thing drawn again gets the same dots. */
-#if HOME_CHALK_FROM > 0
-enum { K = HOME_CHALK_FROM };
-_Static_assert(K <= 8, "the store for the rows is 8 deep");
-static uint8_t most(uint8_t a, uint8_t b) { return a > b ? a : b; }
-static uint8_t least(uint8_t a, uint8_t b) { return a < b ? a : b; }
-static const uint8_t *row_at(const house *h, int y) { return h->page + (y < 0 ? 0 : y >= HOUSE_H ? HOUSE_H - 1 : y) * HOUSE_W; }
-/* wide[y & 7][x]: 0 where the K dots from x on are ink. low[y & 7][x]: 0 where that is so in the K rows up to y, too. */
-static void chalk_row(house *h, int y, int x0, int x1) {
-    const uint8_t *p = row_at(h, y);
-    uint8_t *w = h->wide[y & 7], *l = h->low[y & 7];
-    memcpy(w + x0, p + x0, (size_t)(x1 - x0)), memset(w + x1, p[x1 - 1], K);
-    for (int k = 1; k < K; k++) for (int x = x0; x < x1; x++) w[x] = most(w[x], w[x + 1]);
-    memcpy(l + x0, w + x0, (size_t)(x1 - x0));
-    for (int k = 1; k < K; k++) { const uint8_t *q = h->wide[(y - k) & 7]; for (int x = x0; x < x1; x++) l[x] = most(l[x], q[x]); }
-}
-static void chalk_lay(house *h, int y, int x0, int x1, uint8_t *to) { /* low is there up to row y + K - 1 */
-    const uint8_t *p = row_at(h, y), *up = row_at(h, y - 1), *down = row_at(h, y + 1), *g = chalk_grain[y & 255];
-    uint8_t in[HOUSE_W + 16];
-    memcpy(in + K, h->low[y & 7] + x0, (size_t)(x1 - x0)), memset(in, 255, K);
-    for (int k = 1; k < K; k++) { const uint8_t *q = h->low[(y + k) & 7] + x0; for (int x = 0; x < x1 - x0; x++) in[x + K] = least(in[x + K], q[x]); }
-    for (int k = 1; k < K; k++) for (int x = x1 - x0 - 1 + K; x > 0; x--) in[x] = least(in[x], in[x - 1]);
-    for (int x = x0; x < x1; x++) {
-        uint8_t rim = (uint8_t)(up[x] | down[x] | p[x ? x - 1 : 0] | p[x < HOUSE_W - 1 ? x + 1 : x]), much = rim ? CHALK_EDGE : CHALK_FULL;
-        to[x] = (uint8_t)(p[x] | (in[x - x0 + K] ? 0 : much > g[x & 255] ? 0 : 255));
-    }
-}
-/* The rooms stay clean: what lies this far inside their walls. */
-static box clean(int i) { return (box){house_rooms[i].x + 8, house_rooms[i].y + 8, house_rooms[i].w - 16, 184}; }
-static int inside(box a, box b) { return a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h; }
-#endif
-
-box house_out(house *h, box b, int chalk) {
+box house_out(house *h, box b) {
     box changed = {0, 0, 0, 0};
     b = box_cut(b, (box){0, 0, HOUSE_W, HOUSE_H});
     if (box_empty(b)) return changed;
-#if HOME_CHALK_FROM > 0
-    uint8_t line[HOUSE_W];
-    for (int i = 0; i < HOUSE_MORE; i++) if (inside(b, clean(i))) chalk = 0;
-    if (chalk) b = box_cut((box){b.x - K, b.y - K, b.w + 2 * K, b.h + 2 * K}, (box){0, 0, HOUSE_W, HOUSE_H}); /* a line that goes on beside it may be wide or narrow now */
-    int a0 = b.x - 2 * K < 0 ? 0 : b.x - 2 * K, a1 = b.x + b.w + 2 * K > HOUSE_W ? HOUSE_W : b.x + b.w + 2 * K;
-    if (chalk) for (int y = b.y - K + 1; y < b.y + K - 1; y++) chalk_row(h, y, a0, a1);
-#else
-    (void)chalk;
-#endif
     int l = HOUSE_W, r = -1, t = -1, u = -1, x1 = b.x + b.w;
     for (int y = b.y; y < b.y + b.h; y++) {
         const uint8_t *from = h->page + y * HOUSE_W;
         uint8_t *to = h->out + y * HOUSE_W;
-#if HOME_CHALK_FROM > 0
-        if (chalk) {
-            chalk_row(h, y + K - 1, a0, a1);
-            if (y < HOUSE_BAR) memcpy(line, from, sizeof line);
-            else chalk_lay(h, y, a0, a1, line);
-            for (int i = 0; i < HOUSE_MORE; i++) { box c = clean(i); if (y >= c.y && y < c.y + c.h) memcpy(line + c.x, from + c.x, (size_t)c.w); }
-            from = line;
-        }
-#endif
         if (!memcmp(from + b.x, to + b.x, (size_t)b.w)) continue;
         int i = b.x, j = x1 - 1;
         while (from[i] == to[i]) i++;

@@ -14,22 +14,21 @@ static void tip(kit_pen *k, kit_pt p, float deg, float s) { kit_shape(k, KIT_P(r
 static void put(kit_pen *k, const kit_pic *p, int x, int y, int clear) {
     box c = kit_clip(k->on);
     const kit_look *look = kit_now();
-    int most = look->chalk && k->chalk && !k->turned ? look->full : 256;
     for (int j = 0; j < p->h; j++) {
         int Y = y + p->y + j;
         if (Y < c.y || Y >= c.y + c.h) continue;
-        const uint8_t *ink = p->bits + j * p->w, *all = ink + p->w * p->h, *g = kit_grain[(Y + k->from) & 255];
+        const uint8_t *ink = p->bits + j * p->w, *all = ink + p->w * p->h;
         uint8_t *q = kit_at(k->on, Y);
         for (int i = 0; i < p->w * 8; i++) {
             int X = x + p->x + i, b = 128 >> (i & 7);
             if (X < c.x || X >= c.x + c.w || !((ink[i >> 3] | all[i >> 3]) & b)) continue;
             if (!(ink[i >> 3] & b)) { if (clear) q[X] = look->board; }
-            else if (g[X & 255] < most && !(k->pale && ((X + Y + k->from) & 1))) q[X] = k->turned ? look->inside : look->line;
+            else if (!(k->pale && ((X + Y + k->from) & 1))) q[X] = k->turned ? look->inside : look->line;
             else if (clear || k->pale) q[X] = clear ? look->board : look->inside;
         }
     }
 }
-void kit_put(paper *p, const kit_pic *pic, int x, int y) { kit_pen k = kit_take(p, 1); k.chalk = KIT.chalk.picture; put(&k, pic, x, y, 1); }
+void kit_put(paper *p, const kit_pic *pic, int x, int y) { kit_pen k = kit_take(p, 1); put(&k, pic, x, y, 1); }
 
 void kit_sign(kit_pen *k, int what, float x, float y) {
     switch (what) {

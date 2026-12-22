@@ -1,6 +1,6 @@
 /* settings.c: Settings of Chalk OS: three pages (Settings, Battery, This Kindle), the entries, order and words of today's app (apps/ports/settings.patch).
  * All drawing is the kit's. What needs the outside lies in world.h. Entries that the new system cannot do yet are drawn "not available" (KIT_NOT) and never hit:
- * Restart, Power off (not for an app to do), "Open the old Kindle screen once", "Start Inkwell". */
+ * Restart, Power off (not for an app to do), "Open the original Kindle screen once", "Open Inkwell". */
 #include "app.h"
 #include "world.h"
 #include <stdio.h>
@@ -36,13 +36,13 @@ static void rows_of(const settings *s, enum page page, rows *r) {
         char a[16], b[16];
         if (w->alpine[0]) snprintf(r->t[0], sizeof r->t[0], "Chalk OS on Alpine %s", w->alpine); else snprintf(r->t[0], sizeof r->t[0], "Chalk OS on Alpine");
         size_text(a, sizeof a, w->storage_all - w->storage_free, ""), size_text(b, sizeof b, w->storage_all, "");
-        snprintf(r->t[1], sizeof r->t[1], "%s / %s used", a, b);
+        snprintf(r->t[1], sizeof r->t[1], "%s of %s used", a, b);
         snprintf(r->t[2], sizeof r->t[2], "%ld of %ld MB used", w->memory_used, w->memory_all);
         long days = w->up / 86400;
         if (days > 0) snprintf(r->t[3], sizeof r->t[3], "%ld day%s %ld h", days, days == 1 ? "" : "s", w->up % 86400 / 3600);
         else snprintf(r->t[3], sizeof r->t[3], "%ldh %02ldm", w->up / 3600, w->up / 60 % 60);
-        if (w->cycles >= 0) snprintf(r->t[4], sizeof r->t[4], "%d cycles", w->cycles); else snprintf(r->t[4], sizeof r->t[4], "? cycles");
-        const char *name[5] = {"System", "Storage", "Memory", "Up for", "Battery age"};
+        if (w->cycles >= 0) snprintf(r->t[4], sizeof r->t[4], "%d", w->cycles); else snprintf(r->t[4], sizeof r->t[4], "Unknown");
+        const char *name[5] = {"System", "Storage", "Memory", "Running for", "Charge cycles"};
         for (int i = 0; i < 5; i++) r->row[i] = (kit_row){.name = name[i], .right = r->t[i], .last = i == 4};
         r->n = 5;
     }
@@ -59,7 +59,7 @@ static int buttons(enum page page, const rows *r, box b[2], const char *label[2]
     if (page == P_KINDLE) {
         int y = row_y(r, r->n) + 70;
         b[0] = (box){KIT.edge, y, WIRE_W - 2 * KIT.edge, BUTTON_H}, b[1] = (box){KIT.edge, y + BUTTON_H + GAP, WIRE_W - 2 * KIT.edge, BUTTON_H};
-        label[0] = "Open the old Kindle screen once", label[1] = "Start Inkwell";
+        label[0] = "Open the original Kindle screen once", label[1] = "Open Inkwell";
         return 2;
     }
     return 0;
@@ -69,18 +69,17 @@ static int buttons(enum page page, const rows *r, box b[2], const char *label[2]
 enum { GX = 140, GY = 1000, GW = 868, GH = 400 }; /* the corner of the two axes, and their length */
 static void words(paper *p, int px, int x, int top, const char *t, int right) {
     int w = kit_width(KIT_PLAIN, px, t), at = right ? x - w : x;
-    kit_bare(p, (box){at - 6, top - 4, w + 12, px + 14}, 0);
+    kit_bare(p, (box){at - 6, top - 4, w + 12, px + 14});
     kit_text(p, KIT_PLAIN, px, at, top, t, kit_now()->text);
 }
 static void battery_draw(paper *p, const settings *s) {
     const world *w = &s->w;
     char t[32];
     percent_text(t, sizeof t, w->battery);
-    kit_bare(p, (box){KIT.edge, 228, (int)kit_hand_width(t, 100) + 24, 130}, 0);
+    kit_bare(p, (box){KIT.edge, 228, (int)kit_hand_width(t, 100) + 24, 130});
     kit_hand(p, t, 64, 340, 100, KIT_LEFT);
-    words(p, 32, 64, 372, w->charging ? "charging" : "not charging", 0);
+    words(p, 32, 64, 372, w->charging ? "Charging" : "Not charging", 0);
     kit_pen k = kit_take(p, 520);
-    k.chalk = KIT.chalk.line;
     kit_lines(&k, KIT_P({GX, GY - GH}, {GX, GY}, {GX, GY}, {GX + GW, GY}), 5.5f, 1.3f, 1);
     for (int v = 50; v <= 100; v += 50) {
         int y = GY - GH * v / 100;

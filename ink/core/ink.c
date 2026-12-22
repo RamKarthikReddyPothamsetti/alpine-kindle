@@ -136,8 +136,7 @@ static void sheet_says(ink *k, int what, box changed) {
     if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
     if (what >= SHEET_STOCK) k->code = what;
 }
-/* The sheet stands where it will stay (today at once; later perhaps when the finger that pulls it has let go). Only now is everything
- * beside it blurred, once, and shown together with it. */
+/* The sheet is there. Now everything beside it is blurred, once, and the sheet itself is shown again as it rests. */
 static void sheet_rests(ink *k) { view_soften(k), view_show(k, ALL, VIEW_RESTS); }
 static int sheet_opens(ink *k, int what, double now) {
     for (int i = 0; i < SHEETS; i++) {
@@ -150,7 +149,7 @@ static int sheet_opens(ink *k, int what, double now) {
         if (box_empty(k->sheet_at)) return 1;
         k->sheet = s, k->soft = SOFT_WAITS;
         if (front(k)) roll_landed(&front(k)->paper, now); /* what lies under it stands still */
-        if (!k->due) sheet_rests(k);
+        if (!k->due) view_show(k, k->sheet_at, VIEW_RESTS), ink_log(k, "is with the display after ms:", "a sheet", (long)(ink_now(k) - now)); /* the sheet at once, for the blur takes 0.1 s to work out. Not as something that moves: finishing that afterwards flickers */
         return 1;
     }
     return 0;
@@ -287,6 +286,9 @@ static void finger(ink *k, const gesture *g) {
 static void rules(ink *k) {
     const app *a = front(k);
     touch_rules r = touch_usual();
+    int glance = 0;
+    for (int i = 0; i < SHEETS; i++) glance |= k->set.sheets[i].open && k->set.sheets[i].opens == GLANCE;
+    if (!glance) r.on &= ~TOUCH_ON(GLANCE);
     if (k->cards || k->sheet) r.drags = DRAG_UP_DOWN | DRAG_SIDEWAYS;
     else if (a) {
         if (a->paper.top > 0 && a->paper.window.h) r.on |= TOUCH_ON(TOP);
