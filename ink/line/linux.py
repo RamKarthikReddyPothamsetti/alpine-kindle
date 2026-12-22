@@ -1,0 +1,18 @@
+"""What only Linux does: Wayland's clipboard, or X11's when there is no Wayland. Needs wl-clipboard (or xclip) and libnotify."""
+import os, subprocess
+
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "chalk", "line")
+WAYLAND = bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def copy(data):      # both programs stay behind to serve the clipboard: their output must not be a pipe of ours, or we would wait for ever
+    if data: subprocess.run(["wl-copy", "--type", "text/plain;charset=utf-8"] if WAYLAND else ["xclip", "-selection", "clipboard", "-i"], input=data, check=True, timeout=10,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def paste(): return subprocess.run(["wl-paste", "--no-newline"] if WAYLAND else ["xclip", "-selection", "clipboard", "-o"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=10).stdout
+
+
+def notify(title, text):
+    try: subprocess.Popen(["notify-send", "--", title, text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError: pass     # a computer without a screen has nobody to tell

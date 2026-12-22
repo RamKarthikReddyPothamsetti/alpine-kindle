@@ -21,7 +21,7 @@
 #endif
 
 enum { HELLO = 1, REFUSE, SEEN, GIVE, PING, MORE = 128, HEAD = 4, HELLO_MIN = 88, OLD = 1, TAKEN = 2 };
-enum { FLOOR = 16384, TOP = 1 << 20, PER_TURN = 131072 };
+enum { FLOOR = 8192, TOP = 1 << 20, FULL_OUT = 16384, PER_TURN = 131072 };
 static const int WEIGHT[8] = { 0, 0, 0, 0, 0, 4, 4, 1 };   /* a page and a film share evenly, a file gets a ninth of the way but never nothing */
 
 static int things(int ch) { return ch == LINE_CLIP || ch == LINE_ASK || ch == LINE_FILE; }
@@ -80,7 +80,7 @@ static uint8_t *to_keeper(line *l, int op, int ch, int type, int n) { /* where i
 static void hang_up(line *l) {
     line_conn *c = &l->c;
     if (c->fd < 0) return;
-    close(c->fd); c->fd = -1;
+    close(c->fd); c->fd = -1; l->up_due = 0;
     for (int i = 0; i < 8; i++) l->ring[i] = (line_span){ 0, 0 };
     to_keeper(l, KEEP_DOWN, 0, 0, 0);
 }
@@ -104,6 +104,7 @@ static void from_keeper(line *l, const uint8_t *m, int n) {
     }
 }
 static void keeper_turn(line *l, double now) {
+    if (l->up_due && to_keeper(l, KEEP_UP, 0, 0, 0)) l->up_due = 0;
     if (l->keeper < 0) { if (now >= l->keeper_again && keeper_start(l)) l->keeper_again = now + 1000; return; }
     if (flush(l->keeper, &l->to, l->tob)) { keeper_gone(l, now); return; }
     for (int all = 0; all < PER_TURN;) {
@@ -134,60 +135,68 @@ static int may_go(const line *l, int ch, int *size) {
     *size = HEAD + (int)get16(l->ringb[ch] + s->a);
     return l->c.sent[ch] + (uint64_t)*size <= l->c.limit[ch];
 }
-static void fill(line *l, double now) {
+static int fill(line *l, double now) { /* how many bytes it put in */
     line_conn *c = &l->c;
     uint8_t *p;
+    uint64_t was = c->out_all;
     if (c->in_other != c->in_told && (p = frame(c, 0, SEEN, 8))) put64(p, c->in_all), c->in_told = c->in_other;
-    if (c->ping && (p = frame(c, 0, PING, 4))) put32(p, 0), c->ping = 0;
+    int asks = 0;                                                /* something the other side answers with SEEN */
+    if (c->ping && (p = frame(c, 0, PING, 4))) put32(p, 0), c->ping = 0, asks = 1;
     for (int ch = 1; ch < LINE_CHANNELS; ch++)
         if (c->taken[ch] + credit(ch) >= c->told[ch] + credit(ch) / 4 && (p = frame(c, 0, GIVE, 9)))
-            p[0] = (uint8_t)ch, c->told[ch] = c->taken[ch] + credit(ch), put64(p + 1, c->told[ch]);
-    int bulk = 0, size = 0;
-    uint64_t before = c->out_all - c->seen;
-    while (c->out.b - c->out.a < FLOOR) {
+            p[0] = (uint8_t)ch, c->told[ch] = c->taken[ch] + credit(ch), put64(p + 1, c->told[ch]), asks = 1;
+    int size = 0;
+    int clean = 0;
+    if (c->limited && !c->probe && now - c->probed > 10000) c->probe = 1;
+    while (c->out.b - c->out.a < FULL_OUT) {
         int best = -1;
         for (int ch = 1; ch < 8; ch++) {
             if (!may_go(l, ch, &size)) continue;
-            if (ch >= LINE_CLIP && c->out_all - c->seen + (uint64_t)size > c->window) { c->limited = 1; continue; }
+            uint64_t way = c->out_all - c->seen;
+            if (ch >= LINE_CLIP && (c->probe ? c->probe == 2 || way > 256 : way + (uint64_t)size > c->window)) { c->limited = 1; continue; }
             if (ch < LINE_PAGE) { best = ch; break; }
             if (l->vt[ch] < l->vt_now) l->vt[ch] = l->vt_now;    /* who was silent saves nothing up */
             if (best < 0 || l->vt[ch] < l->vt[best]) best = ch;
         }
         if (best < 0) break;
         may_go(l, best, &size);
+        if (c->probe == 1 && best >= LINE_CLIP) c->probe = 2, clean = 1;
         if (!(p = room(&c->out, c->outb, sizeof c->outb, size))) break;
         memcpy(p, l->ringb[best] + l->ring[best].a, (size_t)size);
         l->ring[best].a += size; c->out.b += size; c->out_all += (uint64_t)size; c->sent[best] += (uint64_t)size;
         if (best >= LINE_PAGE) l->vt_now = l->vt[best], l->vt[best] += (uint64_t)(size * 4 / WEIGHT[best]);
         if (things(best) && !(p[3] & 127 & ~15) && (p = to_keeper(l, KEEP_ROOM, best, 0, 4))) put32(p, (uint32_t)size);
-        bulk = 1;
+        asks = 1;
     }
-    if ((bulk || !c->mark_n) && c->out_all != c->seen && c->mark_n < 64) {
+    if (asks && c->mark_n < 64) {
         int k = (c->mark_a + c->mark_n++) % 64;
-        c->mark[k].all = c->out_all; c->mark[k].at = now; c->mark[k].clean = before <= FLOOR;
+        c->mark[k].all = c->out_all; c->mark[k].at = now; c->mark[k].clean = clean;
     }
+    return (int)(c->out_all - was);
 }
-/* How much may be under way: as much as keeps the way full, and no more than 6 to 12 ms of waiting on top, because a key pressed now waits behind it.
- * `base` is the time without waiting. Only what was sent into a nearly empty line may raise it, else a standing queue would count as normal. */
+/* How much may be under way: as much as keeps the way full, and no more than 4 to 10 ms of waiting on top, because a key pressed now waits behind it.
+ * `base` is the time without waiting. Every 10 s of steady sending the way is let empty once and measured anew with one frame: it may have become
+ * longer, and without this a standing queue would count as normal. */
 static void seen(line_conn *c, uint64_t all, double now) {
     double r = -1; int clean = 0;
     if (all > c->out_all || all < c->seen) return;
     c->seen = all;
     while (c->mark_n && c->mark[c->mark_a].all <= all) {
-        r = now - c->mark[c->mark_a].at; clean = c->mark[c->mark_a].clean;
+        r = now - c->mark[c->mark_a].at; clean |= c->mark[c->mark_a].clean;
         c->mark_a = (c->mark_a + 1) % 64; c->mark_n--;
     }
     if (r < 0) return;
-    if (c->base < 0 || r < c->base) c->base = r;
-    else if (clean) c->base += (r - c->base) / 8;
+    if (c->base < 0 || r < c->base || clean) c->base = r;
+    if (clean) c->probe = 0, c->probed = now;
     c->last[0] = c->last[1]; c->last[1] = c->last[2]; c->last[2] = r;
     for (int i = 0; i < 2; i++) if (c->last[i] < r) r = c->last[i];   /* one late answer is the radio, three are a queue */
-    if (r - c->base > 12) {
+    if (r - c->base > 10) {
         if (now - c->cut < r) return;
-        c->window = (uint64_t)((double)c->window * (c->base + 6) / r); c->cut = now;
+        c->window = (uint64_t)((double)c->window * (c->base + 6) / r); c->cut = now; c->calm = 1;
         if (c->window < FLOOR) c->window = FLOOR;
-    } else if (r - c->base < 6 && c->limited && now - c->grew >= c->base) {
-        c->window += c->window / 4; c->grew = now; c->limited = 0;
+    } else if (r - c->base < 4 && c->limited && now - c->grew >= c->base) {
+        c->window += c->calm && c->window < 32768 ? 2048 : c->window / (c->calm ? 16 : 4);   /* fast until the way was full once, then carefully */
+        c->grew = now; c->limited = 0;
         if (c->window > TOP) c->window = TOP;
     }
 }
@@ -199,7 +208,7 @@ static int take(line *l, int ch, int type, const uint8_t *d, int n, double now) 
     if (ch == LINE_CONTROL) {
         if (type == SEEN && n >= 8) seen(c, get64(d), now);
         else if (type == GIVE && n >= 9 && d[0] < LINE_CHANNELS) { if (get64(d + 1) > c->limit[d[0]]) c->limit[d[0]] = get64(d + 1); }
-        else if (type == PING && n >= 4) c->beat = get32(d);
+        else if (type == PING && n >= 4) { if (get32(d)) c->beat = get32(d) < 60000 ? get32(d) : 60000; }
         return 1;
     }
     if (ch >= LINE_CHANNELS) return 1;
@@ -258,7 +267,9 @@ static int hello(const line *l, uint8_t *m) {
     if (!ioctl(l->listen, SIOCGIFADDR, &q)) memcpy(p + 84, &((struct sockaddr_in *)(void *)&q.ifr_addr)->sin_addr, 4);
     return HEAD + HELLO_MIN;
 }
-static double patience(const line_conn *c) { return c->beat * 2.5 > 5000 ? c->beat * 2.5 : 5000; }
+static double silent_from(const line_conn *c) { /* when we stop believing that somebody is there */
+    return c->asked > c->heard ? c->asked + 3000 : c->heard + (c->beat * 2.5 > 5000 ? c->beat * 2.5 : 5000);
+}
 static void no_more_waiting(line *l) { if (l->wait_fd >= 0) close(l->wait_fd); l->wait_fd = -1; }
 static void visitor(line *l, double now) {
     uint8_t m[512]; int no = 0;
@@ -272,7 +283,7 @@ static void visitor(line *l, double now) {
     (void)!recv(l->wait_fd, m, (size_t)(HEAD + len), 0);
     uint64_t who = get64(p + 8);
     if (get16(p + 4) < LINE_OLDEST || get16(p + 6) > LINE_VERSION) no = OLD;
-    else if (l->c.fd >= 0 && who != l->computer && !(get32(p + 16) & 1) && now - l->c.heard < patience(&l->c)) no = TAKEN;
+    else if (l->c.fd >= 0 && who != l->computer && !(get32(p + 16) & 1) && now < silent_from(&l->c)) no = TAKEN;
     uint8_t a[HEAD + HELLO_MIN];
     if (no) {
         put16(a, 2); a[2] = 0; a[3] = REFUSE; put16(a + HEAD, (unsigned)no);
@@ -285,14 +296,14 @@ static void visitor(line *l, double now) {
     line_conn *c = &l->c;
     memset(c, 0, offsetof(line_conn, inb));
     c->fd = l->wait_fd; l->wait_fd = -1;
-    c->beat = 2000; c->base = -1; c->window = 4 * FLOOR; c->grew = c->cut = -1e9; c->heard = l->heard = now;
+    c->beat = 2000; c->base = -1; c->window = 4 * FLOOR; c->grew = c->cut = -1e9; c->heard = l->heard = c->probed = now;
     c->last[0] = c->last[1] = c->last[2] = 1e9;
     for (int i = 0; i < LINE_CHANNELS; i++) c->limit[i] = get32(p + 20 + 4 * i), c->told[i] = credit(i);
     l->computer = who; l->epoch = (l->epoch + 1) & 255;
     memset(l->vt, 0, sizeof l->vt); l->vt_now = 0;
     int k = hello(l, a);
     memcpy(c->outb, a, (size_t)k); c->out.b = k;                 /* neither HELLO is counted in out_all and in_all */
-    to_keeper(l, KEEP_UP, 0, 0, 0);
+    l->up_due = 1;
     tell(l, LINE_JOIN);
     if (!l->here) l->here = 1, tell(l, LINE_HERE);
 }
@@ -338,28 +349,32 @@ void line_turn(line *l, double now) {
     if (l->wait_fd >= 0) visitor(l, now);
     if (l->wait_fd >= 0 && now - l->wait_since > 5000) no_more_waiting(l);
     if (c->fd >= 0 && !hear(l, now)) hang_up(l);
-    if (c->fd >= 0 && now - c->heard > patience(c) + 7000) hang_up(l);       /* a weak Wi-Fi was silent for 8 s and came back */
+    if (c->fd >= 0 && now > silent_from(c) + 7000) hang_up(l);       /* a weak Wi-Fi was silent for 8 s and came back */
     if (c->fd >= 0) {
-        do { fill(l, now); if (flush(c->fd, &c->out, c->outb)) { hang_up(l); break; } }
-        while (c->out.a == c->out.b && c->out.b && (c->out.a = c->out.b = 0, 1) && c->out_all - c->seen < c->window && !c->limited && ({ int s, any = 0; for (int i = 1; i < 8; i++) any |= may_go(l, i, &s); any; }));
+for (int i = 0; i < 8 && c->fd >= 0 && fill(l, now); i++) {
+            if (flush(c->fd, &c->out, c->outb)) hang_up(l);
+            else if (c->out.a < c->out.b) break;
+        }
+        if (c->fd >= 0 && flush(c->fd, &c->out, c->outb)) hang_up(l);
     }
-    int here = now - l->heard <= (c->fd >= 0 ? patience(c) : 5000) && l->computer;
+    if (l->up_due && to_keeper(l, KEEP_UP, 0, 0, 0)) l->up_due = 0;
+    int here = l->computer && now <= (c->fd >= 0 ? silent_from(c) : l->heard + 5000);
     if (here != l->here) l->here = here, tell(l, here ? LINE_HERE : LINE_AWAY);
     if (l->keeper >= 0 && flush(l->keeper, &l->to, l->tob)) keeper_gone(l, now);
 }
 double line_next(const line *l) {
-    double t = 1e18, p = l->c.fd >= 0 ? patience(&l->c) : 5000;
+    double t = 1e18, p = l->c.fd >= 0 ? silent_from(&l->c) : l->heard + 5000;
 #define SOONER(x) do { double y = (x); if (y < t) t = y; } while (0)
-    if (l->here) SOONER(l->heard + p + 1);
-    if (l->c.fd >= 0) SOONER(l->c.heard + p + 7001);
+    if (l->here) SOONER(p + 1);
+    if (l->c.fd >= 0) SOONER(p + 7001);
     if (l->wait_fd >= 0) SOONER(l->wait_since + 5001);
     if (l->keeper < 0) SOONER(l->keeper_again);
     return t;
 }
 int line_say(line *l, int ch, int type, const void *data, int n) {
     if (l->c.fd < 0 || ch < 1 || ch >= 8 || (things(ch) && type < 16) || type > 127 || n < 0) return 0;
-    int frames = n ? (n + LINE_CHUNK - 1) / LINE_CHUNK : 1, need = n + frames * HEAD, keep = things(ch) ? KEEP_ROOM_FULL : 0;
-    if (need > LINE_RING - keep || l->ring[ch].b - l->ring[ch].a + need > LINE_RING - keep + (things(ch) ? 0 : 0)) return 0;
+    int frames = n ? (n + LINE_CHUNK - 1) / LINE_CHUNK : 1, need = n + frames * HEAD, keep = things(ch) ? KEEP_ROOM_FULL + 1024 : 0;   /* 1024: the keeper's short answers always fit */
+    if (need > LINE_RING - keep || l->ring[ch].b - l->ring[ch].a + need > LINE_RING - keep) return 0;
     uint8_t *p = room(&l->ring[ch], l->ringb[ch], LINE_RING, need);
     if (!p) return 0;
     for (int at = 0; frames--; at += LINE_CHUNK) {
@@ -390,7 +405,7 @@ uint64_t line_put(line *l, int ch, const char *name, const void *data, int n, co
     if (n) memcpy(p + 8 + a + b, data, (size_t)n);
     return id;
 }
-void line_ping(line *l) { l->c.ping = 1; }
+void line_ping(line *l, double now) { if (l->c.fd >= 0 && l->c.asked <= l->c.heard) l->c.ping = 1, l->c.asked = now; }
 int line_part(uint8_t *to, int size, const char *name, const void *data, int n) {
     int h = data ? snprintf((char *)to, (size_t)size, "%s %d\n", name, n) : snprintf((char *)to, (size_t)size, "%s *\n", name);
     if (h >= size || (data && h + n > size)) return -1;

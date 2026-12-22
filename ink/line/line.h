@@ -34,8 +34,8 @@ typedef struct {
 
 typedef struct { int a, b; } line_span;
 typedef struct {
-    int fd, hello, clean_n, mark_a, mark_n, limited, mid[LINE_CHANNELS], skip, skip_ch, ping;
-    double heard, beat, base, last[3], grew, cut;
+    int fd, hello, clean_n, mark_a, mark_n, limited, calm, probe, mid[LINE_CHANNELS], skip, skip_ch, ping;
+    double heard, asked, beat, base, last[3], grew, cut, probed;
     uint64_t in_all, in_told, in_other, out_all, seen, sent[LINE_CHANNELS], limit[LINE_CHANNELS], taken[LINE_CHANNELS], told[LINE_CHANNELS], window;
     struct { uint64_t all; double at; int clean; } mark[64];
     line_span in, out;
@@ -43,7 +43,7 @@ typedef struct {
 } line_conn;
 typedef struct {
     line_rules r;
-    int listen, keeper, epoch, here, wait_fd;
+    int listen, keeper, epoch, here, wait_fd, up_due;
     double wait_since, heard, keeper_again;
     uint64_t computer, vt[LINE_CHANNELS], vt_now;
     char state[LINE_PATH], files[LINE_PATH];
@@ -60,7 +60,7 @@ double line_next(const line *);                            /* 1e18: only when a 
 int    line_say(line *, int channel, int type, const void *data, int n);  /* live message: 1 queued whole, 0 no line or no room now */
 void   line_took(line *, int channel, int n);              /* n: the bytes of got() that returned 0 */
 uint64_t line_put(line *, int channel, const char *name, const void *data, int n, const char *path); /* a thing: data (up to LINE_SMALL), then the file at path (may be 0). Its id, or 0 when we are too busy */
-void   line_ping(line *);                                  /* he opens something that needs the computer: ask at once whether it is there */
+void   line_ping(line *, double now);                               /* he opens something that needs the computer: ask at once whether it is there */
 int    line_part(uint8_t *to, int room, const char *name, const void *data, int n); /* one part of an ask; data 0: the file that follows is this part. Its length, or -1 */
 
 /* between line.c and keep.c */
