@@ -361,6 +361,28 @@ class Wire(Base):
                     time.sleep(.2)
         finally: sync._call = real
         self.assertEqual([c.split("\n")[0] for c in self.clips], ["slow one"])
+    def test_after_a_pass_that_failed_it_never_says_here(self):
+        """22 Dec 2026: the link was up, no item came through, and the Kindle said "Copied" each time."""
+        self.start(give=.25); self.put(item("text", "T", "F", "late")); real = sync._call
+        sync._call = lambda *a, **k: (255, b"", b"refused")
+        try:
+            with envset({"FAKE_ROOT": self.sb.root}):
+                self.assertEqual(self.go()[0], b"here\n"); time.sleep(.2)   # nobody knew yet
+                for _ in range(2): self.assertEqual(self.go()[0], b"wait\n")
+        finally: sync._call = real
+        self.assertTrue(any("not whole (list)" in str(l) for l in self.logs), self.logs)   # the log says which step
+        with envset({"FAKE_ROOT": self.sb.root}):
+            self.assertIn(self.go()[0], (b"ok\n", b"wait\n")); self.assertTrue(self.settled()); self.assertEqual(self.go()[0], b"here\n")
+    def test_the_way_is_the_links_own_address(self):
+        import link
+        real, link.remembered = link.remembered, lambda: "192.0.2.77"
+        try:
+            class Up: host = "kindle"
+            class Cable: host = "kindle-usb"
+            class Down: host = None
+            self.assertIn("HostName=192.0.2.77", share.way(Up)); self.assertEqual(share.way(Up)[-1], "kindle")
+            self.assertNotIn("HostName=192.0.2.77", share.way(Cable)); self.assertIsNone(share.way(Down)); self.assertIsNone(share.way(None))
+        finally: link.remembered = real
     def test_junk_on_the_socket_is_ignored(self):
         self.start()
         for junk in (b"", b"hello\n", b"x" * 500, b"\x00\xff\n"):

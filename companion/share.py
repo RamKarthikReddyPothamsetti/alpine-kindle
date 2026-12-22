@@ -419,7 +419,7 @@ class Service:
     """The socket the link leads to: `go` starts a pass and gets `here` at once while the link is up; without a link `wait` after GIVE s."""
     def __init__(self, sock, sharer, ssh, log=print):
         self.sock, self.sharer, self.ssh, self.log = sock, sharer, ssh, log
-        self.cond, self.req, self.seen, self.ok_upto, self.ending, self.busy, self.next = threading.Condition(), 0, 0, 0, False, False, 0
+        self.cond, self.req, self.seen, self.ok_upto, self.ending, self.busy, self.next, self.fine = threading.Condition(), 0, 0, 0, False, False, 0, True   # fine: the last pass got through
 
     def start(self):
         try: os.unlink(self.sock)
@@ -454,7 +454,7 @@ class Service:
                 line += more
             if line.split(b"\n")[0] != b"go": return
             t = self.kick(); end = time.time() + GIVE
-            if self.ssh(): conn.sendall(b"here\n"); return   # linked: the pass has begun, so the Kindle says "Copied" at once
+            if self.fine and self.ssh(): conn.sendall(b"here\n"); return   # linked, and the last pass got through: the Kindle says "Copied" at once; else only when it is true
             with self.cond:
                 while self.ok_upto < t and not self.ending and time.time() < end: self.cond.wait(max(.001, end - time.time()))
                 answer = b"ok\n" if self.ok_upto >= t else b"wait\n"
@@ -472,12 +472,21 @@ class Service:
             if ssh:
                 self.busy = True
                 try: self.sharer.cycle(ssh); good = True
-                except (Retry, OSError, sync.subprocess.SubprocessError) as e: self.log("share: not whole (%s); again later" % type(e).__name__)
+                except (Retry, OSError, sync.subprocess.SubprocessError) as e: self.log("share: not whole (%s); again later" % (e if isinstance(e, Retry) else type(e).__name__))
                 except Exception as e: self.log("share: failed (%s)" % type(e).__name__)
                 finally: self.busy = False
             with self.cond:
+                self.fine = good or not ssh
                 self.next = time.time() + (EVERY if good else RETRY)
                 if good: self.ok_upto = max(self.ok_upto, t); self.cond.notify_all()
+
+
+def way(lk):
+    """The ssh words for the way the link has now. Always link.to(): the Kindle's Wi-Fi address changes, and the one in the ssh config may be another device's
+    by now (22 Dec 2026: the link was up, and every item was refused there for hours)."""
+    import link
+    host = lk.host if lk else None
+    return ["ssh", *link.to(host)] if host else None
 
 
 def serve(folder, log, with_link=True, home=None):
@@ -487,7 +496,7 @@ def serve(folder, log, with_link=True, home=None):
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(s, lambda *a: ending.set())
     sharer = Sharer(home or os.path.expanduser("~"), folder, log)
     lk = None
-    svc = Service(os.path.join(folder, "share.sock"), sharer, lambda: ["ssh", *link.OPTIONS, lk.host] if lk and lk.host else None, log)
+    svc = Service(os.path.join(folder, "share.sock"), sharer, lambda: way(lk), log)
     svc.start()
     if with_link: lk = link.Link(svc.sock, lambda: svc.busy, log, changed=svc.kick, port=PORT); lk.start()
     log("share: started")
