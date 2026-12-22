@@ -1,0 +1,208 @@
+/* draw.c: what he sees of Files, and where each thing is. Places and sizes are those of Notes (and v1.0); all looks come from kit/. */
+#include "files.h"
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+enum { UNDO_W = 150, FIELD_H = 120 };
+
+/* ---- where things are ---- */
+
+box files_window(const files *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, WIRE_W, (n->page == RENAME && n->keys ? WIRE_KEYS_TOP : WIRE_H) - y}; }
+box line_box(void) { return (box){0, TOP, WIRE_W, LINE_H}; }
+static box undo_box(void) { return (box){WIRE_W - EDGE - UNDO_W, TOP + 6, UNDO_W, LINE_H - 12}; }
+box field_box(void) { return (box){EDGE, TOP + LINE_H + 40, WIDE, FIELD_H}; }
+box row_box(int i) { return (box){0, LIST_PAD + i * KIT.row_two, WIRE_W, KIT.row_two}; }
+static box row_tool(int i, int delete) { return (box){delete ? 826 : 622, LIST_PAD + i * KIT.row_two + 44, 190, 90}; }
+int trash_row(const files *n, int i) { return n->page == LIST && !n->moving && !n->choosing && !strcmp(n->dir, n->fs.root) && i == n->many; }
+int rows_of_list(const files *n) { return n->page == TRASH ? n->junk_many : n->many + (trash_row(n, n->many) ? 1 : 0); }
+int files_rows(const files *n) {
+    int h = files_window(n).h, rows = n->page == READ ? 2 * READ_ROW + n->body_rows * READ_ROW : LIST_PAD + rows_of_list(n) * KIT.row_two;
+    return rows > h ? rows : h;
+}
+
+/* ---- the words ---- */
+
+static const char *base(const char *path) { const char *s = strrchr(path, '/'); return s ? s + 1 : path; }
+static void tidy(const char *name, char out[FS_NAME * 3]) { int k = text_clean(out, FS_NAME * 3 - 1, name, (int)strlen(name), 0); out[k < 0 ? 0 : k] = 0; } /* a name from the drive may be anything */
+static const char *title_of(const files *n, char out[FS_NAME * 3]) {
+    if (n->page == READ) return tidy(n->name, out), out;
+    if (n->page == TRASH) return "Trash";
+    if (n->page == RENAME) return "Rename";
+    if (!strcmp(n->dir, n->fs.root)) return "Files";
+    return tidy(base(n->dir), out), out;
+}
+static void size_words(char *out, size_t room, long long bytes) {
+    if (bytes < 1024) snprintf(out, room, "%lld B", bytes);
+    else if (bytes < 1 << 20) snprintf(out, room, "%.1f KB", (double)bytes / 1024);
+    else if (bytes < 1 << 30) snprintf(out, room, "%.1f MB", (double)bytes / (1 << 20));
+    else snprintf(out, room, "%.1f GB", (double)bytes / (1 << 30));
+}
+static void count_words(char *out, size_t room, int count) { if (count < 0) out[0] = 0; else if (!count) snprintf(out, room, "Empty"); else snprintf(out, room, count == 1 ? "1 item" : "%d items", count); }
+static void when_words(char *out, size_t room, time_t t, time_t now) {
+    struct tm a, b, c;
+    time_t was = now - 86400;
+    localtime_r(&t, &a), localtime_r(&now, &b), localtime_r(&was, &c);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) strftime(out, room, "today, %H:%M", &a);
+    else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
+    else strftime(out, room, "%-d %b %Y", &a);
+}
+static int sign_of(int kind, int locked) {
+    if (locked) return SIGN_LOCK;
+    return (int[]){[KIND_FOLDER] = SIGN_FOLDER, [KIND_TEXT] = SIGN_PAGE, [KIND_BOOK] = SIGN_BOOK, [KIND_PICTURE] = SIGN_PICTURE, [KIND_FILM] = SIGN_FILM, [KIND_OTHER] = SIGN_PAGE, [KIND_LINK] = SIGN_PAGE}[kind];
+}
+
+/* ---- the header ---- */
+
+static kit_head head(const files *n, char title[FS_NAME * 3]) {
+    kit_head h = {.title = title_of(n, title)};
+    int none = !n->count;
+    if (n->page == RENAME) return (kit_head){.title = h.title, .tool = {0, "Cancel", "Save"}};
+    if (n->page == TRASH) { h.tool[1] = "Put back", h.tool[2] = "Empty trash", h.state[1] = none ? KIT_NOT : KIT_FREE, h.state[2] = n->junk_many ? KIT_FREE : KIT_NOT; return h; }
+    if (n->page == LIST && n->moving) { h.tool[1] = "Cancel", h.tool[2] = "Move here", h.state[2] = strcmp(n->dir, n->moved_from) && !n->system ? KIT_FREE : KIT_NOT; return h; }
+    if (n->page == LIST && n->choosing) {
+        h.tool[0] = "Share", h.tool[1] = "Move", h.tool[2] = "Delete", h.state[0] = h.state[1] = h.state[2] = none ? KIT_NOT : KIT_FREE;
+        snprintf(title, 64, "%d selected", n->count), h.title = title;
+        if (kit_hand_width(title, KIT.title) > kit_header_box(&h, 1).x - 24 - 152) snprintf(title, 64, "%d", n->count); /* the three tools leave little room: the number says enough */
+        return h;
+    }
+    if (n->page == LIST && n->many) h.tool[2] = "Select";
+    return h;
+}
+box tool_box(const files *n, int tool) { char t[FS_NAME * 3]; kit_head h = head(n, t); return kit_header_box(&h, tool); }
+
+/* ---- what lies over the paper: counted in rows of the paper, so it is drawn whole however the strips cut it ---- */
+
+static paper over_paper(const files *n) { return (paper){0, WIRE_W, n->over_h, WIRE_STRIDE, {0, 0, 0, 0}}; } /* for measuring */
+box over_changed(const files *n) {
+    paper p = over_paper(n);
+    return n->over == OVER_MENU ? kit_menu_changed(&p, &n->menu) : n->over == OVER_ASK ? kit_ask_changed(&p, &(kit_ask){.thing = n->over_thing}) : (box){0, 0, 0, 0};
+}
+static void over_draw(const files *n, paper *p, int from) {
+    paper q = *p;
+    q.px = p->px - (ptrdiff_t)from * p->stride, q.h = n->over_h, q.clip.y += from;
+    if (n->over == OVER_MENU) kit_menu_draw(&q, &n->menu);
+    if (n->over == OVER_ASK) kit_ask_draw(&q, &(kit_ask){.thing = n->over_thing, .yes = n->ask == ASK_EMPTY ? "Empty" : "Delete"});
+}
+
+/* ---- what is hit ---- */
+
+int files_hit(files *n, int x, int y, int row, box *dark, int *which) {
+    char t[FS_NAME * 3];
+    paper page = over_paper(n);
+    *dark = (box){0, 0, 0, 0}, *which = -1;
+    if (n->over && row >= 0) {
+        if (n->over == OVER_ASK) return (int[]){HIT_NONE, HIT_NO, HIT_YES}[1 + kit_ask_hit(&page, &(kit_ask){.thing = n->over_thing}, x, row, dark)];
+        *which = kit_menu_hit(&page, &n->menu, x, row, dark);
+        return *which < 0 ? HIT_NONE : HIT_MENU;
+    }
+    if (row < 0) {
+        if (y >= TOP && n->line[0] && n->undo && y < TOP + LINE_H && !kit_hit(undo_box(), x, y)) return *dark = undo_box(), HIT_UNDO;
+        if (n->page == RENAME && (*which = kit_field_hit(&(kit_field){.at = field_box(), .text = n->typed, .cursor = n->edit.cur}, x, y)) >= 0) return HIT_FIELD;
+        if (y >= TOP || n->page == PICTURE) return HIT_NONE;
+        kit_head h = head(n, t);
+        int part = kit_header_hit(&h, x, y, dark);
+        return part < 0 ? HIT_NONE : HIT_BACK + part;
+    }
+    if (n->page != LIST && n->page != TRASH) return HIT_NONE;
+    int i = (row - LIST_PAD) / KIT.row_two;
+    if (row < LIST_PAD || i >= rows_of_list(n)) return HIT_NONE;
+    *which = i;
+    if (i == n->swiped) {
+        int tool = kit_nearest((box[]){row_tool(i, 0), row_tool(i, 1)}, n->item[i].locked ? 1 : 2, x, row);
+        if (tool >= 0) { *dark = row_tool(i, tool); return HIT_ROW_SHARE + tool; }
+    }
+    *dark = row_box(i);
+    return HIT_ROW;
+}
+
+/* ---- rows ---- */
+
+static void choose_mark(paper *p, int y, long from, int on) {
+    float x = KIT.picture_x;
+    kit_pen k = kit_take(p, 77);
+    k.from = from;
+    kit_shape(&k, KIT_P({x - 23, y - 22.f}, {x + 24, y - 23.f}, {x + 23, y + 23.f}, {x - 24, y + 22.f}), KIT.pen_hold, on);
+    if (on) kit_lines(&k, KIT_P({x - 12, y + 1.f}, {x - 3, y + 11.f}, {x + 13, y - 11.f}), 5.5f, .8f, 0);
+}
+static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int tools) { /* tools: how many buttons a swiped row shows, 0: none */
+    static const uint8_t nothing[2];
+    static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
+    kit_row row = *r;
+    char name[200], second[200];
+    int y = row_box(i).y - from, choosing = n->page == TRASH || n->choosing;
+    if (choosing) row.pic = &no_pic, row.sign = 0;
+    if (tools) kit_fit(KIT_BOLD, KIT.name_px, row.name, TOOLS_X - 74, name, sizeof name), kit_fit(KIT_PLAIN, KIT.second_px, row.second, TOOLS_X - 74, second, sizeof second), row.name = name, row.second = second, row.right = 0;
+    kit_row_draw(p, y, from, &row);
+    if (choosing) choose_mark(p, y + 86, from, n->chosen[i]);
+    for (int k = 0; k < tools; k++) { box b = row_tool(i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
+}
+static void list_rows(files *n, paper *p, int from, int to) {
+    time_t now = time(0);
+    if (!rows_of_list(n)) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, n->moving ? "There are no folders here." : "This folder is empty.", 0);
+    for (int i = (from - LIST_PAD) / KIT.row_two; i >= 0 && i < rows_of_list(n) && row_box(i).y < to; i++) {
+        char name[FS_NAME * 3], second[40] = "", when[40] = "";
+        kit_row r = {.last = i == rows_of_list(n) - 1};
+        int tools = 0;
+        if (trash_row(n, i)) {
+            count_words(second, sizeof second, fs_trash_count(&n->fs));
+            r.name = "Trash", r.second = second, r.sign = SIGN_BIN, r.more = 1;
+        } else {
+            fs_item *it = &n->item[i];
+            if (!it->known) fs_info(&n->fs, n->dir, it);
+            tidy(it->name, name);
+            if (it->kind == KIND_FOLDER) count_words(second, sizeof second, it->count); else if (it->kind == KIND_LINK) snprintf(second, sizeof second, "Link"); else size_words(second, sizeof second, it->size);
+            if (it->time) when_words(when, sizeof when, (time_t)it->time, now);
+            r.name = name, r.second = second, r.right = when, r.sign = sign_of(it->kind, it->locked), tools = i == n->swiped ? (it->locked ? 1 : 2) : 0; /* what is the system's cannot be deleted: only Share */
+        }
+        paint_row(n, p, i, from, &r, tools);
+    }
+}
+static void trash_rows(files *n, paper *p, int from, int to) {
+    time_t now = time(0);
+    if (!n->junk_many) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, "The Trash is empty.", 0);
+    for (int i = (from - LIST_PAD) / KIT.row_two; i >= 0 && i < n->junk_many && row_box(i).y < to; i++) {
+        const fs_trashed *t = &n->junk[i];
+        char name[FS_NAME * 3], from_words[FS_NAME * 3 + 16], second[FS_NAME * 3], when[40];
+        tidy(t->name, name), tidy(t->from, second);
+        snprintf(from_words, sizeof from_words, t->from[0] ? "From %s" : "From the main folder", second);
+        when_words(when, sizeof when, (time_t)t->when, now);
+        paint_row(n, p, i, from, &(kit_row){.name = name, .second = from_words, .right = when, .sign = sign_of(t->kind, 0), .last = i == n->junk_many - 1}, 0);
+    }
+}
+
+/* ---- a text ---- */
+
+static void read_rows(const files *n, paper *p, int from, int to) {
+    char one[1024];
+    kit_bare(p, (box){0, 0, p->w, p->h});
+    for (int i = from > READ_ROW ? (from - READ_ROW) / READ_ROW : 0; i < n->body_rows && READ_ROW + i * READ_ROW < to; i++) {
+        int k = n->row_len[i] < (int)sizeof one - 1 ? n->row_len[i] : (int)sizeof one - 1;
+        memcpy(one, n->body + n->row_at[i], (size_t)k), one[k] = 0;
+        kit_text(p, KIT_PLAIN, READ_PX, EDGE, READ_ROW + i * READ_ROW - from + 4, one, kit_now()->text);
+    }
+}
+
+/* ---- both ---- */
+
+void files_strip(ink_app *a, paper *p, int from, int to) {
+    files *n = a->me;
+    if (n->page == READ) { read_rows(n, p, from, to); return; }
+    if (n->page == TRASH) trash_rows(n, p, from, to); else list_rows(n, p, from, to);
+    over_draw(n, p, from);
+}
+void files_draw(ink_app *a, paper *p, box part) {
+    files *n = a->me;
+    char t[FS_NAME * 3];
+    if (n->page == PICTURE) { ink_look(a, INK_PICTURE, part), picture_draw(&n->pic, p, part); return; }
+    if (part.y < TOP) { kit_head h = head(n, t); kit_header(p, &h); }
+    if (n->line[0] && part.y < files_window(n).y && part.y + part.h > TOP) {
+        char fit[200];
+        kit_bare(p, line_box());
+        kit_fit(KIT_BOLD, 30, n->line, WIDE - (n->undo ? UNDO_W + 20 : 0), fit, sizeof fit), kit_text(p, KIT_BOLD, 30, EDGE, TOP + 20, fit, kit_now()->text);
+        if (n->undo) kit_button(p, undo_box(), "Undo", KIT_FREE);
+    }
+    if (n->page == RENAME) {
+        kit_field_draw(p, &(kit_field){.at = field_box(), .text = n->typed, .cursor = n->edit.cur});
+    }
+}

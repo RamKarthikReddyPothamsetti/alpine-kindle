@@ -6,7 +6,7 @@ notes      new  /root/chalk/notes
 books      old  /root/apps/books
 web        old  /root/apps/web
 ai         old  /root/apps/ai
-files      old  /root/apps/files
+files      new  /root/chalk/files
 settings   new  /root/chalk/settings
 terminal   new  /root/chalk/terminal
 sketch     old  /root/apps/sketch
