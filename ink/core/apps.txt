@@ -8,7 +8,7 @@ web        old  /root/apps/web
 ai         old  /root/apps/ai
 files      old  /root/apps/files
 settings   new  /root/chalk/settings
-terminal   old  /root/term-small/term
+terminal   new  /root/chalk/terminal
 sketch     old  /root/apps/sketch
 wifi       old  /root/apps/wifi
 video      old  /root/apps/video

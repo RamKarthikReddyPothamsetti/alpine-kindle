@@ -31,6 +31,13 @@ if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a cop
     [ ! -s ../../desk/out/house.bin ] || cp ../../desk/out/house.bin "$OUT/" # its drawing lies beside it
 fi
 S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle
+V=../apps/terminal; VT=$V/third/libvterm
+if [ -f $V/terminal.c ]; then # the Terminal, and the keeper of its shells. libvterm is somebody else's: it is built by itself, without our warnings
+    for f in $VT/src/*.c; do $CC -w -I$VT/include -c "$f" -o "$OUT/vterm-$(basename "$f" .c).o"; done
+    $CC -I$VT/include -o "$OUT/shells" $V/shells.c $V/vt.c $V/world.c ../app/wire.c "$OUT"/vterm-*.o
+    $CC -o "$OUT/terminal" $V/terminal.c $V/draw.c ../text/text.c $APP
+    rm "$OUT"/vterm-*.o
+fi
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/bench" test/bench.c view.c turn.c look.c roll.c ../app/wire.c $KIT -lm

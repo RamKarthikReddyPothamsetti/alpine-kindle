@@ -1,0 +1,5 @@
+libvterm 0.3.3 by Paul Evans, MIT licence (libvterm/LICENSE), from https://www.leonerd.org.uk/code/libvterm/libvterm-0.3.3.tar.gz
+(sha256 09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0). src/ and include/ as they come; its tests and tools are left out. Two changes. In include/vterm.h: VTERM_MAX_CHARS_PER_CELL is 2 instead of 6
+(a letter and one accent are what we show), which makes it twice as fast on the Kindle, for a line that scrolls moves the whole screen in memory. And in on_resize() of
+src/state.c: a new size ends the scroll region, as in xterm. Before, a region that began below the new last line made the next line feed write over foreign memory
+(found by nonsense() in test/vt_test.c).
