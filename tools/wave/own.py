@@ -20,7 +20,8 @@ LOOKS_WHITE = {BLACK: False, DARK: False, LIGHT: True, WHITE: True}
 def frames_fast(p): return p + 1
 def frames_rest(p): return max(abs(numbers(p)[g] - numbers(p)[c]) for g in LOOKS_WHITE for c in ((FAST_WHITE, WHITE) if LOOKS_WHITE[g] else (FAST_BLACK, BLACK))) + 1
 def table(p, frames):
-    """frames x 32 x 32 bytes: 1 pushes towards white, 2 towards black, 0 does nothing. The last frame is always empty, as in the maker's."""
+    """frames x 32 x 32 bytes, written here as [from][to], 1 = towards white. The display reads the same bytes as [to][from], 1 = towards black:
+    for pushes that depend only on the difference both say the same, so nothing has to be turned round. 0 does nothing. The last frame is always empty, as in the maker's."""
     assert 10 <= p <= 17
     n, t = numbers(p), bytearray(frames * 1024)
     for a in n:
