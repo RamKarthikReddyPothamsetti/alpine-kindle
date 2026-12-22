@@ -1,7 +1,7 @@
 /* A plain first page that opens everything, until Home is here. Rows: what it says, which app of apps.txt. */
 #include "app.h"
 enum { ROW = 120, HEAD = 200, LEFT = 56 };
-static const struct { const char *says, *app; } row[] = {{"Example list (new)", "list"}, {"Notes", "notes"}, {"Books (today's)", "books"}, {"Web (today's)", "web"},
+static const struct { const char *says, *app; } row[] = {{"Example list (new)", "list"}, {"Notes", "notes"}, {"Books", "books"}, {"Web (today's)", "web"},
     {"Terminal", "terminal"}, {"Files", "files"}, {"Settings", "settings"}};
 enum { ROWS = sizeof row / sizeof *row };
 static void draw(ink_app *a, paper *p, box part) {

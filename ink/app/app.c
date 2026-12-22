@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -234,6 +235,27 @@ void ink_share_file(ink_app *a, const char *path, const char *name, int more) {
     snprintf(m.text, sizeof m.text, "%s\n%s", path, name), say(a, &m);
 }
 void ink_open_app(ink_app *a, const char *name) { wire m = {.what = WIRE_OPEN}; snprintf(m.text, sizeof m.text, "%s", name), say(a, &m); }
+/* The path lies as open/NAME beside Ink's socket until the app NAME takes it: a path may be longer than a message, and the app may not even run yet. */
+static void given_at(const ink_app *a, const char *name, char dir[128], char at[192]) {
+    const char *end = strrchr(a->socket, '/');
+    snprintf(dir, 128, "%.*s/open", end ? (int)(end - a->socket) : 1, end ? a->socket : "."), snprintf(at, 192, "%s/%s", dir, name);
+}
+int ink_open_file(ink_app *a, const char *name, const char *path) {
+    char dir[128], at[192], part[200];
+    given_at(a, name, dir, at), snprintf(part, sizeof part, "%s.part", at), mkdir(dir, 0700);
+    int fd = open(part, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600), n = (int)strlen(path), good = fd >= 0 && write(fd, path, (size_t)n) == n;
+    if (fd >= 0) good &= !close(fd);
+    if (!good || rename(part, at)) return unlink(part), 0;
+    return ink_open_app(a, name), 1;
+}
+int ink_file_given(ink_app *a, char *path, int room) {
+    char dir[128], at[192];
+    given_at(a, a->name, dir, at);
+    int fd = open(at, O_RDONLY | O_NOFOLLOW | O_CLOEXEC), n = fd < 0 ? 0 : (int)read(fd, path, (size_t)room);
+    if (fd >= 0) close(fd), unlink(at);
+    if (n < 1 || n >= room) return 0; /* longer than the app can take: as if there were none */
+    return path[n] = 0, 1;
+}
 void ink_leave(ink_app *a) { say(a, &(wire){.what = WIRE_LEAVE}); }
 void ink_timer(ink_app *a, int ms) { a->alarm = ms < 0 ? 0 : now() + ms; }
 void ink_watch(ink_app *a, int fd, int on) {

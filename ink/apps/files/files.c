@@ -217,16 +217,7 @@ static void move_here(files *n) {
 
 /* ---- opening ---- */
 
-static void hand_over(files *n, const char *app, const char *path) { /* see files.h */
-    char dir[FS_PATH], tmp[FS_PATH], at[FS_PATH];
-    snprintf(dir, sizeof dir, "%s/open", n->run), snprintf(tmp, sizeof tmp, "%s/.%s.part", dir, app), snprintf(at, sizeof at, "%s/%s", dir, app);
-    mkdir(dir, 0755);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
-    size_t k = strlen(path);
-    int good = fd >= 0 && write(fd, path, k) == (ssize_t)k && write(fd, "\n", 1) == 1 && !fsync(fd) && !rename(tmp, at);
-    if (fd >= 0) close(fd);
-    if (good) ink_open_app(n->a, app); else unlink(tmp), tell(n, "That can't be opened right now.");
-}
+static void hand_over(files *n, const char *app, const char *path) { if (!ink_open_file(n->a, app, path)) tell(n, "That can't be opened right now."); }
 static void rows_of_text(files *n, int length) { /* where each row of the text begins and ends: at a line end, or at a space, or where no more letters fit */
     n->body_rows = 0;
     for (int at = 0, end; at < length && n->body_rows < READ_LINES; at = end + 1) {
@@ -473,7 +464,7 @@ static void show(ink_app *a, const char *place, int kind) {
 int files_start(files *n, ink_app *a) { /* 0: no memory */
     n->a = a, n->swiped = -1;
     fs_open(&n->fs, from_env("INK_FILES_ROOT", "/mnt/us"), from_env("INK_FILES_TRASH", "/mnt/us/.trash"));
-    snprintf(n->dir, sizeof n->dir, "%s", n->fs.root), snprintf(n->run, sizeof n->run, "%s", from_env("INK_RUN", "/run/ink"));
+    snprintf(n->dir, sizeof n->dir, "%s", n->fs.root);
     return text_open(&n->edit, FS_NAME - 1, TEXT_ONE_LINE) && picture_open(&n->pic);
 }
 const ink_calls files_calls = {.show = show, .draw = files_draw, .strip = files_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide, .timer = timer};

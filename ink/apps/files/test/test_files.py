@@ -40,10 +40,10 @@ class FSim(Sim):
         for name in ('files', 'start', 'list'): os.symlink(BIN + '/' + name, self.dir + '/' + name)
         with open(self.dir + '/apps.txt', 'w') as f: f.write(''.join('%s new %s/%s\n' % (a, self.dir, b) for a, b in [('home', 'start'), ('files', 'files'), ('list', 'list')] + [(x, 'list') for x in apps]))
         open(self.dir + '/panel', 'w').close()
-        self.us, self.run, self.own = self.dir + '/us', self.dir + '/run', self.dir + '/own'
-        os.makedirs(self.us); os.makedirs(self.run)
+        self.us, self.own = self.dir + '/us', self.dir + '/own'
+        os.makedirs(self.us)
         for path, what in dict(tree).items(): self.make(path, what)
-        e = dict(os.environ, INK_FILES_ROOT=self.us, INK_FILES_TRASH=self.us + '/.trash', INK_RUN=self.run, INK_WORDS=self.dir + '/words', INK_FONTS=os.environ.get('INK_FONTS', ROOT + '/third_party/inkwell-1.2.0/fonts'), **env)
+        e = dict(os.environ, INK_FILES_ROOT=self.us, INK_FILES_TRASH=self.us + '/.trash', INK_WORDS=self.dir + '/words', INK_FONTS=os.environ.get('INK_FONTS', ROOT + '/third_party/inkwell-1.2.0/fonts'), **env)
         self.p = subprocess.Popen([BIN + '/sim', self.dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=e)
         self.rests(); self.tapped = 0
     def make(self, path, what=''):
@@ -105,13 +105,13 @@ def test_open():
     s = FSim({'a.pdf': 'P', 'b.mp4': 'V', 'c.html': 'H', 'd.zip': 'Z'}); s.open()
     for row, app, name in ((0, 'books', 'a.pdf'), (1, 'video', 'b.mp4'), (2, 'books', 'c.html')):
         s.tap(400, ROW(row)); until(lambda: s.front() == app, '%s opens in %s' % (name, app))
-        path = s.run + '/open/' + app; until(lambda: os.path.exists(path), 'and the path is handed over')
-        same(open(path).read(), s.us + '/' + name + '\n', 'the path, then a line break'); os.unlink(path); s.back(); s.rests(); same(s.front(), 'files', 'back swipe to Files')
+        path = s.dir + '/open/' + app; until(lambda: os.path.exists(path), 'and the path is handed over')
+        same(open(path).read(), s.us + '/' + name, 'the path'); os.unlink(path); s.back(); s.rests(); same(s.front(), 'files', 'back swipe to Files')
     s.tap(400, ROW(3)); s.rests(); same(s.front(), 'files', 'of a kind he cannot open: nothing opens'); ok(told(s), 'he is told so'); over(s)
     s = FSim({'wifi.conf': '\n'.join('key %d' % i for i in range(300))}); os.symlink('/etc/hosts', s.us + '/link.txt'); s.open()
     for row, what in ((0, 'a link is not followed'), (1, 'a file with a key in it is not opened')):
         s.tap(400, ROW(row)); s.rests(); s.swipe(536, 1200, 536, 300, 150); same(s.state()['top'], '0', '%s (it would be a text of 300 lines)' % what); ok(told(s), 'he is told so'); quiet(s)
-    same(sorted(os.listdir(s.run + '/open')) if os.path.isdir(s.run + '/open') else [], [], 'nothing is handed over for any of these'); over(s)
+    same(sorted(os.listdir(s.dir + '/open')) if os.path.isdir(s.dir + '/open') else [], [], 'nothing is handed over for any of these'); over(s)
 
 def test_read():
     body = 'first line\n' + 'word ' * 120 + '\n\tindented\tby tabs\n\xff\xfe broken bytes \n' + '\n'.join('line %d' % i for i in range(300))

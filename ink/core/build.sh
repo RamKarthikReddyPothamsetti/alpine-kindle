@@ -26,6 +26,8 @@ $CC -o "$OUT/list" ../app/example/list.c $APP
 $CC -o "$OUT/start" ../apps/start.c $APP
 [ ! -f ../apps/notes/notes.c ] || $CC -o "$OUT/notes" ../apps/notes/*.c ../text/text.c ../text/note.c $APP
 [ ! -f ../apps/files/files.c ] || [ ! -f ../../third_party/puff/puff.c ] || $CC -o "$OUT/files" ../apps/files/*.c ../../third_party/puff/puff.c ../text/text.c $APP # Files; its pictures are inflated by third_party/puff
+B=../apps/books; P=../../third_party/puff/puff.c # Books: its other half, MuPDF, is the program `mutool`; books.js tells it what to do. The trash is that of Notes
+[ ! -f $B/books.c ] || [ ! -f $P ] || { $CC -o "$OUT/books" $B/*.c $P ../apps/notes/files.c ../text/text.c ../text/note.c $APP; cp $B/render.js "$OUT/books.js"; }
 H=../apps/home
 if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
     $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP

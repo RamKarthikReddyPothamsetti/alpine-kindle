@@ -2,10 +2,7 @@
  * Everything it knows is in `struct files`.
  *   files.c  what he does: fingers, keys, coming and going      draw.c  what he sees, and where it is
  *   fsys.c   what happens to the drive (rules, trash)             picture.c  PNG and BMP as grey dots
- *
- * How another app learns which file it is to open (one way for every app; Ink may take it over): before it asks Ink to open the app `name`, the sender writes the
- * absolute path and a line break into the file `$INK_RUN/open/name` (INK_RUN is /run/ink), through a hidden name and rename(). The app reads and deletes the file in
- * `show`; a file that is not there means: no file, as before. */
+ */
 #ifndef FILES_H
 #define FILES_H
 #include "app.h"
@@ -31,7 +28,7 @@ enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_M
 typedef struct {
     ink_app *a;
     fsys fs;
-    char dir[FS_PATH], run[FS_PATH];                /* the folder he looks into; where the apps leave each other files (see above) */
+    char dir[FS_PATH];                              /* the folder he looks into */
     int page;
 
     fs_item item[FS_MOST]; int many, total;         /* the folder; total: how many there were, more than `many` means that some are missing */

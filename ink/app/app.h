@@ -65,6 +65,8 @@ int  ink_copy(ink_app *, const void *clip, int n);           /* a clip, as clip_
 int  ink_share(ink_app *, const void *clip, int n, int more);/* the same, as a note into the folder on the computer. more: so many follow at once. Ink itself says beside his finger what became of it */
 void ink_share_file(ink_app *, const char *path, const char *name, int more); /* a file as it is, under this name */
 void ink_open_app(ink_app *, const char *name);
+int  ink_open_file(ink_app *, const char *name, const char *path); /* open that app with this file. 0: it did not work */
+int  ink_file_given(ink_app *, char *path, int room);        /* in `show`: another app opened this one with a file, here is its path. It says so once; 0: with none */
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */
 void ink_watch(ink_app *, int fd, int on);                   /* `readable` whenever there is something to read; 4 at most */
