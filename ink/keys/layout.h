@@ -5,8 +5,8 @@
 #include "../box.h"
 #include "words.h"
 
-enum { PAGE_W = 1072, PAGE_H = 1448, KEY_H = 84, KEY_GAP = 10, KEY_W = 93, KEY_FREE = 130, KEY_SIDE = 22, QUICK_H = 74, QUICK_KEY = 58, QUICK_GAP = 8,
-       KEY_STEP = KEY_H + KEY_GAP, KEYS_END = PAGE_H - KEY_FREE - KEY_GAP, KEYS_Y = KEYS_END - 4 * KEY_STEP + KEY_GAP, QUICK_Y = KEYS_Y - 22 - QUICK_H };
+enum { PAGE_W = 1072, PAGE_H = 1448, KEY_HIGH = 84, KEY_GAP = 10, KEY_WIDE = 93, KEY_FREE = 130, KEY_SIDE = 22, QUICK_H = 74, QUICK_KEY = 58, QUICK_GAP = 8,
+       KEY_STEP = KEY_HIGH + KEY_GAP, KEYS_END = PAGE_H - KEY_FREE - KEY_GAP, KEYS_Y = KEYS_END - 4 * KEY_STEP + KEY_GAP, QUICK_Y = KEYS_Y - 22 - QUICK_H };
 /* What a key does: a sign (above 0), or one of these. */
 enum { C_NONE, C_SHIFT = -1, C_PAGE = -2, C_MORE = -3, C_DELETE = -4, C_ENTER = -5, C_WRITE = -6, C_ESC = -7, C_TAB = -8, C_CTRL = -9, C_LEFT = -10, C_DOWN = -11, C_UP = -12, C_RIGHT = -13,
        C_WORD = -20 /* and -21, -22 */ };

@@ -2,7 +2,7 @@
 # themselves: Ink gives both away and takes them back when the app ends. Read anew at every start of an app. Home's "More" shows what stands here.
 home       new  /root/chalk/home
 list       new  /root/chalk/list
-notes      old  /root/apps/notes
+notes      new  /root/chalk/notes
 books      old  /root/apps/books
 web        old  /root/apps/web
 ai         old  /root/apps/ai
