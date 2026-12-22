@@ -263,7 +263,12 @@ static void hear(ink *k, int i, const wire *m) {
         break;
     case WIRE_PRESSED: ink_pressed(k, a, m); break;
     case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a->name, m->value, m->text); break;
-    case WIRE_KEYS: a->keys = m->kind; break; /* the keyboard is plugged in here (keys/) */
+    case WIRE_KEYS:
+        if (m->kind < 0 || m->kind > 4) break;
+        memcpy(a->typed.text, m->text, sizeof a->typed.text), a->typed.text[WIRE_TEXT - 1] = 0;
+        a->typed.kind = m->kind, a->typed.at = m->value < 0 || m->value > (int)strlen(a->typed.text) ? (int)strlen(a->typed.text) : m->value;
+        typing_says(k, i);
+        break;
     case WIRE_OPEN:
         if (!front) break; /* nobody else may take the glass away from him */
         apps_open(k, m->text);

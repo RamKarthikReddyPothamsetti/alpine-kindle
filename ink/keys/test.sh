@@ -1,0 +1,53 @@
+#!/bin/sh
+# Builds and runs the tests on the Mac, then proves with broken copies that they can fail. The last line: "N checks, M failed".
+set -e
+cd "$(dirname "$0")"
+T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
+python3 -I tests/data.py ../../apps/tests > "$T/data.h"
+mkdir -p "$T/dir" "$T/b/ink/keys" && cp ../../apps/words/words.txt "$T/dir/"
+W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I$T"
+KIT=""; for f in ../kit/*.c; do KIT="$KIT $f"; done
+OURS="keys.c fingers.c layout.c look.c words.c learn.c slides.c"
+clang $W -Wno-format -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/test" tests/test.c $OURS ../touch/touch.c $KIT -lm
+R=0; "$T/test" "$T/dir" > "$T/log" || R=1
+sed '$d' "$T/log"
+for f in $KIT ../touch/touch.c; do clang -std=c11 -D_GNU_SOURCE= -w -O1 -c -o "$T/$(basename "$f" .c).o" "$f"; done
+ln -s "$PWD/../kit" "$T/b/ink/kit" && ln -s "$PWD/../touch" "$T/b/ink/touch" && ln -s "$PWD/../box.h" "$T/b/ink/box.h" && cp ./*.h "$T/b/ink/keys/" && cp -R tests "$T/b/ink/keys/"
+M=0 K=0
+broken() { # what it breaks, the file, the sed command
+    M=$((M + 1)); n=$M; B="$T/b/ink/keys"
+    sed "$3" "$2" > "$B/$n-$2"
+    if cmp -s "$2" "$B/$n-$2"; then echo "FAILED: nothing was broken: $1" > "$T/bad$n"; return; fi
+    (   all=""; for f in $OURS; do [ "$f" = "$2" ] && all="$all $B/$n-$f" || all="$all $f"; done
+        mkdir "$T/d$n" && ln "$T/dir/words.txt" "$T/d$n/words.txt"
+        clang -std=c11 -D_GNU_SOURCE= -w -O1 -I"$T" -I. -o "$T/t$n" tests/test.c $all "$T"/*.o -lm
+        if "$T/t$n" "$T/d$n" > "$T/l$n" 2>&1; then echo "FAILED: not noticed: $1" > "$T/bad$n"; fi ) &
+}
+broken "a word is never corrected" words.c 's/return f->typed - h\[0\].score > need/return 0 \&\& f->typed > need/'
+broken "words of the list are corrected too" words.c 's/SURE_LISTED = NAT(4)/SURE_LISTED = NAT(-9)/'
+broken "the beginning of a word is finished by itself" words.c 's/keep(&f->fix, t, len, c - p)/keep(\&f->fix, t, len, (b < c ? b : c) - p)/'
+broken "delete takes one letter of a corrected word" keys.c 's/if (k->done.on) {/if (0) {/'
+broken "what he took back is corrected again" keys.c 's/ && !kept(k, low)//'
+broken "a terminal learns and corrects" keys.c 's/if (k->kind == KEYS_PROSE \&\& c == .*letter(k, c.*$//; s/k->kind == KEYS_PROSE ? word_now(k) : 0/word_now(k)/'
+broken "a password is kept" keys.c 's/return k->kind == KEYS_PROSE || k->kind == KEYS_ADDRESS;/return 1;/'
+broken "the fingers of a password are kept" fingers.c 's/if (!f->slides || f->n == SLIDE_MOST) return;/if (f->n == SLIDE_MOST) return;/; s/memset(&k->f, 0, sizeof k->f);//'
+broken "joined taps stay one" fingers.c 's/JUMP = 48/JUMP = 4800/'
+broken "slides are cut into taps" fingers.c 's/GOES_ON_PC = 55/GOES_ON_PC = 5500/'
+broken "a long press never counts twice" fingers.c 's/TWICE = 210/TWICE = 390/'
+broken "the second thumb is lost" fingers.c 's/if (f->slot >= 0) {.*$/if (f->slot >= 0) return;/'
+broken "held delete stays slow" fingers.c 's/f->times <= LETTERS ? 1 : 2/1/'
+broken "missed deletes are made up for" fingers.c 's/f->due = now + (f->times/f->due += (f->times/'
+broken "a slanted hand jumps through the lines" fingers.c 's/f->axis == 1 ? TURN : STEP_Y/STEP_Y/; s/f->axis == 1 ? 2 \* ay > 3 \* ax :/f->axis == 1 ? 1 :/; s/if (across \&\& f->axis == 1 \&\& down) across = 0;/if (down) across = 0;/'
+broken "low thumbs miss" layout.c 's/h->dy\[c\] = down\[r\]/h->dy[c] = -10/; s/{20, 8, 0}/{-12, -12, -12}/'
+broken "a removed word comes back" learn.c 's/if (s->mine\[i\].saved < 0) s->mine\[i--\]/if (0) s->mine[i--]/'
+broken "a word seen once is written down" learn.c 's/WRITTEN = 2/WRITTEN = 1/'
+broken "the old file is written over" learn.c 's/snprintf(tmp, sizeof tmp, "%s.new", file)/snprintf(tmp, sizeof tmp, "%s", file)/'
+broken "a slow app confuses it" keys.c 's/k->is_late = 1, k->late_inside = inside;/take(k, before, inside);/'
+broken "a pressed key is not taken back" look.c 's/pattern(p, (box){s->b.x, s->b.y, s->b.w, s->b.h + SHADE}, 0, GROUND);//'
+wait
+for n in $(seq $M); do if [ -f "$T/bad$n" ]; then cat "$T/bad$n"; else K=$((K + 1)); fi; done
+echo "broken copies noticed: $K of $M"
+set -- $(tail -1 "$T/log")
+[ "$K" = "$M" ] || R=1
+echo "$(($1 + M)) checks, $(($3 + M - K)) failed"
+exit $R

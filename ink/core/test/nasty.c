@@ -10,6 +10,8 @@
 
 enum { LINE = 96, HEAD = 120 };
 static int is(const ink_app *a, const char *name) { return !strncmp(a->name, name, strlen(name)); }
+static char typist[300];
+static void asks(ink_app *, int on);
 static void pause_ms(int ms) { nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000L}, 0); }
 
 static void draw(ink_app *a, paper *p, box part) {
@@ -17,6 +19,7 @@ static void draw(ink_app *a, paper *p, box part) {
     char text[64];
     (void)part;
     snprintf(text, sizeof text, "%s %d", a->name, *n);
+    if (is(a, "typist")) snprintf(text, sizeof text, "%.60s|", typist);
     kit_text(p, 0, 48, 56, 36, text, 0);
     if (is(a, "two")) { /* top and bottom always carry the same grey: a page shown half would have two */
         kit_fill(p, (box){0, 200, 500, 8}, (uint8_t)(*n % 200)), pause_ms(8), kit_fill(p, (box){0, 1400, 500, 8}, (uint8_t)(*n % 200));
@@ -40,13 +43,15 @@ static void show(ink_app *a, const char *place, int kind) {
     if (kind == WIRE_NEW && (is(a, "crash") || is(a, "slow") || is(a, "hang"))) ink_paper(a, (box){0, HEAD, WIRE_W, WIRE_H - HEAD}, 500 * LINE, INK_STAY);
     if (is(a, "badplace") && *place) abort();
     if (is(a, "two")) ink_timer(a, 5);
+    if (is(a, "typist") && kind == WIRE_NEW) asks(a, 1);
 }
-static void hide(ink_app *a, char place[WIRE_TEXT]) { snprintf(place, WIRE_TEXT, "%d", *(int *)a->me); }
+static void hide(ink_app *a, char place[WIRE_TEXT]) { if (is(a, "typist")) snprintf(place, WIRE_TEXT, "%s", typist); else snprintf(place, WIRE_TEXT, "%d", *(int *)a->me); }
 static void timer(ink_app *a) { ++*(int *)a->me, ink_change(a, INK_ALL), ink_timer(a, 5); }
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5"};
+    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist"};
     (void)row;
-    if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 150 * 5 + x / 215]); return; }
+    if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 130 * 5 + x / 215]); return; }
+    if (is(a, "typist")) { static int off; asks(a, off), off = !off; return; }
     if (is(a, "hang")) for (;;) pause_ms(1000);
     if (is(a, "short")) { int fd = a->memory_file; if (ftruncate(fd, 4096)) {} }
     if (is(a, "flood")) for (;;) if (wire_send(a->sock, &(wire){.what = WIRE_FRAME, .kind = 7, .id = 1}, -1) < 0) exit(1);
@@ -68,7 +73,16 @@ static void tapped(ink_app *a, int x, int y, int row) {
     }
     ++*(int *)a->me, ink_change(a, (box){0, 0, WIRE_W, HEAD});
 }
-static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text) { (void)what, (void)n, (void)dx, (void)dy; *(int *)a->me += (int)strlen(text), ink_change(a, INK_ALL); }
+/* "typist": a text at which the keyboard types; its text is its place, so the test can read it. A tap in the page opens and closes the keyboard. */
+static void asks(ink_app *a, int on) { ink_keys(a, on ? INK_PROSE : INK_NO_KEYS, typist, ""); }
+static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text) {
+    (void)dx, (void)dy;
+    if (!is(a, "typist")) { *(int *)a->me += (int)strlen(text), ink_change(a, INK_ALL); return; }
+    size_t have = strlen(typist);
+    if (what == 2 || what == 3) have = have > (size_t)n ? have - (size_t)n : 0, typist[have] = 0;
+    if (what == 1 || what == 3) snprintf(typist + have, sizeof typist - have, "%s", text);
+    asks(a, 1), ink_change(a, (box){0, 0, WIRE_W, HEAD});
+}
 
 int main(void) {
     static ink_app app;

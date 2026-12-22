@@ -17,7 +17,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | LOOK | this part (value 0: of the page, 1: of the paper) is kind 0 text, 1 picture, 2 film. Before the FRAME or FILLED it belongs to. Without it: text |
 | SAVED | answer to HIDE. value and text: how I find back; Ink keeps both and gives them back with SHOW |
 | OPEN, LEAVE | open the app named in text; go to the page before me. Only from the app in front |
-| KEYS | keyboard kind 0 none, 1 prose, 2 terminal, 3 address, 4 password; text: around the cursor, which stands after `value` bytes |
+| KEYS | keyboard kind 0 none, 1 prose, 2 terminal, 3 address, 4 password; text: around the cursor, which stands after `value` bytes. The keyboard covers the page from row 846 on |
 | PONG | answer to PING |
 | PRESSED | answer to TOUCH 14: the thing under his finger is this box (value 1: y in rows of the paper). id: that of the TOUCH |
 

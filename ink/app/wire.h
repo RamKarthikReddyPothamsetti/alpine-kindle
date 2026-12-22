@@ -7,6 +7,7 @@
 #define WIRE_VERSION 1
 #define WIRE_SOCKET "/run/ink/socket"
 enum { WIRE_W = 1072, WIRE_H = 1448, WIRE_STRIDE = 1088 };
+enum { WIRE_KEYS_TOP = 846 }; /* an open keyboard covers the page from this row on */
 /* The app's memory: page 0, page 1, then the ring of three screens for paper that scrolls (paper row r lies in ring row r % WIRE_RING). */
 enum { WIRE_PAGE = WIRE_STRIDE * WIRE_H, WIRE_RING = 3 * WIRE_H, WIRE_MEMORY = 2 * WIRE_PAGE + WIRE_STRIDE * WIRE_RING };
 

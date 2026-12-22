@@ -5,6 +5,10 @@ import glob, os, shutil, signal, subprocess, sys, tempfile, threading, time
 
 BIN = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
+WORDS = tempfile.mkdtemp(prefix='inkwords'); # the list of today, only for the typing test: to load it takes a while; what is learned is written beside it
+for d in ('../../../apps/words', '/root/chalk/words'):
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), d)
+    if os.path.exists(d + '/words.txt'): shutil.copy(d + '/words.txt', WORDS); break
 os.environ.setdefault('INK_FONTS', os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../third_party/inkwell-1.2.0/fonts') if sys.platform == 'darwin' else '/usr/share/fonts/inkwell')
 MAC = sys.platform == 'darwin'
 SHM = '/tmp' if MAC else '/dev/shm'
@@ -18,15 +22,15 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'home']
-ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'home']
+ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist']
 
 def processes():
     out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='] if MAC else ['ps', '-o', 'pid,ppid,args'], capture_output=True, text=True).stdout
     return [(int(p[0]), int(p[1]), p[2]) for p in (l.split() for l in out.splitlines()) if len(p) > 2 and p[0].isdigit()]
 
 class Sim:
-    def __init__(self, again=False, folder=None, starter=False, plain=()):
+    def __init__(self, again=False, folder=None, starter=False, plain=(), words=False):
         self.dir = folder or tempfile.mkdtemp(prefix='ink')
         if not folder:
             old = self.dir + '/old.sh'
@@ -38,7 +42,7 @@ class Sim:
             with open(self.dir + '/apps.txt', 'w') as f:
                 f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
         cmd = ([BIN + '/starter'] if starter else []) + [BIN + '/sim', self.dir] + (['again'] if again else [])
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1)
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=dict(os.environ, INK_WORDS=WORDS) if words else None)
     def apps(self): return sorted(p for p, _, c in processes() if c.startswith(self.dir + '/') and not c.endswith('.sh'))
     def old_code(self, n):
         with open(self.dir + '/code', 'w') as f: f.write(str(n))
@@ -73,7 +77,7 @@ class Sim:
     def after(self): self.swipe(800, 1435, 300, 1430, 80)
     def switcher(self): self.swipe(536, 1440, 536, 1000, 60, rest=.45)
     def open(self, name):
-        i = ICON.index(name); self.tap(i % 5 * 215 + 100, 900 + i // 5 * 150 + 60, .43) # longer: on the same spot as before
+        i = ICON.index(name); self.tap(i % 5 * 215 + 100, 900 + i // 5 * 130 + 60, .43) # longer: on the same spot as before
     def at_home(self, what='Home is there'): return self.until(lambda s: s['front'] == 'home' and s['whole'] and not s['due'], what)
     def shown(self, name, what=None): return self.until(lambda s: s['front'] == name and s['whole'] and not s['due'], what or name + ' is shown')
     def cards(self, what='the open apps'): self.switcher(); return self.until(lambda s: s['cards'] and not s['due'], what)
@@ -136,7 +140,7 @@ def test_nasty():
     s.open('short'); s.shown('short'); s.tap(500, 500); time.sleep(.3); s.home(); s.at_home('an app that cuts its memory off hurts nobody')
     s.open('nonsense'); s.shown('nonsense')
     for x in (501, 77, 212): s.tap(x, 300); time.sleep(.7); s.state()
-    s.tap(77, 900); s.at_home('nonsense: it goes')
+    s.tap(77, 780); s.at_home('nonsense: it goes')
     s.open('flood'); s.shown('flood'); s.tap(500, 500); s.at_home('one that talks without end goes'); ok('talks without end' in s.log(), 'for that reason')
     s.open('plain1'); s.shown('plain1', 'the others still work')
     s.home(); s.at_home(); s.open('hang'); s.shown('hang'); s.tap(500, 500); time.sleep(.2); t = time.time()
@@ -241,6 +245,26 @@ def test_goodbye():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.tap(500, 180); s.tap(500, 380); time.sleep(.3); s.say('end'); s.p.wait(4); t = time.time()
     while s.apps() and time.time() - t < 3: time.sleep(.05)
     ok(not s.apps(), 'nobody stays: %s' % s.apps()); ok(open(s.dir + '/places/list').read().split()[1:3] == ['0', '2'], 'and its place is kept: ' + open(s.dir + '/places/list').read()); s.gone()
+
+def test_typing():
+    """The keyboard under an app: fingers on the real keys, through touch/, keys/ and the socket into the app's text."""
+    s = Sim(words=True); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.5); a = s.dump(); TOP = 846
+    ok(a[TOP * W:] != bytes([255]) * (H - TOP) * W and row_dark(a, 1266, 860, 1040), 'the keyboard is there, with its black return key')
+    rows = [('qwertyuiop', 22, 942), ('asdfghjkl', 73, 1036), ('zxcvbnm', 176, 1130)]
+    def key(c):
+        if c == ' ': return 500, 1266
+        for letters, x, y in rows:
+            if c in letters: return x + 103 * letters.index(c) + 46, y + 42
+    def write(text):
+        for c in text: x, y = key(c); s.say('down %d %d' % (x, y)); time.sleep(.05); s.say('up'); time.sleep(.09)
+    def place(): s.home(); s.at_home(); time.sleep(.2); return open(s.dir + '/places/typist').read()
+    s.say('down %d %d' % key('h')); time.sleep(.12); p = s.dump(); x, y = key('h'); ok(p[(y - 30) * W + x - 30] != a[(y - 30) * W + x - 30], 'a key under a finger turns dark'); s.say('up'); time.sleep(.1)
+    write('ello world'); time.sleep(.5); p = s.dump(); ok(p[:120 * W] != a[:120 * W], 'the app shows the letters'); ok(s.dump('glass')[:120 * W] == p[:120 * W], 'the display too')
+    got = place(); ok(got.split('\n', 1)[-1].strip().lower() == 'hello world', 'typed: %r' % got)
+    s.before(); s.shown('typist'); time.sleep(.5); ok(s.dump()[TOP * W:] != bytes([255]) * (H - TOP) * W and row_dark(s.dump(), 1266, 860, 1040), 'coming back: the keyboard is there again')
+    s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'a sheet over it'); s.tap(*key('q')); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside the sheet closes it'); time.sleep(.3)
+    s.tap(500, 400); time.sleep(.4); ok(not row_dark(s.dump(), 1266, 860, 1040), 'the app closes the keyboard: the page is there again')
+    s.tap(500, 400); time.sleep(.4); write('s'); time.sleep(.3); got2 = place(); ok(len(got2) == len(got) + 1, 'the tap beside the sheet typed nothing: %r' % got2); s.end()
 
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)

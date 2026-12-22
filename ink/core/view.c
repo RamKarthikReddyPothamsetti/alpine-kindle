@@ -67,6 +67,7 @@ static void cards(ink *k, paper *p) {
 static int look_at(const ink *k, int y) {
     if (k->cards) return LOOK_PICTURE;
     if (k->front < 0 || (k->sheet && (k->soft == SOFT_THERE || (y >= k->sheet_at.y && y < k->sheet_at.y + k->sheet_at.h)))) return LOOK_TEXT;
+    if (y >= WIRE_KEYS_TOP && typing_there(k)) return LOOK_TEXT;
     const app *a = &k->apps[k->front];
     const roll *r = &a->paper;
     if (y < r->window.y || y >= r->window.y + r->window.h) return a->look[y / BAND];
@@ -80,6 +81,10 @@ static void together(ink *k, int y0, int y1) {
     else if (k->front >= 0) app_rows(&k->apps[k->front], y0, y1, k->screen);
     else kit_ground(&p, p.clip, 0);
     if (k->soft != SOFT_THERE && k->front >= 0 && k->apps[k->front].page < 0) look_starts(&p, k->apps[k->front].name);
+    if (typing_there(k) && y1 > WIRE_KEYS_TOP) {
+        int from = y0 > WIRE_KEYS_TOP ? y0 : WIRE_KEYS_TOP;
+        if (!k->sheet || k->soft != SOFT_THERE) memcpy(k->screen + (long)from * WIRE_STRIDE, k->typing.page + (long)from * WIRE_STRIDE, (size_t)(y1 - from) * WIRE_STRIDE);
+    }
     if (!k->sheet) return;
     p.clip = box_cut(p.clip, k->sheet_at);
     k->sheet->draw(k->sheet->me, &p, p.clip);

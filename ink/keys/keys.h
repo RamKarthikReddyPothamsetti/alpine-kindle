@@ -1,0 +1,83 @@
+/* keys.h: the one keyboard of the system. Fingers in (touch_keys() of touch.h), changes of the text out. It opens no screen and draws only when asked.
+ *
+ * How Ink uses it:
+ *   keys_open(&k, dir)              once. dir holds words.txt (the word list) and gets learned.txt (his words). Returns 0 without a list: it types, without words.
+ *   keys_show(&k, kind, b, a)       a field gets the keyboard, and again after EVERY change of its text or cursor: what stands before and after the cursor
+ *                                   (the last 200 bytes before are enough; "" in a terminal or a password).
+ *   keys_touch(), keys_time()       each returns how many key_out it has. Do them in order. Read all waiting fingers first, then the time.
+ *   keys_draw(&k, paper)            after any of these: draws what changed since the last time (an empty box: nothing).
+ *   keys_hide(&k)                   the keyboard goes away, the page is left, the Kindle sleeps: fingers mean nothing, what was learned is saved.
+ * touch_rules.keys is the box keys_box() gives; below it lies the free strip, which is not the keyboard's. A tap above it that shall close the keys is
+ * Ink's to see (K_CLOSE is in the contract; nothing here sends it yet).
+ *
+ * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns.   ADDRESS   signs in the quick row, slides without spaces.
+ * TERMINAL  letters as typed; Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
+#ifndef INK_KEYS_H
+#define INK_KEYS_H
+#include "../touch/touch.h"
+#include "../kit/kit.h"
+#include "layout.h"
+#include "words.h"
+
+enum { KEYS_PROSE, KEYS_TERMINAL, KEYS_ADDRESS, KEYS_PASSWORD };
+enum { K_NONE, K_TEXT, K_DELETE, K_REPLACE, K_ENTER, K_MOVE, K_KEY, K_CLOSE };
+typedef struct { int what; int n, dx, dy; char text[96]; } key_out; /* K_TEXT put in; K_DELETE n letters; K_REPLACE n letters by text; K_ENTER; K_MOVE dx dy; K_KEY (Esc, Tab, Ctrl+x); K_CLOSE */
+
+enum { SLIDE_MOST = 512, BEFORE_MOST = 200 };
+typedef struct {                       /* fingers.c */
+    unsigned down;                     /* slots with a finger */
+    int slot, mode, x0, y0, x, y, far, code, slides, slid; /* code and pressed: of the key it landed on. The map may change under it */
+    double land, still, one, end;      /* when it landed, since when it rests; how long the press before took, when it ended */
+    struct { int n, jump, x[4], y[4]; double t[4]; } hop;   /* a jump that is held back: tap or slide? */
+    int path[SLIDE_MOST][2], ms[SLIDE_MOST], n;
+    double due; int times;             /* a held key acts again */
+    int ax, ay, axis, wait, wx, wy; double wt, moved;       /* the space bar: from where, which way, the place that waits */
+} key_finger;
+typedef struct keys {
+    word_store words;
+    word_hand hand;
+    char file[256];
+    key_finger f;
+    key_map map, drawn;
+    int kind, page, shift, ctrl, drawn_line, whole; /* whole: draw all of it */
+    box pressed, drawn_pressed;         /* the key under the finger; empty: none */
+    /* the text before the cursor, as it will be when everything we said is done */
+    char before[BEFORE_MOST + 1], late[BEFORE_MOST + 1];
+    int have, more, inside, lost, is_late, late_inside; /* more: there is text before that; inside: a letter follows; lost: the cursor went where we cannot follow */
+    unsigned said[16]; int says; double said_at; /* how the text looked after each change; an app that is slow shows us an older one */
+    word_tap tap[WORD_LONG]; int taps;
+    /* the quick row and the last word */
+    int row, cells, sure, space;        /* space: the last letter is a space we put in ourselves */
+    char cell[3][2 * WORD_ROOM];
+    struct { int on, n; char lead[2], sep[2], typed[2 * WORD_ROOM]; } done; /* the word just put in: one delete takes all n letters. typed: what he had typed, if we corrected it */
+    struct { int by, n; char s[2 * WORD_ROOM]; word_tap tap[WORD_LONG]; } use; /* what will be learned if he goes on */
+    char keep[8][WORD_ROOM]; int keeps; /* words whose correction he took back: never corrected again */
+    double now, save;
+    key_out *out, spill; int outs, missed; /* missed: changes that did not fit into out: must stay 0 */
+} keys;
+
+int    keys_open(keys *, const char *word_dir);
+void   keys_close(keys *);
+void   keys_show(keys *, int kind, const char *before, const char *after);
+int    keys_touch(keys *, touch_raw, key_out out[8]);
+int    keys_time(keys *, double now, key_out out[8]);
+double keys_next(const keys *);                  /* when keys_time wants to be called; 1e18: never */
+int    keys_top(const keys *);
+box    keys_box(const keys *);                   /* for touch_rules.keys */
+void   keys_hide(keys *);
+int    keys_save(keys *);                        /* writes what was learned now; 0: it could not */
+void   keys_forget(keys *, const char *word);    /* takes a learned word out, as if its line were deleted in the file */
+box    keys_draw(keys *, paper *);               /* look.c, in the colours of kit_now(). Returns what changed */
+void   keys_again(keys *);                       /* the picture is gone: the next keys_draw draws everything */
+
+/* ---- between the files of this folder ---- */
+void   fingers_feed(keys *, touch_raw);          /* fingers.c: what the fingers do ... */
+double fingers_next(const keys *);
+void   fingers_turn(keys *, double now);
+void   fingers_drop(keys *);
+void   keys_press(keys *, int code, int x, int y, int slow, int twin); /* ... and keys.c: what that means. code: the key as it was at the landing, x, y: the place */
+int    keys_slid(keys *);                        /* 1: it was a word */
+void   keys_held(keys *, int code);
+void   keys_delete(keys *, int times);           /* times: 0 a tap, else how often it was repeated */
+void   keys_moved(keys *, int dx, int dy);
+#endif

@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 KIT=$(ls ../kit/*.c)
 GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
-CORE="ink.c apps.c view.c look.c roll.c panel.c ../app/wire.c $GLASS ../touch/touch.c $KIT"
+CORE="ink.c apps.c view.c look.c roll.c panel.c typing.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
 APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
@@ -24,12 +24,14 @@ $CC -o "$OUT/sim" sim.c $CORE -lm
 $CC -o "$OUT/starter" starter.c
 $CC -o "$OUT/list" ../app/example/list.c $APP
 $CC -o "$OUT/start" ../apps/start.c $APP
+[ ! -f ../apps/notes/notes.c ] || $CC -o "$OUT/notes" ../apps/notes/*.c ../text/text.c ../text/note.c $APP
 H=../apps/home
 if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
     $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP
     [ ! -s ../../desk/out/house.bin ] || cp ../../desk/out/house.bin "$OUT/" # its drawing lies beside it
 fi
+S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/bench" test/bench.c view.c look.c roll.c ../app/wire.c $KIT -lm
-[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm
+[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c ../png/png.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

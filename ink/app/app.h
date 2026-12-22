@@ -52,7 +52,7 @@ void ink_paper(ink_app *, box window, int rows, int place);  /* a paper of so ma
 void ink_grow(ink_app *, int rows);                          /* it is longer or shorter at its end; the rest is as it was */
 void ink_rows(ink_app *, int from, int to);                  /* these rows of it look different now */
 void ink_look(ink_app *, int look, box part);                /* in `draw` or `strip`, in their own coordinates: this part is no text */
-void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change */
+void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change. It covers the page from row WIRE_KEYS_TOP on: a paper that scrolls ends there meanwhile (ink_paper) */
 void ink_open_app(ink_app *, const char *name);
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */

@@ -94,7 +94,11 @@ static int next(void *me, event *e) {
             if (!s->ink->due && !s->ink->old) view_show(s->ink, (box){0, 0, WIRE_W, WIRE_H}, VIEW_RESTS);
             dump(s->ink->screen, WIRE_STRIDE, rest);
         }
-        else if (!strcmp(word, "state")) state(s);
+        else if (!strcmp(word, "state")) {
+            state(s), fflush(stdout);
+            if (!memchr(s->line, '\n', (size_t)s->n)) return e->what = EVENT_NONE; /* a test that asks and asks must not keep Ink from its work */
+            continue;
+        }
         else if (!strcmp(word, "end")) break;
         else printf("? %s\n", word);
         fflush(stdout);
@@ -124,7 +128,7 @@ int main(int argc, char **argv) {
     mkdir("places", 0700);
     kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : "");
     s.ink = &all, s.memory = 1 << 20;
-    settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .home = "home", .again = argc > 2, .sheets = {{&s.taps, PANEL, sheet_open, sheet_draw, sheet_touch, 0, 0, 0}}, .log = fopen("ink.log", "a")};
+    settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .words = getenv("INK_WORDS"), .home = "home", .again = argc > 2, .sheets = {{&s.taps, PANEL, sheet_open, sheet_draw, sheet_touch, 0, 0, 0}}, .log = fopen("ink.log", "a")};
     static world w = {8, 1};
     static panel control = {.w = {&w, facts, light, wifi, 0}};
     if (!access("panel", F_OK)) set.sheets[0] = panel_sheet(&control);

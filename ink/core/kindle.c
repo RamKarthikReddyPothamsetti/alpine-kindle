@@ -11,6 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "../touch/touch_dev.h"
+#include "../png/png.h"
 #include "ink.h"
 #include "world.h"
 
@@ -92,13 +93,14 @@ static void sleeps(void *me) {
 }
 static void shot(void *me, const uint8_t *page, int stride) {
     (void)me;
-    char path[64];
-    snprintf(path, sizeof path, "/mnt/us/screenshots/%ld.pgm", (long)time(0));
-    FILE *f = fopen(path, "we");
-    if (!f) return;
-    fprintf(f, "P5 %d %d 255\n", WIRE_W, WIRE_H);
-    for (int y = 0; y < WIRE_H; y++) fwrite(page + (long)y * stride, 1, WIRE_W, f);
-    fclose(f);
+    char name[32], path[96];
+    time_t t = time(0);
+    struct tm local;
+    localtime_r(&t, &local);
+    strftime(name, sizeof name, "%Y-%m-%d %H.%M.%S", &local);
+    snprintf(path, sizeof path, "/mnt/us/screenshots/%s.png", name);
+    for (int n = 2; n < 100 && access(path, F_OK) == 0; n++) snprintf(path, sizeof path, "/mnt/us/screenshots/%s %d.png", name, n);
+    png_write(path, page, WIRE_W, WIRE_H, stride);
 }
 
 static volatile sig_atomic_t told_to_end;
@@ -116,7 +118,7 @@ int main(int argc, char **argv) {
     mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();
-    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
+    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
     setenv("TZ", "IST-5:30", 0), tzset(); /* its clock runs on world time */
     if (kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : ROOT "/fonts")) fprintf(stderr, "ink: no fonts\n");
     control.w = world_of_kindle(), control.w.no_power = k.trial, s.sheets[0] = panel_sheet(&control);
