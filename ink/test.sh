@@ -8,8 +8,8 @@ wait
 bad=0
 for p in "$@"; do
     [ -f "$D/$p.code" ] || continue
-    code=$(cat "$D/$p.code"); line=$(grep -E 'checks, [0-9]+ failed' "$D/$p" | tail -1)
-    if [ "$code" = 0 ] && ! echo "$line" | grep -qE ', [1-9][0-9]* failed'; then echo "ok    $p: $line"
+    code=$(cat "$D/$p.code"); line=$(grep -E '^[0-9]+ checks, [0-9]+ failed' "$D/$p" | tail -1)   # not the lines about rules broken on purpose
+    if [ "$code" = 0 ] && echo "$line" | grep -q ', 0 failed'; then echo "ok    $p: $line"
     else bad=1; echo "FAIL  $p (code $code): $line"; tail -5 "$D/$p" | sed 's/^/      /'; fi
 done
 exit $bad
