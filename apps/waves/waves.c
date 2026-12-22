@@ -1,6 +1,6 @@
-/* waves: round 2 of the display test (FOUNDATION.md, step 1c): text that moves, in today's fast mode and in our own pulses (tools/wave/own.py), side by side, for
- * his eyes. Tap: every strip scrolls the same way for the same time, each as fast as it can, then it rests. Then two whole pages that follow his finger.
- * Which number is which way is not shown before the end. His picks: one line per page in /root/waves.log. Round 1 (modes of the maker) is in git, 22 Dec 2026.
+/* waves: round 2 of the display test (FOUNDATION.md, step 1c): text that moves, in today's fast mode and in our own pulses (tools/wave/own.py), for his eyes.
+ * Duels: the upper and the lower half show the same text in two ways, both follow his finger, he says which is better; the winner meets the next one.
+ * (Four strips that scrolled by themselves were "pretty hard to rate", 22 Dec 2026.) The names are not shown before the end. Answers: /root/waves.log.
  * The own pulses are put into the display's memory at the start and taken out at the end; a restart of the Kindle takes them out too. */
 #include "ui.h"
 #include "gest.h"
@@ -8,22 +8,18 @@
 #include <time.h>
 #define WF_OWN 8
 #define LOG "/root/waves.log"
-enum { N = 4, TOP = 122, BAND = 280, FOOT = TOP + N * BAND, LEFT = 96, KEYS_Y = FOOT + 14, KEYS_H = 92, LINE_Y = KEYS_Y + KEYS_H + 14, TALL = 3400, WAY_LONG = 900, TIME_LONG = 2600 };
+enum { N = 4, TOP = 122, HALF = 556, GAP = 12, FOOT = TOP + 2 * HALF + GAP, KEYS_Y = FOOT + 40, KEYS_H = 110, TALL = 3400 };
 /* told: which of our pulses (the display takes them by the degrees we name): moving, and 3 more = settling. ms: one picture */
 static const struct { const char *name; int pushes, told, ms; } way[N] = {{"A2, then finished (today)", 9, -1, 145}, {"Ours, 10 pushes", 10, 0, 158}, {"Ours, 13 pushes", 13, 6, 194}, {"Ours, 16 pushes", 16, 12, 229}};
-enum { LIGHT, DARK, FINGER, FINGER_DARK, SCENES, SETTLE_MS = 172 };
-static const struct { const char *name, *what; unsigned char order[N]; } scene[SCENES] = {
-    {"Moving text on white", "Tap the text: it moves, then rests. Do it a few times.", {2, 0, 3, 1}},
-    {"Moving text on black", "Tap the text: it moves, then rests. Do it a few times.", {1, 3, 0, 2}},
-    {"Your finger moves it", "Push the page up and down. Tap a number to change the way.", {3, 1, 2, 0}},
-    {"Your finger, dark page", "Push the page up and down. Tap a number to change the way.", {0, 2, 1, 3}}};
-static int at, taps, now, best, ranks[N], ranked;
+enum { LIGHT, DARK, SCENES, SETTLE_MS = 172 };
+static const struct { const char *name; unsigned char order[N]; } scene[SCENES] = {{"Text on white", {2, 0, 3, 1}}, {"Text on black", {1, 3, 0, 2}}};
+static int at, step, champion, pair[2]; /* the duel: which way is above, which below */
 static unsigned char *tall, *code;       /* the long page in all greys; what each dot of the glass was sent last */
 static unsigned char fast[N][16][256], soft_[256], two[256];
-static int shown_at[N], dirty[N], target, up, moving;   /* rows from the top of the long page; dirty: it moved and has not settled */
-static double due[N], begun;
-static int whole(void) { return at >= FINGER; }
-static int dark(void) { return at == DARK || at == FINGER_DARK; }
+static int shown_at[2], dirty[2], target, moving;   /* rows from the top of the long page; dirty: it moved and has not settled */
+static double due[2], coast_v, coast_t;
+static int coast_from;
+static int dark(void) { return at == DARK; }
 static int used[N][16][16]; /* tests: which changes were asked of our pulses */
 
 static const char *const title[2] = {"The lamp above the sea", "A letter from the north"};
@@ -64,7 +60,7 @@ static void make_tables(void) {
 }
 static void draw_tall(void) {
     unsigned char *glass = fb, paper = dark() ? BLACK : WHITE, ink = dark() ? WHITE : BLACK;
-    int h = H, x = whole() ? 70 : LEFT + 20, y = 10, px = fits(&f_serif, whole() ? 42 : 38, 0, 24, whole() ? W - 140 : W - LEFT - 60);
+    int h = H, x = 70, y = 10, px = fits(&f_serif, 42, 0, 24, W - 140);
     fb = tall, H = TALL;
     memset(fb, paper, (size_t)PITCH * TALL);
     for (int k = 0; y < TALL - 200; k++) {
@@ -75,11 +71,11 @@ static void draw_tall(void) {
     fb = glass, H = h;
 }
 struct box_ { int x, y, w, h; };
-static struct box_ place(int b) { return whole() ? (struct box_){0, TOP, W, FOOT - TOP} : (struct box_){LEFT, TOP + b * BAND, W - LEFT, BAND - 8}; }
+static struct box_ place(int b) { return (struct box_){0, TOP + b * (HALF + GAP), W, HALF}; }
 /* One strip shows the long page from row o on, moving or at rest. */
 static void put(int b, int o, int rest) {
     struct box_ r = place(b);
-    int k = scene[at].order[whole() ? now : b];
+    int k = pair[b];
     unsigned char row[2048];
     static int log = -1;
     if (log < 0) log = getenv("WAVES_USED") != 0;
@@ -104,40 +100,21 @@ static void put(int b, int o, int rest) {
 }
 
 /* ---- the frame around them ---------------------------------------------------------------------------------------- */
-static rect number(int i) { return (rect){36 + i * 253, KEYS_Y, 241, KEYS_H}; }
-static const rect next_btn = {736, LINE_Y, 300, 76}, best_btn = {36, LINE_Y, 440, 76};
+static const rect ans[3] = {{36, KEYS_Y, 320, KEYS_H}, {376, KEYS_Y, 320, KEYS_H}, {716, KEYS_Y, 320, KEYS_H}};
 static void button(rect r, const char *t, int on) {
     fill(r.x, r.y, r.w, r.h, on ? BLACK : WHITE), frame(r.x, r.y, r.w, r.h, 3, BLACK);
-    text_center(&f_ui_bold, 32, r.x + r.w / 2, r.y + (r.h - 40) / 2, t, on ? WHITE : BLACK);
+    text_center(&f_ui_bold, 34, r.x + r.w / 2, r.y + (r.h - 42) / 2, t, on ? WHITE : BLACK);
 }
-static void draw_foot(void) {
-    static const char *const place[N] = {"best", "2nd", "3rd", "last"};
-    fill(0, FOOT, W, H - FOOT, WHITE);
-    for (int i = 0; i < N; i++) {
-        char t[24];
-        int k = -1;
-        for (int j = 0; j < ranked; j++) if (ranks[j] == i) k = j;
-        if (!whole() && k >= 0) snprintf(t, sizeof t, "%d  %s", i + 1, place[k]); else snprintf(t, sizeof t, "%d", i + 1);
-        button(number(i), t, whole() ? now == i : k >= 0);
-    }
-    if (whole()) {
-        char t[40];
-        if (best < 0) snprintf(t, sizeof t, "This one is best"); else snprintf(t, sizeof t, "Best: %d", best + 1);
-        button(best_btn, t, best == now);
-    } else text(&f_ui, 28, 36, LINE_Y + 20, ranked ? "Tap the next best, or Next." : "Then tap the best number first.", BLACK);
-    button(next_btn, at == SCENES - 1 ? "Done" : "Next", 0);
-}
-static void show_foot(void) { draw_foot(), refresh(0, FOOT, W, H - FOOT, WF_GC16, 0, 0); }
 static void show_all(void) { /* the whole screen, clean and at rest */
     char t[80];
     hand_paper = 0, hand_quiet = 1;
     fill(0, 0, W, H, WHITE);
-    snprintf(t, sizeof t, "%d of %d: %s", at + 1, SCENES, scene[at].name);
-    text(&f_ui_bold, 38, 36, 14, t, BLACK), text(&f_ui, 28, 36, 68, scene[at].what, BLACK);
-    if (!whole()) for (int b = 0; b < N; b++) { snprintf(t, sizeof t, "%d", b + 1); text_center(&f_ui_bold, 48, LEFT / 2, TOP + b * BAND + 104, t, BLACK); }
-    for (int b = 0; b < (whole() ? 1 : N); b++) {
+    snprintf(t, sizeof t, "%d of %d: %s", at * (N - 1) + step + 1, SCENES * (N - 1), scene[at].name);
+    text(&f_ui_bold, 38, 36, 14, t, BLACK), text(&f_ui, 28, 36, 68, "Push the text up and down. Which half looks better?", BLACK);
+    fill(0, TOP + HALF, W, GAP, BLACK);
+    for (int b = 0; b < 2; b++) {
         struct box_ r = place(b);
-        int k = scene[at].order[whole() ? now : b];
+        int k = pair[b];
         for (int j = 0; j < r.h; j++) {
             unsigned char *c = code + (size_t)(r.y + j) * PITCH + r.x;
             for (int i = 0; i < r.w; i++) c[i] = (k ? soft_ : two)[tall[(size_t)(target + j) * PITCH + r.x + i]];
@@ -145,35 +122,35 @@ static void show_all(void) { /* the whole screen, clean and at rest */
         }
         shown_at[b] = target, dirty[b] = 0, due[b] = ink_now() + 520;
     }
-    draw_foot(), refresh(0, 0, W, H, WF_GC16, 1, 0);
+    button(ans[0], "Upper half", 0), button(ans[1], "Same", 0), button(ans[2], "Lower half", 0);
+    refresh(0, 0, W, H, WF_GC16, 1, 0);
 }
-static void begin(int s) {
-    at = s, taps = now = ranked = target = up = moving = 0, best = -1;
-    draw_tall(), show_all();
+static void duel(void) { /* the champion stands above and below in turn, so that no place wins */
+    int other = scene[at].order[step + 1];
+    pair[step & 1] = champion, pair[!(step & 1)] = other;
+    target = moving = 0, coast_v = 0, show_all();
 }
-static void note(void) {
+static void begin(int s) { at = s, step = 0, champion = scene[at].order[0], draw_tall(), duel(); }
+static void note(int a) {
     FILE *f = fopen(LOG, "a");
     time_t t = time(0);
     char when[32];
     if (!f) return;
     strftime(when, sizeof when, "%m-%d %H:%M", gmtime(&t));
-    fprintf(f, "%s UTC, round 2, told %d degrees, %s, %d taps:", when, panel_temp(), scene[at].name, taps);
-    if (whole()) fprintf(f, " best: %s", best < 0 ? "none" : way[scene[at].order[best]].name);
-    else for (int i = 0; i < ranked; i++) fprintf(f, "%s %d. %s", i ? ";" : "", i + 1, way[scene[at].order[ranks[i]]].name);
-    fprintf(f, "%s\n", !whole() && !ranked ? " none" : ""), fclose(f);
+    fprintf(f, "%s UTC, duel, told %d degrees, %s: %s %s %s\n", when, panel_temp(), scene[at].name, way[pair[0]].name, a == 0 ? "BETTER THAN" : a == 1 ? "SAME AS" : "WORSE THAN", way[pair[1]].name), fclose(f);
 }
 static int picked[SCENES];
 static void results(void) {
     hand_paper = 0, hand_quiet = 1;
     fill(0, 0, W, H, WHITE);
-    text(&f_ui_bold, 44, 60, 60, "Your picks", BLACK);
+    text(&f_ui_bold, 44, 60, 60, "The winners", BLACK);
     for (int s = 0; s < SCENES; s++) {
         text(&f_ui, 30, 60, 170 + s * 120, scene[s].name, BLACK);
-        text(&f_ui_bold, 34, 60, 210 + s * 120, picked[s] < 0 ? "none" : way[picked[s]].name, BLACK);
+        text(&f_ui_bold, 34, 60, 210 + s * 120, way[picked[s]].name, BLACK);
     }
-    text(&f_ui, 28, 60, 700, "How many pictures a second each way can show:", BLACK);
-    for (int i = 0; i < N; i++) { char t[90]; snprintf(t, sizeof t, "%.1f   %s", 1000. / way[i].ms, way[i].name); text(&f_ui, 28, 60, 750 + i * 44, t, BLACK); }
-    text(&f_ui, 28, 60, 1000, "Saved. Tap to start again, or swipe from the left edge to leave.", BLACK);
+    text(&f_ui, 28, 60, 480, "How many pictures a second each way can show:", BLACK);
+    for (int i = 0; i < N; i++) { char t[90]; snprintf(t, sizeof t, "%.1f   %s", 1000. / way[i].ms, way[i].name); text(&f_ui, 28, 60, 530 + i * 44, t, BLACK); }
+    text(&f_ui, 28, 60, 780, "Saved. Tap to start again, or swipe from the left edge to leave.", BLACK);
     refresh(0, 0, W, H, WF_GC16, 1, 0);
 }
 /* Our pulses go into the display's memory (they are read back and checked there), or come out again. */
@@ -181,23 +158,22 @@ static int pulses(int in) {
     if (getenv("WAVES_NO_LOAD")) return 0;
     return system(in ? "cd /root/wave && python3 wave.py own 10 13 16 > /tmp/waves.load 2>&1" : "cd /root/wave && python3 wave.py maker >> /tmp/waves.load 2>&1");
 }
-static double ease(double x) { return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x); }
+static int clamp(int o) { return o < 0 ? 0 : o > TALL - HALF ? TALL - HALF : o; }
 /* Sends what is due. Returns when the next thing is due, 1e18 if everything rests. */
 static double turn(void) {
     double t = ink_now(), next = 1e18;
-    int n = whole() ? 1 : N;
-    if (moving && !whole()) { /* tapped: all strips go the same way in the same time */
-        double x = ease((t - begun) / TIME_LONG);
-        target = (int)(WAY_LONG * (up ? 1 - x : x));
-        if (t - begun >= TIME_LONG) moving = 0, up = !up;
+    if (coast_v != 0) { /* let go with a swing: it runs out like on his phone */
+        double x = t - coast_t;
+        target = clamp(coast_from + (int)(coast_v * 325 * (1 - exp(-x / 325))));
+        if (fabs(coast_v) * exp(-x / 325) < .05) coast_v = 0, moving = 0;
     }
-    for (int b = 0; b < n; b++) {
+    for (int b = 0; b < 2; b++) {
         int go = shown_at[b] != target, settle = !go && dirty[b] && !moving;
         if (t >= due[b] + (settle ? 25 : 0)) { /* 25: the picture before must really be done */
             if (go) put(b, target, 0); else if (settle) put(b, target, 1);
             go = shown_at[b] != target, settle = !go && dirty[b] && !moving;
         }
-        double when = go || settle ? due[b] + (settle ? 25 : 0) : moving && !whole() ? fmax(due[b], t + 10) : 1e18; /* it moves, but not by a whole row yet: look again soon */
+        double when = go || settle ? due[b] + (settle ? 25 : 0) : coast_v != 0 ? fmax(due[b], t + 10) : 1e18; /* it moves, but not by a whole row yet: look again soon */
         if (when < next) next = when;
     }
     return next;
@@ -218,33 +194,32 @@ int main(void) {
         return 0;
     }
     make_tables(), begin(0);
-    int hold = 0, y0 = 0, from = 0;
+    int hold = 0, y0 = 0, from = 0, vy[4] = {0};
+    double vt[4] = {0};
     for (;;) {
         double next = at < SCENES ? turn() : 1e18, left = next - ink_now();
         event e = input_wait(next > 1e17 ? -1 : left <= 0 ? 0 : (int)ceil(left));
         if (e.type == EV_NONE) continue;
-        if (e.type == EV_POWER) { sleep_now(); hold = 0; if (at < SCENES) moving = 0, show_all(); else results(); continue; }
-        if (e.type == EV_DOWN) { if (at < SCENES && whole() && e.y >= TOP && e.y < FOOT && e.x >= GEST_EDGE) hold = moving = 1, y0 = e.y, from = target, taps++; continue; }
-        if (e.type == EV_MOVE) { if (hold) { int o = from + y0 - e.y; target = o < 0 ? 0 : o > TALL - (FOOT - TOP) ? TALL - (FOOT - TOP) : o; } continue; }
+        if (e.type == EV_POWER) { sleep_now(); hold = moving = 0, coast_v = 0; if (at < SCENES) show_all(); else results(); continue; }
+        if (e.type == EV_DOWN) {
+            if (at < SCENES && e.y >= TOP && e.y < FOOT && e.x >= GEST_EDGE) { hold = moving = 1, coast_v = 0, y0 = e.y, from = target; for (int i = 0; i < 4; i++) vy[i] = e.y, vt[i] = ink_now(); }
+            continue;
+        }
+        if (e.type == EV_MOVE) { if (hold) { target = clamp(from + y0 - e.y); for (int i = 0; i < 3; i++) vy[i] = vy[i + 1], vt[i] = vt[i + 1]; vy[3] = e.y, vt[3] = ink_now(); } continue; }
         if (e.type != EV_TAP) continue;
-        if (hold) { hold = moving = 0; continue; }
+        if (hold) {
+            double t = ink_now(), v = vt[3] - vt[0] > 1 && t - vt[3] < 60 ? (vy[0] - vy[3]) / (vt[3] - vt[0]) : 0;
+            hold = 0;
+            if (fabs(v) > .3) coast_v = v > 5 ? 5 : v < -5 ? -5 : v, coast_t = t, coast_from = target; else moving = 0;
+            continue;
+        }
         if (gest_nav(&e) == 1) break;
         if (gest_moved(&e)) continue;
         if (at == SCENES) { begin(0); continue; }
-        if (e.y >= TOP && e.y < FOOT) { if (!whole() && !moving) moving = 1, begun = ink_now(), taps++; continue; }
-        if (hit(next_btn, e.x, e.y)) {
-            note();
-            picked[at] = whole() ? best < 0 ? -1 : scene[at].order[best] : ranked ? scene[at].order[ranks[0]] : -1;
-            if (at + 1 < SCENES) begin(at + 1); else at = SCENES, results();
-            continue;
-        }
-        if (whole() && hit(best_btn, e.x, e.y)) { best = best == now ? -1 : now, show_foot(); continue; }
-        for (int i = 0; i < N; i++) if (hit(number(i), e.x, e.y)) {
-            if (whole()) { now = i, show_all(); break; } /* each way begins on a clean page */
-            int k = 0;
-            while (k < ranked && ranks[k] != i) k++;
-            if (k < ranked) ranked = k; else ranks[ranked++] = i; /* tapped again: this one and the later ones are open again */
-            show_foot();
+        for (int a = 0; a < 3; a++) if (hit(ans[a], e.x, e.y)) {
+            note(a);
+            if (a != 1) champion = pair[a / 2];
+            if (++step < N - 1) duel(); else { picked[at] = champion; if (at + 1 < SCENES) begin(at + 1); else at = SCENES, coast_v = 0, results(); }
             break;
         }
     }
