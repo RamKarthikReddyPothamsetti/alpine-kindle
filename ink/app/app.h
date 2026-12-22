@@ -9,7 +9,9 @@
 #include "wire.h"
 
 enum { INK_TEXT, INK_PICTURE, INK_FILM };                       /* what a part of the page is */
+enum { INK_RESTART = WIRE_RESTART, INK_OFF, INK_STOCK, INK_INKWELL }; /* what ink_system() asks for: restart, power off, the original Kindle screen once, Inkwell once */
 enum { INK_NO_KEYS, INK_PROSE, INK_TERMINAL, INK_ADDRESS, INK_PASSWORD }; /* which keyboard */
+enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_MOVE, TYPED_KEY }; /* what `typed` brings: K_... of ink/keys/keys.h in the same order. TYPED_NONE with a text is a text, too */
 #define INK_STAY (-1)
 
 typedef struct ink_app ink_app;
@@ -21,7 +23,7 @@ typedef struct { /* leave out what you do not need */
     void (*tapped)(ink_app *, int x, int y, int row);        /* row: of the paper that scrolls, -1 when he tapped beside it */
     void (*held)(ink_app *, int x, int y, int row);
     int  (*back)(ink_app *);                                 /* 0: there is nothing to go back to, so Ink goes to the page before this app */
-    void (*typed)(ink_app *, int what, int n, int dx, int dy, const char *text); /* as key_out in CONTRACT.md */
+    void (*typed)(ink_app *, int what, int n, int dx, int dy, const char *text); /* as key_out in CONTRACT.md. From the keyboard of his computer also names (K_KEY) that ours does not have: Home End PageUp PageDown Delete Insert F1 ... F12, "Shift+Tab", "Alt+b", "Ctrl+c", and Cmd+c, Cmd+x, Cmd+v, Cmd+a, Cmd+z, Cmd+Shift+z, which mean what the app's menu calls Copy, Cut, Paste, All, Undo, Redo. text_key() of text/ knows those that edit */
     void (*other)(ink_app *, const wire *touch);             /* drags beside the paper, pinches, forward, double taps */
     void (*moved)(ink_app *, int place);                     /* the paper came to rest: this row is the first one he sees */
     void (*hide)(ink_app *, char place[WIRE_TEXT]);          /* he left, or the Kindle goes to sleep. Save what must not be lost; write into `place` how to find back here. After it: `show` */
@@ -32,9 +34,11 @@ typedef struct { /* leave out what you do not need */
     void (*readable)(ink_app *, int fd);
 } ink_calls;
 
-struct ink_app { /* yours: `me`. To read: visible, place, turned. The rest is app.c's */
+struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power. The rest is app.c's */
     void *me;
     int visible, place, turned;    /* place: the first row he sees of the paper; turned: the page lies sideways now */
+    box pinch;                     /* ink_can_pinch() */
+    int no_power;                  /* this Ink cannot do what ink_system() asks for: draw it pale. It is known before the first `show` */
     const ink_calls *on;
     char name[32], socket[108];
     int sock, over, watch[4];
@@ -53,6 +57,7 @@ int  ink_run(ink_app *, const ink_calls *, void *me);        /* the whole life o
 static inline box ink_all(const ink_app *a) { return wire_page(a->turned); } /* the whole page as it is now */
 void ink_can_turn(ink_app *, int can);                       /* from now on he may turn this page with Rotate in the Control Panel: it is 1448 x 1072 then, and `show` is called when he does. Say it first in `show`. While a paper scrolls or the keyboard is open, the page is upright all the same */
 void ink_turn_to(ink_app *, int turned);                     /* turned or upright without him: for a file that remembers it. Otherwise Ink keeps it for the whole app */
+void ink_can_pinch(ink_app *, box part);                     /* two fingers here (an empty box: nowhere) make this part of the page larger or smaller, and he sees it at once: Ink shows the dots it has. `other` gets the numbers: what lay at x - w, y - h lies at x, y now, `more` / 1000 times as large. Paint after WIRE_PINCH_END only, and then always, also when nothing came of it: the next page takes the place of the blocky one. It must be there within 3 s. Say it again when the page has another shape */
 void ink_change(ink_app *, box part);                        /* this part looks different now: `draw` is called for it soon */
 void ink_paper(ink_app *, box window, int rows, int place);  /* a paper of so many rows scrolls in this window (as wide as the screen). All of it is new. place: INK_STAY, or go there */
 void ink_go(ink_app *, int place);                           /* scroll there. The rows are as they were */
@@ -67,6 +72,7 @@ void ink_share_file(ink_app *, const char *path, const char *name, int more); /*
 void ink_open_app(ink_app *, const char *name);
 int  ink_open_file(ink_app *, const char *name, const char *path); /* open that app with this file. 0: it did not work */
 int  ink_file_given(ink_app *, char *path, int room);        /* in `show`: another app opened this one with a file, here is its path. It says so once; 0: with none */
+void ink_system(ink_app *, int what);                        /* from a tap on such a button. Ink asks him first, in its own words, and does it; you hear `hide` before */
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */
 void ink_watch(ink_app *, int fd, int on);                   /* `readable` whenever there is something to read; 4 at most */

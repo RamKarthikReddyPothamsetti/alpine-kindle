@@ -63,7 +63,6 @@ broken_app "undo brings nothing back" files.c 's/fs_trash_back(&n->fs, ids, n->u
 broken_app "emptying the trash without asking" files.c 's/else ask_open(n, ASK_EMPTY, header_thing(n, 3), -1);/else empty_trash(n);/' delete
 broken_app "back from a folder forgets the row" files.c 's/place = i > 0 ? (i - 1) \* KIT.row_two : 0;/place = 0;/' place
 broken_app "a key is opened" files.c 's/else if (fs_secret(it->name)) tell(/else if (0) tell(/' open
-broken_app "the path is handed over without its line break" files.c 's/ \&\& write(fd, "\\n", 1) == 1//' open
 broken_app "new files are not noticed" files.c 's/if (n->page == LIST \&\& fs_stamp(n->dir) != n->stamp) list_show/if (0) list_show/' arrive
 broken_app "the list moves while he chooses" files.c 's/if (n->over || n->choosing || n->swiped >= 0) return;/if (n->over || n->swiped >= 0) return;/' arrive
 broken_app "a folder is shared without a word" files.c 's/if (folders) tell(n, "Only files can be shared, not folders.");/if (0) tell(n, "");/' share

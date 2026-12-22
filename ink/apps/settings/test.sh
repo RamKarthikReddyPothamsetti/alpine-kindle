@@ -33,10 +33,10 @@ broken() { # what is broken, the file, the sed command, which test must notice (
 wait # the two runs first: the broken ones need the processor for their own timing
 broken "no network is not called Not connected" settings.c 's/"Not connected"/"Offline"/' 1
 broken "the Battery row opens another page" settings.c 's/go(a, i == 1 ? P_BATTERY : P_KINDLE)/go(a, i == 1 ? P_KINDLE : P_BATTERY)/' 2
-broken "Restart can be pressed" settings.c 's/kit_button(p, b\[i\], label\[i\], KIT_NOT)/kit_button(p, b[i], label[i], KIT_FREE)/' 2
+broken "on trial Restart looks as if it worked" settings.c 's/a->no_power ? KIT_NOT : KIT_FREE/KIT_FREE/' 2
 broken "the root page cannot be left" settings.c 's/if (s->page == P_SETTINGS) return 0;/if (s->page == P_SETTINGS) return 1;/' 2
 broken "the page he was on is not kept" settings.c 's/snprintf(place, WIRE_TEXT, "%d", (int)((settings \*)a->me)->page)/snprintf(place, WIRE_TEXT, "0")/' 2
-broken "a not available button turns dark" settings.c 's/return (box){0, 0, 0, 0}; \/\* the buttons/return (box){KIT.edge, 700, 400, 120}; \/* the buttons/' 2
+broken "Power off restarts" settings.c 's/does\[1\] = INK_OFF/does[1] = INK_RESTART/' 2
 wait
 cat "$T"/broken*
 cat "$T/1" "$T/2" | grep -v '^[0-9]* checks, ' | head -20

@@ -1,6 +1,6 @@
 /* settings.c: Settings of Chalk OS: three pages (Settings, Battery, This Kindle), the entries, order and words of today's app (apps/ports/settings.patch).
- * All drawing is the kit's. What needs the outside lies in world.h. Entries that the new system cannot do yet are drawn "not available" (KIT_NOT) and never hit:
- * Restart, Power off (not for an app to do), "Open the original Kindle screen once", "Open Inkwell". */
+ * All drawing is the kit's. What needs the outside lies in world.h. Restart, Power off, the original Kindle screen and Inkwell are for Ink to do: it asks him
+ * first. An Ink that is only on trial cannot (no_power): then they are pale and never hit. */
 #include "app.h"
 #include "world.h"
 #include <stdio.h>
@@ -48,18 +48,18 @@ static void rows_of(const settings *s, enum page page, rows *r) {
     }
 }
 static int row_y(const rows *r, int i) { int y = r->y0; for (int k = 0; k < i; k++) y += kit_row_height(&r->row[k]); return y; }
-/* The buttons that are not available now: where they are, what they say. */
-static int buttons(enum page page, const rows *r, box b[2], const char *label[2]) {
+/* The two buttons of a page: where they are, what they say, what Ink shall do. */
+static int buttons(enum page page, const rows *r, box b[2], const char *label[2], int does[2]) {
     if (page == P_SETTINGS) {
         int y = row_y(r, r->n) + 50, w = (WIRE_W - 2 * KIT.edge - GAP) / 2;
         b[0] = (box){KIT.edge, y, w, BUTTON_H}, b[1] = (box){KIT.edge + w + GAP, y, w, BUTTON_H};
-        label[0] = "Restart", label[1] = "Power off";
+        label[0] = "Restart", label[1] = "Power off", does[0] = INK_RESTART, does[1] = INK_OFF;
         return 2;
     }
     if (page == P_KINDLE) {
         int y = row_y(r, r->n) + 70;
         b[0] = (box){KIT.edge, y, WIRE_W - 2 * KIT.edge, BUTTON_H}, b[1] = (box){KIT.edge, y + BUTTON_H + GAP, WIRE_W - 2 * KIT.edge, BUTTON_H};
-        label[0] = "Open the original Kindle screen once", label[1] = "Open Inkwell";
+        label[0] = "Open the original Kindle screen once", label[1] = "Open Inkwell", does[0] = INK_STOCK, does[1] = INK_INKWELL;
         return 2;
     }
     return 0;
@@ -114,12 +114,21 @@ static void draw(ink_app *a, paper *p, box part) {
     const settings *s = a->me;
     rows r;
     box b[2];
+    int does[2];
     const char *label[2];
     rows_of(s, s->page, &r);
     kit_header(p, &(kit_head){.title = TITLE[s->page]});
     for (int i = 0; i < r.n; i++) kit_row_draw(p, row_y(&r, i), 0, &r.row[i]);
     if (s->page == P_BATTERY) battery_draw(p, s);
-    for (int i = 0, n = buttons(s->page, &r, b, label); i < n; i++) kit_button(p, b[i], label[i], KIT_NOT);
+    for (int i = 0, n = buttons(s->page, &r, b, label, does); i < n; i++) kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
+}
+static int button_at(const ink_app *a, const rows *r, int x, int y, box *dark) { /* what Ink shall do; 0: no button there */
+    const settings *s = a->me;
+    box b[2];
+    const char *label[2];
+    int does[2];
+    for (int i = 0, n = a->no_power ? 0 : buttons(s->page, r, b, label, does); i < n; i++) if (kit_hit(b[i], x, y) == 0) { *dark = b[i]; return does[i]; }
+    return 0;
 }
 static void go(ink_app *a, enum page page) {
     settings *s = a->me;
@@ -144,7 +153,7 @@ static box thing(ink_app *a, int x, int y, int row) {
     if (kit_header_hit(&head, x, y, &dark) >= 0) return dark;
     rows_of(s, s->page, &r);
     for (int i = 0; i < r.n; i++) if (s->page == P_SETTINGS && kit_row_hit(&p, row_y(&r, i), &r.row[i], x, y, &dark) >= 0) return dark;
-    return (box){0, 0, 0, 0}; /* the buttons that are not available are never pressed */
+    return button_at(a, &r, x, y, &dark) ? dark : (box){0, 0, 0, 0};
 }
 static int back(ink_app *a) {
     settings *s = a->me;
@@ -160,9 +169,10 @@ static void tapped(ink_app *a, int x, int y, int row) {
     paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
     kit_head head = {.title = TITLE[s->page]};
     if (kit_header_hit(&head, x, y, &dark) == 0) { if (!back(a)) ink_leave(a); return; }
-    if (s->page != P_SETTINGS) return;
     rows_of(s, s->page, &r);
-    for (int i = 0; i < r.n; i++) {
+    int does = button_at(a, &r, x, y, &dark);
+    if (does) { ink_system(a, does); return; }
+    for (int i = 0; s->page == P_SETTINGS && i < r.n; i++) {
         if (kit_row_hit(&p, row_y(&r, i), &r.row[i], x, y, &dark) < 0) continue;
         if (i == 0) ink_open_app(a, "wifi");
         else go(a, i == 1 ? P_BATTERY : P_KINDLE);

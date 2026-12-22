@@ -315,6 +315,33 @@ void text_go(text *t, int what) {
     else if (what == TEXT_DOWN && text_row_of(t, t->cur) + 1 < text_rows(t)) rows_on(t, 1);
     else go(t, leads(t, what));
 }
+/* Marks are not made from the keyboard yet, so Shift changes nothing. */
+int text_key(text *t, double now, const char *name) {
+    enum { CTRL = 1, ALT = 2, CMD = 4, SHIFT = 8, WIPE = 32, BACK = 64 };
+    static const struct { const char *name; int bit; } with[] = {{"Ctrl+", CTRL}, {"Alt+", ALT}, {"Cmd+", CMD}, {"Shift+", SHIFT}};
+    static const struct { const char *name; int with, does; } key[] = {
+        {"Backspace", 0, BACK}, {"Backspace", ALT, WIPE | TEXT_WORD_LEFT}, {"Backspace", CMD, WIPE | TEXT_ROW_START},
+        {"Delete", 0, WIPE | TEXT_RIGHT}, {"Delete", ALT, WIPE | TEXT_WORD_RIGHT}, {"Delete", CMD, WIPE | TEXT_ROW_END},
+        {"Left", 0, TEXT_LEFT}, {"Left", ALT, TEXT_WORD_LEFT}, {"Left", CMD, TEXT_ROW_START}, {"Right", 0, TEXT_RIGHT}, {"Right", ALT, TEXT_WORD_RIGHT}, {"Right", CMD, TEXT_ROW_END},
+        {"Up", 0, TEXT_UP}, {"Up", ALT, TEXT_ROW_START}, {"Up", CMD, TEXT_START}, {"Down", 0, TEXT_DOWN}, {"Down", ALT, TEXT_ROW_END}, {"Down", CMD, TEXT_END},
+        {"Home", 0, TEXT_ROW_START}, {"Home", CTRL, TEXT_START}, {"Home", CMD, TEXT_START}, {"End", 0, TEXT_ROW_END}, {"End", CTRL, TEXT_END}, {"End", CMD, TEXT_END},
+        {"a", CTRL, TEXT_ROW_START}, {"e", CTRL, TEXT_ROW_END}, {"b", CTRL, TEXT_LEFT}, {"f", CTRL, TEXT_RIGHT}, {"p", CTRL, TEXT_UP}, {"n", CTRL, TEXT_DOWN},
+        {"h", CTRL, BACK}, {"d", CTRL, WIPE | TEXT_RIGHT}, {"w", CTRL, WIPE | TEXT_WORD_LEFT}, {"u", CTRL, WIPE | TEXT_ROW_START}, {"k", CTRL, WIPE | TEXT_ROW_END},
+        {"b", ALT, TEXT_WORD_LEFT}, {"f", ALT, TEXT_WORD_RIGHT}, {"d", ALT, WIPE | TEXT_WORD_RIGHT}};
+    int held = 0;
+    for (int i = 0; i < 4; i++) { size_t n = strlen(with[i].name); if (!strncmp(name, with[i].name, n) && name[n]) held |= with[i].bit, name += n, i = -1; }
+    if (!strcmp(name, "z") && (held & ~SHIFT) == CMD) { if (held & SHIFT) text_redo(t); else text_undo(t); return 1; }
+    held &= ~SHIFT;
+    if (!strcmp(name, "a") && held == CMD) { text_all(t); return 1; }
+    for (size_t i = 0; i < sizeof key / sizeof *key; i++) {
+        if (key[i].with != held || strcmp(key[i].name, name)) continue;
+        if (key[i].does == BACK) text_back(t, now, 1);
+        else if (key[i].does & WIPE) text_wipe(t, now, key[i].does & ~WIPE);
+        else text_go(t, key[i].does);
+        return 1;
+    }
+    return 0;
+}
 void text_step(text *t, int dx, int dy) {
     if (dy) rows_on(t, dy);
     if (!dx) return;

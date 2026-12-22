@@ -1,8 +1,9 @@
 /* kindle.c: Ink on the Kindle. The screen comes from glass/, the fingers from touch/; here are the power button, the memory, the light and the sleep.
  *   ink [trial] [again]      again: said by starter.c when the Ink before this one crashed
- *   trial: started from another shell. The power button, or 15 minutes without a finger, ends it: that shell knows how to sleep. */
+ *   trial: started from another shell. The power button, or 15 minutes without a finger or a key, ends it: that shell knows how to sleep. */
 #include <fcntl.h>
 #include <linux/input.h>
+#include <math.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,13 +122,13 @@ int main(int argc, char **argv) {
     settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .clip = "/run/ink/clip", .line = ROOT "/line", .files = "/mnt/us/documents", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
     setenv("TZ", "IST-5:30", 0), tzset(); /* its clock runs on world time */
     if (kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : ROOT "/fonts")) fprintf(stderr, "ink: no fonts\n");
-    control.w = world_of_kindle(), control.w.no_power = k.trial, s.sheets[0] = panel_sheet(&control);
+    control.w = world_of_kindle(), control.w.no_power = s.no_power = k.trial, s.sheets[0] = panel_sheet(&control);
     if (s.log) setvbuf(s.log, 0, _IOLBF, 0);
     host h = {&k, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
     int code;
     signal(SIGTERM, ends);
-    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - k.finger > IDLE_MS)) { code = 0; break; }
+    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > IDLE_MS)) { code = 0; break; }
     ink_close(&all);
     return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
 }

@@ -82,12 +82,18 @@ static void from_app(ink *k, int i, int fd) {
     }
     free(b);
 }
+int share_pasted(ink *k, const char *text, int n) {
+    char *b = k->set.clip ? malloc(CLIP_ROOM) : 0;
+    int good = b && clip_set(&k->share.clip, "", "", "From your computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM && copied(k, -1, b, n);
+    free(b);
+    return good;
+}
 static void from_computer(ink *k, const char *path) {
     int fd = open(path, O_RDONLY | O_CLOEXEC), n;
-    char *text = all_of(fd, TEXT_MOST, &n), *b = text ? malloc(CLIP_ROOM) : 0;
-    if (b && clip_set(&k->share.clip, "", "", "From your computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM) copied(k, -1, b, n);
+    char *text = all_of(fd, TEXT_MOST, &n);
+    if (text) share_pasted(k, text, n);
     if (fd >= 0) close(fd);
-    free(text), free(b);
+    free(text);
 }
 
 /* ---- share ---- */
@@ -135,7 +141,7 @@ void share_hears(ink *k, int i, const wire *m, int fd) {
 
 /* ---- the line ---- */
 
-static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) { (void)me, (void)channel, (void)type, (void)d, (void)n, (void)more; return 1; } /* the computer's keys, pages and films: not yet */
+static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) { if (channel == LINE_KEYS) typing_computer(me, type, d, n, more); return 1; } /* pages and films: not yet */
 static void arrived(ink *k, const char *path) { /* every open app hears it, not only the one he sees */
     wire m = {.what = WIRE_ARRIVED};
     snprintf(m.text, sizeof m.text, "%.*s", (int)(strrchr(path, '/') ? strrchr(path, '/') - path : 0), path);
@@ -145,6 +151,7 @@ static void happened(void *me, const line_event *e) {
     ink *k = me;
     double now = ink_now(k);
     if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
+    if (e->what == LINE_JOIN) k->typing.takes = -1, k->typing.pasted = 0;
     if (e->what == LINE_GOT && e->channel == LINE_CLIP) from_computer(k, e->path);
     if (e->what == LINE_GOT && e->channel == LINE_FILE) arrived(k, e->path);
     if (!e->id || e->id != k->share.word.id) return;
@@ -161,7 +168,7 @@ void share_open(ink *k) {
 }
 void   share_close(ink *k) { if (k->share.up) line_close(&k->share.line); if (k->set.clip) clip_close(&k->share.clip); }
 int    share_fds(const ink *k, struct pollfd p[4]) { return k->share.up ? line_fds(&k->share.line, p) : 0; }
-void   share_turn(ink *k, double now) { if (k->share.up) line_turn(&k->share.line, now); if (k->share.word.id || k->share.word.says[0]) word_turn(k, now); }
+void   share_turn(ink *k, double now) { if (k->share.up) line_turn(&k->share.line, now), typing_told(k); if (k->share.word.id || k->share.word.says[0]) word_turn(k, now); }
 double share_next(const ink *k) {
     double t = k->share.up ? line_next(&k->share.line) : 1e18;
     if (k->share.word.says[0]) t = fmin(t, k->share.word.until);

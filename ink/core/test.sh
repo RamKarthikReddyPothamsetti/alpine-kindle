@@ -37,6 +37,11 @@ broken "a tap on what lies over the paper is for the row under it" core/ink.c 's
 broken "to go somewhere paints everything" app/app.c 's/    say_paper(a, 0, a->place), ink_change(a, a->cover);/    say_paper(a, 1, a->place), ink_change(a, a->cover);/' over
 broken "it sleeps before the app has saved" core/ink.c 's/((unsaved || glass_next/((glass_next/; s/int unsaved =/int unsaved __attribute__((unused)) =/' old
 broken "only the app he sees hears of a new file" core/share.c 's/if (k->apps\[i\].state == OPEN) apps_say/if (i == k->front) apps_say/' share
+broken "a pinch goes away from his fingers" core/zoom.c 's/k->zoom.y0 + (y + .5 - k->zoom.y)/k->zoom.y + (y + .5 - k->zoom.y)/' zoom
+broken "the blocky page goes before the sharp one is there" core/zoom.c 's/k->zoom.is = ZOOM_ENDS, k->zoom.until = .*/ends(k);/' zoom
+broken "a closed app forgets his place" core/ink.c 's/if (k->front == i) apps_home(k), k->cards = 1;/if (k->front == i) k->front = -1, k->cards = 1;/' card_place
+broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards \&\& !k->sheet;/;/' computer_keys
+broken "nobody tells the computer that an old app came" core/typing.c 's/int takes = !k->old;/int takes = 1;/' computer_keys
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
 wait
 cat "$T/roll" "$T/ink" "$T"/broken*

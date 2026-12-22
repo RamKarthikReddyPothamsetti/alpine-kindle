@@ -111,7 +111,7 @@ static int awake(void *me) { (void)me; return 1; }
 static void sleeps(void *me) { ((sim *)me)->sleeps++; }
 static void shot(void *me, const paper *page) { (void)me; picture(page, "shot.pgm"); }
 
-/* A made-up world for the real Control Panel. A file "panel" in the folder plugs it in, instead of the sheet for the tests. */
+/* A made-up world for the real Control Panel. A file "panel" in the folder plugs it in, instead of the sheet for the tests. A file "trial": it cannot restart. */
 typedef struct { int level, wifi; } world;
 static void facts(void *me, panel_facts *f) { world *w = me; *f = (panel_facts){"9:41 AM", "Tue 22 Dec", "", 91, 0, w->wifi}; if (w->wifi) strcpy(f->net, "Attic 5G"); }
 static int light(void *me, int level) { world *w = me; return level < 0 ? w->level : (w->level = level); }
@@ -131,6 +131,7 @@ int main(int argc, char **argv) {
     settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .words = getenv("INK_WORDS"), .home = "home", .again = argc > 2, .sheets = {{&s.taps, PANEL, sheet_open, sheet_draw, sheet_touch, 0, 0, 0}}, .log = fopen("ink.log", "a")};
     static world w = {8, 1};
     static panel control = {.w = {&w, facts, light, wifi, 0}};
+    control.w.no_power = set.no_power = !access("trial", F_OK);
     if (!access("panel", F_OK)) set.sheets[0] = panel_sheet(&control);
     char socket[108];
     if (!getcwd(socket, sizeof socket - 8)) return 2;

@@ -22,8 +22,8 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'home']
-ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'home']
+ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe']
 
 def processes():
     out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='] if MAC else ['ps', '-o', 'pid,ppid,args'], capture_output=True, text=True).stdout
@@ -77,7 +77,7 @@ class Sim:
     def after(self): self.swipe(800, 1435, 300, 1430, 80)
     def switcher(self): self.swipe(536, 1440, 536, 1000, 60, rest=.45)
     def open(self, name):
-        i = ICON.index(name); self.tap(i % 5 * 215 + 100, 900 + i // 5 * 130 + 60, .43) # longer: on the same spot as before
+        i = ICON.index(name); self.tap(i % 5 * 215 + 100, 900 + i // 5 * 100 + 50, .43) # longer: on the same spot as before
     def at_home(self, what='Home is there'): return self.until(lambda s: s['front'] == 'home' and s['whole'] and not s['due'], what)
     def shown(self, name, what=None): return self.until(lambda s: s['front'] == name and s['whole'] and not s['due'], what or name + ' is shown')
     def cards(self, what='the open apps'): self.switcher(); return self.until(lambda s: s['cards'] and not s['due'], what)
@@ -136,6 +136,38 @@ def test_order():
     s.home(); s.at_home('Home leads out of the cards')
     s.end()
 
+def test_card_place():
+    """A card pushed up: the app ends, also the one he comes from, and the next start finds the place."""
+    s = Sim(); s.at_home(); s.open('plain1'); s.shown('plain1'); s.tap(500, 700); s.home(); s.at_home(); s.open('list'); s.shown('list'); s.tap(500, 180); s.swipe(500, 1100, 500, 500, 100); s.until(lambda t: t['rests'] and t['top'] > 700, 'scrolled'); time.sleep(.4); top = s.state()['top']; a = s.dump()
+    s.cards(); s.swipe(280, 500, 285, 420); time.sleep(.3); st = s.state(); ok(st['cards'] and st['open'] == ['list', 'plain1'], 'a short push does nothing'); s.swipe(280, 500, 285, 150); st = s.until(lambda t: t['open'] == ['plain1'] and not t['due'], 'the app he comes from is closed'); ok(st['cards'], 'the other card stays')
+    s.swipe(280, 500, 285, 150); s.until(lambda t: t['open'] == [] and not t['due'], 'and the last one'); s.file('no-cards', s.dump()); s.until(lambda t: len(s.apps()) == 1, 'their programs have ended', 5); s.home(); s.at_home()
+    s.open('list'); st = s.shown('list', 'started anew'); time.sleep(.5); ok(s.state()['top'] == top and s.dump() == a, 'it is where he left it: %d %d' % (s.state()['top'], top)); s.end()
+
+def test_zoom():
+    """A pinch that he sees: larger or smaller around his fingers, at once; the sharp page comes from the app."""
+    HEADER, GREY = 120, lambda x, y: 40 + (x // 60 * 7 + y // 60 * 31) % 200
+    s = Sim(plain=('panel',)); s.at_home(); s.open('pinch'); s.shown('pinch'); time.sleep(.4); a = s.dump(); at = lambda p, x, y: p[y * W + x]
+    def fingers(steps, up=True): # each: x0 y0 x1 y1
+        for i, (x0, y0, x1, y1) in enumerate(steps): s.say('%s %d %d 0' % (('down', 'move')[i > 0], x0, y0)); s.say('%s %d %d 1' % (('down', 'move')[i > 0], x1, y1)); time.sleep(.05)
+        if up: s.say('up 0'); s.say('up 1')
+    line = lambda a, b, n: [tuple(p + (q - p) * i // n for p, q in zip(a, b)) for i in range(n + 1)]
+    def fits(p, mx, my, nx, ny, scale, what): # every 37th dot: the one that lay there before, or the ground
+        bad = [(x, y) for y in range(HEADER, H, 37) for x in range(0, W, 41) for X, Y in [(mx + (x + .5 - nx) / scale, my + (y + .5 - ny) / scale)] if (0 <= X < W and HEADER <= Y < H) and min(X % 60, 60 - X % 60, (Y - 120) % 60, 60 - (Y - 120) % 60) > 1 and at(p, x, y) != GREY(int(X), int(Y))]
+        ok(not bad, what + ': every dot is where it belongs, %d are not, %s' % (len(bad), bad[:3])); ok(p[:HEADER * W] == a[:HEADER * W], 'and the header stays')
+    fingers(line((400, 700, 600, 700), (300, 800, 740, 800), 6), up=False); time.sleep(.3); p = s.dump(); s.file('zoom', p); fits(p, 500, 700, 520, 800, 2.2, 'larger'); n = s.state()['shows']; ok(n > 3, 'it went in steps')
+    s.say('up 0'); s.say('up 1'); time.sleep(.25); ok(s.dump() == p, 'the fingers have gone: it stays until the app is ready'); time.sleep(.9); q = s.dump(); s.file('zoom-sharp', q); ok(set(q[HEADER * W:]) == {0, 255}, 'then the sharp page takes its place'); time.sleep(1.2); ok(s.dump('glass') == q, 'and the display has it')
+    s.tap(500, 60, .5); time.sleep(.3); s.home(); s.at_home(); time.sleep(.3); got = open(s.dir + '/places/pinch').read().split(); ok(int(got[1]) > 3 and got[2:5] == ['520', '800', '500'] and abs(int(got[5]) - 2200) < 9, 'the app had the numbers: %s' % got)
+    s.before(); s.shown('pinch'); time.sleep(.3); s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'a sheet'); s.tap(500, 1000); s.until(lambda t: not t['sheet'] and not t['due'], 'closed'); time.sleep(.3)
+    s.end()
+    s = Sim(plain=('panel',)); s.at_home(); s.open('pinch'); s.shown('pinch'); time.sleep(.4)
+    fingers(line((200, 400, 900, 1100), (410, 610, 690, 890), 6), up=False); time.sleep(.3); p = s.dump(); s.file('zoom-small', p); fits(p, 550, 750, 550, 750, .4, 'smaller'); ok(at(p, 5, 700) == 255 and at(p, 550, 1440) == 255, 'with white around it'); s.say('up 0'); s.say('up 1'); time.sleep(1.2); ok(set(s.dump()[HEADER * W:]) == {0, 255}, 'sharp')
+    fingers(line((400, 700, 600, 700), (300, 700, 700, 700), 4), up=False); time.sleep(.2); s.say('power'); s.until(lambda t: t['sleeps'] == 1, 'asleep in the middle of it', 6); s.say('up 0'); s.say('up 1'); s.shown('pinch', 'and awake'); time.sleep(.6); ok(set(s.dump()[HEADER * W:]) == {0, 255}, 'its page is whole')
+    s.home(); s.at_home(); s.open('plain1'); s.shown('plain1'); a = s.dump(); fingers(line((400, 700, 600, 700), (300, 700, 700, 700), 4)); time.sleep(.3); ok(s.dump() == a, 'an app that did not ask for it stays as it is')
+    s.home(); s.at_home(); s.before(); s.shown('plain1'); s.before(); s.shown('pinch'); h = Side(s); rotate(s, 'the panel'); s.until(lambda t: t['turned'] and not t['due'] and not t['sheet'], 'turned'); time.sleep(.4)
+    fingers([(W - 1 - y0, x0, W - 1 - y1, x1) for x0, y0, x1, y1 in line((600, 500, 800, 500), (500, 500, 900, 500), 6)], up=False); time.sleep(.3); p = s.dump(); s.file('turned-zoom', p)
+    bad = [(x, y) for y in range(HEADER, W, 37) for x in range(0, H, 41) for X, Y in [(700 + (x + .5 - 700) / 2, 500 + (y + .5 - 500) / 2)] if Y >= HEADER and min(X % 60, 60 - X % 60, (Y - 120) % 60, 60 - (Y - 120) % 60) > 1 and p[y * H + x] != (int(X) // 60 + int(Y) // 60) % 2 * 255]
+    ok(not bad, 'on a turned page as well: %d wrong, %s' % (len(bad), bad[:3])); s.say('up 0'); s.say('up 1'); time.sleep(1); s.end()
+
 def test_nasty():
     s = Sim(); s.at_home()
     s.open('crash'); s.shown('crash'); s.swipe(500, 1200, 500, 200, 80); time.sleep(.3); s.swipe(500, 1200, 500, 200, 80)
@@ -167,9 +199,9 @@ def test_slow():
 
 def test_whole():
     s = Sim(); s.at_home(); s.open('two'); s.shown('two'); seen = set(); torn = 0
-    for i in range(60):
+    for i in range(2000):
         p = s.dump(); a, b = p[203 * W + 100], p[1403 * W + 100]; torn += a != b; seen.add(a)
-    ok(not torn, 'a page is never shown half: %d of 60' % torn); ok(len(seen) > 10, 'while it changes all the time: %d' % len(seen))
+    ok(not torn, 'a page is never shown half: %d of 2000' % torn); ok(len(seen) > 10, 'while it changes all the time: %d' % len(seen))
     s.home(); s.at_home(); time.sleep(3); a = s.state()['shows']; time.sleep(.5); ok(s.state()['shows'] == a, 'in the background it draws nothing')
     s.end()
 
@@ -344,6 +376,23 @@ def test_share():
     s.before(); s.shown('plain1'); s.home(); s.at_home(); time.sleep(.2); got = open(s.dir + '/places/plain1').read(); ok(got.split()[-1] == '1', 'an app he does not see hears the name of its folder, once: %r' % got); c.end(); ok(s.log().count('the computer is here') == 1, 'one line, once'); s.end()
     s = Sim(); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.3); s.say('text Alone'); time.sleep(.3); s.tap(700, 60); time.sleep(.3); s.tap(100, 60); time.sleep(.3)
     ok(b'Alone' in open(s.dir + '/clip', 'rb').read(), 'without any line he can still copy'); s.end()
+
+def test_computer_keys():
+    """The keyboard of his computer types into the app in front, as ours does."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); from computer import Computer, free_port; port = free_port()
+    s = Sim(port=port); s.at_home(); c = Computer(port); wait_for(lambda: c.heard[-1:] == [(1, 5, b'\1')], 'Ink says that it takes the keys: %r' % c.heard)
+    c.types('nobody'); s.open('scribe'); s.shown('scribe'); a = s.dump()
+    c.types('Gr\u00fc\u00dfe'); [c.types(key=k) for k in ('Enter', 'Backspace', 'Left', 'Right', 'Up', 'Down', 'Tab', 'Alt+Left', 'Ctrl+c', 'F5', 'Shift+Enter', 'Cmd+z')]; wait_for(lambda: s.dump() != a, 'it is seen')
+    c.types(paste='one\ntwo ' + 'x' * 20000); time.sleep(.5); c.line.say(1, 4, b'1234'); wait_for(lambda: c.heard[-1] == (1, 5, b'\x011234'), 'a question is answered with its own bytes')
+    for bad in ((1, b'\1\2'), (2, b''), (77, b'x'), (1, b'y' * 3000), (2, b'\xff')): c.line.say(1, *bad)
+    time.sleep(.3); s.cards(); c.types('cards'); s.home(); s.at_home(); time.sleep(.3)
+    got = open(s.dir + '/places/scribe', encoding='utf-8').read().split('\n', 1)[1]; want = '1 0 0 0 Gr\u00fc\u00dfe;4 0 0 0 ;2 1 0 0 ;5 0 -1 0 ;5 0 1 0 ;5 0 0 -1 ;5 0 0 1 ;6 0 0 0 Tab;6 0 0 0 Alt+Left;6 0 0 0 Ctrl+c;6 0 0 0 F5;6 0 0 0 Shift+Enter;6 0 0 0 Cmd+z;6 0 0 0 Cmd+v;'
+    ok(got.startswith(want), 'every key as ours says it, or by its name, in order: %r' % got); ok(re.fullmatch('(1 0 0 0 [^;]?[^;]?;|6 0 0 0 .;)*one\ntwo.*', got[len(want):], re.S) is not None, 'nonsense does no harm, and the pasted words are in the clipboard: %r' % got[len(want):][:90])
+    ok(b'x' * 20000 in open(s.dir + '/clip', 'rb').read(), 'all of them')
+    s.open('typist'); s.shown('typist'); s.tap(500, 400); time.sleep(.3); s.tap(500, 400); time.sleep(.3); s.tap(500, 400); time.sleep(.3); c.types('closed '); c.types(paste='') # our keyboard is closed; the last one: paste what is there
+    time.sleep(.3); s.home(); s.at_home(); time.sleep(.3); ok('closed' in open(s.dir + '/places/typist').read(), 'also when our own keyboard is closed')
+    n = len(c.heard); s.open('old'); wait_for(lambda: (1, 5, b'\0') in c.heard[n:], 'an old app has the screen: the computer hears it at once'); c.types('lost'); s.until(lambda t: t['old'] == 0, 'it ends'); wait_for(lambda: c.heard[-1] == (1, 5, b'\1'), 'and that they are for us again'); s.at_home()
+    c.end(); s.end()
 
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)

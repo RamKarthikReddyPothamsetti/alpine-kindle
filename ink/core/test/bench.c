@@ -13,6 +13,8 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 void glass_show(glass *g, const uint8_t *page, int stride, box b, enum look look, int moving) { (void)g, (void)page, (void)stride, (void)b, (void)look, (void)moving; }
 int typing_there(const ink *k) { (void)k; return 0; }
 void share_draw(const ink *k, paper *p) { (void)k, (void)p; } /* no keyboard here */
+double ink_now(ink *k) { (void)k; return now(); }
+void apps_ask(ink *k, int i, wire m) { (void)k, (void)i, (void)m; }
 static int up(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return (d > 0) - (d < 0); }
 #define TIME(what, times, does) do { double t[1000]; for (int i = 0; i < times; i++) { double t0 = now(); does; t[i] = now() - t0; } \
     qsort(t, times, sizeof *t, up); printf("%-42s %7.3f ms, slowest of %d: %.3f\n", what, t[times / 2], times, t[times - 1]); } while (0)
@@ -44,7 +46,13 @@ int main(int argc, char **argv) {
     TIME("a row of a turned page", 100, turn_page(k.work, k.on_glass, (box){0, 400, WIRE_H, 96}));
     a->turned = 1;
     TIME("a turned page put together and turned", 50, view_show(&k, WHOLE, 0));
-    k.cards = 1, a->turned = 0;
+    a->turned = 0, k.turned = 0, k.zoom.at = (box){0, 0, WIRE_W, WIRE_H}, k.zoom.x0 = k.zoom.x = 500, k.zoom.y0 = k.zoom.y = 700, k.zoom.is = ZOOM_MOVES;
+    k.zoom.scale = .5; TIME("a pinched page, half as large", 50, view_show(&k, WHOLE, 1));
+    k.zoom.scale = 1.1; TIME("a pinched page, a little larger", 50, view_show(&k, WHOLE, 1));
+    k.zoom.scale = 2.5; TIME("a pinched page, 2.5 times as large", 50, view_show(&k, WHOLE, 1));
+    a->turned = 1, k.zoom.is = ZOOM_NO, view_show(&k, WHOLE, 0), k.zoom.at = (box){0, 0, WIRE_H, WIRE_W}, k.zoom.is = ZOOM_MOVES, k.zoom.scale = 1.1;
+    TIME("a pinched page that lies sideways", 50, view_show(&k, WHOLE, 1));
+    k.zoom.is = ZOOM_NO, k.cards = 1, a->turned = 0;
     for (k.many = 1; k.many < 4; k.many++) {}
     TIME("the open apps, four of them", 20, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
 

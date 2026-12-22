@@ -86,6 +86,7 @@ static void cards(ink *k, paper *p) {
 
 static int look_at(const ink *k, int y) {
     if (k->cards) return LOOK_PICTURE;
+    if (k->zoom.is && (y = zoom_row(k, y)) < 0) return LOOK_TEXT;
     if (k->front < 0 || (k->sheet && (k->soft == SOFT_THERE || (y >= k->sheet_at.y && y < k->sheet_at.y + k->sheet_at.h)))) return LOOK_TEXT;
     if (y >= WIRE_KEYS_TOP && typing_there(k)) return LOOK_TEXT;
     const app *a = &k->apps[k->front];
@@ -100,6 +101,7 @@ static void together(ink *k, int y0, int y1) {
     p.clip = (box){0, y0, p.w, y1 - y0};
     if (k->cards) { cards(k, &p); return; }
     if (k->sheet && k->soft == SOFT_THERE) memcpy(k->screen + before, k->soft_page + before, many);
+    else if (k->zoom.is) zoom_rows(k, y0, y1, k->screen);
     else if (k->front >= 0) app_rows(&k->apps[k->front], y0, y1, &p);
     else kit_ground(&p, p.clip, 0);
     if (k->soft != SOFT_THERE && k->front >= 0 && k->apps[k->front].page < 0) look_starts(&p, k->apps[k->front].name);

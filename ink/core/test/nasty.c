@@ -1,5 +1,5 @@
 /* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short;
- * and those that use one thing Ink offers: typist, turner, over, late. */
+ * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe. */
 #include "app.h"
 #include <signal.h>
 #include <stdio.h>
@@ -23,17 +23,26 @@ static void turner_draw(const ink_app *a, paper *p) {
     snprintf(text, sizeof text, "%d x %d %s", p->w, p->h, a->turned ? "turned" : "upright");
     kit_text(p, 0, 48, 56, 36, text, 0), kit_fill(p, (box){0, 0, 40, 20}, 0), kit_fill(p, (box){p->w - 60, p->h - 90, 60, 90}, 85), kit_fill(p, BUTTON, 170);
 }
+/* "pinch": a page of squares, 60 dots large and each in a grey of its own, that two fingers make larger or smaller below its header. The sharp page comes 0.6 s after the
+ * fingers have gone, in black and white. Its place: how often it was told of a pinch at least once, the last numbers. */
+static int told[6];
+static void pinch_draw(paper *p) {
+    kit_fill(p, (box){0, HEAD - 4, p->w, 4}, 0);
+    for (int y = HEAD; y < p->h; y += 60) for (int x = 0; x < p->w; x += 60) kit_fill(p, (box){x, y, 60, 60}, (uint8_t)(told[0] == 2 ? (x / 60 + y / 60) % 2 * 255 : 40 + (x / 60 * 7 + y / 60 * 31) % 200));
+}
 /* "over": a list where a tap on a row puts something over it, half over the header; a tap in the header goes to row 300. Its place: how many rows it had to paint for that. */
 static const box OVER = {200, 60, 500, 340};
 static int painted, over_row = -2;
+static char pasted[300];
 static void draw(ink_app *a, paper *p, box part) {
     if (is(a, "turner")) { turner_draw(a, p); return; }
+    if (is(a, "pinch")) { pinch_draw(p); return; }
     if (is(a, "over") && !box_empty(a->cover)) kit_fill(p, (box){250, 90, 400, 200}, 85);
     int *n = a->me;
     char text[64];
     (void)part;
     snprintf(text, sizeof text, "%s %d", a->name, *n);
-    if (is(a, "typist")) snprintf(text, sizeof text, "%.60s|", typist);
+    if (is(a, "typist") || is(a, "scribe")) snprintf(text, sizeof text, "%.60s|", typist);
     kit_text(p, 0, 48, 56, 36, text, 0);
     if (is(a, "two")) { /* top and bottom always carry the same grey: a page shown half would have two */
         kit_fill(p, (box){0, 200, 500, 8}, (uint8_t)(*n % 200)), pause_ms(8), kit_fill(p, (box){0, 1400, 500, 8}, (uint8_t)(*n % 200));
@@ -60,17 +69,20 @@ static void show(ink_app *a, const char *place, int kind) {
     if (is(a, "two")) ink_timer(a, 5);
     if (is(a, "turner") && kind == WIRE_NEW) ink_can_turn(a, 1);
     if (is(a, "typist") && kind == WIRE_NEW) asks(a, 1);
+    if (is(a, "pinch") && kind == WIRE_NEW) ink_can_turn(a, 1);
+    if (is(a, "pinch")) ink_can_pinch(a, (box){0, HEAD, WIRE_H, WIRE_H});
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     if (is(a, "late")) pause_ms(2200);
     if (is(a, "turner")) snprintf(place, WIRE_TEXT, "%d %d %d", *(int *)a->me, at_x, at_y);
+    else if (is(a, "pinch")) snprintf(place, WIRE_TEXT, "%d %d %d %d %d", told[1], told[2], told[3], told[4], told[5]);
     else if (is(a, "over")) snprintf(place, WIRE_TEXT, "%d %d", painted, over_row);
     else if (is(a, "plain")) snprintf(place, WIRE_TEXT, "%d %d", *(int *)a->me, arrivals);
+    else if (is(a, "scribe")) snprintf(place, WIRE_TEXT, "%s%s", typist, pasted);
     else if (is(a, "typist")) snprintf(place, WIRE_TEXT, "%s", typist); else snprintf(place, WIRE_TEXT, "%d", *(int *)a->me);
 }
 static void arrived(ink_app *a, const char *folder) { (void)a; arrivals += !strcmp(folder, "files"); }
 static box thing(ink_app *a, int x, int y, int row) { (void)row; return is(a, "turner") && box_has(BUTTON, x, y) ? BUTTON : (box){0, 0, 0, 0}; }
-static char pasted[300];
 static void clip(ink_app *a, int fd) {
     char b[600];
     ssize_t n = read(fd, b, sizeof b - 1);
@@ -79,10 +91,19 @@ static void clip(ink_app *a, int fd) {
     char *many = strstr(b, "\ntext ");
     if (text && many) snprintf(pasted, sizeof pasted, "%.*s", atoi(many + 6), text + 2);
 }
-static void timer(ink_app *a) { ++*(int *)a->me, ink_change(a, ink_all(a)), ink_timer(a, 5); }
+static void other(ink_app *a, const wire *m) {
+    if (!is(a, "pinch") || m->kind < WIRE_PINCH_BEGIN || m->kind > WIRE_PINCH_END) return;
+    told[1]++, told[2] = m->at.x, told[3] = m->at.y, told[4] = m->at.x - m->at.w, told[5] = m->more;
+    if (m->kind == WIRE_PINCH) ink_change(a, ink_all(a)); /* nobody shall see this one */
+    if (m->kind == WIRE_PINCH_END) ink_timer(a, 600);
+}
+static void timer(ink_app *a) {
+    if (is(a, "pinch")) { told[0] = told[5] > 200 ? 2 : 0; if (told[5] > 200) ink_change(a, ink_all(a)); return; }
+    ++*(int *)a->me, ink_change(a, ink_all(a)), ink_timer(a, 5);
+}
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late"};
-    if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 130 * 5 + x / 215]); return; }
+    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe"};
+    if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 100 * 5 + x / 215]); return; }
     if (is(a, "turner")) {
         at_x = x, at_y = y, *(int *)a->me += box_has(BUTTON, x, y);
         if (y > 500 && x < 400) keys_open = !keys_open, ink_keys(a, keys_open ? INK_PROSE : INK_NO_KEYS, "", "");
@@ -112,25 +133,26 @@ static void tapped(ink_app *a, int x, int y, int row) {
     if (is(a, "nonsense")) {
         srand((unsigned)x);
         for (int i = 0; i < 400; i++) { /* the right shape, wild numbers: Ink must bear it */
-            wire m = {.what = (uint16_t)(rand() % 19), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
-            if (m.what == WIRE_OPEN || m.what == WIRE_LEAVE || m.what == WIRE_SAVED) continue;
+            wire m = {.what = (uint16_t)(rand() % 20), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
+            if (m.what == WIRE_OPEN || m.what == WIRE_LEAVE || m.what == WIRE_SAVED || m.what == WIRE_SYSTEM) continue;
             memset(m.text, rand() % 256, sizeof m.text);
             if (wire_send(a->sock, &m, -1) < 0) break;
             if (i % 50 == 49) pause_ms(60);
         }
         if (y > 700) { /* and a message that is no message */
             uint8_t junk[200];
-            memset(junk, 1, sizeof junk);
+            memset(junk, 255, sizeof junk);
             if (send(a->sock, junk, sizeof junk, 0) < 0) {}
         }
         return;
     }
+    if (is(a, "pinch")) told[0] = 0;
     ++*(int *)a->me, ink_change(a, (box){0, 0, WIRE_W, HEAD});
 }
 /* "typist": a text at which the keyboard types; its text is its place, so the test can read it. A tap in the page opens and closes the keyboard. */
 static void asks(ink_app *a, int on) { ink_keys(a, on ? INK_PROSE : INK_NO_KEYS, typist, ""); }
 static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text) {
-    (void)dx, (void)dy;
+    if (is(a, "scribe")) { size_t have = strlen(typist); snprintf(typist + have, sizeof typist - have, "%d %d %d %d %s;", what, n, dx, dy, text), ink_change(a, ink_all(a)); return; } /* writes down what it hears */
     if (!is(a, "typist")) { *(int *)a->me += (int)strlen(text), ink_change(a, ink_all(a)); return; }
     size_t have = strlen(typist);
     if (what == 2 || what == 3) have = have > (size_t)n ? have - (size_t)n : 0, typist[have] = 0;
@@ -145,5 +167,7 @@ int main(void) {
     const char *name = getenv("INK_APP");
     if (name && !strcmp(name, "mute")) for (;;) pause_ms(1000); /* never even connects */
     static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed, .clip = clip, .thing = thing, .arrived = arrived};
-    return ink_run(&app, &all, &n);
+    static ink_calls more;
+    more = all, more.other = other;
+    return ink_run(&app, name && !strcmp(name, "pinch") ? &more : &all, &n);
 }

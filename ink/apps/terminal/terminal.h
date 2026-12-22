@@ -14,8 +14,6 @@ enum { PX = 28, CELL_W = 13, LINE_H = 34, LEFT = 12, /* the letters of v1.0 */
        WORD_MS = 1500, FINGER_MS = 3000 };
 enum { HIT_NONE, HIT_BACK, HIT_NAME, HIT_NEW, HIT_MENU, HIT_YES, HIT_NO, HIT_PAGE };
 enum { DO_COPY, DO_SHARE, DO_PASTE, DO_RENAME, DO_CLOSE, DOS };
-/* What a keyboard sends (K_... in ink/keys/keys.h, in the same order); 0 with a text: typed. */
-enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_MOVE, TYPED_KEY };
 
 typedef struct {
     ink_app *a;

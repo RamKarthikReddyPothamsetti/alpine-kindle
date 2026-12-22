@@ -42,6 +42,7 @@ static void shape(ink_app *a) {
     if (turned == a->turned) return;
     a->turned = turned, a->dirty = ink_all(a), a->behind = (box){0, 0, 0, 0};
 }
+static void say_pinch(ink_app *a) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_ZOOM, .value = !box_empty(a->pinch), .at = a->pinch}); }
 /* What lies over the paper has the paper around it, so the rows there are painted into the page, too. */
 static void rows_under(ink_app *a, const paper *page) {
     box part = box_cut(box_cut(a->cover, a->window), page->clip);
@@ -126,6 +127,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
         break;
     case WIRE_CLIP: if (on->clip && fd >= 0) on->clip(a, fd); break;
     case WIRE_ARRIVED: if (on->arrived) on->arrived(a, m->text); break;
+    case WIRE_CANNOT: a->no_power |= m->kind == WIRE_POWER; break;
     case WIRE_QUIT: a->over = 1; break;
     case WIRE_PING: say(a, &(wire){.what = WIRE_PONG, .id = m->id}); break;
     default: break; /* a newer Ink says things we do not know yet */
@@ -134,12 +136,13 @@ static void hear(ink_app *a, const wire *m, int fd) {
 
 static void say_paper(ink_app *a, int all_new, int place) { say(a, &(wire){.what = WIRE_PAPER, .kind = all_new, .at = a->window, .value = a->rows, .more = place}); }
 static int join(ink_app *a) {
-    a->in.n = 0, a->waiting = 0;
+    a->in.n = 0, a->waiting = 0, a->no_power = 0;
     if ((a->sock = wire_socket(a->socket, 0)) < 0) return -1;
     wire m = {.what = WIRE_HELLO, .id = WIRE_VERSION, .kind = a->frame ? 1 + a->visible : 0, .value = a->on->other != 0, .more = a->visible ? 0 : (int)(now() - a->seen), .at = wire_page(a->wish)};
     memcpy(m.text, a->name, sizeof a->name);
     if (wire_send(a->sock, &m, a->memory_file)) { close(a->sock), a->sock = -1; return -1; }
     if (a->can) say_can(a, 0);
+    if (!box_empty(a->pinch)) say_pinch(a);
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
     if (a->window.h) say_paper(a, 1, a->place); /* a new Ink: it finds the page as it was, and asks for the paper once more */
@@ -186,6 +189,7 @@ int ink_run(ink_app *a, const ink_calls *on, void *me) {
 
 void ink_can_turn(ink_app *a, int can) { if (a->can != !!can) a->can = !!can, say_can(a, 0), shape(a); }
 void ink_turn_to(ink_app *a, int turned) { a->wish = !!turned, say_can(a, 1 + a->wish), shape(a); }
+void ink_can_pinch(ink_app *a, box part) { a->pinch = box_cut(part, ink_all(a)), say_pinch(a); }
 void ink_change(ink_app *a, box part) { a->dirty = box_join(a->dirty, box_cut(part, ink_all(a))); }
 void ink_paper(ink_app *a, box window, int rows, int place) {
     a->window = box_cut(window, wire_page(0)), a->rows = rows, shape(a);
@@ -256,6 +260,7 @@ int ink_file_given(ink_app *a, char *path, int room) {
     if (n < 1 || n >= room) return 0; /* longer than the app can take: as if there were none */
     return path[n] = 0, 1;
 }
+void ink_system(ink_app *a, int what) { say(a, &(wire){.what = WIRE_SYSTEM, .kind = what}); }
 void ink_leave(ink_app *a) { say(a, &(wire){.what = WIRE_LEAVE}); }
 void ink_timer(ink_app *a, int ms) { a->alarm = ms < 0 ? 0 : now() + ms; }
 void ink_watch(ink_app *a, int fd, int on) {

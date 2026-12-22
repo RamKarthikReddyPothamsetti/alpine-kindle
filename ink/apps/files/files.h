@@ -22,8 +22,6 @@ enum { OVER_NONE, OVER_MENU, OVER_ASK };            /* what lies over the paper:
 enum { ASK_DELETE, ASK_EMPTY };
 enum { ACT_OPEN, ACT_RENAME, ACT_MOVE, ACT_SHARE, ACT_DELETE, ACTS };
 enum { HIT_NONE, HIT_BACK, HIT_TOOL1, HIT_TOOL2, HIT_TOOL3, HIT_ROW, HIT_ROW_SHARE, HIT_ROW_DELETE, HIT_MENU, HIT_YES, HIT_NO, HIT_UNDO, HIT_FIELD };
-/* What a keyboard sends (K_... in ink/keys/keys.h, in the same order); 0 with a text: typed. */
-enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_MOVE };
 
 typedef struct {
     ink_app *a;

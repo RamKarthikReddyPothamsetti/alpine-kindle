@@ -1295,6 +1295,55 @@ sys.exit(p.wait())
         keys.stop_process(mx, timeout=1.5)
 
 
+def two_ways_tests():
+    """keysway.py: Chalk OS over the door of its line, an old app over the pipe, and from one to the other without the Mac getting its keyboard back."""
+    sys.path.insert(0, os.path.join(HERE, "..", "ink", "line"))
+    import door
+    state = tempfile.mkdtemp(prefix="kw", dir="/tmp"); kdir = os.path.join(WORK, "two"); os.makedirs(kdir)     # short: a socket's name may have 100 letters
+    fifo, bin_dir = os.path.join(kdir, "keys"), os.path.join(WORK, "twobin"); os.makedirs(bin_dir)
+    ssh, mack, mlog = os.path.join(bin_dir, "ssh"), os.path.join(bin_dir, "mack"), os.path.join(WORK, "two.log")
+    with open(ssh, "w") as f: f.write("#!%s\nimport os, sys\nos.execvp('/bin/sh', ['sh', '-c', sys.argv[-1].replace('/run/alpine', %r)])\n" % (sys.executable, kdir))
+    with open(mack, "w") as f: f.write("#!%s\nimport os, sys, threading\ndef go():\n    for l in open(%r, 'rb'): os.write(1, l)\nos.mkfifo(%r)\nthreading.Thread(target=go, daemon=True).start()\nfor l in sys.stdin: open(%r, 'a').write('0 ' + l)\n" % (sys.executable, mlog + ".in", mlog + ".in", mlog))
+    for p in (ssh, mack): os.chmod(p, 0o755)
+    heard, takes = [], [1]
+    def say(c, type, m):                     # what Ink answers
+        if type == 4: d.tell(c, 5, bytes([takes[0]]) + m)
+        else: heard.append((c, type, m))
+    d = door.Door(state, say); d.here(True)
+    def goes(to): takes[0] = to; d.tell(1, 5, bytes([to]))
+    old = keys.SSH, keys.QUIET, os.environ["LINE_STATE"]
+    keys.SSH, keys.QUIET, os.environ["LINE_STATE"] = ssh, 2.5, state
+    ending, res, got, app, stop = threading.Event(), {}, [], [None], threading.Event()
+    def old_app():                           # as realkeys.h
+        fd, ack, b = os.open(fifo, os.O_RDWR | os.O_NONBLOCK), os.open(fifo + ".ack", os.O_RDWR | os.O_NONBLOCK), b""
+        while app[0]:
+            try: b += os.read(fd, 4096)
+            except BlockingIOError: time.sleep(.01); continue
+            *ls, b = b.split(b"\n")
+            for l in ls: os.write(ack, l + b"\n") if l.startswith(b"? ") else got.append(l) if l else None
+        os.close(fd); os.close(ack)
+    mx = keys.start_mackeys(mack); th = threading.Thread(target=lambda: res.update(out=keys.run_once("kindle", mx, ending))); th.start()
+    try:
+        check(wait_until(lambda: "line ok" in words(mlog)), "two ways: Chalk OS alone links, though no old app reads the pipe")
+        w = open(mlog + ".in", "wb", buffering=0)
+        w.write("on\nt h\nt \u00e9\u201c\nk left a\nk c m\nk z sm\nk enter -\nk f5 -\nm 3 4\nb 1\nw 2\n.\nk v m\nt one\nk enter -\nt two\nk v cm\nk v m\nk v cm\nk q c\noff\n".encode())
+        want = [(1, "h"), (1, "\u00e9\u201c"), (2, "Alt+Left"), (2, "Cmd+c"), (2, "Cmd+Shift+z"), (2, "Enter"), (2, "F5"), (3, "one\ntwo"), (3, ""), (2, "Ctrl+q")]
+        wait_until(lambda: len(heard) >= len(want)); have = [(t, m.decode()) for _, t, m in heard]
+        check(have == want and all(c == 1 for c, _, _ in heard), "two ways: letters, keys and a paste as messages, the mouse and the signs of life left out: %r" % have)
+        goes(0); time.sleep(.1); w.write(b"on\nt lost\n"); time.sleep(.7); app[0] = 1; t = threading.Thread(target=old_app); t.start()          # he opens an old app, which needs a moment
+        check(wait_until(lambda: got or w.write(b"t old\n") is None or time.sleep(.2) or got, 3), "two ways: an old app gets them through the pipe, as before")
+        w.write(b"k left a\nm 3 4\n"); check(wait_until(lambda: got[-2:] == [b"k left a", b"m 3 4"]) and b"t lost" not in got, "...with the mouse, and nothing that came before it was there: %r" % got[-4:])
+        n = len(heard); goes(1); app[0] = 0; t.join(); time.sleep(.3); w.write(b"t new\n"); check(wait_until(lambda: len(heard) == n + 1) and heard[-1][2] == b"new", "two ways: back in Chalk OS")
+        time.sleep(3); w.write(b"t still\n"); check(wait_until(lambda: heard[-1][2] == b"still"), "...and still there after a while")
+        goes(0); time.sleep(.05); app[0] = 1; t = threading.Thread(target=old_app); t.start(); n = len(got); check(wait_until(lambda: len(got) > n or w.write(b"t again\n") is None or time.sleep(.2) or len(got) > n, 4), "two ways: an old app again")
+        goes(1); app[0] = 0; t.join(); check("line gone" not in words(mlog) and th.is_alive(), "two ways: all the time the keyboard stayed with the Kindle: %r" % sorted(set(words(mlog))))
+        d.close(); [s.shutdown(2) for s in list(d.inside)]; t0 = time.monotonic(); th.join(6)
+        check(not th.is_alive() and "line gone" in words(mlog) and time.monotonic() - t0 < 4, "two ways: the line ends and no old app is there: the Mac has its keyboard back after %.1f s (%r)" % (time.monotonic() - t0, res))
+    finally:
+        app[0] = 0; ending.set(); th.join(5); keys.stop_process(mx, timeout=1.0)
+        keys.SSH, keys.QUIET, os.environ["LINE_STATE"] = old; d.close(); shutil.rmtree(state, ignore_errors=True)
+
+
 def remote_script_tests():
     """The real remote script: one live connection replaces the old process group, and exit/signals leave no reader behind."""
     import tempfile as _tf
@@ -1472,6 +1521,7 @@ def main():
     global WORK, EXE
     which = sys.argv[1:] or ["logic", "live", "plumbing"]
     WORK = tempfile.mkdtemp(prefix="keys-test-")
+    os.environ["LINE_STATE"] = os.path.join(WORK, "nobody")      # never the door of the line that runs on this computer
     try:
         keys.RUN = os.path.join(WORK, "run")
         try:
@@ -1480,7 +1530,7 @@ def main():
             print("FAIL: could not build mackeys.swift:", e)
             return 1
         check(os.path.isfile(EXE), "mackeys built")
-        todo = {"logic": [logic_tests], "live": [live_tests, pointer_tests, live_paste_tests, wall_jump_test, live_tap_race_tests], "plumbing": [plumbing_tests, joint_with_real_mackeys, remote_script_tests]}
+        todo = {"logic": [logic_tests], "live": [live_tests, pointer_tests, live_paste_tests, wall_jump_test, live_tap_race_tests], "plumbing": [plumbing_tests, joint_with_real_mackeys, remote_script_tests, two_ways_tests]}
         def group(fs):
             try:
                 for f in fs: f()

@@ -19,12 +19,13 @@ def png(path, grey):
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
 
 class Sim:
-    def __init__(self, env=None, panel=False):
+    def __init__(self, env=None, panel=False, trial=False):
         self.dir = tempfile.mkdtemp(prefix='set')
         old = self.dir + '/wifi.sh'
         with open(old, 'w') as f: f.write('#!/bin/sh\ntouch %s/wifi-was-started\nsleep 0.6\nexit 0\n' % self.dir)
         os.chmod(old, 0o755)
         if panel: open(self.dir + '/panel', 'w').close()
+        if trial: open(self.dir + '/trial', 'w').close()
         for a in ('start', 'settings'): os.symlink(BIN + '/' + a, self.dir + '/' + a)
         open(self.dir + '/apps.txt', 'w').write('home new %s/start\nsettings new %s/settings\nwifi old %s\n' % (self.dir, self.dir, old))
         e = dict(os.environ, **(env or {}))
@@ -79,25 +80,38 @@ def test_pages():
     s = Sim(); a = s.start(); png(OUT + '/settings-light.png', a)
     ok(a[:20 * W] != bytes([255]) * 20 * W or True, 'Settings is shown')
     ok(mean(rows(a, 230, 700)) < 250 and mean(a) > 200, 'light: mostly white with the entries on it (mean %.0f)' % mean(a))
-    # not available: pressing, tapping and holding do nothing, and nothing turns dark
-    inked = lambda pic: sum(1 for y in range(722, 800) for x in range(60, 520) if pic[y * W + x] < 100)
-    ok(inked(a) < 3000, 'Restart is drawn pale, as not available (%d dark dots, a free button has twice as many)' % inked(a))
-    for (x, y) in (RESTART, OFF):
-        s.say('down %d %d' % (x, y)); time.sleep(.15); ok(s.dump() == a, 'a finger on a not available button turns nothing dark'); s.say('up'); time.sleep(.5)
-        ok(s.dump() == a and s.state()['front'] == 'settings', 'and a tap on it does nothing')
     s.say('down 500 295'); time.sleep(.15); p = s.dump(); ok(p != a and rows(p, 0, 220) == rows(a, 0, 220) and rows(p, 400, 1448) == rows(a, 400, 1448), 'the Wi-Fi row turns dark under the finger, and only it'); s.say('move 500 330'); s.say('move 500 500'); time.sleep(.3); s.say('up'); time.sleep(.6)
     ok(s.state()['front'] == 'settings' and not os.path.exists(s.dir + '/wifi-was-started'), 'a finger that moves away opens nothing')
     s.tap(500, ROW[1]); s.front('settings'); bat = s.settled(); png(OUT + '/battery-light.png', bat); ok(bat != a, 'Battery opens its page')
     s.swipe(5, 700, 400, 700); s.front('settings'); ok(s.settled() == a, 'a swipe from the left edge leads back to Settings, as it was')
     s.tap(500, ROW[2]); s.front('settings'); kin = s.settled(); png(OUT + '/this-kindle-light.png', kin); ok(kin != a and kin != bat, 'This Kindle opens its page')
-    for (x, y) in KIND_BUTTONS:
-        s.say('down %d %d' % (x, y)); time.sleep(.15); ok(s.dump() == kin, 'This Kindle: a finger on a not available button turns nothing dark'); s.say('up'); time.sleep(.5)
-        ok(s.dump() == kin and s.state()['front'] == 'settings', 'and a tap does nothing')
     s.tap(*BACK); s.front('settings'); ok(s.settled() == a, 'the arrow in the header leads back to Settings')
     ok(s.state()['front'] == 'settings', 'and not out of the app')
     s.tap(*BACK); s.front('home', 'the arrow on Settings itself leaves the app'); 
     s.tap(500, 980); s.front('settings'); ok(s.settled() == a, 'coming again: Settings')
     s.swipe(5, 700, 400, 700); s.front('home', 'a swipe from the left edge on Settings itself leaves too')
+    s.end()
+
+def part(p, x0, y0, x1, y1): return b''.join(p[y * W + x0:y * W + x1] for y in range(y0, y1))
+def test_system():
+    """Restart and the others: Ink asks first, beside the button, and does it only after "Yes"."""
+    for name, page, (x, y), code in (('restart', 0, RESTART, 11), ('power-off', 0, OFF, 12), ('original', 2, KIND_BUTTONS[0], 10), ('inkwell', 2, KIND_BUTTONS[1], 14)):
+        s = Sim(); a = s.start()
+        if page: s.tap(500, ROW[page]); s.front('settings'); a = s.settled()
+        s.say('down %d %d' % (x, y)); time.sleep(.15); q = s.dump(); ok(q != a and rows(q, 0, y - 60) == rows(a, 0, y - 60) and rows(q, y + 60, H) == rows(a, y + 60, H), name + ': the button turns dark under his finger'); s.say('up')
+        s.until(lambda t: t['sheet'] and not t['due'], name + ': Ink asks'); time.sleep(.4); q = s.dump(); png(OUT + '/ask-%s.png' % name, q)
+        left = max(24, min(W - 24 - 640, x - 320)); top = y - 72 - 192; no = (left + 504, top + 132); yes = (left + 274, top + 132)
+        ok(set(part(q, 0, top + 200, W, H)) <= {0, 85, 170, 255} and part(q, 0, top + 200, W, H) != part(a, 0, top + 200, W, H), 'the page around it is blurred')
+        s.tap(*no); s.until(lambda t: not t['sheet'] and not t['due'], 'No: it is gone'); time.sleep(.4); ok(s.dump() == a and s.p.poll() is None, 'and all is as before')
+        s.tap(x, y); s.until(lambda t: t['sheet'] and not t['due'], 'again'); s.tap(x, y); s.until(lambda t: not t['sheet'] and not t['due'], 'a second tap at the same place is no Yes'); ok(s.p.poll() is None, 'nothing ended')
+        s.tap(x, y); s.until(lambda t: t['sheet'] and not t['due'], 'once more'); s.tap(*yes); ok(s.p.wait(6) == code, name + ': yes goes to own-init as %d' % code); ok(open(s.dir + '/places/settings').read().split('\n')[1:] == [str(page)], 'and the app has saved its place'); s.gone()
+    s = Sim(trial=True); a = s.start(); png(OUT + '/settings-trial.png', a)
+    inked = lambda pic: sum(1 for y in range(722, 800) for x in range(60, 520) if pic[y * W + x] < 100)
+    ok(inked(a) < 3000, 'on trial Restart is drawn pale (%d dark dots, a free button has twice as many)' % inked(a))
+    for (x, y) in (RESTART, OFF):
+        s.say('down %d %d' % (x, y)); time.sleep(.15); ok(s.dump() == a, 'a finger on a pale button turns nothing dark'); s.say('up'); time.sleep(.5); ok(s.dump() == a and not s.state()['sheet'], 'and a tap on it asks nothing')
+    s.tap(500, ROW[2]); s.front('settings'); kin = s.settled()
+    for (x, y) in KIND_BUTTONS: s.tap(x, y); time.sleep(.3); ok(s.dump() == kin and not s.state()['sheet'], 'the same on This Kindle')
     s.end()
 
 def test_wifi():
@@ -122,7 +136,7 @@ def test_dark():
     s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.4)
     s.tap(1000, 700); s.until(lambda t: not t['sheet'] and not t['due'] and t['whole'], 'the panel is closed'); time.sleep(.6)
     d = s.dump(); png(OUT + '/battery-dark.png', d); ok(mean(d) < 70 < 200 < mean(bat), 'dark: %.0f, light: %.0f' % (mean(d), mean(bat))); ok(d != bytes(255 - v for v in bat), 'and not just turned over (the chalk is white)') if False else None
-    s.tap(*BACK); s.front('settings'); sd = s.settled(); png(OUT + '/settings-dark.png', sd); ok(mean(sd) < 70, 'Settings in the dark look: %.0f' % mean(sd))
+    s.tap(*BACK); s.front('settings'); sd = s.settled(); png(OUT + '/settings-dark.png', sd); s.tap(*RESTART); s.until(lambda t: t['sheet'] and not t['due'], 'the question in the dark'); time.sleep(.4); png(OUT + '/ask-dark.png', s.dump()); s.swipe(5, 700, 400, 700); s.until(lambda t: not t['sheet'] and not t['due'], 'Back means no'); time.sleep(.4); ok(s.dump() == sd, 'as before'); ok(mean(sd) < 70, 'Settings in the dark look: %.0f' % mean(sd))
     s.tap(500, ROW[2]); s.front('settings'); kd = s.settled(); png(OUT + '/this-kindle-dark.png', kd); ok(mean(kd) < 70, 'This Kindle in the dark look: %.0f' % mean(kd))
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kd, 'coming back: the same page, still dark')
     s.end()
@@ -134,7 +148,7 @@ def test_world():
     s = Sim({'PRETEND_LOG': '0'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); empty = s.settled(); png(OUT + '/battery-no-history.png', empty); ok(empty != full and rows(empty, 0, 480) == rows(full, 0, 480), 'without a history the graph is empty and the rest stays'); s.end()
     s = Sim({'PRETEND_CHARGING': '1'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); chg = s.settled(); ok(chg != full and rows(chg, 600, 1448) == rows(full, 600, 1448), '"charging" is another word'); s.end()
 
-for t in (test_pages, test_wifi, test_place, test_dark, test_world):
+for t in (test_pages, test_system, test_wifi, test_place, test_dark, test_world):
     try: t()
     except Exception as e: ok(False, '%s: %r' % (t.__name__, e))
 print('%d checks, %d failed' % (checks, failed))

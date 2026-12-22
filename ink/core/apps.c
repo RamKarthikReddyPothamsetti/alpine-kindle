@@ -174,7 +174,7 @@ void apps_open(ink *k, const char *name) {
     if (old) {
         if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
         if (k->front >= 0) k->apps[k->front].used = ink_now(k), apps_ask(k, k->front, (wire){.what = WIRE_HIDE});
-        k->front = -1, k->sheet = 0, k->soft = SOFT_NONE, k->due = k->cards = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
+        k->front = -1, k->sheet = 0, k->soft = SOFT_NONE, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
         gesture unused[8];
         touch_drop(&k->touch, 0, ink_now(k), unused);
         ink_log(k, "old app", name, 0);
@@ -221,6 +221,7 @@ static int welcome(ink *k, int sock, const wire_in *in, const wire *m, int memor
     }
     a->state = OPEN, a->sock = sock, a->memory = memory, a->in = *in, a->asked = 0, a->pid = other_side(sock), a->more = m->value;
     if (m->kind) a->wish = m->at.w > m->at.h;
+    if (k->set.no_power) apps_say(k, i, (wire){.what = WIRE_CANNOT, .kind = WIRE_POWER});
     if (!is_home(k, i)) { /* the order of before */
         int at = 0;
         out_of_order(k, i);
@@ -246,11 +247,12 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (m->kind != 0 && m->kind != 1) break;
         int first = a->page < 0;
         if (memcmp(&a->cover, &a->cover_next, sizeof a->cover)) b = box_join(b, box_join(a->cover, a->cover_next));
+        if (front && a->turned != (m->value == 1)) zoom_off(k); /* what he pinched had the other shape */
         a->page = m->kind, a->turned = m->value == 1, a->cover = a->cover_next, a->fresh = 0;
         apps_say(k, i, (wire){.what = WIRE_SHOWN, .id = m->id}); /* from now on Ink reads only this page */
         if (!front) break;
         if (first) k->due = now + FIRST_MS;
-        if (k->due || k->cards) break;
+        if (k->due || k->cards || !zoom_page(k)) break;
         b = ink_answered(k, b);
         view_show(k, b, VIEW_RESTS);
         break;
@@ -275,8 +277,11 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_CAN:
         a->can = m->value ? a->can | m->kind : a->can & ~m->kind;
+        if (m->kind == WIRE_ZOOM) a->zooms = m->value ? b : (box){0, 0, 0, 0};
         if (m->kind == WIRE_TURN && m->more) a->wish = m->more == 2;
         break;
+    case WIRE_PONG: if (front) zoom_hears(k, m->id); break;
+    case WIRE_SYSTEM: if (front) ink_asks(k, m->kind); break;
     case WIRE_PRESSED: ink_pressed(k, a, m); break;
     case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a, m->value, m->text); break;
     case WIRE_KEYS:
@@ -297,7 +302,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (a->before >= 0 && a->before != i && k->apps[a->before].state == OPEN) apps_go(k, a->before, 1);
         else apps_home(k);
         break;
-    default: break; /* PONG; and what a newer app says that we do not know yet */
+    default: break; /* what a newer app says that we do not know yet */
     }
 }
 

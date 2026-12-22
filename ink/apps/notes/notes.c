@@ -257,16 +257,18 @@ static void edit(notes *n, int what, int count, const char *s, int k) {
 }
 static void cursor_to(notes *n, text *t, int at) { text_unmark(n->on), n->on = t, text_place(t, at); }
 
+static void key_typed(notes *n, const char *s);
 static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s) {
     notes *n = a->me;
     if (n->page != NOTE || n->asks) return;
     int k = (int)strlen(s), x, y;
     text *t = n->on;
+    if (what == TYPED_KEY && strcmp(s, "Shift+Enter")) { key_typed(n, s); return; }
     menu_away(n), word_away(n);
     if (what == TYPED_NONE || what == TYPED_TEXT) edit(n, TYPED_TEXT, 0, s, k);
     else if (what == TYPED_DELETE && t == &n->body && !t->cur && t->mark_a == t->mark_b) cursor_to(n, &n->title, n->title.len); /* from the text back into the title */
     else if (what == TYPED_DELETE || what == TYPED_REPLACE) edit(n, what, count, s, k);
-    else if (what == TYPED_ENTER) { if (t == &n->title) cursor_to(n, &n->body, 0); else edit(n, TYPED_TEXT, 0, "\n", 1); }
+    else if (what == TYPED_ENTER || what == TYPED_KEY) { if (t == &n->title) cursor_to(n, &n->body, 0); else edit(n, TYPED_TEXT, 0, "\n", 1); }
     else if (what == TYPED_MOVE) { /* up from the first row is the title, and back */
         text_spot(t, t->cur, &x, &y);
         if (dy < 0 && t == &n->body && !text_row_of(t, t->cur)) cursor_to(n, &n->title, text_at(&n->title, x, 1 << 20));
@@ -274,6 +276,10 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s
         else text_step(t, dx, dy);
     }
     settle(n, 1), keys_tell(n);
+}
+static void turns_back(notes *n, int forward) {
+    menu_away(n), word_away(n), text_unmark(n->on);
+    if (forward ? redo(n) : undo(n)) changed(n), settle(n, 1), keys_tell(n), alarm_set(n);
 }
 
 static void do_item(notes *n, int item) {
@@ -294,6 +300,25 @@ static void do_item(notes *n, int item) {
     if (item == PASTE) edit(n, TYPED_TEXT, 0, n->clip.text, n->clip.n);
     settle(n, item == CUT || item == PASTE), keys_tell(n);
     if (item == COPY || item == CUT) word_say(n, "Copied", (box){at.x + at.w / 2 - 110, at.y + at.h / 2 - 40, 220, 80});
+}
+
+/* A key that is no letter: only the computer's keyboard has them. The menu's words have their Cmd, what is left is text/'s. */
+static void key_typed(notes *n, const char *s) {
+    static const struct { const char *name; int item; } menu[] = {{"Cmd+c", COPY}, {"Cmd+x", CUT}, {"Cmd+v", PASTE}, {"Cmd+a", ALL}};
+    text *t = n->on;
+    uint32_t before = t->at;
+    int marked = t->mark_a < t->mark_b, page = notes_window(n).h - 2 * TEXT_ROW, way = !strcmp(s, "PageDown") - !strcmp(s, "PageUp");
+    for (int i = 0; i < ITEMS - 1; i++) {
+        if (strcmp(s, menu[i].name)) continue;
+        if (i < 2 ? marked && !(i == 1 && t->frozen) : i == 2 ? n->clip.n > 0 && !t->frozen : t->len > 0) do_item(n, menu[i].item);
+        return;
+    }
+    if (!strcmp(s, "Cmd+z") || !strcmp(s, "Cmd+Shift+z") || !strcmp(s, "Shift+Cmd+z")) { turns_back(n, strlen(s) > 5); return; }
+    if (way) { ink_go(n->a, n->a->place + way * page); return; }
+    menu_away(n), word_away(n);
+    if (!text_key(t, now_ms(), s)) return;
+    if (t->at != before) run_note(n, t, before), changed(n), alarm_set(n);
+    settle(n, 1), keys_tell(n);
 }
 
 /* ---- fingers ---- */
@@ -351,8 +376,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     case HIT_TOOL2: case HIT_SHARE: share_notes(n); break;
     case HIT_TOOL3: if (n->page == LIST && !n->choosing) note_open(n, 0); else ask(n, tool_box(n, 3), -1); break;
     case HIT_UNDO: case HIT_REDO:
-        menu_away(n), word_away(n), text_unmark(n->on);
-        if (hit == HIT_UNDO ? undo(n) : redo(n)) changed(n), settle(n, 1), keys_tell(n), alarm_set(n);
+        turns_back(n, hit == HIT_REDO);
         break;
     case HIT_ROW: if (n->choosing) choose(n, which); else note_open(n, n->item[which].file); break;
     case HIT_DELETE: { box b = row_box(n, which); ask(n, (box){34, b.y + 5 + notes_window(n).y - a->place, WIRE_W - 68, b.h - 18}, which); break; }

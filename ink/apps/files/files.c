@@ -346,7 +346,8 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s
     else if (what == TYPED_DELETE) did = text_back(&n->edit, now_ms(), count > 0 ? count : 1);
     else if (what == TYPED_REPLACE) did = text_swap(&n->edit, now_ms(), count, s, k);
     else if (what == TYPED_MOVE) text_step(&n->edit, dx, 0);
-    if (!did && k) { tell(n, "That name is too long."); return; }
+    else if (what == TYPED_KEY) text_key(&n->edit, now_ms(), s);
+    if (!did && k && what != TYPED_KEY) { tell(n, "That name is too long."); return; }
     if (n->line[0]) line_say(n, "", 0, 0);
     typed_new(n);
 }

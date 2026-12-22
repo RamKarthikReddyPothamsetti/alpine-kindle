@@ -17,8 +17,6 @@ enum { MOST = 2000,                                 /* notes in the list; of mor
 enum { LIST, NOTE };
 enum { COPY, CUT, PASTE, SHARE, ALL, ITEMS };       /* the menu of marked words */
 enum { HIT_NONE, HIT_BACK, HIT_TOOL1, HIT_TOOL2, HIT_TOOL3, HIT_UNDO, HIT_REDO, HIT_ROW, HIT_SHARE, HIT_DELETE, HIT_MENU, HIT_YES, HIT_NO, HIT_WORDS };
-/* What a keyboard sends (K_... in ink/keys/keys.h, in the same order); 0 with a text: typed, as Ink's stand-in does it. */
-enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_MOVE };
 
 typedef struct { int body; uint32_t from, to; } run; /* undo steps of one of the two texts, made one after the other */
 enum { RUNS = 64 };

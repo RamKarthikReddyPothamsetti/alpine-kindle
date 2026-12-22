@@ -7,7 +7,7 @@
 copy and send say "Copied" and "Sent" only when it is safe on the Kindle. Python 3.9 or newer, nothing else."""
 import collections, fcntl, importlib, json, os, secrets, select, shutil, signal, socket, struct, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import keep, road
+import door, keep, road
 
 VERSION = OLDEST = 1
 CONTROL, KEYS, STATE, CLIP, ASK, PAGE, FILM, FILE = range(8)
@@ -169,7 +169,7 @@ class Line:
         """A live message. False: no line, or too much is waiting already; a film leaves this picture out then, and nothing piles up."""
         with self.mutex:
             l = self.live
-            if not l or c in (CONTROL, CLIP, FILE) or (c == ASK and type < 16) or l.waiting[c] + sum(len(d) for k, _, d in self.outside if k == c) + len(data) > ROOM[c]: return False
+            if not l or c not in ROOM or (c == ASK and type < 16) or l.waiting[c] + sum(len(d) for k, _, d in self.outside if k == c) + len(data) > ROOM[c]: return False
             self.outside.append((c, type, data))
         self.wake(); return True
 
@@ -297,17 +297,18 @@ def main(args):
     state = os.environ.get("LINE_STATE") or system.STATE; files = os.environ.get("LINE_FILES") or os.path.expanduser("~/Kindle/From the Kindle")
     status = os.path.join(state, "status.json")
     if args == ["serve"]:
-        know = {"there": False, "way": None}
+        know, inside = {"there": False, "way": None}, None
         def event(what, c, **m):
             if what == "progress": return
             if what in ("here", "away", "join"):
+                if inside: inside.here(what != "away")
                 know.update(there=what != "away", since=time.time(), pid=os.getpid()); know.update(way=m["way"]) if what == "join" else None; keep.write(status, json.dumps(know).encode())
             if what == "got" and c == FILE: latest(files, m["path"]); system.notify("From the Kindle", os.path.basename(m["path"]))
             print(what, {CLIP: "text", ASK: "question", FILE: "file"}.get(c, ""), m.get("way", ""), flush=True)       # no names, no texts
-        line = Line(state, files, system, event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS, ask=os.environ["LINE_ASK"].split() if os.environ.get("LINE_ASK") else None)
-        event("away", 0)
+        line = Line(state, files, system, got=lambda *m: inside.tell(*m) if inside else None, event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS, ask=os.environ["LINE_ASK"].split() if os.environ.get("LINE_ASK") else None)
+        inside = door.Door(state, line.say); event("away", 0)
         for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: line.stop())
-        line.run(); event("away", 0); return 0
+        line.run(); event("away", 0); inside.close(); return 0
     if args == ["status"]:
         try: k = json.load(open(status)); os.kill(k["pid"], 0)
         except (OSError, ValueError, KeyError): print("not running (start it with: line serve)"); return 1

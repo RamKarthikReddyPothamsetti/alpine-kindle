@@ -3,7 +3,7 @@
 _Static_assert(WIRE_KEYS_TOP == QUICK_Y, "app.h promises the apps where the keyboard begins");
 static const box PLACE = {0, WIRE_KEYS_TOP, WIRE_W, WIRE_H - WIRE_KEYS_TOP};
 
-void typing_open(ink *k, const char *words) { keys_open(&k->typing.k, words ? words : ""), k->typing.owner = -1; }
+void typing_open(ink *k, const char *words) { keys_open(&k->typing.k, words ? words : ""), k->typing.owner = k->typing.takes = -1; }
 void typing_close(ink *k) { keys_close(&k->typing.k); }
 int typing_there(const ink *k) { return !k->cards && !k->night && k->front >= 0 && k->apps[k->front].page >= 0 && !k->apps[k->front].turned && k->apps[k->front].typed.kind; }
 double typing_next(const ink *k) { return k->typing.listens ? keys_next(&k->typing.k) : 1e18; }
@@ -49,4 +49,46 @@ void typing_time(ink *k) {
     key_out out[8];
     if (!k->typing.listens) return;
     tell(k, out, keys_time(&k->typing.k, ink_now(k), out)), shows(k);
+}
+
+/* ---- the keyboard of his computer ---- */
+
+static void computer_key(ink *k, const char *name) { /* what our own keyboard says in another way is said that way */
+    static const struct { const char *name; wire m; } own[] = {{"Enter", {.kind = K_ENTER}}, {"Backspace", {.kind = K_DELETE, .value = 1}}, {"Left", {.kind = K_MOVE, .at = {-1, 0, 0, 0}}}, {"Right", {.kind = K_MOVE, .at = {1, 0, 0, 0}}},
+        {"Up", {.kind = K_MOVE, .at = {0, -1, 0, 0}}}, {"Down", {.kind = K_MOVE, .at = {0, 1, 0, 0}}}};
+    wire m = {.kind = K_KEY};
+    for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcmp(name, own[i].name)) m = own[i].m;
+    if (m.kind == K_KEY) snprintf(m.text, sizeof m.text, "%s", name);
+    m.what = WIRE_TYPED, apps_say(k, k->front, m);
+}
+static void says(ink *k, const uint8_t *with, int n) { /* `with`: what it asked with */
+    uint8_t out[33] = {(uint8_t)(k->typing.takes == 1)};
+    if (n > 0) memcpy(out + 1, with, (size_t)n);
+    if (!line_say(&k->share.line, LINE_KEYS, COMPUTER_HERE, out, n + 1)) k->typing.takes = -1; /* no room now: again in a moment */
+}
+void typing_told(ink *k) {
+    int takes = !k->old;
+    if (k->share.line.here && k->typing.takes != takes) k->typing.takes = takes, says(k, 0, 0);
+}
+void typing_computer(ink *k, int type, const uint8_t *d, int n, int more) {
+    typing *t = &k->typing;
+    int sees = k->front >= 0 && k->apps[k->front].state == OPEN && !k->old && !k->night && !k->cards && !k->sheet;
+    if (type == COMPUTER_ASKS) { typing_told(k), says(k, d, n < 32 ? n : 32); return; }
+    if (type < COMPUTER_TEXT || type > COMPUTER_PASTE) return;
+    k->active = t->typed = ink_now(k); /* it does not fall asleep while he writes there */
+    if (type == COMPUTER_PASTE) {
+        if (t->pasted + n > PASTE_MOST) n = PASTE_MOST - t->pasted;
+        memcpy(t->paste + t->pasted, d, (size_t)n), t->pasted += n;
+        if (more) return;
+        n = t->pasted, t->pasted = 0;
+        if (n && !share_pasted(k, t->paste, n)) return; /* it lies in our clipboard now, too, and the app has been told */
+        if (sees) apps_settle(k, k->front), computer_key(k, "Cmd+v");
+        return;
+    }
+    if (!sees || more) return; /* no key is so long */
+    wire m = {.what = WIRE_TYPED, .kind = K_TEXT};
+    int have = text_clean(m.text, WIRE_TEXT, (const char *)d, n, 0);
+    if (have <= 0 || have >= WIRE_TEXT) return;
+    m.text[have] = 0, apps_settle(k, k->front);
+    if (type == COMPUTER_TEXT) apps_say(k, k->front, m); else computer_key(k, m.text);
 }

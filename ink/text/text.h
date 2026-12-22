@@ -55,6 +55,7 @@ void text_join(text *, int on);                                   /* all between
 
 void text_go(text *, int what);                                   /* one of TEXT_..., the mark goes */
 void text_place(text *, int at);
+int  text_key(text *, double now, const char *name);              /* a key of a real keyboard, by its name (app.h): moves, deletes, undoes and marks all as on a Mac. 0: it means nothing here (Tab, Cmd+c ...), so it is the caller's */
 void text_step(text *, int dx, int dy);                           /* the space bar: letters and rows */
 int  text_hold(text *, int x, int y);                             /* the finger rests: the word there is marked. 0: no word */
 int  text_slide(text *, int x, int y);                            /* it slides on: from the first word to the one under it, whole words */

@@ -299,6 +299,26 @@ static void rows(void) {
     text_close(&t);
 }
 
+static void keyboard(void) { /* the keys of a real keyboard, on two rows */
+    static const struct { const char *key; int cur; const char *is; } k[] = { /* every time from "one two\nthree four five", the cursor behind "thr" */
+        {"Left", 10, 0}, {"Right", 12, 0}, {"Alt+Left", 8, 0}, {"Alt+b", 8, 0}, {"Alt+Right", 13, 0}, {"Cmd+Left", 8, 0}, {"Cmd+Right", 23, 0}, {"Up", 3, 0}, {"Down", 23, 0}, {"Cmd+Up", 0, 0}, {"Cmd+Down", 23, 0}, {"Alt+Up", 8, 0},
+        {"Home", 8, 0}, {"End", 23, 0}, {"Ctrl+Home", 0, 0}, {"Cmd+End", 23, 0}, {"Ctrl+a", 8, 0}, {"Ctrl+e", 23, 0}, {"Ctrl+p", 3, 0}, {"Shift+Left", 10, 0}, {"Alt+Shift+Left", 8, 0}, {"Shift+Cmd+Right", 23, 0},
+        {"Backspace", 10, "one two\nthee four five"}, {"Shift+Backspace", 10, "one two\nthee four five"}, {"Ctrl+h", 10, "one two\nthee four five"}, {"Delete", 11, "one two\nthre four five"}, {"Ctrl+d", 11, "one two\nthre four five"},
+        {"Alt+Backspace", 8, "one two\nee four five"}, {"Ctrl+w", 8, "one two\nee four five"}, {"Alt+Delete", 11, "one two\nthr four five"}, {"Alt+d", 11, "one two\nthr four five"}, {"Cmd+Backspace", 8, "one two\nee four five"},
+        {"Ctrl+u", 8, "one two\nee four five"}, {"Cmd+Delete", 11, "one two\nthr"}, {"Ctrl+k", 11, "one two\nthr"}};
+    static const char *const others[] = {"Tab", "Esc", "Enter", "PageUp", "F5", "Cmd+c", "Cmd+v", "Cmd+x", "Ctrl+c", "Alt+x", "Cmd+b", "a", "", "Cmd+", "Ctrl+Left", "Ctrl+Alt+Left", "z", "Ctrl+z"};
+    text t;
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
+        open_with(&t, "one two\nthree four five", 0), text_place(&t, 11);
+        if (!OK(text_key(&t, 0, k[i].key) && t.cur == k[i].cur && is(&t, k[i].is ? k[i].is : "one two\nthree four five"))) printf("  %s: %d\n", k[i].key, t.cur);
+        if (k[i].is) OK(text_key(&t, 0, "Cmd+z") && is(&t, "one two\nthree four five")), OK(text_key(&t, 0, i % 2 ? "Cmd+Shift+z" : "Shift+Cmd+z") && is(&t, k[i].is));
+        text_close(&t);
+    }
+    open_with(&t, "one two", 0), OK(text_key(&t, 0, "Cmd+a") && t.mark_a == 0 && t.mark_b == 7), OK(text_key(&t, 0, "Alt+Backspace") && t.len == 0); /* what is marked goes as a whole */
+    text_put(&t, 0, "abc", 3);
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++) OK(!text_key(&t, 0, others[i]) && t.cur == 3 && is(&t, "abc"));
+    text_close(&t);
+}
 static void kinds(void) {
     text t;
     text_clip c;
@@ -365,7 +385,7 @@ static void large(void) { /* 1 MB: one word, only line ends, only accents, blank
 }
 
 int main(int argc, char **argv) {
-    undo_steps(), rows(), cursor(), marking(), kinds(), clipboard(), large();
+    undo_steps(), rows(), cursor(), marking(), keyboard(), kinds(), clipboard(), large();
     random_edits(argc > 2 ? atoi(argv[2]) : 100000);
     printf("%ld checks, %ld failed\n", checks, failed);
     return failed != 0;

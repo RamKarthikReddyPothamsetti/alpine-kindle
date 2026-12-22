@@ -7,7 +7,6 @@
 #include <sys/stat.h>
 #include <time.h>
 
-enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_MOVE }; /* K_... of ink/keys/keys.h; 0 with a text: typed, as Ink's stand-in does it */
 int trash_put(const char *trash, const char *dir, const char *const *file, int n); /* the trash of the whole Kindle, from ink/apps/notes/files.c */
 static const char *const doing_name[DOINGS] = {[DO_COPY] = "Copy", [DO_SHARE] = "Share", [DO_DICTIONARY] = "Dictionary", [DO_HIGHLIGHT] = "Highlight", [DO_NOTE] = "Note", [DO_REMOVE] = "Remove", [DO_OPEN] = "Open", [DO_DELETE] = "Delete"};
 static const run no_words = {0, -1};
@@ -264,6 +263,7 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s
     if (what == TYPED_DELETE) text_back(t, now, count > 0 ? count : 1);
     if (what == TYPED_REPLACE) text_swap(t, now, count, s, k);
     if (what == TYPED_MOVE) text_step(t, dx, dy);
+    if (what == TYPED_KEY) text_key(t, now, s);
     keys_tell(n), look_new(n);
 }
 

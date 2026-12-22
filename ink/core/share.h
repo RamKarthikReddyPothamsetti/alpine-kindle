@@ -23,6 +23,7 @@ int    share_fds(const struct ink *, struct pollfd p[4]);
 void   share_turn(struct ink *, double now);
 double share_next(const struct ink *);
 void   share_hears(struct ink *, int app, const wire *, int fd); /* COPY, SHARE. fd: what came along, or -1; it stays the caller's */
+int    share_pasted(struct ink *, const char *text, int n); /* words from the computer become the clipboard. 1: they are */
 void   share_shows(struct ink *, int app);  /* he sees this app now: does it know the clipboard? */
 void   share_draw(const struct ink *, paper *); /* the word */
 #endif

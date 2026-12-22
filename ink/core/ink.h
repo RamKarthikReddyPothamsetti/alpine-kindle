@@ -2,6 +2,8 @@
  *   ink.c   the loop: fingers, sheets, press, old apps, sleep     apps.c  starting, listening to and ending apps
  *   view.c  puts the screen together                              roll.c  a paper that scrolls
  *   turn.c  a page that lies sideways                         typing.c  the keyboard
+ *   ask.c   "Restart now?"                             panel.c  the Control Panel
+ *   zoom.c   a pinch that he sees
  *   share.c   the clipboard, "Share" and the line to the computer
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
@@ -12,6 +14,7 @@
 #include <sys/types.h>
 #include "../app/wire.h"
 #include "look.h"
+#include "ask.h"
 #include "plug.h"
 #include "roll.h"
 #include "typing.h"
@@ -57,6 +60,7 @@ typedef struct {
     const char *words;                            /* the folder with words.txt; 0: a keyboard without words */
     int pulses;                                   /* our own waveforms, for glass_open(): 0 none */
     sheet sheets[SHEETS];
+    int no_power;                                 /* 1: sleep, restart and what else ends Ink belong to somebody else (a trial) */
     FILE *log;
 } settings;
 
@@ -70,6 +74,7 @@ typedef struct {
     int page, turned, fresh, is_new;              /* the page to show, -1 none yet; that page lies sideways; it has not answered SHOW; it was never shown */
     uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
     roll paper;
+    box zooms;                                    /* the part of its page that two fingers make larger or smaller (CAN) */
     int can, wish;                                /* CAN; he wants it turned, whenever it can be */
     box cover, cover_next;                        /* the box of the page that lies over the paper; the one that comes with the next FRAME */
     int told, saved, keep, placed, whole, before; /* the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
@@ -91,11 +96,13 @@ typedef struct ink {
     struct { int sock; wire_in in; double since; } guests[GUESTS]; /* connected, but they have not said who they are */
     double due, came, went; long turns;           /* the front's page waits to be shown, until then at most (0: it is on the glass); when a page came up; when he went there, 0: long ago */
     int cards, cards_page;
+    ask ask; sheet question;                      /* an app wants the Kindle to restart */
     sheet *sheet; box sheet_at;                   /* its place as it counts it itself: sheet_box() */
     enum { SOFT_NONE, SOFT_WAITS, SOFT_THERE } soft; /* the page beside the sheet: blurred once, when the sheet has come to rest */
     struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
     struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
+    struct { enum { ZOOM_NO, ZOOM_MOVES, ZOOM_ENDS, ZOOM_WAITS } is; box at; int x, y, x0, y0, fresh, id; double scale, next, until; } zoom; /* zoom.c. ENDS: the app does not know yet that the fingers have gone; WAITS: its next page is the sharp one. x0, y0: what lay here lies at x, y now */
     pid_t old;                                    /* an old app has the screen */
     int old_from;                                 /* the app that opened it, -1: none */
     typing typing;
@@ -103,7 +110,7 @@ typedef struct ink {
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
     uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */
-    uint8_t soft_page[WIRE_PAGE];                 /* the app's own page stays sharp in its memory: closing the sheet asks nothing of the app */
+    uint8_t soft_page[WIRE_PAGE];                 /* blurred, beside a sheet, or what he pinches; the app's own page stays sharp in its memory: closing the sheet asks nothing of the app */
     uint8_t work[WIRE_PAGE];                      /* a page before it is made small */
     uint8_t card[APPS][CARD_W * CARD_H];          /* only of apps that are KEPT */
 } ink;
@@ -115,6 +122,7 @@ double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
 void ink_dark(ink *, int on);
 void ink_pressed(ink *, const app *, const wire *);
+void ink_asks(ink *, int system);                 /* one of WIRE_RESTART ...: he has to say yes */
 static inline paper ink_paper(const ink *k, uint8_t *px) { box all = wire_page(k->turned); return (paper){px, all.w, all.h, wire_stride(k->turned), all}; } /* these dots as a page of the shape he sees now */
 box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
 
@@ -135,6 +143,16 @@ double apps_next(ink *);
 
 static inline int apps_scrolls(const app *a) { return a->paper.window.h && !a->turned; } /* a paper scrolls in its page */
 int  apps_turns(const app *);                     /* KIT_NOT, KIT_FREE, KIT_ON: Rotate for this app */
+
+/* zoom.c */
+void   zoom_finger(ink *, const gesture *);       /* a pinch in the app in front, before the app hears of it */
+void   zoom_hears(ink *, int id);                 /* PONG */
+int    zoom_page(ink *);                          /* the app in front has a new page. 0: he does not see it yet */
+void   zoom_off(ink *);                           /* the page is shown anew anyway */
+void   zoom_turn(ink *, double now);
+double zoom_next(const ink *);
+int    zoom_row(const ink *, int y);              /* for view.c */
+void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 
 /* view.c */
 #define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */

@@ -1,7 +1,9 @@
 """`line serve` as he will use it: the real program, the real mac.py and linux.py, with stand-ins for ssh, the clipboards and the pop-ups (relay.py), and the
 Kindle's end as a program. program.py PROGRAM FOLDER. Shows a use from start to end; prints "N checks, M failed" last."""
-import json, os, shutil, signal, socket, struct, subprocess, sys, time
+import json, os, shutil, stat, signal, socket, struct, subprocess, sys, time
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import door
 PROGRAM, top = sys.argv[1:3]; HERE = os.path.dirname(os.path.abspath(__file__)); LINE = os.path.join(os.path.dirname(HERE), "line")
 checks = failed = 0
 
@@ -59,6 +61,18 @@ def one(system):
         check(system + ": a file from the Kindle comes, after a break", until(lambda: any(l.startswith("sent") and " 7 " in l for l in said()), 40) and read("cf", "notes.epub") == b)
         check(system + ": it went on at %.1f MB" % (going(0)[n] / 1e6), going(0)[n] >= at * .9)
         check(system + ": and a word about it pops up", until(lambda: b"notes.epub" in (read("popups") or b"")))
+        # another program uses the line through the door
+        s, b = door.enter(P("cs")), bytearray(); s.settimeout(5)
+        def comes(n):
+            got = []
+            while len(got) < n: b.extend(s.recv(1 << 16)); got += door.records(b)
+            return got
+        check(system + ": the door says at once that the Kindle is there", comes(1) == [(0, door.HERE, b"")] and stat.S_IMODE(os.stat(P("cs", "live")).st_mode) == 0o600)
+        words = [(1, 1, "\u00e9".encode()), (1, 2, b"Alt+Left"), (1, 3, os.urandom(4000))]; s.sendall(b"".join(door.record(*w) for w in words))      # the Kindle's end in this test says back what comes on 1
+        check(system + ": what goes in arrives there, whole and in order, and what comes back is heard", comes(3) == words)
+        s.sendall(door.record(3, 1, b"x" * 40) + door.record(0, 5, b"xxxx") + door.record(9, 1, b"x") + door.record(*words[1]))
+        check(system + ": things, the line's own channel and unknown ones are not taken from there", comes(1) == words[1:2])
+        t = door.enter(P("cs")); t.sendall(b"\xff" * 40); t.settimeout(5); [None for _ in iter(lambda: t.recv(4096), b"")]; t.close(); s.sendall(door.record(*words[1])); check(system + ": nonsense is shown out, the others stay", comes(1) == words[1:2]); s.close()
         # an ask: the passage, what is around it, where it is from, a picture
         q = lambda n, t: b"%s %d\n%s" % (n, len(t.encode()), t.encode()); pic = os.urandom(150_000)
         open(P("src", "ask"), "wb").write(q(b"question", "What does this mean?") + q(b"passage", "the passage") + q(b"around", "words before the passage and words after") + q(b"source", "A book, chapter 3") + b"picture *\n" + pic)

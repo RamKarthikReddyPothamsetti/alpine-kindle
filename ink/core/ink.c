@@ -68,7 +68,7 @@ static void present(ink *k, double now) {
     if (!k->due || (!k->cards && !whole && now < k->due)) return;
     if (!a && !k->cards) { k->due = 0, apps_home(k); return; }
     if (a) roll_step(&a->paper, now, &from, &to), a->whole |= whole;
-    k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->came = now;
+    zoom_off(k), k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->came = now;
     double went = a && !k->cards ? k->went : 0, ready = ink_now(k);
     view_show(k, WHOLE, VIEW_RESTS);
     if (!went) return;
@@ -79,7 +79,7 @@ static void present(ink *k, double now) {
 static void rolls(ink *k, double now) {
     app *a = front(k);
     if (!a || a->state != OPEN || !apps_scrolls(a)) return;
-    int from, to, id, step = k->due || k->cards ? ROLL_STILL : roll_step(&a->paper, now, &from, &to), top = a->paper.window.y;
+    int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(&a->paper, now, &from, &to), top = a->paper.window.y;
     if (step == ROLL_MOVED) view_show(k, a->paper.window, roll_rests(&a->paper) ? VIEW_RESTS : VIEW_MOVES);
     if (step == ROLL_ROWS) {
         box b = {0, top + from - a->paper.top, WIRE_W, to - from};
@@ -148,21 +148,30 @@ static void sheet_says(ink *k, int what, box changed) {
 }
 /* The sheet is there. Now everything beside it is blurred, once, and the sheet itself is shown again as it rests. */
 static void sheet_rests(ink *k) { view_soften(k), view_show(k, WHOLE, VIEW_RESTS); }
+static void sheet_comes(ink *k, sheet *s, double now) {
+    sheet_away(k);
+    if (k->cards) k->cards = 0, again(k);
+    if (k->zoom.is) zoom_off(k), again(k);
+    k->sheet_at = box_cut(s->open(s->me, now, front(k) && !k->old ? apps_turns(front(k)) : KIT_NOT), (box){0, 0, WIRE_W, wire_page(k->turned).h});
+    if (box_empty(k->sheet_at)) return;
+    k->sheet = s, k->soft = SOFT_WAITS;
+    if (front(k)) roll_landed(&front(k)->paper, now); /* what lies under it stands still */
+    if (!k->due) sheet_says(k, SHEET_STAYS, k->sheet_at), ink_log(k, "is with the display after ms:", "a sheet", (long)(ink_now(k) - now)); /* the sheet at once, for the blur takes 0.1 s to work out. Not as something that moves: finishing that afterwards flickers */
+}
 static int sheet_opens(ink *k, int what, double now) {
     for (int i = 0; i < SHEETS; i++) {
         sheet *s = &k->set.sheets[i];
         if (!s->open || s->opens != what) continue;
-        if (k->sheet == s) return 1;
-        sheet_away(k);
-        if (k->cards) k->cards = 0, again(k);
-        k->sheet_at = box_cut(s->open(s->me, now, front(k) && !k->old ? apps_turns(front(k)) : KIT_NOT), (box){0, 0, WIRE_W, wire_page(k->turned).h});
-        if (box_empty(k->sheet_at)) return 1;
-        k->sheet = s, k->soft = SOFT_WAITS;
-        if (front(k)) roll_landed(&front(k)->paper, now); /* what lies under it stands still */
-        if (!k->due) sheet_says(k, SHEET_STAYS, k->sheet_at), ink_log(k, "is with the display after ms:", "a sheet", (long)(ink_now(k) - now)); /* the sheet at once, for the blur takes 0.1 s to work out. Not as something that moves: finishing that afterwards flickers */
+        if (k->sheet != s) sheet_comes(k, s, now);
         return 1;
     }
     return 0;
+}
+void ink_asks(ink *k, int system) {
+    static const int code[] = {[WIRE_RESTART] = SHEET_RESTART, [WIRE_OFF] = SHEET_OFF, [WIRE_STOCK] = SHEET_STOCK, [WIRE_INKWELL] = SHEET_INKWELL};
+    if (k->set.no_power || k->sheet || k->cards || k->night || k->old || system < WIRE_RESTART || system > WIRE_INKWELL) return;
+    k->question = ask_sheet(&k->ask, code[system], k->finger.tapped_x - view_aside(k), k->finger.tapped_y, wire_page(k->turned).h);
+    sheet_comes(k, &k->question, ink_now(k));
 }
 
 /* ---- the open apps ---- */
@@ -293,7 +302,8 @@ static void finger(ink *k, const gesture *g) {
     case DRAG: if (k->finger.rolls) roll_drag(r, g->y, 0); else tell(k, WIRE_DRAG, g); return;
     case DRAG_END: if (k->finger.rolls) roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); else tell(k, WIRE_DRAG_END, g); return;
     case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
-    case CANCEL: press_ends(k, now, 0); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
+    case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
+    case PINCH_BEGIN: case PINCH: case PINCH_END: zoom_finger(k, g), tell(k, passed[g->what], g); return;
     default: if (g->what < (int)sizeof passed && passed[g->what]) tell(k, passed[g->what], g);
     }
 }
@@ -345,7 +355,7 @@ static double soonest(ink *k) {
     if (k->due) t = fmin(t, k->due);
     if (k->press.until) t = fmin(t, k->press.until);
     if (k->sheet && k->sheet->next) t = fmin(t, k->sheet->next(k->sheet->me));
-    if (a && !k->due && !k->cards) t = fmin(t, roll_next(&a->paper));
+    if (a && !k->due && !k->cards) t = fmin(t, fmin(roll_next(&a->paper), zoom_next(k)));
     if (k->night) t = fmin(t, k->night_at);
     t = fmin(t, typing_next(k));
     return fmin(fmin(t, k->active + IDLE_MS), fmin(glass_next(&k->glass), touch_next(&k->touch)));
@@ -368,7 +378,7 @@ int ink_turn(ink *k) {
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);
-    typing_turn(k), rolls(k, now), present(k, now), sleeps(k, now);
+    typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), sleeps(k, now);
     if (k->sheet && k->soft == SOFT_WAITS && !k->due) sheet_rests(k);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);
     if (now - k->active > IDLE_MS) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }

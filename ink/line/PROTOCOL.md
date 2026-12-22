@@ -26,6 +26,20 @@ Why so: the keys that are there today are enough, everything is encrypted and bo
 | 4 GIVE | channel (1), how many bytes you may have sent on it since HELLO (8) |
 | 5 PING | when the next one comes, in ms (4) |
 
+**The keys** (channel 1). Whatever catches them on the computer (`companion/keys` on a Mac) sends:
+
+| Type | | Contents |
+| :-- | :-- | :-- |
+| 1 TEXT | to the Kindle | letters as his keyboard makes them, UTF-8, at most 400 bytes |
+| 2 KEY | to the Kindle | the name of any other key: `Enter Tab Esc Backspace Delete Up Down Left Right Home End PageUp PageDown Insert F1 ... F12` or a small letter, before it what he holds: `Ctrl+ Alt+ Shift+ Cmd+` (`Alt+Left`, `Cmd+Shift+z`) |
+| 3 PASTE | to the Kindle | he pastes these words (60,000 bytes at most, it may go on in further frames): they become the Kindle's clipboard and the app hears `Cmd+v`. Nothing in it: paste what is there |
+| 4 ASKS | to the Kindle | who takes my keys? With up to 32 bytes of any kind |
+| 5 HERE | from the Kindle | 1 (1): Ink does; 0: an old app has the screen and reads them its own way (/run/alpine/keys). Then the bytes of the question. Also by itself, whenever it changes and at the start of a connection |
+
+Ink gives them to the app in front as TYPED (app/PROTOCOL.md). While a sheet or the open apps are there, nobody gets them.
+
+**Other programs on the computer** use the line through `line serve`: door.py.
+
 **Flow control, twice.** *Per channel:* GIVE, so that a film nobody takes stops alone. *For the line:* SEEN shows how long bytes are under way; the sender keeps only so much there that at most 4 to 10 ms of waiting come on top. A key is put before everything that waits, so this is all it can lose. Then clip, ask; then page, film and file share 4 : 4 : 1.
 
 **Things** are sent once and arrive once. Each has a number (8) and stays in the sender's `outbox/` until DONE. One per channel at a time, the oldest first.

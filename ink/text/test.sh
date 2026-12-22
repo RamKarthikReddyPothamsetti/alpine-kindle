@@ -40,6 +40,7 @@ broken text "half of a large paste is kept" 's/if (t->joined) { t->lost = 1; ret
 broken text "the column is forgotten" 's/    t->goal = goal;//'
 broken text "the first word is let go" 's/a = least(a, t->word_a), b = most_of(b, t->word_b);//'
 broken text "a finger far away counts" 's/best = (long)t->reach \* t->reach + 1/best = 1L << 40/'
+broken text "Option deletes a whole row" 's/{"Backspace", ALT, WIPE | TEXT_WORD_LEFT}/{"Backspace", ALT, WIPE | TEXT_ROW_START}/; s/{"Delete", ALT, WIPE | TEXT_WORD_RIGHT}/{"Delete", ALT, WIPE | TEXT_ROW_END}/'
 broken text "a password is kept" 's/if (t->kind & TEXT_SECRET) return;//'
 broken text "the text around it is cut inside words" 's/i < a + 80/i < a/'
 broken text "a cut clip is taken" 's/ + 3 != n) return 0;/ + 3 < n) return 0;/'

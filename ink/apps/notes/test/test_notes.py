@@ -73,6 +73,20 @@ def test_share():
     s.write('long.txt', 'Long\n' + 'words and words\n' * 9000, time.time() + 5); s.home(); s.open(); s.swipe(900, ROW(0), 500, ROW(0)); s.tap(714, ROW(0)); until(lambda: os.path.exists(c.files + '/Long.txt') and os.path.getsize(c.files + '/Long.txt') == 144005, 'a very long one as a file', 8)
     c.end(); over(s)
 
+def test_computer_keys():
+    """The keyboard of his computer: letters, the menu's words by their Cmd, and the keys ours does not have."""
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    s = Sim(BIN, THREE, env={'INK_LINE_PORT': str(port)}); until(lambda: c.heard[-1:] == [(1, 5, b'\1')], 'the computer is there', 8); s.open(); s.tap(400, ROW(0)); now = lambda: s.read('a.txt'); first = now(); body = first.split('\n', 1)[1]
+    def keys(*names): [c.types(key=k) for k in names]
+    c.types('Q'); until(lambda: now().count('Q') == 1, 'he writes without ever touching the page: %r' % now()); keys('Cmd+z'); until(lambda: now() == first, 'Cmd+Z takes it back: %r' % now()); keys('Cmd+Shift+z'); until(lambda: now().count('Q') == 1, 'and Shift brings it again'); keys('Cmd+z')
+    keys('Cmd+Up', 'Alt+Right'); c.types('+'); until(lambda: now() == first.replace('first', 'first+', 1), 'to the start and one word on: %r' % now()); keys('Backspace', 'Alt+Backspace'); until(lambda: now() == first.replace('first', '', 1), 'Option deletes a word: %r' % now())
+    keys('Cmd+z', 'Cmd+z', 'Cmd+z'); until(lambda: now() == first, 'all of it back: %r' % now())
+    keys('Cmd+a', 'Cmd+c'); until(lambda: c.board.decode() == body.rstrip('\n') or c.board.decode() == body, 'all of it copied, and on the clipboard there: %r' % c.board); keys('Cmd+Down', 'Enter', 'Cmd+v'); until(lambda: now().count('first') == 2, 'pasted at the end: %r' % now())
+    keys('Cmd+a', 'Cmd+x'); until(lambda: now().strip() == 'Alpha', 'cut: %r' % now()); c.types(paste='from there\nand more'); until(lambda: now().endswith('from there\nand more'), 'what he pastes there comes over: %r' % now()); keys('Cmd+z'); until(lambda: now().strip() == 'Alpha', 'as one step'); keys('Cmd+Shift+z')
+    keys('Cmd+Up', 'Backspace'); c.types('!'); keys('Tab', 'Esc', 'F5', 'Alt+x'); until(lambda: now().startswith('Alpha!\nfrom'), 'from the text back into the title: %r' % now()); keys('Shift+Enter'); c.types('>'); until(lambda: now().startswith('Alpha!\n>from'), 'and on: %r' % now())
+    c.types(paste='row\n' * 200); until(lambda: now().count('row') == 200, 'a long one'); s.rests(); low = int(s.state()['top']); keys('PageUp'); s.rests(); up = int(s.state()['top']); ok(low - up > 700, 'PageUp: %d %d' % (low, up)); keys('PageDown'); s.rests(); same(int(s.state()['top']), low, 'PageDown')
+    s.back(); a = now(); c.types('zz'); keys('Cmd+a', 'Backspace'); time.sleep(.5); ok(now() == a and len(s.read()) == 3, 'in the list the keys do nothing'); c.end(); over(s)
+
 def test_undo():
     s = Sim(BIN, [('a.txt', 'T\nx')]); s.open(); s.tap(400, ROW(0)); s.tap(900, 320); s.type(' one'); s.type(' two'); s.rests(); s.tap(900, 250); s.type('itle'); s.rests(); s.tap(900, 320); s.type(' three'); s.rests()
     now = lambda: s.read('a.txt'); until(lambda: now() == 'Title\nxonetwothree', 'typed in both: %r' % now())

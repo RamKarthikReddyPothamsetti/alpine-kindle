@@ -162,17 +162,26 @@ static void name_typed(terminal *t, int what, int n, int dx, const char *s) {
     if (what == TYPED_DELETE) text_back(f, 0, n > 0 ? n : 1);
     if (what == TYPED_REPLACE) text_swap(f, 0, n, s, (int)strlen(s));
     if (what == TYPED_MOVE) text_step(f, dx, 0);
+    if (what == TYPED_KEY) text_key(f, 0, s);
     keys_tell(t), ink_change(t->a, (box){0, 0, WIRE_W, TOP});
 }
+static const char *shell_key(const char *name) { /* what the Mac's own terminals make of Cmd: the ends of the line, and the line away */
+    static const char *const key[][2] = {{"Cmd+Left", "Ctrl+a"}, {"Cmd+Right", "Ctrl+e"}, {"Cmd+Backspace", "Ctrl+u"}, {"Cmd+k", "Ctrl+l"}};
+    for (size_t i = 0; i < sizeof key / sizeof *key; i++) if (!strcmp(name, key[i][0])) return key[i][1];
+    return name;
+}
+static void do_item(terminal *t, int item);
 static void typed(ink_app *a, int what, int n, int dx, int dy, const char *s) {
     terminal *t = a->me;
     if (t->naming) { name_typed(t, what, n, dx, s); return; }
+    if (what == TYPED_KEY && !strcmp(s, "Cmd+c")) { if (t->mark_a < t->mark_b) do_item(t, DO_COPY); return; }
     if (holds_still(t)) return;
+    if (what == TYPED_KEY && !strcmp(s, "Cmd+v")) { do_item(t, DO_PASTE); return; }
     to_newest(t);
     if (what == TYPED_DELETE || what == TYPED_REPLACE) say_text(t, SAY_KEY, n > 0 ? n : 1, "Backspace");
     if (what == TYPED_NONE || what == TYPED_TEXT || what == TYPED_REPLACE) say_text(t, SAY_TEXT, 0, s);
     if (what == TYPED_ENTER) say_text(t, SAY_KEY, 1, "Enter");
-    if (what == TYPED_KEY) say_text(t, SAY_KEY, 1, s);
+    if (what == TYPED_KEY) say_text(t, SAY_KEY, 1, shell_key(s));
     if (what == TYPED_MOVE && dy) say_text(t, SAY_KEY, abs(dy), dy > 0 ? "Down" : "Up");
     if (what == TYPED_MOVE && dx) say_text(t, SAY_KEY, abs(dx), dx > 0 ? "Right" : "Left");
 }
