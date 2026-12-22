@@ -1,0 +1,77 @@
+# glass: the display
+
+The only part of the system that knows the e-ink display of the Kindle Paperwhite 3 (1072 x 1448, 16 greys). The others
+give it a page and say what is on it: text, a picture, something that moves. It decides how to bring that onto the glass:
+fast while something moves, clean when it rests, with a black flash only now and then.
+
+## How such a display works
+
+- Every dot is a small capsule with black and white grains. A voltage **pushes** them one way or the other, once for each
+  frame of the display (11.8 ms). Black to white takes 21 pushes at room temperature. Greys lie between: 11, 17.
+- A **mode** is a table: for each old and new shade, which pushes in which frame. Cold ink moves slowly, so there is one
+  table for each of 14 temperatures.
+- You write bytes into the frame buffer and ask the driver for a **refresh** of a box, with a mode. The driver reads the
+  bytes some time later. It compares them with the shades *it believes* are there, and pushes what differs.
+- The fast mode, A2, gives 9 pushes where 21 are needed. The dot looks white, but it is not all there, and the driver
+  believes it is. The next refresh starts from the wrong place: that is a **ghost**.
+
+| Mode | Shades | Time at 24 degrees, at 0 | Used for |
+|---|---|---|---|
+| A2 | black, white; not all pushes | 0.12 s, 0.41 s | what moves on a light page |
+| our own waveform | the same, and it knows the two soft greys | 0.20 s, only when it is warm | what moves on a dark page |
+| DU | from any shade to black or white | 0.26 s, 0.86 s | finishing; pictures that begin to move |
+| DU4 | black, white and two soft greys | 0.28 s, 0.99 s | text that rests |
+| GL16 | 16 greys; white stays quiet | 0.45 s, 1.54 s | pictures that rest |
+| GC16, full | 16 greys, through black and white | 0.45 s, 1.54 s | the flash |
+
+## The one idea
+
+A shade is a number of pushes away from black, and in the maker's tables every mode pushes exactly the difference of two
+such numbers. So a dot may take any way through the modes, as long as each step starts from what is **really** there. The
+code therefore keeps a *state* for each dot: where the ink is, and what the driver believes. A table says for each state
+and each shade wanted which refresh comes next. A dot that A2 left half way is given just the pushes that it lacks, and no
+ghost remains.
+
+## The rules
+
+1. Dots that are right already are not sent.
+2. Before dots are written for another mode, the driver must have read the last ones.
+3. What waits in the driver may be joined with the next refresh, so only one of the same mode may follow it.
+4. Any other refresh waits until everything in its box stands still.
+5. The display holds 16 refreshes at once. When it is full, a page waits here, and only the newest is sent.
+6. A flash comes when nothing is unfinished and nothing has moved for a second: after 12 changes of a place (6 on a dark
+   page), or when light and dark change places.
+
+## The files
+
+Read them in this order; `glass_inside.h` explains the states first.
+
+| File | |
+|---|---|
+| `glass.h` | what the others call |
+| `glass_inside.h` | what the parts share |
+| `glass_rules.c` | from a state to the shade wanted: which refresh |
+| `glass_send.c` | what the driver holds, and when something may be sent (rules 2 to 5) |
+| `glass_jobs.c` | what is not finished yet, what is worn out |
+| `glass.c` | ties them together; pages that move |
+| `glass_dots.c` | the loops over single bytes, in plain C and in NEON |
+| `glass_fb.c` | the real display |
+
+A program is built with the five parts `glass.c glass_rules.c glass_send.c glass_dots.c glass_jobs.c`, and `glass_fb.c`
+for the Kindle or `glass_sim.c` for a test. It calls `glass_show()` for a new page and `glass_turn()` at the time that
+`glass_next()` names.
+
+## Tests
+
+`./test.sh` runs everything on an ordinary computer. `glass_sim.c` is a pretend display that reads late, joins, waits, and
+counts every push. The tests send thousands of random pages through it and ask: is every dot what it should be, with all
+its pushes? Then 14 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
+table, which belongs to its maker; `test.sh` says where to put it. `glass_dots_test.c` checks NEON against plain C.
+
+If you only tidy up, build `glass_trace.c` with the old and the new code: it prints a checksum of everything that is sent
+to the display. `glass_bench.c` measures the time on the Kindle.
+
+## Known fault
+
+`glass_test TABLE DIR 0 faults` shows it: when a page of text begins to move, soft greys that the first picture wants as they are stay behind until it rests.
+Sending them in time costs 13 to 23 ms for each moving picture on a light page, so this waits for a judgement on the glass.

@@ -1,7 +1,8 @@
-/* glass_trace: does another version of the code still do exactly the same? Many random sequences run on the pretend display, and everything that
- * leaves the code goes into one checksum: every refresh (box, mode, full, told, time), every row of dots, every question to the driver, and
- * when it wants its next turn. Two builds that print the same lines behave the same: with and without NEON (test.sh), before and after a clean-up.
- * It judges nothing, that is the work of glass_test.c, and it needs no waveform table.
+/* glass_trace: does another version of the code still do exactly the same? Many random sequences run on the pretend
+ * display, and everything that leaves the code goes into one checksum: every refresh (box, mode, full, told, time),
+ * every row of dots, every question to the driver, and when it wants its next turn. Two builds that print the same
+ * lines behave the same: with and without NEON (test.sh), before and after a clean-up. It judges nothing, that is the
+ * work of glass_test.c, and it needs no waveform table.
  *   glass_trace SEQUENCES */
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +12,7 @@
 enum { W = GLASS_W, H = GLASS_H };
 static glass g;
 static glass_sim sim;
-static glass_out to_sim;                /* the pretend display; the code under test talks to it through the functions below */
+static glass_out to_sim;     /* the pretend display; the code under test talks to it through the functions below */
 static uint8_t page[H][W];
 static uint64_t sum = 14695981039346656037u;
 static long sends, rows;
@@ -20,10 +21,15 @@ static unsigned seed;
 static void note(const void *data, size_t n) {
     for (const uint8_t *p = data; n--; p++) sum = (sum ^ *p) * 1099511628211u;
 }
-static void note_number(double v) { note(&v, sizeof v); }
+static void note_number(double v) {
+    note(&v, sizeof v);
+}
 
 /* Looking at the clock takes no time here, so a version may look more or less often. */
-static double now(void *me) { (void)me; return sim.clock; }
+static double now(void *me) {
+    (void)me;
+    return sim.clock;
+}
 static void row(void *me, int x, int y, int w, const uint8_t *codes) {
     int where[3] = {x, y, w};
     note(where, sizeof where);
@@ -38,8 +44,15 @@ static unsigned send(void *me, box b, int mode, int full, int told) {
     sends++;
     return to_sim.send(me, b, mode, full, told);
 }
-static void taken(void *me, unsigned marker) { note(&marker, sizeof marker); to_sim.taken(me, marker); }
-static void done(void *me, unsigned marker) { marker = ~marker; note(&marker, sizeof marker); to_sim.done(me, ~marker); }
+static void taken(void *me, unsigned marker) {
+    note(&marker, sizeof marker);
+    to_sim.taken(me, marker);
+}
+static void done(void *me, unsigned marker) {
+    marker = ~marker;
+    note(&marker, sizeof marker);
+    to_sim.done(me, ~marker);
+}
 
 static int rnd(int n) {
     seed ^= seed << 13;
@@ -54,14 +67,18 @@ static box somewhere(void) {
 static void letters(box b) {
     for (int y = b.y; y < b.y + b.h; y++)
         for (int x = b.x, run = 0, v = 255; x < b.x + b.w; x++) {
-            if (run-- <= 0) run = 1 + rnd(9), v = rnd(3) ? 255 : rnd(4) ? 0 : rnd(256);
+            if (run-- <= 0) {
+                run = 1 + rnd(9);
+                v = rnd(3) ? 255 : rnd(4) ? 0 : rnd(256);
+            }
             page[y][x] = v;
         }
 }
 static void picture(box b) {
     int across = rnd(5), down = 1 + rnd(5), from = rnd(256);
     for (int y = b.y; y < b.y + b.h; y++)
-        for (int x = b.x; x < b.x + b.w; x++) page[y][x] = from + across * x / 4 + down * y / 4 + rnd(20);
+        for (int x = b.x; x < b.x + b.w; x++)
+            page[y][x] = from + across * x / 4 + down * y / 4 + rnd(20);
 }
 static void invert(box b) {
     for (int y = b.y; y < b.y + b.h; y++)
@@ -72,7 +89,9 @@ static void slide(box b) {
     for (int y = b.y; y < b.y + b.h - by; y++) memcpy(page[y] + b.x, page[y + by] + b.x, b.w);
     letters((box){b.x, b.y + b.h - by, b.w, by});
 }
-static void show(box b, enum look look, int moving) { glass_show(&g, page[0], W, b, look, moving); }
+static void show(box b, enum look look, int moving) {
+    glass_show(&g, page[0], W, b, look, moving);
+}
 /* Time goes on; the code gets its turns, sometimes late. */
 static void pass_time(double ms) {
     double end = sim.clock + ms;
@@ -87,20 +106,73 @@ static void pass_time(double ms) {
 static void step(void) {
     box b = somewhere(), c = somewhere();
     switch (rnd(14)) {
-    case 0: letters(b), show(b, LOOK_TEXT, 0); break;
-    case 1: picture(b), show(b, LOOK_PICTURE, 0); break;
-    case 2: for (int k = rnd(5); k >= 0; k--) letters(b), show(b, LOOK_TEXT, 0), pass_time(rnd(200)); break;          /* quick page turns */
+    case 0:
+        letters(b);
+        show(b, LOOK_TEXT, 0);
+        break;
+    case 1:
+        picture(b);
+        show(b, LOOK_PICTURE, 0);
+        break;
+    case 2: /* quick page turns */
+        for (int k = rnd(5); k >= 0; k--) {
+            letters(b);
+            show(b, LOOK_TEXT, 0);
+            pass_time(rnd(200));
+        }
+        break;
     case 3:
-    case 4: for (int k = rnd(9); k >= 0; k--) slide(b), show(b, rnd(9) ? LOOK_TEXT : LOOK_PICTURE, 1), pass_time(rnd(rnd(6) ? 60 : 700)); break;
-    case 5: invert(b), show(b, LOOK_PRESS, 0), pass_time(rnd(150)), letters(c), show(c, LOOK_TEXT, 0); break;         /* a tap, and what it brings */
-    case 6: glass_dark(&g, rnd(2)), invert((box){0, 0, W, H}), show((box){0, 0, W, H}, LOOK_TEXT, rnd(2)); break;
-    case 7: picture(b), show(b, LOOK_FILM, 1), letters(c), show(c, LOOK_TEXT, 0), picture(b), show(b, LOOK_FILM, 1); break;   /* one over the other */
-    case 8: glass_flash(&g); break;
-    case 9: glass_warm(&g, rnd(5) ? rnd(40) - 3 : 99); break;
-    case 10: sim.fail_next = 1 + rnd(2); break;
-    case 11: pass_time(6000); break;
-    case 12: show((box){b.x - 20, b.y - 20, b.w, b.h}, rnd(4), rnd(2)); break;                                        /* over the edge; mostly nothing new */
-    case 13: for (int k = 0; k < 12; k++) c = somewhere(), c.w = (c.w + 8) / 9, c.h = (c.h + 8) / 9, invert(c), show(c, rnd(4), rnd(2)); break;
+    case 4:
+        for (int k = rnd(9); k >= 0; k--) {
+            slide(b);
+            show(b, rnd(9) ? LOOK_TEXT : LOOK_PICTURE, 1);
+            pass_time(rnd(rnd(6) ? 60 : 700));
+        }
+        break;
+    case 5: /* a tap, and what it brings */
+        invert(b);
+        show(b, LOOK_PRESS, 0);
+        pass_time(rnd(150));
+        letters(c);
+        show(c, LOOK_TEXT, 0);
+        break;
+    case 6:
+        glass_dark(&g, rnd(2));
+        invert((box){0, 0, W, H});
+        show((box){0, 0, W, H}, LOOK_TEXT, rnd(2));
+        break;
+    case 7: /* one over the other */
+        picture(b);
+        show(b, LOOK_FILM, 1);
+        letters(c);
+        show(c, LOOK_TEXT, 0);
+        picture(b);
+        show(b, LOOK_FILM, 1);
+        break;
+    case 8:
+        glass_flash(&g);
+        break;
+    case 9:
+        glass_warm(&g, rnd(5) ? rnd(40) - 3 : 99);
+        break;
+    case 10:
+        sim.fail_next = 1 + rnd(2);
+        break;
+    case 11:
+        pass_time(6000);
+        break;
+    case 12: /* over the edge; mostly nothing new */
+        show((box){b.x - 20, b.y - 20, b.w, b.h}, rnd(4), rnd(2));
+        break;
+    case 13:
+        for (int k = 0; k < 12; k++) {
+            c = somewhere();
+            c.w = (c.w + 8) / 9;
+            c.h = (c.h + 8) / 9;
+            invert(c);
+            show(c, rnd(4), rnd(2));
+        }
+        break;
     }
     if (rnd(3)) pass_time(rnd(rnd(4) ? 120 : 1500));
 }

@@ -1,71 +1,128 @@
-/* glass: the only part of Ink that knows the display. Give it a page and say what is on it; it picks the display's modes, sends only what
- * changed, finishes what the fast modes began, and flashes when that is due. Contract: ink/CONTRACT.md. How it works: glass.c.
+/* glass: the only part that knows the display. Give it a page and say what is on it. It picks the display's modes,
+ * sends only what changed, finishes what the fast modes began, and flashes when that is due. How it works: README.md.
  * Not for two threads at once. No memory is taken; the struct itself is 3 MB, so make it static. */
 #ifndef INK_GLASS_H
 #define INK_GLASS_H
 #include <stdint.h>
 #include "../box.h"
-#ifndef GLASS_W            /* the tests use a small display */
+
+#ifndef GLASS_W             /* the tests use a small display */
 #define GLASS_W 1072
 #define GLASS_H 1448
-#define GLASS_CELL_W 64    /* changes are gathered in cells of this size, then joined to boxes */
+#define GLASS_CELL_W 64     /* changes are gathered in cells of this size, then joined to boxes */
 #define GLASS_CELL_H 32
-#define GLASS_PLACE 256    /* "a place", for counting what wears it out */
-#define GLASS_JOIN 48000   /* two boxes become one when that adds fewer dots than this: a refresh of its own costs as much */
+#define GLASS_PLACE 256     /* wear is counted in squares of this size */
+/* two boxes become one when that adds fewer dots than this: a refresh of its own costs as much */
+#define GLASS_JOIN 48000
 #endif
-enum { GLASS_CHANGES = 12,     /* a place gets a flash after this many changes (his: 12 for fast pages; to be set anew by his eyes) */
-       GLASS_CHANGES_DARK = 6,                                             /* dark pages show old letters sooner (a guess) */
-       GLASS_REST_OWN = 200,   /* ms without movement until it is settled: a dark page (0.14 s, nothing blinks) ... */
-       GLASS_REST_A2 = 600,    /* ... and a light one (0.35 s; the time is that of desk/panel.h) */
-       GLASS_QUIET = 1000 };   /* no flash until this long after the last movement */
 
+enum {
+    GLASS_CHANGES = 12,     /* a place gets a flash after this many changes */
+    GLASS_CHANGES_DARK = 6, /* dark pages show old letters sooner (a guess) */
+    /* ms without movement until a dark page is settled: that takes 0.14 s and nothing blinks */
+    GLASS_REST_OWN = 200,
+    GLASS_REST_A2 = 600,    /* the same for a light page: that takes 0.35 s */
+    GLASS_QUIET = 1000,     /* ms without movement before a flash */
+};
+
+/* What is on the page: text (four greys), a picture (16 greys), a film (black and white), or something under a
+ * finger, which must be fast. */
 enum look { LOOK_TEXT, LOOK_PICTURE, LOOK_FILM, LOOK_PRESS };
-/* row: puts w dots (one byte each, ready to be copied) into the frame buffer. send: asks for a refresh, returns its number (0: it failed).
- * taken: comes back when the driver has read the dots of that refresh. done: comes back when the ink of that refresh stands still (at once if it does). */
+
+/* The way to the display. glass_fb.c has the real one, glass_sim.c a pretend one. */
 typedef struct {
     void *me;
+    /* puts w dots, one byte each, into the frame buffer */
     void (*row)(void *me, int x, int y, int w, const uint8_t *codes);
+    /* asks for a refresh; returns its number, 0: it failed */
     unsigned (*send)(void *me, box b, int mode, int full, int told_degrees);
+    /* returns when the driver has read the dots of that refresh */
     void (*taken)(void *me, unsigned marker);
+    /* ms of a steady clock */
     double (*now)(void *me);
+    /* returns when the ink of that refresh stands still */
     void (*done)(void *me, unsigned marker);
 } glass_out;
 
+/* ---- the inside; only for glass_*.c and the tests ---- */
 #define GLASS_COLS ((GLASS_W + GLASS_CELL_W - 1) / GLASS_CELL_W)
 #define GLASS_ROWS ((GLASS_H + GLASS_CELL_H - 1) / GLASS_CELL_H)
 #define GLASS_PCOLS ((GLASS_W + GLASS_PLACE - 1) / GLASS_PLACE)
 #define GLASS_PROWS ((GLASS_H + GLASS_PLACE - 1) / GLASS_PLACE)
-enum { GLASS_JOBS = 8, GLASS_RUNS = 16, GLASS_PASSES = 9 };
-typedef struct { int x0, y0, x1, y1, n; } glass_cell;                               /* what changed in a cell: from, to (not included), how many dots */
-typedef struct { box b; double due; int fast, moved, counted; } glass_job;          /* a part that is not finished. fast: a moving picture that had to wait */
-typedef struct { box b; int mode, full, told, round, waits, unread; unsigned marker; double end, length; } glass_run; /* a refresh under way. waits: some of its dots were still moving; unread: the driver may not have its dots yet */
+enum { GLASS_JOBS = 8, GLASS_RUNS = 16, GLASS_PASSES = 8 };
+
+/* What changed in a cell: from, to (not included), and how many dots. */
+typedef struct { int x0, y0, x1, y1, n; } glass_cell;
+
+/* A part of the screen that is not finished. */
+typedef struct {
+    box b;
+    double due;             /* when to go on with it */
+    int fast;               /* its newest moving picture had to wait and is not sent yet */
+    int moved;              /* it was moving: finish it when it rests */
+    int counted;            /* its wear is counted */
+} glass_job;
+
+/* A refresh under way. */
+typedef struct {
+    box b;
+    int mode, full, told;
+    int round;              /* the round it was sent in: one round never sends a dot twice */
+    int waits;              /* some of its dots were still moving, so the driver holds it back */
+    int unread;             /* the driver may not have read its dots yet */
+    unsigned marker;
+    double end, length;     /* when it should be done, and how long it moves the ink */
+} glass_run;
+
 typedef struct {
     glass_out out;
-    int pushes, own, told, warm;                  /* our own pulses: how many; in use now; what the driver is told now; what it would be told */
-    uint8_t pass[3][32][32], next[3][32][32];     /* [why][state][wanted]: which refresh takes the dot on, and what it is then */
-    uint8_t to_white[32], to_black[32], shine[32];/* fast: the next state; the byte a state has in the frame buffer */
-    glass_job job[GLASS_JOBS]; int jobs;
-    glass_run run[GLASS_RUNS]; int runs, round;
-    unsigned last; int last_mode, last_told;      /* the last refresh sent */
-    box unknown, soft, flash;                     /* not known what is there; may hold greys the fast mode cannot move; to be flashed */
-    int dark, dark_new; double moved;
-    int worn[GLASS_PROWS][GLASS_PCOLS];
+    int pushes;                                 /* our own waveform: how many pushes it has; 0: not loaded */
+    int own;                                    /* our own waveform is in use now (dark pages) */
+    int told, warm;                             /* the temperature the driver is told now; what it would be told */
+    /* [why][state][wanted]: which refresh takes the dot on, and its state after that */
+    uint8_t pass[3][32][32], next[3][32][32];
+    uint8_t to_white[32], to_black[32];         /* the state after a fast refresh */
+    uint8_t shine[32];                          /* the byte a state has in the frame buffer */
+    glass_job job[GLASS_JOBS];
+    int jobs;
+    glass_run run[GLASS_RUNS];
+    int runs, round;
+    unsigned last;                              /* the last refresh sent ... */
+    int last_mode, last_told;                   /* ... and how */
+    box unknown;                                /* here nobody knows what the ink shows */
+    box flash;                                  /* to be flashed */
+    int dark, dark_new;                         /* dark mode; it was switched, and no page has come since */
+    double moved;                               /* the last movement */
+    int worn[GLASS_PROWS][GLASS_PCOLS];         /* dots changed since the last flash */
+    uint8_t greys[GLASS_ROWS][GLASS_COLS];      /* cells that may hold greys the fast mode cannot move */
     glass_cell cell[GLASS_PASSES][GLASS_ROWS][GLASS_COLS];
-    uint8_t want[GLASS_H][GLASS_W], state[GLASS_H][GLASS_W], line[GLASS_W + 16];
+    uint8_t want[GLASS_H][GLASS_W];             /* what the page wants, as shades 0 to 30 */
+    uint8_t state[GLASS_H][GLASS_W];            /* what is there: enum state in glass_inside.h */
+    uint8_t line[GLASS_W];
 } glass;
 
-int glass_open(glass *, const glass_out *, int own_pulses);   /* own_pulses: how many of our own the display has loaded (wave.py own 16), used on dark
-                                                               * pages; 0: none, all moves in A2. Others than 10 to 17: 0 is taken and -1 returned */
-void glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);  /* page: its top left dot; changed: in the page's dots */
-double glass_next(const glass *);                              /* when it wants glass_turn(), 1e18 = never */
-void glass_turn(glass *);
-void glass_flash(glass *);                                    /* the whole screen, as soon as everything stands still. Also: call it after waking */
-void glass_warm(glass *, int degrees);                        /* what the sensor says; 99 = no sensor */
-void glass_dark(glass *, int on);                             /* say it before you show the first dark (or light) page: it moves in another way */
+/* ---- what the others call ---- */
+/* own_pulses: how many pushes our own waveform has that is loaded into the display (10 to 17); it is used on dark
+ * pages. 0: none, all moves in A2. Another number counts as 0, and -1 is returned. */
+int glass_open(glass *, const glass_out *, int own_pulses);
+/* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. */
+void glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);
+double glass_next(const glass *);               /* when it wants glass_turn(); 1e18: never */
+void glass_turn(glass *);                       /* finishes what rests, flashes what is due */
+/* the whole screen, as soon as everything stands still. Call it after waking, too */
+void glass_flash(glass *);
+void glass_warm(glass *, int degrees);          /* what the sensor says; 99: there is no sensor */
+/* say it before the first dark (or light) page: that moves in another way */
+void glass_dark(glass *, int on);
 
-/* The real display (glass_fb.c). Ends with glass_fb_close(), before another program draws. */
-typedef struct { int fd, pitch; unsigned marker; uint8_t *map, *top; unsigned long size; } glass_fb;
-int glass_fb_open(glass_fb *, glass_out *);                   /* 0, or -1 if this is not a display it knows */
-void glass_fb_close(glass_fb *);
-int glass_fb_degrees(void);                                   /* the display's sensor, 99 if there is none. Every 50 refreshes or once a minute is enough */
+/* ---- the real display (glass_fb.c) ---- */
+typedef struct {
+    int fd, pitch;
+    unsigned marker;
+    uint8_t *map, *top;
+    unsigned long size;
+} glass_fb;
+int glass_fb_open(glass_fb *, glass_out *);     /* 0, or -1 if this is not a display it knows */
+void glass_fb_close(glass_fb *);                /* before another program draws */
+int glass_fb_degrees(void);                     /* the display's sensor, 99: none. Asking once a minute is enough */
 #endif
