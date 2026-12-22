@@ -10,6 +10,9 @@
 !/web/
 !/design/
 !/tools/
+!/ink/
+/ink/**/build/
+/ink/**/out/
 !/third_party/
 
 # web: only the source (profile/ holds sign-ins)

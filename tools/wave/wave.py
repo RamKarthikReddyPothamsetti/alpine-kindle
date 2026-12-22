@@ -3,6 +3,8 @@ Runs on the Kindle. The driver keeps the maker's table at the address in mxc_epd
 A restart of the Kindle brings the maker's table back. Nothing is ever written to the display's own chip.
   wave.py check           is the table in memory the maker's?
   wave.py point 4 6       mode 4 of the table (REAGL) uses the pulses of mode 6 (A2), in every temperature range
+  wave.py own 10 13 16    our own pulses (own.py) go into mode 4: told 0 and 3 degrees = the first one, moving and settling; told 6 and 9 = the second; ...
+                          (which range is taken is said with every refresh, so one mode can hold seven pairs side by side; for tests)
   wave.py maker           everything as the maker made it
 Only the places of REAGL (4) and REAGLD (5) may be changed: they are copies of GL16 (3), and nothing of ours uses them."""
 import hashlib, mmap, os, struct, sys
@@ -40,6 +42,18 @@ def main(a):
         to, of = int(a[1]), int(a[2]); assert to in FREE and 0 < of < MODES
         put(mem, orig, modes(orig)[to], struct.pack('<%dQ' % RANGES, *ranges(orig, of)))
         print('mode %d now uses the pulses of mode %d' % (to, of))
+    elif a[:1] == ['own']:
+        import own
+        got = [own.build(int(p)) for p in a[1:]]; assert 1 <= len(got) <= 7                # build() follows every dot and stops at the first push too many
+        at = ranges(orig, 4)
+        for i, t in enumerate(t for pair in got for t in pair):
+            size = struct.unpack_from('<Q', orig, at[i])[0] * 1024; assert len(t) <= size
+            put(mem, orig, at[i], struct.pack('<Q', len(t) // 1024) + t)
+        now = mem.read()
+        for i, t in enumerate(t for pair in got for t in pair):
+            n = struct.unpack_from('<Q', now, at[i])[0]; assert now[at[i] + 8:at[i] + 8 + n * 1024] == t, 'it did not arrive whole'
+        for i, p in enumerate(a[1:]): own.check(int(p), *(now[at[k] + 8:at[k] + 8 + 1024 * struct.unpack_from('<Q', now, at[k])[0]] for k in (2 * i, 2 * i + 1)))
+        print('own pulses are in, read back and checked:', ' '.join('%s = told %d and %d' % (p, 6 * i, 6 * i + 3) for i, p in enumerate(a[1:])))
     elif a[:1] == ['maker']:
         for mode in FREE:
             for at, n in places(orig, mode):
