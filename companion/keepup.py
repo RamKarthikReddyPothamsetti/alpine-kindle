@@ -1,4 +1,4 @@
-"""`alpine on`: keeps run, videorun, airun and sharerun up, each as a child process of its own, and syncs while the tablet is reachable.
+"""`alpine on`: keeps run, videorun, airun, sharerun and keys up, each as a child process of its own, and syncs while the tablet is reachable.
 A child that ends by itself comes back after 2 s, 4 s ... 60 s. When the supervisor dies in any way (also kill -9) every child ends: see watch_parent."""
 import json, os, plistlib, signal, subprocess, sys, threading, time
 import atomic
@@ -7,7 +7,8 @@ MIN, MAX, HEALTHY = 2, 60, 600     # s: first pause, longest pause, uptime that 
 ELSEWHERE = 60                     # s between looks when the child's own lock says another one runs
 GRACE = 15                         # s a child gets to end after SIGTERM, then SIGKILL
 EVERY, LOOK = 600, 15              # s between syncs while the tablet is reachable; between looks for the tablet
-NAMES = ("run", "videorun", "airun", "sharerun")
+NAMES = ("run", "videorun", "airun", "sharerun", "keys")   # keys: the Mac's keyboard on the Kindle (both Command keys); until 22 Dec 2026 nothing started it
+NEEDS_HIM, ASK_AGAIN = 3, 600      # keys ends with 3 when it lacks the macOS permission: said once, looked at again every 10 min
 LABEL = "local.alpine.on"
 FILES = ("copied:", "updated:", "sent:")
 
@@ -42,7 +43,7 @@ class Child:
     def __init__(self, name, argv, log, echo, pipe):
         self.name, self.argv, self.log, self.echo, self.pipe = name, argv, log, echo, pipe
         self.p, self.reader, self.began, self.up_since, self.spawns = None, None, 0, None, 0
-        self.delay, self.next, self.state, self.told, self.running_elsewhere = MIN, 0, "waiting", False, False
+        self.delay, self.next, self.state, self.told, self.running_elsewhere, self.asked = MIN, 0, "waiting", False, False, False
 
     def pump(self, p):   # a child's lines go through us: one place for the log file, and we see "already running"
         for raw in p.stdout:
@@ -57,12 +58,15 @@ class Child:
                                           pass_fds=(self.pipe,), env={**os.environ, "ALPINE_PARENT_FD": str(self.pipe)})
         except OSError as e:
             self.log("on: %s could not start (%s)" % (self.name, type(e).__name__)); self.later(now, False); return
-        self.began, self.up_since, self.state = now, time.time(), "up"
+        self.asked, self.began, self.up_since, self.state = self.state == "needs you", now, time.time(), "up"
         self.reader = threading.Thread(target=self.pump, args=(p,), daemon=True); self.reader.start()
         self.log("on: %s started (process %d)" % (self.name, p.pid))
 
-    def later(self, now, elsewhere):
-        if elsewhere:
+    def later(self, now, elsewhere, rc=None):
+        if rc == NEEDS_HIM and self.name == "keys":
+            if not self.asked: self.log("on: %s needs a macOS permission; looking again every %d min" % (self.name, ASK_AGAIN // 60))
+            self.next, self.state = now + ASK_AGAIN, "needs you"
+        elif elsewhere:
             if not self.told: self.told = True; self.log("on: %s runs elsewhere already; looking again every %d s" % (self.name, ELSEWHERE))
             self.next, self.state = now + ELSEWHERE, "elsewhere"
         else:
@@ -77,7 +81,7 @@ class Child:
                 return
             self.reader.join(2); self.p.stdout.close(); self.p, self.up_since = None, None
             if now - self.began >= HEALTHY: self.delay = MIN
-            self.later(now, self.running_elsewhere and rc != 0)
+            self.later(now, self.running_elsewhere and rc != 0, rc)
         elif now >= self.next: self.spawn(now)
 
     def signal(self, sig):

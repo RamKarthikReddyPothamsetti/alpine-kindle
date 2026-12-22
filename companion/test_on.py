@@ -78,6 +78,17 @@ class Backoff(unittest.TestCase):
         self.assertEqual(len(self.log.has("elsewhere")), 1)
         self.assertEqual(len(self.log.has("again in")), 0)
 
+    def test_keys_without_the_permission_is_said_once_and_asked_again_every_10_minutes(self):
+        clock = Clock(); self.child(exits(3)); self.c.name = "keys"
+        for _ in range(4):
+            self.c.poll(clock.t); self.cycle(clock)
+            self.assertEqual(round(self.c.next - clock.t), 600); self.assertEqual(self.c.state, "needs you"); clock.t = self.c.next
+        self.assertEqual(len(self.log.has("macOS permission")), 1)
+
+    def test_every_part_is_a_command_of_alpine(self):
+        text = open(ALPINE).read()
+        for n in keepup.NAMES: self.assertIn('args == ["%s"]' % n, text)
+
     def test_output_of_a_child_is_passed_on(self):
         clock = Clock(); self.child(exits(0, "hello from child")); self.c.poll(clock.t); self.cycle(clock)
         self.assertIn("hello from child", self.out.l)

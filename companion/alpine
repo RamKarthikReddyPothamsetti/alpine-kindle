@@ -15,7 +15,7 @@
   alpine airun               the link and the service for the AI app; in the foreground, beside `run`; Ctrl-C ends it
   alpine sharerun            takes what the Kindle sends (passages, notes, files) to ~/Kindle/From the Kindle; in the foreground, beside `run`; Ctrl-C ends it
   alpine shared [N]          prints the path and the content of the newest N things shared from the Kindle (default 1)
-  alpine on                  keeps run, videorun, airun and sharerun up (each restarts by itself) and syncs while the Kindle is reachable
+  alpine on                  keeps run, videorun, airun, sharerun and keys up (each restarts by itself) and syncs while the Kindle is reachable
   alpine off                 ends a running `alpine on` and its children
   alpine login on|off        starts `alpine on` at login (a LaunchAgent) or stops doing so
   alpine keys                sends this Mac's typing to the Kindle while both Command keys are flicked on and off
