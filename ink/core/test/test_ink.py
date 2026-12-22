@@ -236,6 +236,12 @@ def test_panel():
     p = pull(); s.tap(840, 330); time.sleep(.3); ok(s.state()['sheet'] and s.dump() != p, 'restart asks first'); s.tap(820, 184); time.sleep(.3); ok(s.dump() == p, 'no: as before')
     s.tap(840, 330); time.sleep(.3); s.tap(600, 184); ok(s.p.wait(4) == 11, 'yes: it goes to own-init'); s.gone()
 
+def test_goodbye():
+    """Ink ends on purpose: the apps save and go at once."""
+    s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.tap(500, 180); s.tap(500, 380); time.sleep(.3); s.say('end'); s.p.wait(4); t = time.time()
+    while s.apps() and time.time() - t < 3: time.sleep(.05)
+    ok(not s.apps(), 'nobody stays: %s' % s.apps()); ok(open(s.dir + '/places/list').read().split()[1:3] == ['0', '2'], 'and its place is kept: ' + open(s.dir + '/places/list').read()); s.gone()
+
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)
     a = s.state(); time.sleep(2); b = s.state(); ok(b['turns'] - a['turns'] <= 2, 'nothing happens: Ink sleeps, %d turns in 2 s' % (b['turns'] - a['turns'])); s.end()

@@ -10,6 +10,7 @@ static const box ALL = {0, 0, WIRE_W, WIRE_H};
 double ink_now(ink *k) { return k->h.now(k->h.me); }
 void ink_log(ink *k, const char *what, const char *name, long number) { if (k->set.log) fprintf(k->set.log, "%.0f %s %s %ld\n", ink_now(k), name, what, number); }
 
+static app *front(ink *k) { return k->front >= 0 ? &k->apps[k->front] : 0; }
 static void nothing(int sig) { (void)sig; } /* an ended child only has to interrupt poll() */
 
 int ink_open(ink *k, const host *h, const settings *s) {
@@ -31,7 +32,19 @@ int ink_open(ink *k, const host *h, const settings *s) {
     else apps_home(k);
     return 0;
 }
+/* It ends on purpose: the app he sees may still save its place, then all go. After a crash nobody says this, and they wait for the next Ink. */
+static void goodbye(ink *k) {
+    double most = ink_now(k) + BYE_MS;
+    struct pollfd p[1 + GUESTS + APPS];
+    app *a = front(k);
+    if (a && a->state == OPEN) {
+        a->saved = 0, apps_say(k, k->front, (wire){.what = WIRE_HIDE});
+        while (!a->saved && a->state == OPEN && ink_now(k) < most) { int n = apps_wait(k, p, 1 + GUESTS + APPS); poll(p, (nfds_t)n, 20), apps_hear(k, p, n); }
+    }
+    for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
+}
 void ink_close(ink *k) {
+    goodbye(k);
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
     for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
     close(k->door), unlink(k->set.socket);
@@ -40,7 +53,6 @@ void ink_close(ink *k) {
 
 /* ---- what waits to be shown, and the paper ---- */
 
-static app *front(ink *k) { return k->front >= 0 ? &k->apps[k->front] : 0; }
 static void again(ink *k) { if (!k->due) k->due = ink_now(k) + SHOW_MS; } /* the whole screen, as soon as it is complete */
 
 static void present(ink *k, double now) {

@@ -16,6 +16,7 @@
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
 enum {
     PATIENCE = 10000,    /* ms: an app that has not answered for so long is ended */
+    BYE_MS = 500,        /* when Ink ends: so long the app he sees may take to save */
     QUIT_MS = 2000,      /* so long it has for its last words */
     SHOW_MS = 80,        /* an app he comes back to may paint what is new, so that the glass changes only once */
     FIRST_MS = 150,      /* the same for the rows of a new page */
