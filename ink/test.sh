@@ -1,0 +1,15 @@
+#!/bin/sh
+# All parts of the system, one line each: what must always be green (FOUNDATION.md, step 3). ./test.sh [part ...]
+cd "$(dirname "$0")" || exit 2
+[ $# -gt 0 ] || set -- $(ls -d */ | sed 's,/,,')
+D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+for p in "$@"; do [ -f "$p/test.sh" ] && (sh "$p/test.sh" > "$D/$p" 2>&1; echo $? > "$D/$p.code") & done
+wait
+bad=0
+for p in "$@"; do
+    [ -f "$D/$p.code" ] || continue
+    code=$(cat "$D/$p.code"); line=$(grep -E 'checks, [0-9]+ failed' "$D/$p" | tail -1)
+    if [ "$code" = 0 ] && ! echo "$line" | grep -qE ', [1-9][0-9]* failed'; then echo "ok    $p: $line"
+    else bad=1; echo "FAIL  $p (code $code): $line"; tail -5 "$D/$p" | sed 's/^/      /'; fi
+done
+exit $bad
