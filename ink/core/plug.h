@@ -6,12 +6,12 @@
 #include "../touch/touch.h"
 #include "kit.h"
 
-enum { SHEET_STAYS, SHEET_CLOSES, SHEET_SLEEP, SHEET_DARK /* the other look, the sheet stays */, SHEET_SHOT, SHEET_CLEAN /* both close it first */, SHEET_STOCK = 10, SHEET_RESTART = 11, SHEET_OFF = 12 }; /* from 10 on: the codes own-init knows */
+enum { SHEET_STAYS, SHEET_CLOSES, SHEET_SLEEP, SHEET_DARK /* the other look, the sheet stays */, SHEET_SHOT, SHEET_CLEAN, SHEET_TURN /* these close it first */, SHEET_STOCK = 10, SHEET_RESTART = 11, SHEET_OFF = 12 }; /* from 10 on: the codes own-init knows */
 typedef struct {
     void *me;
     int    opens;                                        /* the gesture that opens it: PANEL, GLANCE ... */
-    box    (*open)(void *me, double now);                /* where it lies; an empty box: not now */
-    void   (*draw)(void *me, paper *screen, box part);   /* screen coordinates; only `part` can be hit */
+    box    (*open)(void *me, double now, int turn);      /* where it lies, on a page WIRE_W wide: on a turned page Ink puts it in the middle. An empty box: not now. turn: KIT_ON, KIT_FREE or KIT_NOT: is the page turned, can it be */
+    void   (*draw)(void *me, paper *screen, box part);   /* only `part` can be hit */
     int    (*touch)(void *me, const gesture *, box *changed);
     int    (*turn)(void *me, double now, box *changed);  /* may be 0, like the two below */
     double (*next)(void *me);                            /* when it wants its turn; 1e18: never */

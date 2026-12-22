@@ -10,6 +10,6 @@ typedef struct {
     void (*wifi)(void *me, int on);
     int  no_power;                                       /* 1: sleep, restart and power off belong to somebody else (a trial) */
 } panel_world;
-typedef struct { panel_world w; panel_facts f; kit_panel shown; int asks, holds; double again; } panel; /* asks: SHEET_RESTART or SHEET_OFF, it waits for "Yes"; holds: a finger has the light */
+typedef struct { panel_world w; panel_facts f; kit_panel shown; int asks, holds, turn; double again; } panel; /* asks: SHEET_RESTART or SHEET_OFF, it waits for "Yes"; holds: a finger has the light */
 sheet panel_sheet(panel *);                              /* set `w` first */
 #endif

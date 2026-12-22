@@ -91,7 +91,7 @@ static void sleeps(void *me) {
     put("/sys/power/state", "mem"); /* comes back when the power button was pressed */
     if (light[0]) put(LIGHT, light);
 }
-static void shot(void *me, const uint8_t *page, int stride) {
+static void shot(void *me, const paper *page) {
     (void)me;
     char name[32], path[96];
     time_t t = time(0);
@@ -100,7 +100,7 @@ static void shot(void *me, const uint8_t *page, int stride) {
     strftime(name, sizeof name, "%Y-%m-%d %H.%M.%S", &local);
     snprintf(path, sizeof path, "/mnt/us/screenshots/%s.png", name);
     for (int n = 2; n < 100 && access(path, F_OK) == 0; n++) snprintf(path, sizeof path, "/mnt/us/screenshots/%s %d.png", name, n);
-    png_write(path, page, WIRE_W, WIRE_H, stride);
+    png_write(path, page->px, page->w, page->h, page->stride);
 }
 
 static volatile sig_atomic_t told_to_end;

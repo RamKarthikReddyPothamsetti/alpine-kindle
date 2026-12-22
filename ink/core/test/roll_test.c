@@ -110,6 +110,16 @@ int main(void) {
         for (int i = r.lo; i < r.hi; i++) old += ring.version[i % WIRE_RING] != 2 || ring.row[i % WIRE_RING] != i;
         OK(!old && r.top == 6000, "no row of before is left: %d", old);
     }
+    { /* sent to a place: only what is missing is asked for, and nobody sees the rows that changed as they were before */
+        double t = 0;
+        begin(48000, 5000);
+        for (; t < 500; t += 5) turn(t, 0);
+        int had = asks, seen = 0;
+        ring.truth = 1, roll_paper(&r, r.window, 48000, 5200, 0), roll_stale(&r, 6300, 6400);
+        for (; t < 1500; t += 5) if (turn(t, 40) == ROLL_MOVED && ++seen) for (int i = 6300; i < 6400; i++) if (ring.version[i % WIRE_RING] != 1) { OK(0, "row %d is shown as it was before", i); break; }
+        OK(r.top == 5200 && seen == 1 && roll_rests(&r), "it is there, in one step: %d after %d", r.top, seen);
+        OK(asks - had == 2 && roll_next(&r) > 1e17, "the changed rows and those ahead, %d questions, and then nothing more", asks - had);
+    }
     { /* a finger stops the run; that touch presses nothing. Two quick flicks add up, but not over 4 screens a second */
         double t = 0;
         begin(480000, 0);

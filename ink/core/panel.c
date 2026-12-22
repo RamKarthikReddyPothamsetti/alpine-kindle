@@ -11,13 +11,13 @@ static void refresh(panel *p, double now) {
     *s = (kit_panel){p->f.time, p->f.date, p->f.net[0] ? p->f.net : 0, p->f.battery, p->f.charging, p->w.light(p->w.me, -1), {0}};
     s->state[WIFI] = p->f.wifi_on ? KIT_ON : KIT_FREE;
     s->state[DARK] = kit_now()->board < 128 ? KIT_ON : KIT_FREE;
-    s->state[ROTATE] = KIT_NOT; /* no app of the new system can turn yet */
+    s->state[ROTATE] = p->turn;
     if (p->w.no_power) s->state[SLEEP] = s->state[RESTART] = s->state[OFF] = KIT_NOT;
     p->again = now + LOOK_MS;
 }
-static box opens(void *me, double now) {
+static box opens(void *me, double now, int turn) {
     panel *p = me;
-    p->asks = p->holds = 0, refresh(p, now);
+    p->asks = p->holds = 0, p->turn = turn, refresh(p, now);
     return kit_panel_box();
 }
 static void draws(void *me, paper *on, box part) {
@@ -50,6 +50,7 @@ static int touches(void *me, const gesture *g, box *changed) {
         if (!p->f.wifi_on) s->net = 0;
         break;
     case DARK: s->state[DARK] = s->state[DARK] == KIT_ON ? KIT_FREE : KIT_ON; return SHEET_DARK;
+    case ROTATE: return SHEET_TURN;
     case SHOT_: return SHEET_SHOT;
     case CLEAN_: return SHEET_CLEAN;
     case SLEEP: return SHEET_SLEEP;

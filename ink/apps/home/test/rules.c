@@ -22,7 +22,7 @@ double facts_clock(const facts *f) { (void)f; return wall; }
 void facts_open(facts *f, const char *root) { (void)root, memset(f, 0, sizeof *f); }
 void facts_read(facts *f, bar_facts *b) { (void)f; reads++, *b = (bar_facts){battery_now, 0, 3, 1}; }
 
-void ink_change(ink_app *x, box b) { (void)x; dirty = box_join(dirty, box_cut(b, INK_ALL)); }
+void ink_change(ink_app *x, box b) { (void)x; dirty = box_join(dirty, box_cut(b, ink_all(x))); }
 void ink_timer(ink_app *x, int ms) { (void)x; alarms_off = ms < 0, alarm_at = steady + ms; }
 void ink_open_app(ink_app *x, const char *name) { (void)x; snprintf(opened, sizeof opened, "%s", name); }
 void ink_leave(ink_app *x) { (void)x; ok(0, "Home leaves", 0); }
@@ -41,7 +41,7 @@ static int right(void) { /* he sees what `out` holds, black and white only, turn
     for (int i = 0; i < HOUSE_W * HOUSE_H; i++) if (h.house.out[i] != 0 && h.house.out[i] != 255) return 0;
     return 1;
 }
-static void come(int kind) { static int look; a.visible = 1; if (kind == WIRE_NIGHT || look != a.dark) dirty = INK_ALL; look = a.dark; calls.show(&a, "", kind), paint(); }
+static void come(int kind) { static int look; a.visible = 1; if (kind == WIRE_NIGHT || look != a.dark) dirty = ink_all(&a); look = a.dark; calls.show(&a, "", kind), paint(); }
 static void go(void) { char place[WIRE_TEXT] = ""; calls.hide(&a, place), a.visible = 0; }
 /* Lets time pass; the alarm rings when it is due. */
 static void pass(double ms) {
@@ -72,7 +72,7 @@ static void beside(const char *what, int nr) {
         int beyond = 0;
         for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) beyond += before[y * HOUSE_W + x] != h.house.out[y * HOUSE_W + x] && !box_has(told, x, y);
         ok(!beyond, "changed without a word to Ink", beyond);
-        if (k % 6 == 0) memcpy(before, h.house.out, sizeof before), ok(box_empty(house_out(&h.house, INK_ALL)) && !memcmp(before, h.house.out, sizeof before), "the part is as the whole page would be", nr * 1000 + k);
+        if (k % 6 == 0) memcpy(before, h.house.out, sizeof before), ok(box_empty(house_out(&h.house, ink_all(&a))) && !memcmp(before, h.house.out, sizeof before), "the part is as the whole page would be", nr * 1000 + k);
     }
     ok(!h.house.until && !old_moves(), "both end together", nr);
 }
@@ -85,7 +85,7 @@ static void same_as_today(void) {
         ok(differs() == 0, "the page as today", i * 10 + how);
     }
     for (int waking = 0; waking < 2; waking++) for (int i = 0; i < 2; i++) {
-        house_time(&h.house, at[i + 2][0], at[i + 2][1]), house_draw(&h.house, waking ? HOUSE_PIECES : HOUSE_RESTS), house_out(&h.house, INK_ALL);
+        house_time(&h.house, at[i + 2][0], at[i + 2][1]), house_draw(&h.house, waking ? HOUSE_PIECES : HOUSE_RESTS), house_out(&h.house, ink_all(&a));
         old_draw(at[i + 2][0], at[i + 2][1], 0, "");
         if (waking) old_pieces();
         house_come(&h.house, waking), old_come(waking), ok(h.house.until <= 60, "within ten seconds", h.house.until), beside("he comes Home, picture", waking * 10 + i);
@@ -167,7 +167,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 120; i++) pass(i * 37 % 9000), go(), a.dark = i % 5 == 0, pass(i * 991 % 400000), come(i % 7 ? WIRE_AGAIN : WIRE_NIGHT), ok(right(), "in and out, at any moment", i);
 
     /* without the drawing */
-    house_open(&h.house, "/nowhere"), go(), dirty = INK_ALL, come(WIRE_AGAIN), pass(100000), opened[0] = 0, tapped(&a, 200, 600, -1), ok(right() && !strcmp(opened, "web"), "no house.bin: plain rooms that work", 0);
+    house_open(&h.house, "/nowhere"), go(), dirty = ink_all(&a), come(WIRE_AGAIN), pass(100000), opened[0] = 0, tapped(&a, 200, 600, -1), ok(right() && !strcmp(opened, "web"), "no house.bin: plain rooms that work", 0);
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

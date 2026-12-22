@@ -45,19 +45,19 @@ static void state(sim *s) {
     for (int i = 0; i < 256; i++) fds += fcntl(i, F_GETFD) >= 0;
     getrusage(RUSAGE_SELF, &u);
     const app *a = k->front >= 0 ? &k->apps[k->front] : 0;
-    printf("turns=%ld front=%s whole=%d due=%d cards=%d sheet=%d top=%d rests=%d shows=%d flashes=%d sleeps=%d fds=%d cpu=%ld old=%d places=%d open=", k->turns, a ? a->name : "-", !k->went, k->due != 0, k->cards, k->sheet != 0, a ? a->paper.top : 0,
+    printf("turns=%ld front=%s whole=%d due=%d cards=%d sheet=%d turned=%d top=%d rests=%d shows=%d flashes=%d sleeps=%d fds=%d cpu=%ld old=%d places=%d open=", k->turns, a ? a->name : "-", !k->went, k->due != 0, k->cards, k->sheet != 0, k->turned, a ? a->paper.top : 0,
            a ? roll_rests(&a->paper) : 1, s->shows, s->flashes, s->sleeps, fds, (long)(u.ru_utime.tv_sec * 1000 + u.ru_utime.tv_usec / 1000 + u.ru_stime.tv_sec * 1000 + u.ru_stime.tv_usec / 1000), k->old != 0, a ? a->told : 0);
     for (int i = 0; i < k->many; i++) printf("%s%s%s", i ? "," : "", k->apps[k->order[i]].name, k->apps[k->order[i]].state == KEPT ? "*" : "");
     puts("");
 }
-static int picture(const uint8_t *page, int stride, const char *path) {
+static int picture(const paper *p, const char *path) {
     FILE *f = fopen(path, "w");
-    if (f) fprintf(f, "P5 %d %d 255\n", WIRE_W, WIRE_H);
-    for (int y = 0; f && y < WIRE_H; y++) fwrite(page + (long)y * stride, 1, WIRE_W, f);
+    if (f) fprintf(f, "P5 %d %d 255\n", p->w, p->h);
+    for (int y = 0; f && y < p->h; y++) fwrite(p->px + (long)y * p->stride, 1, (size_t)p->w, f);
     if (f) fclose(f);
     return f != 0;
 }
-static void dump(const uint8_t *page, int stride, const char *path) { puts(picture(page, stride, path) ? "dumped" : "no such file"); }
+static void dump(paper p, const char *path) { puts(picture(&p, path) ? "dumped" : "no such file"); }
 static int next(void *me, event *e) {
     sim *s = me;
     *e = (event){.what = EVENT_NONE};
@@ -89,10 +89,10 @@ static int next(void *me, event *e) {
         if (!strcmp(word, "power")) return e->what = EVENT_POWER;
         if (!strcmp(word, "text")) return snprintf(e->text, sizeof e->text, "%.63s", rest), e->what = EVENT_TEXT;
         if (!strcmp(word, "memory")) s->memory = atol(rest), s->ink->memory_at = 0;
-        else if (!strcmp(word, "glass")) dump(s->glass[0], WIRE_W, rest);
+        else if (!strcmp(word, "glass")) dump((paper){s->glass[0], WIRE_W, WIRE_H, WIRE_W, {0, 0, 0, 0}}, rest);
         else if (!strcmp(word, "page")) { /* put together anew: an app's page must be whole at any moment */
-            if (!s->ink->due && !s->ink->old) view_show(s->ink, (box){0, 0, WIRE_W, WIRE_H}, VIEW_RESTS);
-            dump(s->ink->screen, WIRE_STRIDE, rest);
+            if (!s->ink->due && !s->ink->old) view_show(s->ink, WHOLE, VIEW_RESTS);
+            dump(ink_paper(s->ink, s->ink->screen), rest);
         }
         else if (!strcmp(word, "state")) {
             state(s), fflush(stdout);
@@ -109,7 +109,7 @@ static long room(void *me) { return ((sim *)me)->memory; }
 static int degrees(void *me) { (void)me; return 24; }
 static int awake(void *me) { (void)me; return 1; }
 static void sleeps(void *me) { ((sim *)me)->sleeps++; }
-static void shot(void *me, const uint8_t *page, int stride) { (void)me; picture(page, stride, "shot.pgm"); }
+static void shot(void *me, const paper *page) { (void)me; picture(page, "shot.pgm"); }
 
 /* A made-up world for the real Control Panel. A file "panel" in the folder plugs it in, instead of the sheet for the tests. */
 typedef struct { int level, wifi; } world;
@@ -117,7 +117,7 @@ static void facts(void *me, panel_facts *f) { world *w = me; *f = (panel_facts){
 static int light(void *me, int level) { world *w = me; return level < 0 ? w->level : (w->level = level); }
 static void wifi(void *me, int on) { ((world *)me)->wifi = on; }
 /* A sheet for the tests, half a screen high: a tap makes it darker, one at its left edge restarts the Kindle. */
-static box sheet_open(void *me, double t) { (void)me, (void)t; return (box){0, 0, WIRE_W, 700}; }
+static box sheet_open(void *me, double t, int turn) { (void)me, (void)t, (void)turn; return (box){0, 0, WIRE_W, 700}; }
 static void sheet_draw(void *me, paper *p, box part) { kit_fill(p, part, (uint8_t)(200 - *(int *)me)); }
 static int sheet_touch(void *me, const gesture *g, box *changed) { *(int *)me += 50, *changed = (box){0, 0, WIRE_W, 700}; return g->what != TAP ? SHEET_STAYS : g->x < 100 ? SHEET_RESTART : SHEET_STAYS; }
 

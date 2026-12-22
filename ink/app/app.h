@@ -10,13 +10,12 @@
 
 enum { INK_TEXT, INK_PICTURE, INK_FILM };                       /* what a part of the page is */
 enum { INK_NO_KEYS, INK_PROSE, INK_TERMINAL, INK_ADDRESS, INK_PASSWORD }; /* which keyboard */
-#define INK_ALL ((box){0, 0, WIRE_W, WIRE_H})
 #define INK_STAY (-1)
 
 typedef struct ink_app ink_app;
 typedef struct { /* leave out what you do not need */
     void (*show)(ink_app *, const char *place, int kind);    /* the first call: set up the page. Later: he is back. place: what `hide` said last time; "" when there is none */
-    void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still. The squared paper is there already; a page without squares fills it (kit_fill). Nothing outside it can be hit */
+    void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still; how large the page is stands in the paper (w, h). The squared paper is there already; a page without squares fills it (kit_fill). Nothing outside it can be hit */
     void (*strip)(ink_app *, paper *, int from, int to);     /* paint rows from .. to of the paper that scrolls; row `from` is y 0 here */
     box  (*thing)(ink_app *, int x, int y, int row);         /* his finger rests here: the button or row under it, which Ink then turns dark. As `draw` counts it, or, when row >= 0, with y in rows of the paper. Nothing there: an empty box */
     void (*tapped)(ink_app *, int x, int y, int row);        /* row: of the paper that scrolls, -1 when he tapped beside it */
@@ -25,16 +24,17 @@ typedef struct { /* leave out what you do not need */
     void (*typed)(ink_app *, int what, int n, int dx, int dy, const char *text); /* as key_out in CONTRACT.md */
     void (*other)(ink_app *, const wire *touch);             /* drags beside the paper, pinches, forward, double taps */
     void (*moved)(ink_app *, int place);                     /* the paper came to rest: this row is the first one he sees */
-    void (*hide)(ink_app *, char place[WIRE_TEXT]);          /* he left. Save what must not be lost; write into `place` how to find back here */
+    void (*hide)(ink_app *, char place[WIRE_TEXT]);          /* he left, or the Kindle goes to sleep. Save what must not be lost; write into `place` how to find back here. After it: `show` */
     void (*clip)(ink_app *, int fd);                         /* there is something else to paste: a clip, as clip_read() of text/ takes it, from its beginning. fd is closed for you */
+    void (*arrived)(ink_app *, const char *folder);          /* a new file lies in this folder, also while he does not see you */
     void (*quit)(ink_app *);
     void (*timer)(ink_app *);
     void (*readable)(ink_app *, int fd);
 } ink_calls;
 
-struct ink_app { /* yours: `me`. To read: visible, place. The rest is app.c's */
+struct ink_app { /* yours: `me`. To read: visible, place, turned. The rest is app.c's */
     void *me;
-    int visible, place;            /* place: the first row he sees of the paper */
+    int visible, place, turned;    /* place: the first row he sees of the paper; turned: the page lies sideways now */
     const ink_calls *on;
     char name[32], socket[108];
     int sock, over, watch[4];
@@ -44,12 +44,19 @@ struct ink_app { /* yours: `me`. To read: visible, place. The rest is app.c's */
     box dirty, behind;             /* to be painted; what the hidden page lacks */
     box window; int rows;          /* the paper that scrolls */
     int dark;                      /* the look it was painted in */
+    int can, wish, keys, painted;  /* may be turned; he wants it turned; which keyboard is open; how the page Ink has was painted */
+    box cover; int cover_new;      /* what lies over the paper; Ink does not know it yet */
     int strip_from, other_look;    /* while `strip` paints: its first row, else -1; ink_look() was used once */
     double alarm, seen;            /* 0: none; when he saw the app last */
 };
 int  ink_run(ink_app *, const ink_calls *, void *me);        /* the whole life of the app; give the result to exit */
+static inline box ink_all(const ink_app *a) { return wire_page(a->turned); } /* the whole page as it is now */
+void ink_can_turn(ink_app *, int can);                       /* from now on he may turn this page with Rotate in the Control Panel: it is 1448 x 1072 then, and `show` is called when he does. Say it first in `show`. While a paper scrolls or the keyboard is open, the page is upright all the same */
+void ink_turn_to(ink_app *, int turned);                     /* turned or upright without him: for a file that remembers it. Otherwise Ink keeps it for the whole app */
 void ink_change(ink_app *, box part);                        /* this part looks different now: `draw` is called for it soon */
 void ink_paper(ink_app *, box window, int rows, int place);  /* a paper of so many rows scrolls in this window (as wide as the screen). All of it is new. place: INK_STAY, or go there */
+void ink_go(ink_app *, int place);                           /* scroll there. The rows are as they were */
+void ink_over(ink_app *, box);                               /* `draw` paints a small thing in this box of the page (a question, a menu, a footnote) and it lies over the paper; around it, inside the box, the paper shows. The paper stands still meanwhile; a tap in the box has row -1. An empty box: it is gone */
 void ink_grow(ink_app *, int rows);                          /* it is longer or shorter at its end; the rest is as it was */
 void ink_rows(ink_app *, int from, int to);                  /* these rows of it look different now */
 void ink_look(ink_app *, int look, box part);                /* in `draw` or `strip`, in their own coordinates: this part is no text */

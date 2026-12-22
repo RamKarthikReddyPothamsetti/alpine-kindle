@@ -7,20 +7,27 @@
 #define WIRE_VERSION 1
 #define WIRE_SOCKET "/run/ink/socket"
 enum { WIRE_W = 1072, WIRE_H = 1448, WIRE_STRIDE = 1088 };
+enum { WIRE_TURNED_STRIDE = 1456 }; /* a turned page is WIRE_H wide and WIRE_W high */
 enum { WIRE_KEYS_TOP = 846 }; /* an open keyboard covers the page from this row on */
 /* The app's memory: page 0, page 1, then the ring of three screens for paper that scrolls (paper row r lies in ring row r % WIRE_RING). */
 enum { WIRE_PAGE = WIRE_STRIDE * WIRE_H, WIRE_RING = 3 * WIRE_H, WIRE_MEMORY = 2 * WIRE_PAGE + WIRE_STRIDE * WIRE_RING };
 
 /* Numbers are never used again for something else, and new ones go at the end. */
-enum { WIRE_HELLO = 1, WIRE_FRAME, WIRE_READY, WIRE_PAPER, WIRE_STALE, WIRE_FILLED, WIRE_LOOK, WIRE_SAVED, WIRE_OPEN, WIRE_LEAVE, WIRE_KEYS, WIRE_PONG, WIRE_PRESSED, WIRE_COPY, WIRE_SHARE }; /* the app says */
-enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING, WIRE_CLIP };                                      /* Ink says */
+enum { WIRE_HELLO = 1, WIRE_FRAME, WIRE_READY, WIRE_PAPER, WIRE_STALE, WIRE_FILLED, WIRE_LOOK, WIRE_SAVED, WIRE_OPEN, WIRE_LEAVE, WIRE_KEYS, WIRE_PONG, WIRE_PRESSED, WIRE_COPY, WIRE_SHARE,
+       WIRE_CAN = 17 /* 16 is kept for the sheet "Ask Sonnet" */, WIRE_OVER }; /* the app says */
+enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING, WIRE_CLIP, WIRE_ARRIVED };                        /* Ink says */
 
 enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: (more 1: the dark look) here you are again; you were just started; you are the picture for the sleep */
 enum { WIRE_TAP = 1, WIRE_DOUBLE, WIRE_HOLD, WIRE_BACK, WIRE_FORWARD, WIRE_TOP, WIRE_DRAG_BEGIN, WIRE_DRAG, WIRE_DRAG_END, WIRE_PINCH_BEGIN, WIRE_PINCH, WIRE_PINCH_END, WIRE_CANCEL, WIRE_DOWN }; /* TOUCH */
 
+enum { WIRE_TURN = 1 }; /* CAN */
+
 /* Every message has this one shape. On the socket it ends after its text, and `len` counts all of it. What a shorter message leaves out is 0. */
 enum { WIRE_TEXT = 440, WIRE_LEAST = 36, WIRE_MOST = 1024 };
 typedef struct { uint16_t len, what; int32_t id, kind; box at; int32_t value, more; char text[WIRE_TEXT]; } wire;
+_Static_assert(WIRE_TURNED_STRIDE * WIRE_W <= WIRE_PAGE, "a turned page fits into the same memory");
+static inline box wire_page(int turned) { return (box){0, 0, turned ? WIRE_H : WIRE_W, turned ? WIRE_W : WIRE_H}; }
+static inline int wire_stride(int turned) { return turned ? WIRE_TURNED_STRIDE : WIRE_STRIDE; }
 _Static_assert(sizeof(box) == 16 && sizeof(wire) == WIRE_LEAST + WIRE_TEXT, "the same numbers on both sides");
 
 typedef struct { int n; uint8_t bytes[WIRE_MOST]; } wire_in; /* what came of the next message so far */

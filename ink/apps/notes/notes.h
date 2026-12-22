@@ -46,7 +46,6 @@ typedef struct {
     int menu[ITEMS], menu_n; kit_menu menu_at; int menu_h; /* menu_n 0: closed. menu_h: the last row he saw when it opened; it decides whether it stands above or below */
     char word[40]; box word_at;                     /* "Copied", and where */
     int asks, ask_row; box ask_at;                  /* "Are you sure?" beside this thing of the page. ask_row: which note; -1: all chosen, or the open one */
-    int flat;                                       /* 1: while it asks, the paper is painted into the page; 2: and Ink has no paper to scroll */
     int holds;                                      /* a finger rests on the words, and marks them */
     double save_at, word_until;
     text_clip clip; char *work; int work_room;
@@ -63,6 +62,7 @@ box  cursor_box(notes *);                           /* on the paper */
 box  signs_box(void);
 box  row_box(const notes *, int i);                 /* of the list, on the paper */
 box  tool_box(const notes *, int tool);             /* in the header, 1 to 3 */
+box  ask_box(const notes *);                        /* "Are you sure?", with all it covers */
 void menu_place(notes *, int rests);                /* measures the menu; rests: where the finger lifted, a row of the paper */
 int  letter_wide(void *me, uint32_t letter);
 int  can_undo(const notes *);                       /* 1 undo, 2 redo, 3 both */

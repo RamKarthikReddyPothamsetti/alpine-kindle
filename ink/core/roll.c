@@ -8,6 +8,8 @@ static int last_top(const roll *r) { return most(r->rows - r->window.h, 0); }
 static int bottom(const roll *r, int top) { return least(top + r->window.h, r->rows); } /* a short paper ends inside the window */
 static int target(const roll *r) { return (int)lround(inside(r->at, 0, last_top(r))); }
 static int have(const roll *r, int top) { return r->lo <= top && r->hi >= bottom(r, top); }
+/* Rows of this window that look different now, and are not painted yet. */
+static int old(const roll *r, int top) { return most(most(r->old_lo, r->lo), top) < least(least(r->old_hi, r->hi), bottom(r, top)); }
 /* The app is painting over rows he sees: they must not be looked at now. */
 static int blocked(const roll *r, int top) { return r->ask_id && r->ask_lo < r->hi && r->ask_hi > r->lo && r->ask_lo < bottom(r, top) && r->ask_hi > top; }
 
@@ -104,6 +106,8 @@ static int reach(const roll *r) {
     int can = (int)inside(target(r), r->lo, most(r->hi - r->window.h, r->lo));
     return have(r, can) ? can : -1;
 }
+/* It must not go there yet. A place it was sent to is shown when it is as it shall be; a finger never waits for that. */
+static int waits(const roll *r, int can) { return can < 0 || blocked(r, can) || (can != r->top && !r->finger && !r->run.on && old(r, can)); }
 int roll_step(roll *r, double now, int *from, int *to) {
     if (r->run.on) {
         double at = coast_at(&r->run, now);
@@ -112,7 +116,7 @@ int roll_step(roll *r, double now, int *from, int *to) {
     }
     int can = reach(r);
     if (r->run.on && can >= 0 && can != target(r)) coast_hold(&r->run, now, can), r->at = can; /* it waits here for rows, and goes on with the speed it has now */
-    if (can < 0 || blocked(r, can)) return ROLL_STILL;
+    if (waits(r, can)) return ROLL_STILL;
     if (!r->seen || (can != r->top && now >= r->next)) {
         r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = 0;
         return ROLL_MOVED;
@@ -125,5 +129,5 @@ int roll_step(roll *r, double now, int *from, int *to) {
 int roll_rests(const roll *r) { return !r->run.on && !r->finger && r->top == target(r); }
 double roll_next(const roll *r) {
     int can = reach(r);
-    return r->run.on || (can >= 0 && can != r->top && !blocked(r, can)) ? r->next : 1e18;
+    return r->run.on || (can != r->top && !waits(r, can)) ? r->next : 1e18;
 }

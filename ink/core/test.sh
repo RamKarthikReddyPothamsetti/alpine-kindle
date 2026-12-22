@@ -24,12 +24,19 @@ broken "a strip goes round the end of the ring" core/roll.c 's/else to = least(t
 broken "the run-out leaps to where it should be by now" core/roll.c 's/coast_hold(&r->run, now, can), r->at = can;/{}/' roll
 broken "a finger that stops the paper is forgotten" core/roll.c 's/    return went;/    return 0;/' roll
 broken "the app paints on without waiting for SHOWN" app/app.c 's/if (!a->visible || a->waiting || a->sock < 0) return;/if (!a->visible || a->sock < 0) return;/' whole
-broken "his place is not kept" core/apps.c 's/fscanf(f, "%d", &m->value) == 1/fscanf(f, "%d", \&m->value) == 5/' memory
+broken "his place is not kept" core/apps.c 's/ok = n >= 1;/ok = n >= 5;/' memory
 broken "Ink takes the fingers of an old app" core/ink.c 's/i < n \&\& !k->old; i++) finger/i < n; i++) finger/' old
 broken "a tap goes through the sheet" core/ink.c 's/^    if (k->sheet) {$/    if (0) {/' sheet
 broken "the ended app's memory stays open" core/apps.c 's/    if (a->memory >= 0) close(a->memory);//' close
 broken "he copies, but only this app knows" core/share.c 's/^    if (k->front >= 0) share_shows(k, k->front);$//; s/^    if (wire_send(a->sock, &(wire){.what = WIRE_CLIP}, fd)) a->asked = -1e9;$/    if (0) {}/' share
 broken '"Sent" before it is there' core/share.c 's/e->what == LINE_SENT ? "Sent"/e->what == LINE_KEPT ? "Sent"/' share
+broken "a turned page, but the fingers stay upright" core/ink.c 's/r.side = k->turned;/r.side = 0;/' turn_page
+broken "it is turned the wrong way round" core/turn.c 's/from + (N - 1 - i) \* WIRE_TURNED_STRIDE/from + i * WIRE_TURNED_STRIDE/' turn_page
+broken "turned, but not the next time" core/apps.c 's/a->wish ? " turned" : ""/""/' turn_kept
+broken "a tap on what lies over the paper is for the row under it" core/ink.c 's/ || box_has(a->cover, g->x0, g->y0)) row = -1;/) row = -1;/' over
+broken "to go somewhere paints everything" app/app.c 's/    say_paper(a, 0, a->place), ink_change(a, a->cover);/    say_paper(a, 1, a->place), ink_change(a, a->cover);/' over
+broken "it sleeps before the app has saved" core/ink.c 's/((unsaved || glass_next/((glass_next/; s/int unsaved =/int unsaved __attribute__((unused)) =/' old
+broken "only the app he sees hears of a new file" core/share.c 's/if (k->apps\[i\].state == OPEN) apps_say/if (i == k->front) apps_say/' share
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
 wait
 cat "$T/roll" "$T/ink" "$T"/broken*

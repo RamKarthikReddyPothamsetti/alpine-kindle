@@ -15,7 +15,6 @@ static void old_news(notes *n) { int a, b, c; text_news(&n->title, &a, &b, &c), 
 /* One alarm for all that waits: saving, the short word, the line. */
 static void alarm_set(notes *n) {
     double t = 0, all[] = {n->save_at, n->word_until, n->line_until}, now = now_ms();
-    if (n->flat == 1) return; /* draw() rings for that */
     for (int i = 0; i < 3; i++) if (all[i] && (!t || all[i] < t)) t = all[i];
     ink_timer(n->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
 }
@@ -29,21 +28,15 @@ static void paper_new(notes *n, int place) { /* all of it, in its window */
     int most = n->rows - notes_window(n).h;
     place = place == INK_STAY ? n->a->place : place;
     place = place > most ? most : place < 0 ? 0 : place;
-    if (n->flat == 2) n->a->place = place; /* it comes back when he has answered */
-    else ink_paper(n->a, notes_window(n), n->rows, place);
+    ink_paper(n->a, notes_window(n), n->rows, place);
 }
-static void page_new(notes *n, int place) { paper_new(n, place), ink_change(n->a, INK_ALL); }
+static void page_new(notes *n, int place) { paper_new(n, place), ink_change(n->a, ink_all(n->a)); }
 static void row_new(notes *n, int i) { if (i >= 0) { box b = row_box(n, i); ink_rows(n->a, b.y, b.y + b.h); } }
 static void swipe_away(notes *n) { int i = n->swiped; n->swiped = -1, row_new(n, i); }
-/* "Are you sure?" may lie over header and paper: so the paper lies still, as a part of the page, until he has answered. Ink gets the page first and then
- * loses the paper: nothing blinks. */
-static void ask(notes *n, box thing, int row) { n->asks = n->flat = 1, n->ask_at = thing, n->ask_row = row, ink_change(n->a, INK_ALL); }
+static void ask(notes *n, box thing, int row) { n->asks = 1, n->ask_at = thing, n->ask_row = row, ink_over(n->a, ask_box(n)); }
 static void ask_over(notes *n) {
-    int was = n->flat;
-    n->asks = n->flat = 0, ink_change(n->a, INK_ALL);
+    n->asks = 0, ink_over(n->a, (box){0, 0, 0, 0});
     if (n->swiped >= 0) swipe_away(n);
-    if (was == 2) paper_new(n, INK_STAY);
-    alarm_set(n);
 }
 /* until 0: it stays until line_say(n, "", 0) */
 static void line_say(notes *n, const char *says, double until) {
@@ -193,8 +186,8 @@ static void settle(notes *n, int follow) { /* follow: the page goes where the cu
     n->cur_from = c.y, n->cur_to = c.y + c.h, n->cur_x = c.x, n->cur_has = has, n->title_rows = text_rows(&n->title);
     if (can != n->could) n->could = can, ink_change(n->a, signs_box());
     int rows = notes_rows(n), place = follow ? in_view(n) : was;
-    if (place != was) { paper_new(n, place); return; }
     if (rows != n->rows) n->rows = rows, ink_grow(n->a, rows);
+    if (place != was) ink_go(n->a, place);
     if (to > rows) to = rows;
     if (from < to) ink_rows(n->a, from, to);
 }
@@ -449,7 +442,6 @@ static void show(ink_app *a, const char *place, int kind) {
 static void timer(ink_app *a) {
     notes *n = a->me;
     double now = now_ms();
-    if (n->flat == 1) n->flat = 2, ink_paper(a, (box){0, 0, 0, 0}, 0, INK_STAY); /* it has the page with the question now */
     if (n->word_until && now >= n->word_until) word_away(n);
     if (n->line_until && now >= n->line_until) line_say(n, "", 0);
     if (n->save_at && now >= n->save_at) save(n);

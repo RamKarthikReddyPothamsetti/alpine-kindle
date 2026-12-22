@@ -10,12 +10,15 @@ enum { CLIP_ROOM = TEXT_MOST + 8192, SENDS_MS = 700, WORD_MS = 1500, WAITS_MS = 
 
 /* ---- the word beside his finger ---- */
 
+static box word_at(ink *k) { /* on the page as it lies now */
+    paper p = ink_paper(k, k->work);
+    p.clip = (box){0, 0, 0, 0}; /* only measured: nothing may be painted */
+    return k->share.word.says[0] ? kit_words(&p, k->share.word.says, k->share.word.x, k->share.word.y) : p.clip;
+}
 static void word_say(ink *k, const char *says, double until) {
-    box old = k->share.word.at;
-    k->share.word.at = (box){0, 0, 0, 0}, snprintf(k->share.word.says, sizeof k->share.word.says, "%s", says);
-    if (*says) k->share.word.at = kit_words(&(paper){k->work, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, 0, 0}}, says, k->share.word.x, k->share.word.y); /* only measured: nothing may be painted */
-    k->share.word.until = until;
-    if (!k->due && !k->cards && !k->night && !k->old) view_show(k, box_join(old, k->share.word.at), VIEW_RESTS);
+    box old = word_at(k);
+    snprintf(k->share.word.says, sizeof k->share.word.says, "%s", says), k->share.word.until = until;
+    if (!k->due && !k->cards && !k->night && !k->old) view_show(k, box_join(old, word_at(k)), VIEW_RESTS);
 }
 void share_draw(const ink *k, paper *p) { if (k->share.word.says[0] && k->share.word.app == k->front) kit_words(p, k->share.word.says, k->share.word.x, k->share.word.y); }
 static void word_turn(ink *k, double now) {
@@ -133,11 +136,17 @@ void share_hears(ink *k, int i, const wire *m, int fd) {
 /* ---- the line ---- */
 
 static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) { (void)me, (void)channel, (void)type, (void)d, (void)n, (void)more; return 1; } /* the computer's keys, pages and films: not yet */
+static void arrived(ink *k, const char *path) { /* every open app hears it, not only the one he sees */
+    wire m = {.what = WIRE_ARRIVED};
+    snprintf(m.text, sizeof m.text, "%.*s", (int)(strrchr(path, '/') ? strrchr(path, '/') - path : 0), path);
+    for (int i = 0; i < APPS; i++) if (k->apps[i].state == OPEN) apps_say(k, i, m);
+}
 static void happened(void *me, const line_event *e) {
     ink *k = me;
     double now = ink_now(k);
     if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
     if (e->what == LINE_GOT && e->channel == LINE_CLIP) from_computer(k, e->path);
+    if (e->what == LINE_GOT && e->channel == LINE_FILE) arrived(k, e->path);
     if (!e->id || e->id != k->share.word.id) return;
     const char *says = e->what == LINE_SENT ? "Sent" : e->what == LINE_FAILED ? "Couldn't be sent" : e->what == LINE_WAITS ? "Your computer is full" : 0;
     if (says) k->share.word.id = 0, word_say(k, says, now + (e->what == LINE_SENT ? WORD_MS : WAITS_MS));

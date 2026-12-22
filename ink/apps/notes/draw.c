@@ -68,6 +68,8 @@ static kit_head head(const notes *n, char title[40]) {
 }
 box tool_box(const notes *n, int tool) { char t[40]; kit_head h = head(n, t); return kit_header_box(&h, tool); }
 
+box ask_box(const notes *n) { paper page = {0, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, 0, 0}}; return kit_ask_changed(&page, &(kit_ask){.thing = n->ask_at}); }
+
 static int item_wide(int item) { return (int)kit_hand_width(item_name[item], MENU_SIZE) + 2 * MENU_PAD; }
 /* One line of words beside what is marked: below it, above it without room, and only if there is none at all over its beginning. */
 void menu_place(notes *n, int rests) {
@@ -228,10 +230,5 @@ void notes_draw(ink_app *a, paper *p, box part) {
         if (n->page == NOTE) signs(n, p);
     }
     if (n->line[0] && part.y < w.y && part.y + part.h > TOP) kit_bare(p, (box){0, TOP, WIRE_W, LINE_H}), kit_text(p, KIT_BOLD, 30, LEFT, TOP + 10, n->line, kit_now()->text);
-    if (!n->flat) return;
-    paper q = {p->px + (ptrdiff_t)w.y * p->stride, p->w, w.h, p->stride, box_cut(p->clip, w)};
-    q.clip.y -= w.y;
-    if (!box_empty(q.clip)) kit_ground(&q, q.clip, a->place), paint(n, &q, a->place, a->place + w.h);
-    kit_ask_draw(p, &(kit_ask){.thing = n->ask_at});
-    if (n->flat == 1) ink_timer(a, 1); /* as soon as this page is with Ink, the paper can go (notes.c) */
+    if (n->asks) kit_ask_draw(p, &(kit_ask){.thing = n->ask_at});
 }

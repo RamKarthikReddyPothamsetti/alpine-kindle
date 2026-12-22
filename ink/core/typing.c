@@ -5,7 +5,7 @@ static const box PLACE = {0, WIRE_KEYS_TOP, WIRE_W, WIRE_H - WIRE_KEYS_TOP};
 
 void typing_open(ink *k, const char *words) { keys_open(&k->typing.k, words ? words : ""), k->typing.owner = -1; }
 void typing_close(ink *k) { keys_close(&k->typing.k); }
-int typing_there(const ink *k) { return !k->cards && !k->night && k->front >= 0 && k->apps[k->front].page >= 0 && k->apps[k->front].typed.kind; }
+int typing_there(const ink *k) { return !k->cards && !k->night && k->front >= 0 && k->apps[k->front].page >= 0 && !k->apps[k->front].turned && k->apps[k->front].typed.kind; }
 double typing_next(const ink *k) { return k->typing.listens ? keys_next(&k->typing.k) : 1e18; }
 box typing_box(const ink *k) { return k->typing.listens ? keys_box(&k->typing.k) : (box){0, 0, 0, 0}; }
 

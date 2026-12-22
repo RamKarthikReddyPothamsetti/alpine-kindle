@@ -2,16 +2,16 @@
 
 One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, `/run/ink/socket` or `$INK_SOCKET`) and **pages** in shared memory. `wire.h` holds the numbers; `app.c` does all of this for you, so read on only if you write your own.
 
-**The memory.** The app makes one file in /dev/shm (rows of 1088 bytes, one byte a dot, 0 black to 255 white), deletes its name at once and sends the open file along with HELLO. It holds page 0, page 1, then a ring of 3 x 1448 rows. Only what is used costs memory. When both sides are gone, so is the file.
+**The memory.** The app makes one file in /dev/shm (rows of 1088 bytes, one byte a dot, 0 black to 255 white), deletes its name at once and sends the open file along with HELLO. It holds page 0, page 1, then a ring of 3 x 1448 rows. A page is 1072 x 1448; a turned one is 1448 x 1072 with rows of 1456 bytes, at the same place. Only what is used costs memory. When both sides are gone, so is the file.
 
 **Messages.** All have one shape: `len, what` (16 bits each), eight numbers `id, kind, x, y, w, h, value, more` (32 bits), then text (UTF-8, ends with 0, 439 bytes at most). `len` counts everything. What is missing is 0, what is too much is ignored, and **a message with an unknown `what` is skipped**: so old apps and a new Ink stay friends, and the other way round. A number never changes its meaning. A length that is wrong ends the line.
 
 | App says | |
 | :-- | :-- |
-| HELLO | id: version; kind: 0 new, 1 Ink was gone and I was hidden, 2 I was in front; value 1: give me every gesture; more: ms since he saw me; text: my name (`$INK_APP`); with it: the memory |
-| FRAME | page `kind` is finished; the box is what differs from the frame before; id: a number of your own |
+| HELLO | id: version; kind: 0 new, 1 Ink was gone and I was hidden, 2 I was in front; value 1: give me every gesture; more: ms since he saw me; w, h: how he wanted the page, as in SHOW; text: my name (`$INK_APP`); with it: the memory |
+| FRAME | page `kind` is finished; the box is what differs from the frame before; id: a number of your own; value 1: it is a turned page |
 | READY | after SHOW: nothing new, show what you have |
-| PAPER | a paper of `value` rows scrolls in this box (always as wide as the screen); kind 1: all rows are new; more: go to this row, -1 stay |
+| PAPER | a paper of `value` rows scrolls in this box (always as wide as the screen); kind 1: all rows are new; more: go to this row, -1 stay. Kind 0 with a row in `more` only scrolls there: the rows stay as they were |
 | STALE | rows y to y+h of the paper look different now |
 | FILLED | id: the strip Ink asked for with WANT is painted |
 | LOOK | this part (value 0: of the page, 1: of the paper) is kind 0 text, 1 picture, 2 film. Before the FRAME or FILLED it belongs to. Without it: text |
@@ -22,11 +22,13 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | PRESSED | answer to TOUCH 14: the thing under his finger is this box (value 1: y in rows of the paper). id: that of the TOUCH |
 | COPY | he copied. With it: a file, one clip as `clip_write()` in text/ writes it. Ink keeps it, tells the other apps and gives the words to the computer. Only from the app in front |
 | SHARE | put this into the folder on the computer. kind 0: words, with it a clip as above; kind 1: a file, text: its path, a line break, the name it shall have there. more: so many follow at once. Ink says beside his finger what became of it. Only from the app in front |
+| CAN | from now on (value 1), or no longer (0), I can do this. kind 1: be turned with Rotate in the Control Panel. more: 0, or the app itself wants to be shown upright (1) or turned (2) from now on |
+| OVER | this box of the page lies over the paper that scrolls, with the next FRAME; an empty box: nothing does. The paper stands still meanwhile, and a finger in the box has no row |
 
 | Ink says | |
 | :-- | :-- |
-| SHOW | he sees you now. kind 0: again, 1: first time since your start (value, text: your place), 2: paint the picture for the sleep. more 1: the dark look, 0: the light one (it may come while he sees you: paint everything anew). Answer with FRAME or READY |
-| HIDE | he left. Save, answer SAVED, and paint nothing until SHOW |
+| SHOW | he sees you now. kind 0: again, 1: first time since your start (value, text: your place), 2: paint the picture for the sleep. more 1: the dark look, 0: the light one (it may come while he sees you: paint everything anew). w, h: the page he wants, 1072 x 1448, or 1448 x 1072 when he has turned it. Answer with FRAME or READY |
+| HIDE | he left, or the Kindle goes to sleep: it waits up to 3 seconds for the SAVED of the app in front. Save, answer SAVED, and paint nothing until SHOW. After a sleep SHOW comes, kind 0 |
 | SHOWN | frame `id` is taken: the other page is yours again |
 | WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344; never goes round its end |
 | MOVED | the paper rests; value: the first row he sees |
@@ -35,13 +37,18 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | QUIT | end within 2 seconds |
 | PING | are you there? |
 | CLIP | there is something else to paste. With it: the clip, a file. After SHOW, or when it changes while he sees you |
+| ARRIVED | a file has come from the computer; text: the folder it lies in. Every open app hears it, also one he does not see |
 
 **Never half a page.** An app paints only the page that is not shown, says FRAME, and leaves both alone until SHOWN. In the ring it paints only the rows of the WANT that is open; Ink does not look at those until FILLED. There is one WANT at a time.
 
 **Scrolling is Ink's.** It moves the paper, asks for rows ahead of his finger, and goes only as far as there are rows. The app never knows the finger.
 
+**Turned.** He turns the Kindle a quarter to the left, so the top of the page is the right edge of the upright glass. Ink turns the picture and the fingers: an app counts all places from the top left corner as he holds it. Ink remembers for each app whether he wants it turned, and says so in every SHOW. The app decides: it paints a turned page if it can be turned, and an upright one while it has a paper that scrolls or a keyboard. What FRAME says counts. So a page is always shown in the way it was painted.
+
+**What lies over the paper.** Around a question or a menu, inside its box, he should see the rows. So the app paints them into the page as well, below the thing (app.c does it with `strip`).
+
 **What an app never says:** a display mode, a refresh, a flash. It says what a part *is*. It says which thing lies under his finger; Ink turns that dark while he presses, everywhere in the same way.
 
 **Patience.** An app that leaves a question open for 10 seconds, sends over 1000 messages in a second, or breaks the shape, is ended. Long work belongs in a process of its own.
 
-**When Ink is gone** the line closes. The app keeps its memory, tries to connect ten times a second for 30 seconds, says HELLO again with the same memory, then PAPER and FRAME as they were.
+**When Ink is gone** the line closes. The app keeps its memory, tries to connect ten times a second for 30 seconds, says HELLO again with the same memory, then CAN, OVER, PAPER and FRAME as they were.

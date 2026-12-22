@@ -14,7 +14,7 @@ struct ink;
 typedef struct {
     line line; int up;                      /* up: there is a line at all */
     text_clip clip; int copies;             /* copies: how often the clipboard changed, 0: it is empty */
-    struct { uint64_t id; int app, x, y; double since, until; char says[48]; box at; } word; /* id: what was shared last. says: the word beside his finger, until then */
+    struct { uint64_t id; int app, x, y; double since, until; char says[48]; } word; /* id: what was shared last. says: the word beside his finger, until then */
     char note[LINE_SMALL];
 } share;
 void   share_open(struct ink *);            /* before the screen is taken: it starts a small process of its own */

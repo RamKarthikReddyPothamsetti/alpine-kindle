@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 KIT=$(ls ../kit/*.c)
 GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
-CORE="ink.c apps.c view.c look.c roll.c panel.c typing.c share.c ../line/line.c ../line/keep.c ../text/text.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
+CORE="ink.c apps.c view.c turn.c look.c roll.c panel.c typing.c share.c ../line/line.c ../line/keep.c ../text/text.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
 APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
@@ -33,5 +33,5 @@ fi
 S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
-$CC -o "$OUT/bench" test/bench.c view.c look.c roll.c ../app/wire.c $KIT -lm
+$CC -o "$OUT/bench" test/bench.c view.c turn.c look.c roll.c ../app/wire.c $KIT -lm
 [ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c ../png/png.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

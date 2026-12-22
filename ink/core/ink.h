@@ -1,7 +1,7 @@
 /* ink.h: Ink itself. One program, one thread, one loop (ink.c), and all it knows is in `struct ink`.
  *   ink.c   the loop: fingers, sheets, press, old apps, sleep     apps.c  starting, listening to and ending apps
  *   view.c  puts the screen together                              roll.c  a paper that scrolls
- *   typing.c  the keyboard
+ *   turn.c  a page that lies sideways                         typing.c  the keyboard
  *   share.c   the clipboard, "Share" and the line to the computer
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
@@ -47,7 +47,7 @@ typedef struct {
     int    (*degrees)(void *me);                  /* how warm the display is */
     int    (*awake)(void *me);                    /* 1: it hangs on the cable, so it does not fall asleep by itself */
     void   (*sleep)(void *me);                    /* comes back when the power button has woken it */
-    void   (*shot)(void *me, const uint8_t *page, int stride);
+    void   (*shot)(void *me, const paper *page);
 } host;
 typedef struct {
     const char *socket, *apps, *places, *home;    /* the socket; the list of apps (apps.txt explains it); the folder for their places; which app is Home */
@@ -67,9 +67,11 @@ typedef struct {
     pid_t pid;
     int sock, memory;                             /* its line; its pages and its ring */
     wire_in in;
-    int page, fresh, is_new;                      /* the page to show, -1 none yet; it has not answered SHOW; it was never shown */
+    int page, turned, fresh, is_new;              /* the page to show, -1 none yet; that page lies sideways; it has not answered SHOW; it was never shown */
     uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
     roll paper;
+    int can, wish;                                /* CAN; he wants it turned, whenever it can be */
+    box cover, cover_next;                        /* the box of the page that lies over the paper; the one that comes with the next FRAME */
     int told, saved, keep, placed, whole, before; /* the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
     struct { int kind, at; char text[WIRE_TEXT]; } typed; /* the keyboard it wants, 0 none; what stands around the cursor, which is after `at` bytes */
     int more, clip;                               /* it wants every gesture (HELLO); the clipboard it knows (share.copies) */
@@ -80,6 +82,7 @@ typedef struct ink {
     host h;
     settings set;
     glass_out out; glass glass;
+    int turned;                                   /* what he sees lies sideways: `screen`, all places and all fingers are counted as he holds the Kindle. Only view_show() changes it */
     touch touch; touch_rules rules;
     app apps[APPS];
     int order[APPS], many;                        /* the open apps, the one used last first, without Home */
@@ -88,7 +91,7 @@ typedef struct ink {
     struct { int sock; wire_in in; double since; } guests[GUESTS]; /* connected, but they have not said who they are */
     double due, came, went; long turns;           /* the front's page waits to be shown, until then at most (0: it is on the glass); when a page came up; when he went there, 0: long ago */
     int cards, cards_page;
-    sheet *sheet; box sheet_at;
+    sheet *sheet; box sheet_at;                   /* its place as it counts it itself: sheet_box() */
     enum { SOFT_NONE, SOFT_WAITS, SOFT_THERE } soft; /* the page beside the sheet: blurred once, when the sheet has come to rest */
     struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
@@ -98,7 +101,8 @@ typedef struct ink {
     typing typing;
     share share;
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
-    uint8_t screen[WIRE_STRIDE * WIRE_H];         /* what he should see */
+    uint8_t screen[WIRE_PAGE];                    /* what he should see */
+    uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */
     uint8_t soft_page[WIRE_PAGE];                 /* the app's own page stays sharp in its memory: closing the sheet asks nothing of the app */
     uint8_t work[WIRE_PAGE];                      /* a page before it is made small */
     uint8_t card[APPS][CARD_W * CARD_H];          /* only of apps that are KEPT */
@@ -111,6 +115,7 @@ double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
 void ink_dark(ink *, int on);
 void ink_pressed(ink *, const app *, const wire *);
+static inline paper ink_paper(const ink *k, uint8_t *px) { box all = wire_page(k->turned); return (paper){px, all.w, all.h, wire_stride(k->turned), all}; } /* these dots as a page of the shape he sees now */
 box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
 
 /* apps.c */
@@ -128,9 +133,16 @@ void apps_reap(ink *);
 void apps_look(ink *, double now);                /* patience, memory */
 double apps_next(ink *);
 
+static inline int apps_scrolls(const app *a) { return a->paper.window.h && !a->turned; } /* a paper scrolls in its page */
+int  apps_turns(const app *);                     /* KIT_NOT, KIT_FREE, KIT_ON: Rotate for this app */
+
 /* view.c */
+#define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */
 enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
 void view_soften(ink *);                          /* makes the soft page */
 void view_keep(ink *, int i);                     /* its card, before it ends */
+box  view_card(const ink *, int n);               /* where the n-th card on this page lies */
+int  view_aside(const ink *);                     /* so far to the right a sheet lies on a turned page */
+box  turn_page(const uint8_t *page, uint8_t *glass, box); /* turn.c: this part, and where it lies on the glass */
 #endif

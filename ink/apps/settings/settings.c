@@ -124,14 +124,14 @@ static void draw(ink_app *a, paper *p, box part) {
 static void go(ink_app *a, enum page page) {
     settings *s = a->me;
     s->page = page;
-    ink_change(a, INK_ALL);
+    ink_change(a, ink_all(a));
 }
 static void show(ink_app *a, const char *place, int kind) {
     settings *s = a->me;
     int page;
     world_read(&s->w); /* the numbers are as of now */
     if (kind == WIRE_NEW && sscanf(place, "%d", &page) == 1 && page >= 0 && page < PAGES) s->page = (enum page)page;
-    ink_change(a, INK_ALL);
+    ink_change(a, ink_all(a));
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) { snprintf(place, WIRE_TEXT, "%d", (int)((settings *)a->me)->page); }
 static box thing(ink_app *a, int x, int y, int row) {
@@ -139,7 +139,7 @@ static box thing(ink_app *a, int x, int y, int row) {
     const settings *s = a->me;
     box dark = {0, 0, 0, 0};
     rows r;
-    paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, INK_ALL};
+    paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
     kit_head head = {.title = TITLE[s->page]};
     if (kit_header_hit(&head, x, y, &dark) >= 0) return dark;
     rows_of(s, s->page, &r);
@@ -157,7 +157,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     settings *s = a->me;
     box dark;
     rows r;
-    paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, INK_ALL};
+    paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
     kit_head head = {.title = TITLE[s->page]};
     if (kit_header_hit(&head, x, y, &dark) == 0) { if (!back(a)) ink_leave(a); return; }
     if (s->page != P_SETTINGS) return;

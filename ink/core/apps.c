@@ -19,20 +19,22 @@ static int find(const ink *k, const char *name) {
 /* ---- his place in each app: one small file each, so it outlives the app, Ink and a restart ---- */
 
 static void place_path(const ink *k, const char *name, const char *end, char out[300]) { snprintf(out, 300, "%s/%s%s", k->set.places, name, end); }
-static void place_put(ink *k, const char *name, int row, const char *text) {
+static void place_put(ink *k, const app *a, int row, const char *text) { /* "row", or "row turned"; then the app's own words */
+    const char *name = a->name;
     char at[300], hidden[300];
     place_path(k, name, "", at), place_path(k, name, ".new", hidden);
     FILE *f = fopen(hidden, "w");
     if (!f) { ink_log(k, "his place cannot be kept", name, errno); return; }
-    fprintf(f, "%d\n%s", row, text);
+    fprintf(f, "%d%s\n%s", row, a->wish ? " turned" : "", text);
     if (fclose(f) || rename(hidden, at)) ink_log(k, "his place cannot be kept", name, errno); /* no fsync: Ink must not wait for the disk here. Before a sleep everything is written through */
 }
-static int place_get(const ink *k, const char *name, wire *m) {
-    char at[300];
-    place_path(k, name, "", at);
+static int place_get(const ink *k, app *a, wire *m) {
+    char at[300], line[32], turned[8];
+    place_path(k, a->name, "", at);
     FILE *f = fopen(at, "r");
     if (!f) return 0;
-    int ok = fscanf(f, "%d", &m->value) == 1 && fgetc(f) == '\n';
+    int n = fgets(line, sizeof line, f) ? sscanf(line, "%d %7s", &m->value, turned) : 0, ok = n >= 1;
+    a->wish = n == 2 && !strcmp(turned, "turned");
     if (ok) m->text[fread(m->text, 1, WIRE_TEXT - 1, f)] = 0;
     fclose(f);
     return ok;
@@ -44,7 +46,8 @@ static void out_of_order(ink *k, int i) {
     int n = 0;
     for (int j = 0; j < k->many; j++) if (k->order[j] != i) k->order[n++] = k->order[j];
     k->many = n;
-    if (k->cards_page * CARDS >= k->many) k->cards_page = k->many ? (k->many - 1) / CARDS : 0;
+    n = look_cards_on(k->turned);
+    if (k->cards_page * n >= k->many) k->cards_page = k->many ? (k->many - 1) / n : 0;
 }
 static void forget(ink *k, int i) {
     out_of_order(k, i), k->apps[i] = (app){.state = FREE, .sock = -1, .memory = -1};
@@ -101,6 +104,7 @@ void apps_ask(ink *k, int i, wire m) {
     if (!k->apps[i].asked) k->apps[i].asked = ink_now(k);
     apps_say(k, i, m);
 }
+int apps_turns(const app *a) { return !(a->can & WIRE_TURN) || a->paper.window.h || a->typed.kind ? KIT_NOT : a->wish ? KIT_ON : KIT_FREE; }
 void apps_settle(ink *k, int i) {
     if (i < 0 || is_home(k, i) || k->apps[i].state == LEAVING || (k->many && k->order[0] == i)) return;
     out_of_order(k, i);
@@ -109,8 +113,9 @@ void apps_settle(ink *k, int i) {
 }
 void apps_show(ink *k, int i) {
     app *a = &k->apps[i];
-    wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .at = {0, 0, WIRE_W, WIRE_H}, .more = k->dark};
-    if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a->name, &m), a->told = m.value;
+    wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .more = k->dark};
+    if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a, &m), a->told = m.value;
+    m.at = wire_page(a->wish);
     a->fresh = 1, apps_ask(k, i, m), share_shows(k, i);
 }
 static void start(ink *k, const char *name, const char *program, int i) {
@@ -215,6 +220,7 @@ static int welcome(ink *k, int sock, const wire_in *in, const wire *m, int memor
         snprintf(a->name, sizeof a->name, "%s", m->text);
     }
     a->state = OPEN, a->sock = sock, a->memory = memory, a->in = *in, a->asked = 0, a->pid = other_side(sock), a->more = m->value;
+    if (m->kind) a->wish = m->at.w > m->at.h;
     if (!is_home(k, i)) { /* the order of before */
         int at = 0;
         out_of_order(k, i);
@@ -233,13 +239,14 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     app *a = &k->apps[i];
     int front = k->front == i;
     double now = ink_now(k);
-    box b = {within(m->at.x, 0, WIRE_W), within(m->at.y, 0, 1 << 28), within(m->at.w, 0, WIRE_W), within(m->at.h, 0, 1 << 28)};
+    box b = {within(m->at.x, 0, WIRE_H), within(m->at.y, 0, 1 << 28), within(m->at.w, 0, WIRE_H), within(m->at.h, 0, 1 << 28)};
     a->asked = 0;
     switch (m->what) {
     case WIRE_FRAME:
         if (m->kind != 0 && m->kind != 1) break;
         int first = a->page < 0;
-        a->page = m->kind, a->fresh = 0;
+        if (memcmp(&a->cover, &a->cover_next, sizeof a->cover)) b = box_join(b, box_join(a->cover, a->cover_next));
+        a->page = m->kind, a->turned = m->value == 1, a->cover = a->cover_next, a->fresh = 0;
         apps_say(k, i, (wire){.what = WIRE_SHOWN, .id = m->id}); /* from now on Ink reads only this page */
         if (!front) break;
         if (first) k->due = now + FIRST_MS;
@@ -262,8 +269,16 @@ static void hear(ink *k, int i, const wire *m, int fd) {
             if (m->value) a->paper_look[y % WIRE_RING / BAND] = (uint8_t)m->kind;
             else if (y < WIRE_H) a->look[y / BAND] = (uint8_t)m->kind;
         break;
+    case WIRE_OVER:
+        a->cover_next = box_cut(b, WHOLE);
+        if (!box_empty(b) && (a->paper.run.on || a->paper.finger)) roll_to(&a->paper, a->paper.top); /* the paper stands still under it */
+        break;
+    case WIRE_CAN:
+        a->can = m->value ? a->can | m->kind : a->can & ~m->kind;
+        if (m->kind == WIRE_TURN && m->more) a->wish = m->more == 2;
+        break;
     case WIRE_PRESSED: ink_pressed(k, a, m); break;
-    case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a->name, m->value, m->text); break;
+    case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a, m->value, m->text); break;
     case WIRE_KEYS:
         if (m->kind < 0 || m->kind > 4) break;
         memcpy(a->typed.text, m->text, sizeof a->typed.text), a->typed.text[WIRE_TEXT - 1] = 0;

@@ -40,7 +40,11 @@ int main(int argc, char **argv) {
     k.press.at = (box){0, 0, 0, 0};
     paper whole = {k.work, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, WIRE_W, WIRE_H}};
     TIME("a whole page blurred, in four greys", 20, kit_soften(&whole));
-    k.cards = 1;
+    TIME("a page turned", 50, turn_page(k.work, k.on_glass, (box){0, 0, WIRE_H, WIRE_W}));
+    TIME("a row of a turned page", 100, turn_page(k.work, k.on_glass, (box){0, 400, WIRE_H, 96}));
+    a->turned = 1;
+    TIME("a turned page put together and turned", 50, view_show(&k, WHOLE, 0));
+    k.cards = 1, a->turned = 0;
     for (k.many = 1; k.many < 4; k.many++) {}
     TIME("the open apps, four of them", 20, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
 
