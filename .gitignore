@@ -24,6 +24,8 @@
 !/tools/*.py
 !/tools/README.md
 !/tools/v1/
+!/tools/wave/
+/tools/wave/__pycache__/
 
 # design: only the art and pages that are our own
 /design/*
