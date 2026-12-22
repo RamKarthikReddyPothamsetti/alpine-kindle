@@ -3,8 +3,8 @@
 cd "$(dirname "$0")" || exit 2
 [ $# -gt 0 ] || set -- $(ls -d */ apps/*/ | sed 's,/$,,')
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
-for p in "$@"; do [ -f "$p/test.sh" ] && mkdir -p "$D/$p" && (sh "$p/test.sh" > "$D/$p/log" 2>&1; echo $? > "$D/$p/code") & done
-wait
+export D # two at a time: many of the tests look at the clock, and a busy computer fails them
+printf '%s\n' "$@" | xargs -n 1 -P 2 sh -c '[ -f "$0/test.sh" ] || exit 0; mkdir -p "$D/$0"; sh "$0/test.sh" > "$D/$0/log" 2>&1; echo $? > "$D/$0/code"'
 bad=0
 for p in "$@"; do
     [ -f "$D/$p/code" ] || continue
