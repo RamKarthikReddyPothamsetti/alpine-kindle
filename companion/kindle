@@ -6,6 +6,7 @@
   kindle watch           a live window of the Kindle's screen; close the window to end it
   kindle shot [NAME]     saves a picture of its screen in ~/Pictures/Kindle
   kindle send WHAT...    a file, an address, a text in quotes, or --clipboard
+  kindle copy [TEXT]     Chalk OS only: TEXT, or what is on this Mac's clipboard, can be pasted on the Kindle now
   kindle video [URL]     adds a film (address or file); without one: the list of films
   kindle log [N]         the newest N messages of the Kindle and of the Mac half (default 12)
 """
@@ -188,6 +189,7 @@ def main(args):
     elif word == "watch" and not rest: watch()
     elif word == "shot" and len(rest) <= 1: shot(*rest)
     elif word == "send" and rest: return send(rest)
+    elif word == "copy" and len(rest) <= 1: return subprocess.run([sys.executable, os.path.join(HERE, "..", "ink", "line", "line.py"), "copy", *rest]).returncode
     elif word == "video" and len(rest) <= 1: return alpine("video", *rest)
     elif word == "log" and (not rest or len(rest) == 1 and rest[0].isdigit() and 0 < int(rest[0]) <= 1000): log(*map(int, rest))
     else: print(__doc__.strip()); return 0 if word in ("help", "-h", "--help") else 2

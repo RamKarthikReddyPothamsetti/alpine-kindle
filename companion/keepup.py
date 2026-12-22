@@ -1,4 +1,4 @@
-"""`alpine on`: keeps run, videorun, airun, sharerun and keys up, each as a child process of its own, and syncs while the tablet is reachable.
+"""`alpine on`: keeps run, videorun, airun, sharerun, keys and line up, each as a child process of its own, and syncs while the tablet is reachable.
 A child that ends by itself comes back after 2 s, 4 s ... 60 s. When the supervisor dies in any way (also kill -9) every child ends: see watch_parent."""
 import json, os, plistlib, signal, subprocess, sys, threading, time
 import atomic
@@ -7,7 +7,7 @@ MIN, MAX, HEALTHY = 2, 60, 600     # s: first pause, longest pause, uptime that 
 ELSEWHERE = 60                     # s between looks when the child's own lock says another one runs
 GRACE = 15                         # s a child gets to end after SIGTERM, then SIGKILL
 EVERY, LOOK = 600, 15              # s between syncs while the tablet is reachable; between looks for the tablet
-NAMES = ("run", "videorun", "airun", "sharerun", "keys")   # keys: the Mac's keyboard on the Kindle (both Command keys); until 22 Dec 2026 nothing started it
+NAMES = ("run", "videorun", "airun", "sharerun", "keys", "line")   # line: the one line of Chalk OS (ink/line), beside the lines of today until its apps have moved over. keys: the Mac's keyboard on the Kindle (both Command keys); until 22 Dec 2026 nothing started it
 NEEDS_HIM, ASK_AGAIN = 3, 600      # keys ends with 3 when it lacks the macOS permission: said once, looked at again every 10 min
 LABEL = "local.alpine.on"
 FILES = ("copied:", "updated:", "sent:")
