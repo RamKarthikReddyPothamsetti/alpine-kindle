@@ -111,7 +111,7 @@ void apps_show(ink *k, int i) {
     app *a = &k->apps[i];
     wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .at = {0, 0, WIRE_W, WIRE_H}, .more = k->dark};
     if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a->name, &m), a->told = m.value;
-    a->fresh = 1, apps_ask(k, i, m);
+    a->fresh = 1, apps_ask(k, i, m), share_shows(k, i);
 }
 static void start(ink *k, const char *name, const char *program, int i) {
     app *a = &k->apps[i];
@@ -229,7 +229,7 @@ static int welcome(ink *k, int sock, const wire_in *in, const wire *m, int memor
 }
 
 static int within(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
-static void hear(ink *k, int i, const wire *m) {
+static void hear(ink *k, int i, const wire *m, int fd) {
     app *a = &k->apps[i];
     int front = k->front == i;
     double now = ink_now(k);
@@ -270,6 +270,7 @@ static void hear(ink *k, int i, const wire *m) {
         a->typed.kind = m->kind, a->typed.at = m->value < 0 || m->value > (int)strlen(a->typed.text) ? (int)strlen(a->typed.text) : m->value;
         typing_says(k, i);
         break;
+    case WIRE_COPY: case WIRE_SHARE: if (front) share_hears(k, i, m, fd); break;
     case WIRE_OPEN:
         if (!front) break; /* nobody else may take the glass away from him */
         apps_open(k, m->text);
@@ -309,11 +310,11 @@ void apps_hear(ink *k, const struct pollfd *p, int n) {
             if (a->sock != p[j].fd || p[j].fd < 0) continue;
             for (int turn = 0, got = 1, fd; turn < 32 && a->sock == p[j].fd; turn++) { /* then the others have their turn, and his finger */
                 if ((got = wire_take(a->sock, &a->in, &m, &fd, 0)) == 0) break;
-                if (fd >= 0) close(fd);
                 if (now - a->second > 1000) a->second = now, a->heard = 0;
                 if (got < 0) lost(k, i, a->state == LEAVING ? "has ended" : "has gone");
                 else if (++a->heard > FLOOD) lost(k, i, "talks without end");
-                else hear(k, i, &m);
+                else hear(k, i, &m, fd);
+                if (fd >= 0) close(fd);
             }
             break;
         }

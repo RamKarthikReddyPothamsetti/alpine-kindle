@@ -11,7 +11,8 @@
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 void glass_show(glass *g, const uint8_t *page, int stride, box b, enum look look, int moving) { (void)g, (void)page, (void)stride, (void)b, (void)look, (void)moving; }
-int typing_there(const ink *k) { (void)k; return 0; } /* no keyboard here */
+int typing_there(const ink *k) { (void)k; return 0; }
+void share_draw(const ink *k, paper *p) { (void)k, (void)p; } /* no keyboard here */
 static int up(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return (d > 0) - (d < 0); }
 #define TIME(what, times, does) do { double t[1000]; for (int i = 0; i < times; i++) { double t0 = now(); does; t[i] = now() - t0; } \
     qsort(t, times, sizeof *t, up); printf("%-42s %7.3f ms, slowest of %d: %.3f\n", what, t[times / 2], times, t[times - 1]); } while (0)

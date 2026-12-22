@@ -62,6 +62,17 @@ def test_paste():
     s = Sim(BIN, THREE); s.open(); s.tap(400, ROW(0)); s.hold(80, 325); s.tap(100, 440); time.sleep(.3); s.home(); os.kill(s.pid()[0], signal.SIGKILL); time.sleep(.4)
     s.rests(); s.open(); s.rests(); s.hold(80, 325); s.tap(370, 440); s.back(); s.back(); s.back(); ok(s.read('a.txt').count('first') == 1 and s.read('a.txt').startswith('Alpha\nfirst line'), 'and it outlives the app: %r' % s.read('a.txt')); over(s)
 
+def test_share():
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    s = Sim(BIN, THREE, env={'INK_LINE_PORT': str(port)}); s.open(); s.tap(400, ROW(0)); s.swipe(180, 325, 260, 330, 200, hold=.75); s.tap(380, 440)
+    texts = lambda: sorted(v.split('- kind: text\n- app: Notes\n- time: ')[-1][16:] + '|' + v.split('\n')[0] for v in c.notes().values())
+    until(lambda: texts() == ['\n\n---\n\nline here\n|# Alpha'], 'marked words go to the computer: %r' % texts(), 8); time.sleep(1.8); s.rests()
+    s.hold(80, 325); s.tap(100, 440); until(lambda: c.board == b'first', 'what he copies is on its clipboard: %r' % c.board)
+    c.copy('from the computer'); until(lambda: os.path.exists(s.dir + '/line/clip'), 'and the other way', 8); time.sleep(.5); s.back(); s.tap(400, ROW(1)); s.hold(80, 325); s.tap(370, 440); until(lambda: s.read('b.txt') == 'Beta\nfrom the computer and butter', 'pasted: %r' % s.read('b.txt')); s.back(); same(s.state()['front'], 'notes', 'back in the list')
+    s.hold(400, ROW(1)); s.tap(400, ROW(2)); s.tap(730, 119); until(lambda: len(c.notes()) == 3, 'two chosen notes: %s' % list(c.notes()), 8); ok('\n\n---\n\ncheese\n|# Gamma' in texts(), 'whole, the title above: %r' % texts()); time.sleep(1.8); s.rests()
+    s.write('long.txt', 'Long\n' + 'words and words\n' * 9000, time.time() + 5); s.home(); s.open(); s.swipe(900, ROW(0), 500, ROW(0)); s.tap(714, ROW(0)); until(lambda: os.path.exists(c.files + '/Long.txt') and os.path.getsize(c.files + '/Long.txt') == 144005, 'a very long one as a file', 8)
+    c.end(); over(s)
+
 def test_undo():
     s = Sim(BIN, [('a.txt', 'T\nx')]); s.open(); s.tap(400, ROW(0)); s.tap(900, 320); s.type(' one'); s.type(' two'); s.rests(); s.tap(900, 250); s.type('itle'); s.rests(); s.tap(900, 320); s.type(' three'); s.rests()
     now = lambda: s.read('a.txt'); until(lambda: now() == 'Title\nxonetwothree', 'typed in both: %r' % now())

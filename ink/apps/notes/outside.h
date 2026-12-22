@@ -1,14 +1,9 @@
-/* outside.h: what Notes wants from Ink and cannot get yet. The messages are written down in NEEDS.md; when Ink has them, only this file changes. */
+/* outside.h: what Notes gives to the rest of the system and takes from it: the one clipboard, and "Share". What becomes of it, Ink says (core/share.c). */
 #ifndef NOTES_OUTSIDE_H
 #define NOTES_OUTSIDE_H
-#include "app.h"
-#include "../../text/text.h"
-
-#ifndef CAN_SHARE
-#define CAN_SHARE 0               /* 0: Share is there, but pale and not to be pressed */
-#endif
-/* A passage (path 0) or a whole note (path: its file). Ink says "Sent" or "Waits", because only Ink knows. */
-static inline void share_out(ink_app *a, const char *title, const char *path, const char *words, int n) { (void)a, (void)title, (void)path, (void)words, (void)n; }
-static inline void clip_out(ink_app *a, const text_clip *c) { (void)a, (void)c; }   /* he copied: every app may paste it */
-static inline void clip_in(ink_app *a, text_clip *c) { (void)a, (void)c; }          /* before a menu opens: what another app copied */
+#include "notes.h"
+void clip_out(notes *);                                        /* he copied: every app may paste it, and the computer */
+void clip_in(ink_app *, int fd);                               /* what another app or the computer copied */
+void share_marked(notes *, const char *title);                 /* the marked words */
+void share_note(notes *, const char *file, const char *title, int more); /* a whole note. more: so many follow */
 #endif

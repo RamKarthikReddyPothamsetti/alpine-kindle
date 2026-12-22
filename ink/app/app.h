@@ -26,6 +26,7 @@ typedef struct { /* leave out what you do not need */
     void (*other)(ink_app *, const wire *touch);             /* drags beside the paper, pinches, forward, double taps */
     void (*moved)(ink_app *, int place);                     /* the paper came to rest: this row is the first one he sees */
     void (*hide)(ink_app *, char place[WIRE_TEXT]);          /* he left. Save what must not be lost; write into `place` how to find back here */
+    void (*clip)(ink_app *, int fd);                         /* there is something else to paste: a clip, as clip_read() of text/ takes it, from its beginning. fd is closed for you */
     void (*quit)(ink_app *);
     void (*timer)(ink_app *);
     void (*readable)(ink_app *, int fd);
@@ -53,6 +54,9 @@ void ink_grow(ink_app *, int rows);                          /* it is longer or 
 void ink_rows(ink_app *, int from, int to);                  /* these rows of it look different now */
 void ink_look(ink_app *, int look, box part);                /* in `draw` or `strip`, in their own coordinates: this part is no text */
 void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change. It covers the page from row WIRE_KEYS_TOP on: a paper that scrolls ends there meanwhile (ink_paper) */
+int  ink_copy(ink_app *, const void *clip, int n);           /* a clip, as clip_write() of text/ writes it: every app and the computer may paste it now. 0: it did not work */
+int  ink_share(ink_app *, const void *clip, int n, int more);/* the same, as a note into the folder on the computer. more: so many follow at once. Ink itself says beside his finger what became of it */
+void ink_share_file(ink_app *, const char *path, const char *name, int more); /* a file as it is, under this name */
 void ink_open_app(ink_app *, const char *name);
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */

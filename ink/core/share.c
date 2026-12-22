@@ -1,0 +1,161 @@
+#include <fcntl.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "ink.h"
+enum { CLIP_ROOM = TEXT_MOST + 8192, SENDS_MS = 700, WORD_MS = 1500, WAITS_MS = 2500, SENDING_MS = 60000, NAME_MOST = 80 };
+
+/* ---- the word beside his finger ---- */
+
+static void word_say(ink *k, const char *says, double until) {
+    box old = k->share.word.at;
+    k->share.word.at = (box){0, 0, 0, 0}, snprintf(k->share.word.says, sizeof k->share.word.says, "%s", says);
+    if (*says) k->share.word.at = kit_words(&(paper){k->work, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, 0, 0}}, says, k->share.word.x, k->share.word.y); /* only measured: nothing may be painted */
+    k->share.word.until = until;
+    if (!k->due && !k->cards && !k->night && !k->old) view_show(k, box_join(old, k->share.word.at), VIEW_RESTS);
+}
+void share_draw(const ink *k, paper *p) { if (k->share.word.says[0] && k->share.word.app == k->front) kit_words(p, k->share.word.says, k->share.word.x, k->share.word.y); }
+static void word_turn(ink *k, double now) {
+    if (k->share.word.says[0] && (now >= k->share.word.until || k->share.word.app != k->front)) word_say(k, "", 0);
+    if (!k->share.word.id || k->share.word.says[0] || now < k->share.word.since + SENDS_MS) return;
+    if (k->share.up && k->share.line.here) word_say(k, "Sending", now + SENDING_MS);
+    else k->share.word.id = 0, word_say(k, "Waits for the computer", now + WAITS_MS);
+}
+static void word_begins(ink *k, int app, uint64_t id) {
+    word_say(k, "", 0);
+    k->share.word.id = id, k->share.word.app = app, k->share.word.since = ink_now(k);
+    k->share.word.x = k->finger.tapped_x, k->share.word.y = k->finger.tapped_y;
+    if (!id) word_say(k, "Could not be sent", ink_now(k) + WAITS_MS);
+}
+
+/* ---- the clipboard ---- */
+
+static char *all_of(int fd, int most, int *n) { /* a file whole, from its beginning; 0: too long, or not to be read. Yours to free */
+    struct stat s;
+    char *b = 0;
+    if (fd < 0 || fstat(fd, &s) || !S_ISREG(s.st_mode) || s.st_size > most || !(b = malloc((size_t)s.st_size + 1))) return 0;
+    for (*n = 0; *n < s.st_size;) {
+        ssize_t r = pread(fd, b + *n, (size_t)(s.st_size - *n), *n);
+        if (r <= 0) { free(b); return 0; }
+        *n += (int)r;
+    }
+    return b;
+}
+static int put_file(const char *path, const char *b, int n) { /* in memory, so it takes no time; whole or not at all, because apps may be reading the old one */
+    char new[300];
+    snprintf(new, sizeof new, "%s.new", path);
+    int fd = open(new, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600), good = fd >= 0 && write(fd, b, (size_t)n) == n;
+    if (fd >= 0) good &= !close(fd);
+    return good && !rename(new, path);
+}
+void share_shows(ink *k, int i) {
+    app *a = &k->apps[i];
+    if (!k->share.copies || a->clip == k->share.copies || a->sock < 0 || a->state != OPEN) return;
+    int fd = open(k->set.clip, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    if (wire_send(a->sock, &(wire){.what = WIRE_CLIP}, fd)) a->asked = -1e9;
+    else a->clip = k->share.copies;
+    close(fd);
+}
+static int copied(ink *k, int app, const char *b, int n) { /* app: it knows already; -1: it came from the computer */
+    if (!put_file(k->set.clip, b, n)) return 0;
+    k->share.copies++;
+    if (app >= 0) k->apps[app].clip = k->share.copies;
+    if (k->front >= 0) share_shows(k, k->front);
+    return 1;
+}
+static void from_app(ink *k, int i, int fd) {
+    int n;
+    char *b = k->set.clip ? all_of(fd, CLIP_ROOM, &n) : 0, big[300];
+    if (!b || !clip_read(&k->share.clip, b, n)) { free(b), ink_log(k, "copied nonsense", k->apps[i].name, 0); return; }
+    if (copied(k, i, b, n) && k->share.up) {
+        const text_clip *c = &k->share.clip;
+        snprintf(big, sizeof big, "%s.text", k->set.clip);
+        if (c->n <= LINE_SMALL) line_put(&k->share.line, LINE_CLIP, "", c->text, c->n, 0);
+        else if (put_file(big, c->text, c->n)) line_put(&k->share.line, LINE_CLIP, "", 0, 0, big); /* if he copies again before it went, the newer text goes: that is what a clipboard is */
+    }
+    free(b);
+}
+static void from_computer(ink *k, const char *path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC), n;
+    char *text = all_of(fd, TEXT_MOST, &n), *b = text ? malloc(CLIP_ROOM) : 0;
+    if (b && clip_set(&k->share.clip, "", "", "From the computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM) copied(k, -1, b, n);
+    if (fd >= 0) close(fd);
+    free(text), free(b);
+}
+
+/* ---- share ---- */
+
+static void one_line(char *out, size_t room, const char *s) { /* cut between two letters */
+    size_t n = strlen(s);
+    if (n >= room) for (n = room - 1; n && (s[n] & 0xC0) == 0x80; n--) {}
+    for (size_t i = 0; i < n; i++) out[i] = (unsigned char)s[i] < ' ' ? ' ' : s[i];
+    out[n] = 0;
+}
+/* Words become a note in Markdown, as `alpine sharerun` of v1.0 writes them: his agents on the computer know that form. */
+static uint64_t share_words(ink *k, int fd) {
+    int n, h;
+    char *b = all_of(fd, CLIP_ROOM, &n), title[NAME_MOST], name[LINE_NAME], when[24], *out = k->share.note;
+    uint64_t id = 0;
+    const text_clip *c = &k->share.clip;
+    time_t t = time(0);
+    if (b && clip_read(&k->share.clip, b, n)) {
+        one_line(title, sizeof title, c->title[0] ? c->title : "Text");
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&t));
+        h = snprintf(out, sizeof k->share.note, "# %s\n\n- kind: text\n- app: %s\n%s%s%s- time: %s\n\n---\n\n", title, c->app, c->from[0] ? "- source: " : "", c->from, c->from[0] ? "\n" : "", when);
+        if (h + c->n + 1 <= (int)sizeof k->share.note) {
+            memcpy(out + h, c->text, (size_t)c->n), h += c->n;
+            if (out[h - 1] != '\n') out[h++] = '\n';
+            when[13] = '.', snprintf(name, sizeof name, "%s %s.md", when, title);
+            id = line_put(&k->share.line, LINE_FILE, name, out, h, 0);
+        }
+    }
+    free(b);
+    return id;
+}
+static uint64_t share_file(ink *k, const char *text) { /* "path\nname" */
+    char path[WIRE_TEXT], name[LINE_NAME], *end;
+    snprintf(path, sizeof path, "%s", text);
+    if ((end = strchr(path, '\n'))) *end = 0;
+    one_line(name, sizeof name, end && end[1] ? end + 1 : strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
+    return path[0] == '/' && !access(path, R_OK) ? line_put(&k->share.line, LINE_FILE, name, 0, 0, path) : 0;
+}
+void share_hears(ink *k, int i, const wire *m, int fd) {
+    if (m->what == WIRE_COPY) { from_app(k, i, fd); return; }
+    uint64_t id = !k->share.up ? 0 : m->kind ? share_file(k, m->text) : share_words(k, fd);
+    if (!id || !m->more) word_begins(k, i, id); /* several at once: one word, for the last of them */
+    ink_log(k, id ? "shares" : "could not share", k->apps[i].name, m->kind);
+}
+
+/* ---- the line ---- */
+
+static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) { (void)me, (void)channel, (void)type, (void)d, (void)n, (void)more; return 1; } /* the computer's keys, pages and films: not yet */
+static void happened(void *me, const line_event *e) {
+    ink *k = me;
+    double now = ink_now(k);
+    if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
+    if (e->what == LINE_GOT && e->channel == LINE_CLIP) from_computer(k, e->path);
+    if (!e->id || e->id != k->share.word.id) return;
+    const char *says = e->what == LINE_SENT ? "Sent" : e->what == LINE_FAILED ? "Could not be sent" : e->what == LINE_WAITS ? "The computer has no room" : 0;
+    if (says) k->share.word.id = 0, word_say(k, says, now + (e->what == LINE_SENT ? WORD_MS : WAITS_MS));
+}
+void share_open(ink *k) {
+    share *s = &k->share;
+    if (!k->set.clip || !clip_open(&s->clip, TEXT_MOST)) { k->set.clip = 0; return; }
+    s->copies = !access(k->set.clip, R_OK); /* the clipboard of the Ink before this one */
+    if (!k->set.line) return;
+    s->up = !line_open(&s->line, &(line_rules){.me = k, .got = got, .event = happened, .port = k->set.port, .state = k->set.line, .files = k->set.files}, ink_now(k));
+    if (!s->up) ink_log(k, "no line: is another Ink running?", "line", 0);
+}
+void   share_close(ink *k) { if (k->share.up) line_close(&k->share.line); if (k->set.clip) clip_close(&k->share.clip); }
+int    share_fds(const ink *k, struct pollfd p[4]) { return k->share.up ? line_fds(&k->share.line, p) : 0; }
+void   share_turn(ink *k, double now) { if (k->share.up) line_turn(&k->share.line, now); if (k->share.word.id || k->share.word.says[0]) word_turn(k, now); }
+double share_next(const ink *k) {
+    double t = k->share.up ? line_next(&k->share.line) : 1e18;
+    if (k->share.word.says[0]) t = fmin(t, k->share.word.until);
+    else if (k->share.word.id) t = fmin(t, k->share.word.since + SENDS_MS);
+    return t;
+}

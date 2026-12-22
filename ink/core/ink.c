@@ -23,6 +23,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     signal(SIGPIPE, SIG_IGN);
     struct sigaction a = {.sa_handler = nothing};
     sigaction(SIGCHLD, &a, 0);
+    share_open(k); /* first: the process it starts inherits what is open */
     if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
     if (h->take(h->me, &k->out)) return -1;
     glass_open(&k->glass, &k->out, s->pulses);
@@ -46,7 +47,7 @@ static void goodbye(ink *k) {
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
 }
 void ink_close(ink *k) {
-    typing_close(k), goodbye(k);
+    typing_close(k), goodbye(k), share_close(k);
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
     for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
     close(k->door), unlink(k->set.socket);
@@ -320,7 +321,7 @@ static void fingers(ink *k) {
 /* ---- the loop ---- */
 
 static double soonest(ink *k) {
-    double t = apps_next(k);
+    double t = fmin(apps_next(k), share_next(k));
     app *a = front(k);
     if (k->old) return fmin(t, ink_now(k) + 1000); /* its end interrupts poll(), except in the moment before poll() begins */
     if (k->due) t = fmin(t, k->due);
@@ -332,8 +333,10 @@ static double soonest(ink *k) {
     return fmin(fmin(t, k->active + IDLE_MS), fmin(glass_next(&k->glass), touch_next(&k->touch)));
 }
 int ink_turn(ink *k) {
-    struct pollfd p[8 + 1 + GUESTS + APPS];
-    int mine = k->h.wait(k->h.me, p, 8), all = mine + apps_wait(k, p + mine, 1 + GUESTS + APPS);
+    struct pollfd p[8 + 4 + 1 + GUESTS + APPS];
+    int mine = k->h.wait(k->h.me, p, 8);
+    mine += share_fds(k, p + mine);
+    int all = mine + apps_wait(k, p + mine, 1 + GUESTS + APPS);
     double left = soonest(k) - ink_now(k);
     if (poll(p, (nfds_t)all, left > 1e8 ? -1 : left > 0 ? (int)left + 1 : 0) < 0) for (int i = 0; i < all; i++) p[i].revents = 0;
     k->turns++;
@@ -343,7 +346,7 @@ int ink_turn(ink *k) {
     apps_hear(k, p + mine, all - mine);
     apps_reap(k);
     double now = ink_now(k);
-    apps_look(k, now);
+    apps_look(k, now), share_turn(k, now);
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);

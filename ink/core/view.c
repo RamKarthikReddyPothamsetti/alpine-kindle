@@ -85,7 +85,7 @@ static void together(ink *k, int y0, int y1) {
         int from = y0 > WIRE_KEYS_TOP ? y0 : WIRE_KEYS_TOP;
         if (!k->sheet || k->soft != SOFT_THERE) memcpy(k->screen + (long)from * WIRE_STRIDE, k->typing.page + (long)from * WIRE_STRIDE, (size_t)(y1 - from) * WIRE_STRIDE);
     }
-    if (!k->sheet) return;
+    if (!k->sheet) { share_draw(k, &p); return; }
     p.clip = box_cut(p.clip, k->sheet_at);
     k->sheet->draw(k->sheet->me, &p, p.clip);
 }

@@ -66,7 +66,7 @@ static void strip(ink_app *a, const wire *m) {
     say(a, &(wire){.what = WIRE_FILLED, .id = m->id, .at = m->at});
 }
 
-static void hear(ink_app *a, const wire *m) {
+static void hear(ink_app *a, const wire *m, int fd) {
     const ink_calls *on = a->on;
     char place[WIRE_TEXT] = "";
     switch (m->what) {
@@ -100,6 +100,7 @@ static void hear(ink_app *a, const wire *m) {
         else if (m->kind == WIRE_BACK) { if (!on->back || !on->back(a)) ink_leave(a); }
         else if (on->other) on->other(a, m);
         break;
+    case WIRE_CLIP: if (on->clip && fd >= 0) on->clip(a, fd); break;
     case WIRE_QUIT: a->over = 1; break;
     case WIRE_PING: say(a, &(wire){.what = WIRE_PONG, .id = m->id}); break;
     default: break; /* a newer Ink says things we do not know yet */
@@ -146,9 +147,9 @@ int ink_run(ink_app *a, const ink_calls *on, void *me) {
         for (int i = 0; i < 4; i++) if (p[i + 1].revents && a->watch[i] == p[i + 1].fd && on->readable) on->readable(a, a->watch[i]);
         wire m;
         for (int fd, got; p[0].revents && a->sock >= 0 && !a->over && (got = wire_take(a->sock, &a->in, &m, &fd, 0));) {
-            if (fd >= 0) close(fd);
             if (got < 0) close(a->sock), a->sock = -1;
-            else hear(a, &m);
+            else hear(a, &m, fd);
+            if (fd >= 0) close(fd);
         }
     }
     if (on->quit) on->quit(a);
@@ -176,6 +177,21 @@ void ink_keys(ink_app *a, int kind, const char *before, const char *after) {
     m.value = b;
     snprintf(m.text, sizeof m.text, "%s%s", before, after);
     say(a, &m);
+}
+/* Longer than a message: it goes along as a file without a name. */
+static int hand_over(ink_app *a, wire m, const void *b, int n) {
+    char name[64];
+    snprintf(name, sizeof name, SHM "/ink-%d-clip", (int)getpid());
+    unlink(name);
+    int fd = open(name, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600), good = fd >= 0 && write(fd, b, (size_t)n) == n && a->sock >= 0 && !wire_send(a->sock, &m, fd);
+    if (fd >= 0) close(fd), unlink(name);
+    return good;
+}
+int  ink_copy(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){.what = WIRE_COPY}, clip, n); }
+int  ink_share(ink_app *a, const void *clip, int n, int more) { return hand_over(a, (wire){.what = WIRE_SHARE, .more = more}, clip, n); }
+void ink_share_file(ink_app *a, const char *path, const char *name, int more) {
+    wire m = {.what = WIRE_SHARE, .kind = 1, .more = more};
+    snprintf(m.text, sizeof m.text, "%s\n%s", path, name), say(a, &m);
 }
 void ink_open_app(ink_app *a, const char *name) { wire m = {.what = WIRE_OPEN}; snprintf(m.text, sizeof m.text, "%s", name), say(a, &m); }
 void ink_leave(ink_app *a) { say(a, &(wire){.what = WIRE_LEAVE}); }

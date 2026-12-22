@@ -207,7 +207,6 @@ static void menu_away(notes *n) {
 static void menu_open(notes *n, int rests) {
     const text *t = n->on;
     int marked = t->mark_a < t->mark_b;
-    clip_in(n->a, &n->clip);
     menu_away(n), word_away(n);
     if (marked) n->menu[n->menu_n++] = COPY;
     if (marked && !t->frozen) n->menu[n->menu_n++] = CUT;
@@ -289,14 +288,14 @@ static void do_item(notes *n, int item) {
     box at = menu_all(n);
     if (item == ALL) { text_all(t), settle(n, 0), menu_open(n, n->a->place + notes_window(n).h / 2); return; }
     menu_away(n);
-    if (item == SHARE) share_out(n->a, n->file.title, 0, n->work, text_read(t, t->mark_a, t->mark_b, n->work, n->work_room)), text_unmark(t);
+    char title[NOTE_TITLE * 4 + 1];
+    text_read(&n->title, 0, n->title.len, title, sizeof title);
+    if (item == SHARE) share_marked(n, title), text_unmark(t);
     if (item == COPY || item == CUT) {
-        char title[NOTE_TITLE * 4 + 1];
         note safe = {0};
-        text_read(&n->title, 0, n->title.len, title, sizeof title);
         if (!clip_mark(&n->clip, t, "Notes", title, n->file.file, time(0))) return; /* nothing copied: then nothing is cut */
         mkdir(n->state, 0755), clip_save(&safe, &n->clip, n->state, "clip", n->work, n->work_room); /* he may cut here and paste into another note after this app was ended */
-        clip_out(n->a, &n->clip);
+        clip_out(n);
         if (item == CUT) edit(n, TYPED_DELETE, 1, "", 0); else text_unmark(t);
     }
     if (item == PASTE) edit(n, TYPED_TEXT, 0, n->clip.text, n->clip.n);
@@ -320,9 +319,10 @@ static void trash(notes *n) {
     if (there < k) line_say(n, "The trash takes nothing now. The note is still here.", now_ms() + LINE_MS), alarm_set(n);
 }
 static void share_notes(notes *n) { /* chosen ones, a swiped one, or the open one */
-    char path[NOTE_PATH * 2];
-    if (n->page == NOTE) { if (save(n) && n->file.there) snprintf(path, sizeof path, "%s/%s", n->dir, n->file.file), share_out(n->a, n->file.title, path, 0, 0); return; }
-    for (int i = 0; i < n->many; i++) if (n->choosing ? n->chosen[i] : i == n->swiped) snprintf(path, sizeof path, "%s/%s", n->dir, n->item[i].file), share_out(n->a, n->item[i].title, path, 0, 0);
+    int more = 0;
+    if (n->page == NOTE) { if (save(n) && n->file.there) share_note(n, n->file.file, n->file.title, 0); return; }
+    for (int i = 0; i < n->many; i++) more += n->choosing ? n->chosen[i] : i == n->swiped;
+    for (int i = 0; i < n->many; i++) if (n->choosing ? n->chosen[i] : i == n->swiped) share_note(n, n->item[i].file, n->item[i].title, --more);
     if (n->choosing) choose_end(n); else swipe_away(n);
 }
 /* A tap into the words: the cursor goes to the nearest place, and the keys come. */
@@ -467,7 +467,7 @@ int notes_start(notes *n, ink_app *a) { /* 0: no memory */
     text_shape(&n->title, WIDE, TITLE_ROW, letter_wide, n), text_shape(&n->body, WIDE, TEXT_ROW, letter_wide, 0);
     return 1;
 }
-const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer};
+const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .clip = clip_in};
 #ifndef NOTES_NO_MAIN
 int main(void) {
     static ink_app a;

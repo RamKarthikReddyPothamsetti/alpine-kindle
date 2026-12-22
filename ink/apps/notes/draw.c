@@ -61,10 +61,10 @@ box row_box(const notes *n, int i) { (void)n; return (box){0, LIST_PAD + i * KIT
 static box row_tool(int i, int delete) { return (box){delete ? 826 : 622, LIST_PAD + i * KIT.row_two + 44, 190, 90}; }
 
 static kit_head head(const notes *n, char title[40]) {
-    if (n->page == NOTE) return (kit_head){.title = "Note", .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, CAN_SHARE ? KIT_FREE : KIT_NOT, KIT_FREE}};
+    if (n->page == NOTE) return (kit_head){.title = "Note", .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, KIT_FREE, KIT_FREE}};
     if (!n->choosing) return (kit_head){.title = "Notes", .who = &who, .who_x = 610, .tool = {0, 0, "+ New note"}};
     snprintf(title, 40, "%d chosen", n->count);
-    return (kit_head){.title = title, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, CAN_SHARE && n->count ? KIT_FREE : KIT_NOT, n->count ? KIT_FREE : KIT_NOT}};
+    return (kit_head){.title = title, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, n->count ? KIT_FREE : KIT_NOT, n->count ? KIT_FREE : KIT_NOT}};
 }
 box tool_box(const notes *n, int tool) { char t[40]; kit_head h = head(n, t); return kit_header_box(&h, tool); }
 
@@ -90,7 +90,6 @@ static int menu_hit(const notes *n, int x, int row, box *dark) {
     for (int i = 0, l = b.x + 10, w; i < n->menu_n; i++, l += w) {
         w = item_wide(n->menu[i]);
         if (x >= l + w && i < n->menu_n - 1) continue;
-        if (n->menu[i] == SHARE && !CAN_SHARE) return -2;
         *dark = (box){l + 4, b.y + 12, w - 8, b.h - 24};
         return i;
     }
@@ -118,7 +117,6 @@ int notes_hit(notes *n, int x, int y, int row, box *dark, int *which) {
     *which = i;
     if (i == n->swiped) {
         int tool = kit_nearest((box[]){row_tool(i, 0), row_tool(i, 1)}, 2, x, row);
-        if (tool == 0 && !CAN_SHARE) return HIT_NONE;
         if (tool >= 0) { *dark = row_tool(i, tool); return HIT_SHARE + tool; }
     }
     *dark = row_box(n, i);
@@ -167,7 +165,7 @@ static void list_rows(const notes *n, paper *p, int from, int to) {
         if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, TOOLS_X - 74, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, TOOLS_X - 74, line, sizeof line), r.name = title, r.second = line, r.right = 0;
         kit_row_draw(p, y, from, &r);
         if (n->choosing) choose_mark(p, y + 86, from, n->chosen[i]);
-        for (int k = 0; tools && k < 2; k++) { box b = row_tool(i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", k || CAN_SHARE ? KIT_FREE : KIT_NOT); }
+        for (int k = 0; tools && k < 2; k++) { box b = row_tool(i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
     }
 }
 
@@ -194,7 +192,6 @@ static void menu_draw(const notes *n, paper *p, int from) {
         kit_pen k = kit_take(&q, 650);
         for (int i = 0, x = b.x + 10; i < n->menu_n; i++) {
             int w = item_wide(n->menu[i]);
-            k.pale = n->menu[i] == SHARE && !CAN_SHARE;
             kit_write(&k, item_name[n->menu[i]], x + w / 2.f, b.y + b.h / 2.f + MENU_SIZE * .4125f, MENU_SIZE, KIT_MIDDLE, 0, 1);
             k.pale = 0, x += w;
             if (i < n->menu_n - 1) kit_lines(&k, KIT_P({(float)x, b.y + 26.f}, {(float)x, b.y + b.h - 26.f}), KIT.pen_part, .8f, 1);

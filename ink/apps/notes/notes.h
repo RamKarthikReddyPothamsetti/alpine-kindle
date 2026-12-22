@@ -1,6 +1,6 @@
 /* notes.h: the Notes app. A list of notes, and one note that is open. Everything it knows is in `struct notes`.
  *   notes.c  what he does: fingers, keys, saving, coming back      draw.c   what he sees, and where it is
- *   files.c  the trash, and a note that found no room on the drive  outside.h  what Ink cannot do for an app yet (NEEDS.md) */
+ *   files.c  the trash, and a note that found no room on the drive  outside.c  copy, paste and share with the rest of the system */
 #ifndef NOTES_H
 #define NOTES_H
 #include "app.h"

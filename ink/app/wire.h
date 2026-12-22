@@ -12,8 +12,8 @@ enum { WIRE_KEYS_TOP = 846 }; /* an open keyboard covers the page from this row 
 enum { WIRE_PAGE = WIRE_STRIDE * WIRE_H, WIRE_RING = 3 * WIRE_H, WIRE_MEMORY = 2 * WIRE_PAGE + WIRE_STRIDE * WIRE_RING };
 
 /* Numbers are never used again for something else, and new ones go at the end. */
-enum { WIRE_HELLO = 1, WIRE_FRAME, WIRE_READY, WIRE_PAPER, WIRE_STALE, WIRE_FILLED, WIRE_LOOK, WIRE_SAVED, WIRE_OPEN, WIRE_LEAVE, WIRE_KEYS, WIRE_PONG, WIRE_PRESSED }; /* the app says */
-enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING };                                      /* Ink says */
+enum { WIRE_HELLO = 1, WIRE_FRAME, WIRE_READY, WIRE_PAPER, WIRE_STALE, WIRE_FILLED, WIRE_LOOK, WIRE_SAVED, WIRE_OPEN, WIRE_LEAVE, WIRE_KEYS, WIRE_PONG, WIRE_PRESSED, WIRE_COPY, WIRE_SHARE }; /* the app says */
+enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING, WIRE_CLIP };                                      /* Ink says */
 
 enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: (more 1: the dark look) here you are again; you were just started; you are the picture for the sleep */
 enum { WIRE_TAP = 1, WIRE_DOUBLE, WIRE_HOLD, WIRE_BACK, WIRE_FORWARD, WIRE_TOP, WIRE_DRAG_BEGIN, WIRE_DRAG, WIRE_DRAG_END, WIRE_PINCH_BEGIN, WIRE_PINCH, WIRE_PINCH_END, WIRE_CANCEL, WIRE_DOWN }; /* TOUCH */

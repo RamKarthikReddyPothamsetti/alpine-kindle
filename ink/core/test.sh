@@ -9,7 +9,7 @@ N=0
 broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test)
     N=$((N + 1))
     (
-        D="$T/$N"; mkdir -p "$D/ink" && mkdir "$D/ink/apps" && cp -R ../apps/start.c ../apps/settings "$D/ink/apps/" && cp -R ../png ../app ../kit ../keys ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh test "$D/ink/core/"
+        D="$T/$N"; mkdir -p "$D/ink" && mkdir "$D/ink/apps" && cp -R ../apps/start.c ../apps/settings "$D/ink/apps/" && cp -R ../png ../app ../kit ../keys ../line ../text ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh test "$D/ink/core/"
         sed "$3" "$D/ink/$2" > "$D/new"
         if cmp -s "$D/new" "$D/ink/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
         cp "$D/new" "$D/ink/$2"
@@ -28,6 +28,8 @@ broken "his place is not kept" core/apps.c 's/fscanf(f, "%d", &m->value) == 1/fs
 broken "Ink takes the fingers of an old app" core/ink.c 's/i < n \&\& !k->old; i++) finger/i < n; i++) finger/' old
 broken "a tap goes through the sheet" core/ink.c 's/^    if (k->sheet) {$/    if (0) {/' sheet
 broken "the ended app's memory stays open" core/apps.c 's/    if (a->memory >= 0) close(a->memory);//' close
+broken "he copies, but only this app knows" core/share.c 's/^    if (k->front >= 0) share_shows(k, k->front);$//; s/^    if (wire_send(a->sock, &(wire){.what = WIRE_CLIP}, fd)) a->asked = -1e9;$/    if (0) {}/' share
+broken '"Sent" before it is there' core/share.c 's/e->what == LINE_SENT ? "Sent"/e->what == LINE_KEPT ? "Sent"/' share
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
 wait
 cat "$T/roll" "$T/ink" "$T"/broken*

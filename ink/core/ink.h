@@ -2,6 +2,7 @@
  *   ink.c   the loop: fingers, sheets, press, old apps, sleep     apps.c  starting, listening to and ending apps
  *   view.c  puts the screen together                              roll.c  a paper that scrolls
  *   typing.c  the keyboard
+ *   share.c   the clipboard, "Share" and the line to the computer
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
 #ifndef INK_INK_H
@@ -14,6 +15,7 @@
 #include "plug.h"
 #include "roll.h"
 #include "typing.h"
+#include "share.h"
 
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
 enum {
@@ -51,6 +53,7 @@ typedef struct {
     const char *socket, *apps, *places, *home;    /* the socket; the list of apps (apps.txt explains it); the folder for their places; which app is Home */
     int again;                                    /* Ink crashed: the apps of before will be here in a moment */
     int dark; void (*darken)(void *me, int on);   /* the look at the start; tells the world outside that it changed (may be 0) */
+    const char *clip, *line, *files; int port;    /* share.c: the clipboard, a file in memory; the folder for the line's notes; where files from the computer go; 0 for any: without. port: 0 the usual one */
     const char *words;                            /* the folder with words.txt; 0: a keyboard without words */
     int pulses;                                   /* our own waveforms, for glass_open(): 0 none */
     sheet sheets[SHEETS];
@@ -69,7 +72,7 @@ typedef struct {
     roll paper;
     int told, saved, keep, placed, whole, before; /* the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
     struct { int kind, at; char text[WIRE_TEXT]; } typed; /* the keyboard it wants, 0 none; what stands around the cursor, which is after `at` bytes */
-    int more;                                     /* it wants every gesture (HELLO) */
+    int more, clip;                               /* it wants every gesture (HELLO); the clipboard it knows (share.copies) */
     double since, asked, used, second; int heard; /* started or told to quit; the oldest question without an answer (0: none); last seen by him; messages in this second */
 } app;
 
@@ -93,6 +96,7 @@ typedef struct ink {
     pid_t old;                                    /* an old app has the screen */
     int old_from;                                 /* the app that opened it, -1: none */
     typing typing;
+    share share;
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_STRIDE * WIRE_H];         /* what he should see */
     uint8_t soft_page[WIRE_PAGE];                 /* the app's own page stays sharp in its memory: closing the sheet asks nothing of the app */

@@ -1,7 +1,7 @@
 """Ink as a whole: real programs, a real socket, a pretend screen (sim.c). Tests the rules, not a picture.
    python3 test_ink.py FOLDER_WITH_THE_BUILT_PROGRAMS [only THIS]      ends with "N checks, M failed"
    On the Mac all at once, each with an Ink of its own; on the Kindle one after the other. """
-import glob, os, shutil, signal, subprocess, sys, tempfile, threading, time
+import glob, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, traceback
 
 BIN = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
@@ -30,7 +30,7 @@ def processes():
     return [(int(p[0]), int(p[1]), p[2]) for p in (l.split() for l in out.splitlines()) if len(p) > 2 and p[0].isdigit()]
 
 class Sim:
-    def __init__(self, again=False, folder=None, starter=False, plain=(), words=False):
+    def __init__(self, again=False, folder=None, starter=False, plain=(), words=False, port=0):
         self.dir = folder or tempfile.mkdtemp(prefix='ink')
         if not folder:
             old = self.dir + '/old.sh'
@@ -42,7 +42,7 @@ class Sim:
             with open(self.dir + '/apps.txt', 'w') as f:
                 f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
         cmd = ([BIN + '/starter'] if starter else []) + [BIN + '/sim', self.dir] + (['again'] if again else [])
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=dict(os.environ, INK_WORDS=WORDS) if words else None)
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=dict(os.environ, **({'INK_WORDS': WORDS} if words else {}), **({'INK_LINE_PORT': str(port)} if port else {})))
     def apps(self): return sorted(p for p, _, c in processes() if c.startswith(self.dir + '/') and not c.endswith('.sh'))
     def old_code(self, n):
         with open(self.dir + '/code', 'w') as f: f.write(str(n))
@@ -85,6 +85,8 @@ class Sim:
         """glass: what the display was given, some moments later. page: what Ink wants to be there."""
         path = self.dir + '/dump.pgm'; self.say('%s %s' % (what, path)); self.p.stdout.readline()
         return open(path, 'rb').read()[-W * H:]
+    def file(self, name, p):
+        if os.environ.get('INK_KEEP'): open(os.environ['INK_KEEP'] + '/%s.pgm' % name, 'wb').write(b'P5 %d %d 255\n' % (W, len(p) // W) + p)
     def end(self, code=0):
         try: self.say('end')
         except OSError: pass
@@ -266,6 +268,33 @@ def test_typing():
     s.tap(500, 400); time.sleep(.4); ok(not row_dark(s.dump(), 1266, 860, 1040), 'the app closes the keyboard: the page is there again')
     s.tap(500, 400); time.sleep(.4); write('s'); time.sleep(.3); got2 = place(); ok(len(got2) == len(got) + 1, 'the tap beside the sheet typed nothing: %r' % got2); s.end()
 
+def wait_for(good, what, seconds=8.0):
+    end = time.time() + seconds
+    while not good() and time.time() < end: time.sleep(.02)
+    ok(good(), what)
+def test_share():
+    """Copy, paste and share: from app to app, to the computer and back."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); from computer import Computer, free_port; port = free_port()
+    WORD = lambda p: sum(p[y * W + x] == 0 for y in range(20, 118) for x in range(60, 400)) # black dots where the word stands
+    s = Sim(port=port); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.4)
+    s.say('text First words'); time.sleep(.3)
+    s.tap(100, 60); time.sleep(.35); quiet = WORD(s.dump()); time.sleep(.8); p = s.dump(); ok(WORD(p) > quiet + 150, 'without a computer: the word beside his finger'); s.file('waits', p)
+    time.sleep(2.6); ok(WORD(s.dump()) == quiet, 'it goes by itself')
+    s.tap(700, 60); time.sleep(.3) # copy
+    c = Computer(port); wait_for(lambda: c.board == b'First words', 'what he copied is on the clipboard of the computer: %r' % c.board)
+    wait_for(lambda: any(n.endswith(' A_ title.md') for n in os.listdir(c.files)), 'and what waited has come: %s' % os.listdir(c.files))
+    note, words = list(c.notes()), ''.join(c.notes().values())
+    ok(re.fullmatch(r'# A: title\n\n- kind: text\n- app: Typist\n- source: page 3\n- time: \d{4}-\d\d-\d\d \d\d:\d\d\n\n---\n\nFirst words\n', words) is not None, 'as a note: %r' % words)
+    ok(bool(note) and re.fullmatch(r'\d{4}-\d\d-\d\d \d\d\.\d\d A_ title\.md', note[0]) is not None, 'under its name: %s' % note)
+    with open(s.dir + '/a file', 'wb') as f: f.write(bytes(range(256)) * 900)
+    s.tap(300, 60); wait_for(lambda: os.path.exists(c.files + '/Its name.txt'), 'a file'); time.sleep(.25); p = s.dump(); s.file('sent', p)
+    ok(open(c.files + '/Its name.txt', 'rb').read() == bytes(range(256)) * 900, 'it is whole'); ok(sum(p[y * W + x] == 0 for y in range(20, 118) for x in range(200, 420)) > 150, '"Sent" beside his finger')
+    c.copy('Grüße from there'); time.sleep(1.2)
+    s.tap(900, 60); time.sleep(.4); s.home(); s.at_home(); time.sleep(.2); got = open(s.dir + '/places/typist').read(); ok(got.split('\n', 1)[-1].strip() == 'Grüße from there', 'what the computer copied can be pasted: %r' % got)
+    s.open('plain1'); s.shown('plain1'); c.end(); ok(s.log().count('the computer is here') == 1, 'one line, once'); s.end()
+    s = Sim(); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.3); s.say('text Alone'); time.sleep(.3); s.tap(700, 60); time.sleep(.3); s.tap(100, 60); time.sleep(.3)
+    ok(b'Alone' in open(s.dir + '/clip', 'rb').read(), 'without any line he can still copy'); s.end()
+
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)
     a = s.state(); time.sleep(2); b = s.state(); ok(b['turns'] - a['turns'] <= 2, 'nothing happens: Ink sleeps, %d turns in 2 s' % (b['turns'] - a['turns'])); s.end()
@@ -290,7 +319,7 @@ def test_old():
 def run(name, test):
     t = time.time()
     try: test()
-    except Exception as e: ok(False, '%s: %r' % (name, e))
+    except Exception as e: ok(False, '%s: %r, line %s' % (name, e, [f.lineno for f in traceback.extract_tb(e.__traceback__)]))
     print('%s: %.1f s' % (name[5:], time.time() - t), flush=True)
 all_of_them = [threading.Thread(target=run, args=(n, t), name=n, daemon=True) for n, t in list(globals().items()) if n.startswith('test_') and ONLY in n]
 for t in all_of_them:

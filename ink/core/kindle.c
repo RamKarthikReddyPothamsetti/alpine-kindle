@@ -115,10 +115,10 @@ int main(int argc, char **argv) {
     int again = 0;
     for (int i = 1; i < argc; i++) again |= !strcmp(argv[i], "again"), k.trial |= !strcmp(argv[i], "trial");
     k.finger = now(0);
-    mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700);
+    mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700), mkdir(ROOT "/line", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();
-    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
+    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .clip = "/run/ink/clip", .line = ROOT "/line", .files = "/mnt/us/documents", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
     setenv("TZ", "IST-5:30", 0), tzset(); /* its clock runs on world time */
     if (kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : ROOT "/fonts")) fprintf(stderr, "ink: no fonts\n");
     control.w = world_of_kindle(), control.w.no_power = k.trial, s.sheets[0] = panel_sheet(&control);

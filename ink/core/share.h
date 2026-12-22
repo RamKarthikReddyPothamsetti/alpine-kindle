@@ -1,0 +1,28 @@
+/* share.h: what leaves the Kindle and what comes: the one clipboard, "Share", and the line to the computer (line/).
+ *
+ * The clipboard is one file (settings.clip) in memory, written as clip_write() of text/ does it. An app that copies hands Ink such a file (COPY); every other
+ * app gets the newest one as soon as he sees it (CLIP), so "Paste" is the same everywhere. The words go to the computer's clipboard as well, and what the
+ * computer puts into ours comes the same way.
+ * "Share" (SHARE) puts words or a file into ~/Kindle/From the Kindle on the computer. The line keeps them on our disk until they are safe there; the word beside
+ * his finger says "Sent" only then. */
+#ifndef INK_SHARE_H
+#define INK_SHARE_H
+#include "../app/wire.h"
+#include "../line/line.h"
+#include "../text/text.h"
+struct ink;
+typedef struct {
+    line line; int up;                      /* up: there is a line at all */
+    text_clip clip; int copies;             /* copies: how often the clipboard changed, 0: it is empty */
+    struct { uint64_t id; int app, x, y; double since, until; char says[48]; box at; } word; /* id: what was shared last. says: the word beside his finger, until then */
+    char note[LINE_SMALL];
+} share;
+void   share_open(struct ink *);            /* before the screen is taken: it starts a small process of its own */
+void   share_close(struct ink *);
+int    share_fds(const struct ink *, struct pollfd p[4]);
+void   share_turn(struct ink *, double now);
+double share_next(const struct ink *);
+void   share_hears(struct ink *, int app, const wire *, int fd); /* COPY, SHARE. fd: what came along, or -1; it stays the caller's */
+void   share_shows(struct ink *, int app);  /* he sees this app now: does it know the clipboard? */
+void   share_draw(const struct ink *, paper *); /* the word */
+#endif

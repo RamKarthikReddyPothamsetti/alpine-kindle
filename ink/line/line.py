@@ -146,7 +146,7 @@ class Line:
         os.makedirs(state, mode=0o700, exist_ok=True)
         self.lock = open(os.path.join(state, "lock"), "w")
         try: fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError: raise SystemExit("line: another one runs already")
+        except OSError: raise SystemExit("line is already running.")
         self.state, self.system, self.got, self.event, self.busy, self.take_over = state, system, got, event, busy, take_over
         self.me = self.identity(); self.live = self.trying = None
         self.keeper = keep.Keeper(state, files, system, lambda c, t, d: self.live.say(c, t, d), lambda c: self.live.waiting[c], event)
@@ -192,7 +192,7 @@ class Line:
             else:
                 if a: road.end(*a[1:])
                 self.next_look = now + (10 if self.live else (.5, 1, 1, 1)[min(self.tries, 3)] if now - self.lost < 600 else 3)
-                if self.skip: self.next_look = now + min(10, 1 + self.tries)  # it is awake but nobody listens: each try costs it half a second of work
+                if self.skip: self.next_look = now + min(30, 1 + self.tries)  # it is awake but nobody listens: each try costs it half a second of work
                 self.tries += 1; self.skip.clear()
         if self.trying or self.road.asking or now < self.next_look: return
         if self.live:
@@ -285,6 +285,13 @@ class Line:
         keep.step(); os.unlink(os.path.join(self.keeper.asks, n)); shutil.rmtree(os.path.join(self.keeper.asks, n[:-4] + ".d"), ignore_errors=True); self.ask_again.pop(n, None)
 
 
+def latest(files, path):
+    """LATEST.md is always the newest note from the Kindle: an agent that knows nothing else finds it. The form of a note: `Box.note` in companion/share.py."""
+    if not path.endswith(".md") or os.path.basename(path) == "LATEST.md": return
+    with open(path, "rb") as f: note = f.read(1 << 20)
+    if note.startswith(b"# ") and b"\n- kind: " in note[:2000]: keep.write(os.path.join(files, "LATEST.md"), note)
+
+
 def main(args):
     system = importlib.import_module(SYSTEM)
     state = os.environ.get("LINE_STATE") or system.STATE; files = os.environ.get("LINE_FILES") or os.path.expanduser("~/Kindle/From the Kindle")
@@ -295,7 +302,7 @@ def main(args):
             if what == "progress": return
             if what in ("here", "away", "join"):
                 know.update(there=what != "away", since=time.time(), pid=os.getpid()); know.update(way=m["way"]) if what == "join" else None; keep.write(status, json.dumps(know).encode())
-            if what == "got" and c == FILE: system.notify("From the Kindle", os.path.basename(m["path"]))
+            if what == "got" and c == FILE: latest(files, m["path"]); system.notify("From the Kindle", os.path.basename(m["path"]))
             print(what, {CLIP: "text", ASK: "question", FILE: "file"}.get(c, ""), m.get("way", ""), flush=True)       # no names, no texts
         line = Line(state, files, system, event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS, ask=os.environ["LINE_ASK"].split() if os.environ.get("LINE_ASK") else None)
         event("away", 0)

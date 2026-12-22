@@ -46,12 +46,30 @@ static void show(ink_app *a, const char *place, int kind) {
     if (is(a, "typist") && kind == WIRE_NEW) asks(a, 1);
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) { if (is(a, "typist")) snprintf(place, WIRE_TEXT, "%s", typist); else snprintf(place, WIRE_TEXT, "%d", *(int *)a->me); }
+static char pasted[300];
+static void clip(ink_app *a, int fd) {
+    char b[600];
+    ssize_t n = read(fd, b, sizeof b - 1);
+    (void)a, b[n > 0 ? n : 0] = 0;
+    char *text = strstr(b, "\n\n");
+    char *many = strstr(b, "\ntext ");
+    if (text && many) snprintf(pasted, sizeof pasted, "%.*s", atoi(many + 6), text + 2);
+}
 static void timer(ink_app *a) { ++*(int *)a->me, ink_change(a, INK_ALL), ink_timer(a, 5); }
 static void tapped(ink_app *a, int x, int y, int row) {
     static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist"};
     (void)row;
     if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 130 * 5 + x / 215]); return; }
-    if (is(a, "typist") && y < HEAD) { ink_open_app(a, "old"); return; }
+    if (is(a, "typist") && y < HEAD) { /* from left to right: share these words, share a file, open an old app, copy, paste */
+        char b[600], path[400];
+        int n = snprintf(b, sizeof b, "kind clip\napp Typist\ntitle A: title\nfrom page 3\ntime 1766400000\ntext %d\nbefore 0\nafter 0\n\n%s\n\n\n", (int)strlen(typist), typist);
+        if (x < 200) ink_share(a, b, n, 0);
+        else if (x < 400) snprintf(path, sizeof path, "%s/a file", getenv("INK_SOCKET")), *strrchr(path, '/') = 0, snprintf(strrchr(path, '/'), 20, "/a file"), ink_share_file(a, path, "Its name.txt", 0);
+        else if (x < 600) ink_open_app(a, "old");
+        else if (x < 800) ink_copy(a, b, n);
+        else snprintf(typist, sizeof typist, "%s", pasted), ink_change(a, INK_ALL);
+        return;
+    }
     if (is(a, "typist")) { static int off; asks(a, off), off = !off; return; }
     if (is(a, "hang")) for (;;) pause_ms(1000);
     if (is(a, "short")) { int fd = a->memory_file; if (ftruncate(fd, 4096)) {} }
@@ -59,7 +77,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     if (is(a, "nonsense")) {
         srand((unsigned)x);
         for (int i = 0; i < 400; i++) { /* the right shape, wild numbers: Ink must bear it */
-            wire m = {.what = (uint16_t)(rand() % 14), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
+            wire m = {.what = (uint16_t)(rand() % 17), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
             if (m.what == WIRE_OPEN || m.what == WIRE_LEAVE || m.what == WIRE_SAVED) continue;
             memset(m.text, rand() % 256, sizeof m.text);
             if (wire_send(a->sock, &m, -1) < 0) break;
@@ -81,6 +99,7 @@ static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text)
     if (!is(a, "typist")) { *(int *)a->me += (int)strlen(text), ink_change(a, INK_ALL); return; }
     size_t have = strlen(typist);
     if (what == 2 || what == 3) have = have > (size_t)n ? have - (size_t)n : 0, typist[have] = 0;
+    if (!what) snprintf(typist, sizeof typist, "%s", text); /* from the test itself */
     if (what == 1 || what == 3) snprintf(typist + have, sizeof typist - have, "%s", text);
     asks(a, 1), ink_change(a, (box){0, 0, WIRE_W, HEAD});
 }
@@ -90,6 +109,6 @@ int main(void) {
     static int n;
     const char *name = getenv("INK_APP");
     if (name && !strcmp(name, "mute")) for (;;) pause_ms(1000); /* never even connects */
-    static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed};
+    static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed, .clip = clip};
     return ink_run(&app, &all, &n);
 }

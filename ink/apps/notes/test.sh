@@ -21,6 +21,7 @@ broken "it saves only when he pauses" notes.c 's/if (!n->unsaved || !n->save_at 
 broken "the row the cursor left is not painted" notes.c 's/from = from < n->cur_from ? from : n->cur_from, to = to > n->cur_to ? to : n->cur_to, //' typing
 broken "deleted for good" files.c 's/gone += !rename(from, to);/gone += !unlink(from);/' list
 broken "no copy when the drive is full" files.c 's/if (note_keep(/if (1 || note_keep(/' disk
+broken "of several notes only the last is shared" notes.c 's/share_note(n, n->item\[i\].file, n->item\[i\].title, --more);/if (!--more) share_note(n, n->item[i].file, n->item[i].title, 0);/' share
 broken "undo knows only the text" notes.c 's/if (!r || r->body != body) {/if (!r) {/' undo
 broken "his place in the note is not kept" notes.c 's/n->on == \&n->body, n->body.cur, n->title.cur, n->keys/1, 0, 0, 0/' place
 broken "he leaves although nothing is safe" notes.c 's/    return kept;/    return 1;/' nowhere

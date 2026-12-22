@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 KIT=$(ls ../kit/*.c)
 GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
-CORE="ink.c apps.c view.c look.c roll.c panel.c typing.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
+CORE="ink.c apps.c view.c look.c roll.c panel.c typing.c share.c ../line/line.c ../line/keep.c ../text/text.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
 APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
