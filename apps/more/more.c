@@ -19,6 +19,7 @@ static const entry all[] = {
     {"Video", "/root/apps/video", 0, 0, 3},
     {"Illusions", "/root/apps/illusions", 0, 0, 4},
     {"Inkwell's home screen", 0, 0, 0, 0},
+    {"Waveforms", "/root/apps/waves", 0, 0, 0}, /* apps/waves: a test, it goes when its file goes */
     {"Rub test", "/root/apps/ghosting-rub", 0, 0, 0}, /* a test of the film (design/film): it goes when its file goes */
 };
 enum { MOST = sizeof all / sizeof *all };
