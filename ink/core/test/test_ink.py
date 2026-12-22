@@ -5,6 +5,7 @@ import glob, os, shutil, signal, subprocess, sys, tempfile, threading, time
 
 BIN = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
+os.environ.setdefault('INK_FONTS', os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../third_party/inkwell-1.2.0/fonts') if sys.platform == 'darwin' else '/usr/share/fonts/inkwell')
 MAC = sys.platform == 'darwin'
 SHM = '/tmp' if MAC else '/dev/shm'
 W, H = 1072, 1448
@@ -25,13 +26,14 @@ def processes():
     return [(int(p[0]), int(p[1]), p[2]) for p in (l.split() for l in out.splitlines()) if len(p) > 2 and p[0].isdigit()]
 
 class Sim:
-    def __init__(self, again=False, folder=None, starter=False):
+    def __init__(self, again=False, folder=None, starter=False, plain=()):
         self.dir = folder or tempfile.mkdtemp(prefix='ink')
         if not folder:
             old = self.dir + '/old.sh'
             with open(old, 'w') as f: f.write('#!/bin/sh\nsleep 0.6\nexit $(cat %s/code)\n' % self.dir)
             os.chmod(old, 0o755)
             self.old_code(0)
+            for name in plain: open(self.dir + '/' + name, 'w').close()
             for a in ('nasty', 'list'): os.symlink(BIN + '/' + a, self.dir + '/' + a) # so ps tells whose they are
             with open(self.dir + '/apps.txt', 'w') as f:
                 f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
@@ -209,12 +211,30 @@ def test_again():
 
 def test_sheet():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); time.sleep(.4); a = s.dump(); s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'down from the top right: the sheet'); p = s.dump(); ok(p[:700 * W] == bytes([200]) * 700 * W, 'whole and sharp')
-    soft, sharp = p[700 * W:], a[700 * W:]; ok(set(soft) == {0, 85, 170, 255}, 'everything beside it is in the four greys: %s' % sorted(set(soft)))
-    ok(all(soft[i * W:(i + 100) * W] != sharp[i * W:(i + 100) * W] for i in range(0, 700, 100)), 'and blurred everywhere'); ok(abs(sum(soft) - sum(sharp)) < len(soft), 'but neither lighter nor darker: %.2f' % ((sum(soft) - sum(sharp)) / len(soft)))
+    soft, sharp = p[700 * W:], a[700 * W:]; ok({85, 170, 255} <= set(soft) <= {0, 85, 170, 255}, 'everything beside it is in the four greys: %s' % sorted(set(soft)))
+    ok(all(soft[i * W:(i + 100) * W] != sharp[i * W:(i + 100) * W] for i in range(0, 700, 100)), 'and blurred everywhere'); ok(abs(sum(soft) - sum(sharp)) < 3 * len(soft), 'but neither lighter nor darker (the squares go, which makes 1.7 of 255): %.2f' % ((sum(soft) - sum(sharp)) / len(soft)))
     s.tap(500, 300); time.sleep(.2); p = s.dump(); ok(p[0] == 150 and p[700 * W:] == soft, 'a tap is for the sheet, not for the page under it')
     s.tap(500, 1000); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside it closes it'); ok(s.dump() == a, 'the page is as before')
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.home(); st = s.until(lambda t: not t['sheet'], 'Home closes it'); ok(st['front'] == 'list', 'and only it')
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.tap(50, 300); ok(s.p.wait(4) == 11, '"restart" goes to own-init'); s.gone()
+
+def test_panel():
+    """The real Control Panel, and the dark look."""
+    s = Sim(plain=('panel',)); s.at_home(); s.open('list'); s.shown('list'); s.tap(500, 180); s.swipe(500, 1100, 500, 500, 100); s.until(lambda t: t['rests'] and t['top'] > 700, 'scrolled'); time.sleep(.5); a = s.dump()
+    def pull(): s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3); return s.dump()
+    def closed(what): s.until(lambda t: not t['sheet'] and not t['due'] and t['whole'], what); time.sleep(.4)
+    p = pull(); ok(p[400 * W:] != a[400 * W:] and set(p[400 * W:]) <= {0, 85, 170, 255}, 'the page beside it is blurred')
+    s.tap(300, 184); time.sleep(.3); q = s.dump(); ok(q[100 * W:240 * W] != p[100 * W:240 * W] and q[400 * W:] == p[400 * W:], 'a tap on the light moves the knob, and nothing else')
+    s.swipe(300, 184, 700, 184, 300); time.sleep(.4); ok(s.dump()[100 * W:240 * W] != q[100 * W:240 * W], 'and a finger drags it'); ok(s.state()['sheet'], 'which does not close it')
+    s.tap(1000, 700); closed('a tap beside it closes it'); ok(s.dump() == a, 'the page is as before')
+    p = pull(); s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.5); q = s.dump(); mean = lambda x: sum(x) / len(x)
+    ok(mean(q) < 60 < 195 < mean(p), 'dark: %.0f, light: %.0f' % (mean(q), mean(p)))
+    s.tap(1000, 700); closed('closed'); d = s.dump(); st = s.state(); ok(st['top'] > 700, 'he is where he was'); ok(mean(d) < 60, 'the page is dark: %.0f' % mean(d)); ok(s.dump('glass') == d, 'and the display has just that')
+    s.home(); s.at_home(); time.sleep(.6); s.before(); s.shown('list'); time.sleep(.5); ok(s.dump() == d, 'coming back: still the same')
+    pull(); s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'light again'); time.sleep(.5); s.tap(1000, 700); closed('closed'); ok(s.dump() == a, 'as it was in the beginning, mark and place too')
+    pull(); s.tap(482, 330); closed('a picture: the panel goes first'); ok(open(s.dir + '/shot.pgm', 'rb').read()[-W * 1448:] == a, 'and is not in it') # W: a row of the file
+    p = pull(); s.tap(840, 330); time.sleep(.3); ok(s.state()['sheet'] and s.dump() != p, 'restart asks first'); s.tap(820, 184); time.sleep(.3); ok(s.dump() == p, 'no: as before')
+    s.tap(840, 330); time.sleep(.3); s.tap(600, 184); ok(s.p.wait(4) == 11, 'yes: it goes to own-init'); s.gone()
 
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)

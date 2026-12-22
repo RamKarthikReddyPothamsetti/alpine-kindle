@@ -9,7 +9,7 @@ N=0
 broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test)
     N=$((N + 1))
     (
-        D="$T/$N"; mkdir -p "$D/ink" && cp -R ../app ../apps ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh stub test "$D/ink/core/"
+        D="$T/$N"; mkdir -p "$D/ink" && mkdir "$D/ink/apps" && cp ../apps/start.c "$D/ink/apps/" && cp -R ../app ../kit ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh test "$D/ink/core/"
         sed "$3" "$D/ink/$2" > "$D/new"
         if cmp -s "$D/new" "$D/ink/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
         cp "$D/new" "$D/ink/$2"

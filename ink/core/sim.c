@@ -14,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "ink.h"
+#include "panel.h"
 
 typedef struct {
     ink *ink;
@@ -49,13 +50,14 @@ static void state(sim *s) {
     for (int i = 0; i < k->many; i++) printf("%s%s%s", i ? "," : "", k->apps[k->order[i]].name, k->apps[k->order[i]].state == KEPT ? "*" : "");
     puts("");
 }
-static void dump(const uint8_t *page, int stride, const char *path) {
+static int picture(const uint8_t *page, int stride, const char *path) {
     FILE *f = fopen(path, "w");
     if (f) fprintf(f, "P5 %d %d 255\n", WIRE_W, WIRE_H);
     for (int y = 0; f && y < WIRE_H; y++) fwrite(page + (long)y * stride, 1, WIRE_W, f);
     if (f) fclose(f);
-    puts(f ? "dumped" : "no such file");
+    return f != 0;
 }
+static void dump(const uint8_t *page, int stride, const char *path) { puts(picture(page, stride, path) ? "dumped" : "no such file"); }
 static int next(void *me, event *e) {
     sim *s = me;
     *e = (event){.what = EVENT_NONE};
@@ -103,8 +105,13 @@ static long room(void *me) { return ((sim *)me)->memory; }
 static int degrees(void *me) { (void)me; return 24; }
 static int awake(void *me) { (void)me; return 1; }
 static void sleeps(void *me) { ((sim *)me)->sleeps++; }
-static void shot(void *me, const uint8_t *page, int stride) { (void)me; dump(page, stride, "shot.pgm"); }
+static void shot(void *me, const uint8_t *page, int stride) { (void)me; picture(page, stride, "shot.pgm"); }
 
+/* A made-up world for the real Control Panel. A file "panel" in the folder plugs it in, instead of the sheet for the tests. */
+typedef struct { int level, wifi; } world;
+static void facts(void *me, panel_facts *f) { world *w = me; *f = (panel_facts){"9:41 AM", "Tue 22 Dec", "", 91, 0, w->wifi}; if (w->wifi) strcpy(f->net, "Attic 5G"); }
+static int light(void *me, int level) { world *w = me; return level < 0 ? w->level : (w->level = level); }
+static void wifi(void *me, int on) { ((world *)me)->wifi = on; }
 /* A sheet for the tests, half a screen high: a tap makes it darker, one at its left edge restarts the Kindle. */
 static box sheet_open(void *me, double t) { (void)me, (void)t; return (box){0, 0, WIRE_W, 700}; }
 static void sheet_draw(void *me, paper *p, box part) { kit_fill(p, part, (uint8_t)(200 - *(int *)me)); }
@@ -115,8 +122,12 @@ int main(int argc, char **argv) {
     static ink all;
     if (argc < 2 || chdir(argv[1])) { fprintf(stderr, "usage: sim FOLDER [again]\n"); return 2; }
     mkdir("places", 0700);
+    kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : "");
     s.ink = &all, s.memory = 1 << 20;
     settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .home = "home", .again = argc > 2, .sheets = {{&s.taps, PANEL, sheet_open, sheet_draw, sheet_touch, 0, 0, 0}}, .log = fopen("ink.log", "a")};
+    static world w = {8, 1};
+    static panel control = {.w = {&w, facts, light, wifi, 0}};
+    if (!access("panel", F_OK)) set.sheets[0] = panel_sheet(&control);
     char socket[108];
     if (!getcwd(socket, sizeof socket - 8)) return 2;
     set.socket = strcat(socket, "/socket");

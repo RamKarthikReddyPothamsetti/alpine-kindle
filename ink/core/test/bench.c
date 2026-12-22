@@ -36,7 +36,8 @@ int main(int argc, char **argv) {
     box dark = {0, 600, 1072, 120};
     TIME("a row turns dark", 50, k.press.at = dark; view_show(&k, dark, 2));
     k.press.at = (box){0, 0, 0, 0};
-    TIME("a whole page blurred, in four greys", 20, look_soften(k.work, WIRE_W, WIRE_H, WIRE_STRIDE));
+    paper whole = {k.work, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, WIRE_W, WIRE_H}};
+    TIME("a whole page blurred, in four greys", 20, kit_soften(&whole));
     k.cards = 1;
     for (k.many = 1; k.many < 4; k.many++) {}
     TIME("the open apps, four of them", 20, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));

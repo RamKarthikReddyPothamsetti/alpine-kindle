@@ -106,9 +106,9 @@ void apps_settle(ink *k, int i) {
     memmove(k->order + 1, k->order, (size_t)k->many++ * sizeof *k->order);
     k->order[0] = i;
 }
-static void show(ink *k, int i) {
+void apps_show(ink *k, int i) {
     app *a = &k->apps[i];
-    wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .at = {0, 0, WIRE_W, WIRE_H}};
+    wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .at = {0, 0, WIRE_W, WIRE_H}, .more = k->dark};
     if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a->name, &m), a->told = m.value;
     a->fresh = 1, apps_ask(k, i, m);
 }
@@ -143,7 +143,7 @@ void apps_go(ink *k, int i, int settle) {
         k->apps[was].used = now, k->apps[was].saved = 0, coast_stop(&k->apps[was].paper.run), k->apps[was].paper.finger = 0;
         if (k->apps[was].state == OPEN) apps_ask(k, was, (wire){.what = WIRE_HIDE});
     }
-    if (a->state == OPEN && (was != i || a->is_new)) show(k, i);
+    if (a->state == OPEN && (was != i || a->is_new)) apps_show(k, i);
     k->due = a->state == OPEN && a->page >= 0 ? now + SHOW_MS : a->since + NAME_MS > now ? a->since + NAME_MS : now;
 }
 void apps_home(ink *k) { k->back_to = -1, apps_open(k, k->set.home); }
@@ -222,7 +222,7 @@ static int welcome(ink *k, int sock, const wire_in *in, const wire *m, int memor
         k->order[at] = i;
     }
     ink_log(k, m->kind ? "is here again" : "is open", a->name, (long)(ink_now(k) - a->since));
-    if (k->front == i) show(k, i), k->due = a->since + NAME_MS;
+    if (k->front == i) apps_show(k, i), k->due = a->since + NAME_MS;
     else if (m->kind == 2 || (!m->kind && k->front < 0 && !k->old)) apps_go(k, i, 1);
     return 1;
 }
@@ -334,7 +334,7 @@ void apps_reap(ink *k) {
         ink_log(k, "old app has ended", "", code);
         if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
         if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
-        glass_open(&k->glass, &k->out, k->set.pulses);
+        glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark);
         apps_home(k);
         glass_flash(&k->glass);
     }

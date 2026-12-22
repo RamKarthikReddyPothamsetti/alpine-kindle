@@ -1,4 +1,4 @@
-/* look.h: everything Ink draws itself. PLACEHOLDERS: how it looks is not decided yet, and only look.c has to change for it.
+/* look.h: everything Ink draws itself. Made of the parts in kit/.
  * The paper given is the screen, cut to the rows that are put together now; nothing outside `clip` can be hit. */
 #ifndef INK_LOOK_H
 #define INK_LOOK_H
@@ -11,5 +11,4 @@ void look_where(paper *, box window, int top, int rows);           /* where he i
 void look_starts(paper *, const char *name);                       /* an app that needs a moment to start */
 enum { LOOK_PRESS_MS = 120 };                                      /* a quick tap shows it at least so long */
 void look_pressed(paper *, box);                                   /* the thing under his finger: dark on light, light on dark */
-void look_soften(uint8_t *page, int w, int h, int stride);         /* a page in, the same page slightly blurred out, in the four greys of LOOK_TEXT: everything beside an open sheet */
 #endif

@@ -23,7 +23,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 
 | Ink says | |
 | :-- | :-- |
-| SHOW | he sees you now. kind 0: again, 1: first time since your start (value, text: your place), 2: paint the picture for the sleep. Answer with FRAME or READY |
+| SHOW | he sees you now. kind 0: again, 1: first time since your start (value, text: your place), 2: paint the picture for the sleep. more 1: the dark look, 0: the light one (it may come while he sees you: paint everything anew). Answer with FRAME or READY |
 | HIDE | he left. Save, answer SAVED, and paint nothing until SHOW |
 | SHOWN | frame `id` is taken: the other page is yours again |
 | WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344; never goes round its end |

@@ -6,7 +6,7 @@
 #include "../touch/touch.h"
 #include "kit.h"
 
-enum { SHEET_STAYS, SHEET_CLOSES, SHEET_SLEEP, SHEET_STOCK = 10, SHEET_RESTART = 11, SHEET_OFF = 12 }; /* from 10 on: the codes own-init knows */
+enum { SHEET_STAYS, SHEET_CLOSES, SHEET_SLEEP, SHEET_DARK /* the other look, the sheet stays */, SHEET_SHOT, SHEET_CLEAN /* both close it first */, SHEET_STOCK = 10, SHEET_RESTART = 11, SHEET_OFF = 12 }; /* from 10 on: the codes own-init knows */
 typedef struct {
     void *me;
     int    opens;                                        /* the gesture that opens it: PANEL, GLANCE ... */

@@ -14,7 +14,7 @@ enum { WIRE_PAGE = WIRE_STRIDE * WIRE_H, WIRE_RING = 3 * WIRE_H, WIRE_MEMORY = 2
 enum { WIRE_HELLO = 1, WIRE_FRAME, WIRE_READY, WIRE_PAPER, WIRE_STALE, WIRE_FILLED, WIRE_LOOK, WIRE_SAVED, WIRE_OPEN, WIRE_LEAVE, WIRE_KEYS, WIRE_PONG, WIRE_PRESSED }; /* the app says */
 enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING };                                      /* Ink says */
 
-enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: here you are again; you were just started; you are the picture for the sleep */
+enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: (more 1: the dark look) here you are again; you were just started; you are the picture for the sleep */
 enum { WIRE_TAP = 1, WIRE_DOUBLE, WIRE_HOLD, WIRE_BACK, WIRE_FORWARD, WIRE_TOP, WIRE_DRAG_BEGIN, WIRE_DRAG, WIRE_DRAG_END, WIRE_PINCH_BEGIN, WIRE_PINCH, WIRE_PINCH_END, WIRE_CANCEL, WIRE_DOWN }; /* TOUCH */
 
 /* Every message has this one shape. On the socket it ends after its text, and `len` counts all of it. What a shorter message leaves out is 0. */

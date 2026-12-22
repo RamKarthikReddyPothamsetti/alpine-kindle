@@ -10,8 +10,8 @@ static void draw(ink_app *a, paper *p, box part) {
     (void)part;
     char text[40];
     snprintf(text, sizeof text, "List: %d marked", ((list *)a->me)->count);
-    kit_text(p, 0, 48, LEFT, 36, text, 0);
-    kit_fill(p, (box){0, HEAD - 4, p->w, 4}, 0);
+    kit_text(p, KIT_BOLD, 48, LEFT, 36, text, kit_now()->text);
+    kit_fill(p, (box){0, HEAD - 4, p->w, 4}, kit_now()->line);
 }
 static void strip(ink_app *a, paper *p, int from, int to) {
     const list *l = a->me;
@@ -19,9 +19,9 @@ static void strip(ink_app *a, paper *p, int from, int to) {
         int y = i * LINE - from;
         char text[40];
         snprintf(text, sizeof text, "Line %d", i + 1);
-        if (l->marked[i]) kit_fill(p, (box){0, y, p->w, LINE - 1}, 0);
-        kit_text(p, 0, 36, LEFT, y + 30, text, l->marked[i] ? 255 : 0);
-        kit_fill(p, (box){LEFT, y + LINE - 1, p->w - 2 * LEFT, 1}, 0);
+        if (l->marked[i]) kit_fill(p, (box){0, y, p->w, LINE - 1}, kit_now()->line);
+        kit_text(p, KIT_PLAIN, 36, LEFT, y + 30, text, l->marked[i] ? kit_now()->board : kit_now()->text);
+        kit_fill(p, (box){LEFT, y + LINE - 1, p->w - 2 * LEFT, 1}, kit_now()->line);
     }
 }
 static void show(ink_app *a, const char *place, int kind) {

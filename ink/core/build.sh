@@ -6,10 +6,10 @@ set -e
 cd "$(dirname "$0")"
 OUT=${2:?where to}
 mkdir -p "$OUT"
-KIT=stub/kit.c # until kit/ is there
-W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -Istub"
-CORE="ink.c apps.c view.c look.c roll.c ../app/wire.c ../glass/glass.c ../touch/touch.c $KIT"
-APP="../app/app.c ../app/wire.c $KIT"
+KIT=$(ls ../kit/*.c)
+W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
+CORE="ink.c apps.c view.c look.c roll.c panel.c ../app/wire.c ../glass/glass.c ../touch/touch.c $KIT"
+APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
 kindle)
@@ -23,7 +23,12 @@ $CC -o "$OUT/sim" sim.c $CORE -lm
 $CC -o "$OUT/starter" starter.c
 $CC -o "$OUT/list" ../app/example/list.c $APP
 $CC -o "$OUT/start" ../apps/start.c $APP
+H=../apps/home
+if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
+    $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP
+    [ ! -s ../../desk/out/house.bin ] || cp ../../desk/out/house.bin "$OUT/" # its drawing lies beside it
+fi
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/bench" test/bench.c view.c look.c roll.c ../app/wire.c $KIT -lm
-[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm
+[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

@@ -16,7 +16,7 @@ enum { INK_NO_KEYS, INK_PROSE, INK_TERMINAL, INK_ADDRESS, INK_PASSWORD }; /* whi
 typedef struct ink_app ink_app;
 typedef struct { /* leave out what you do not need */
     void (*show)(ink_app *, const char *place, int kind);    /* the first call: set up the page. Later: he is back. place: what `hide` said last time; "" when there is none */
-    void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still. It is white already, and nothing outside it can be hit */
+    void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still. The squared paper is there already; a page without squares fills it (kit_fill). Nothing outside it can be hit */
     void (*strip)(ink_app *, paper *, int from, int to);     /* paint rows from .. to of the paper that scrolls; row `from` is y 0 here */
     box  (*thing)(ink_app *, int x, int y, int row);         /* his finger rests here: the button or row under it, which Ink then turns dark. As `draw` counts it, or, when row >= 0, with y in rows of the paper. Nothing there: an empty box */
     void (*tapped)(ink_app *, int x, int y, int row);        /* row: of the paper that scrolls, -1 when he tapped beside it */
@@ -42,6 +42,7 @@ struct ink_app { /* yours: `me`. To read: visible, place. The rest is app.c's */
     int shown, frame, waiting, fresh; /* the page Ink has; its number; the number Ink has not taken yet; SHOW has no answer yet */
     box dirty, behind;             /* to be painted; what the hidden page lacks */
     box window; int rows;          /* the paper that scrolls */
+    int dark;                      /* the look it was painted in */
     int strip_from, other_look;    /* while `strip` paints: its first row, else -1; ink_look() was used once */
     double alarm, seen;            /* 0: none; when he saw the app last */
 };

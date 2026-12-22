@@ -48,7 +48,7 @@ static void paint(ink_app *a) {
         for (int y = old.y; y < old.y + old.h; y++) memcpy(to + (long)y * WIRE_STRIDE + old.x, from + (long)y * WIRE_STRIDE + old.x, (size_t)old.w);
     paper p = sheet(to, WIRE_H);
     p.clip = b;
-    kit_fill(&p, b, 255);
+    kit_ground(&p, b, 0);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .at = b}); /* back to text, until `draw` says otherwise */
     if (a->on->draw) a->on->draw(a, &p, b);
     a->dirty = (box){0, 0, 0, 0}, a->behind = b, a->shown = !a->shown, a->waiting = ++a->frame, a->fresh = 0;
@@ -58,7 +58,7 @@ static void strip(ink_app *a, const wire *m) {
     int from = m->at.y, to = from + m->at.h;
     if (from < 0 || to <= from || from % WIRE_RING + to - from > WIRE_RING || !a->on->strip) return;
     paper p = sheet(a->memory + 2L * WIRE_PAGE + (long)(from % WIRE_RING) * WIRE_STRIDE, to - from);
-    kit_fill(&p, p.clip, 255);
+    kit_ground(&p, p.clip, from);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .value = 1, .at = m->at});
     a->strip_from = from;
     a->on->strip(a, &p, from, to);
@@ -74,6 +74,10 @@ static void hear(ink_app *a, const wire *m) {
         a->visible = a->fresh = 1;
         if (m->kind == WIRE_NEW) a->place = m->value;
         if (m->kind == WIRE_NIGHT) a->dirty = INK_ALL;
+        if (m->more != a->dark) {
+            kit_use((a->dark = m->more) ? KIT_DARK : KIT_DAY), a->dirty = INK_ALL;
+            if (a->window.h) say(a, &(wire){.what = WIRE_PAPER, .kind = 1, .at = a->window, .value = a->rows, .more = INK_STAY});
+        }
         if (on->show) on->show(a, m->text, m->kind);
         break;
     case WIRE_HIDE:
@@ -123,6 +127,7 @@ int ink_run(ink_app *a, const ink_calls *on, void *me) {
     snprintf(a->name, sizeof a->name, "%s", name ? name : "?");
     snprintf(a->socket, sizeof a->socket, "%s", path ? path : WIRE_SOCKET);
     signal(SIGPIPE, SIG_IGN);
+    kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : "/root/chalk/fonts");
     if (memory_open(a) || join(a)) { fprintf(stderr, "%s: no memory or no Ink: %s\n", a->name, strerror(errno)); return 1; }
     for (double lost = 0; !a->over;) {
         paint(a);

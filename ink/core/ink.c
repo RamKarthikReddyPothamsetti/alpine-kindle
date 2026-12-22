@@ -24,6 +24,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
     if (h->take(h->me, &k->out)) return -1;
     glass_open(&k->glass, &k->out, s->pulses);
+    k->dark = s->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY), glass_dark(&k->glass, k->dark);
     k->rules = touch_usual(), touch_open(&k->touch, &k->rules);
     k->active = ink_now(k), k->woke = -1e9;
     if (s->again) k->due = k->active + 500; /* the apps of before knock now; then Home, if none of them was in front */
@@ -102,10 +103,21 @@ static void sheet_away(ink *k) {
     if (k->sheet->closed) k->sheet->closed(k->sheet->me);
     k->sheet = 0, k->soft = SOFT_NONE, again(k);
 }
+/* The look of everything. The app he sees paints itself anew now, the others when he comes to them. */
+void ink_dark(ink *k, int on) {
+    k->dark = on, kit_use(on ? KIT_DARK : KIT_DAY), glass_dark(&k->glass, on);
+    if (k->set.darken) k->set.darken(k->h.me, on);
+    if (k->sheet) k->soft = SOFT_WAITS;
+    if (k->front >= 0 && k->apps[k->front].state == OPEN) k->apps[k->front].fresh = 1, apps_show(k, k->front);
+    k->due = ink_now(k) + FIRST_MS;
+}
 static void sleep_begins(ink *k, double now);
 static void sheet_says(ink *k, int what, box changed) {
     if (what == SHEET_STAYS) { view_show(k, box_cut(changed, k->sheet_at), VIEW_RESTS); return; }
+    if (what == SHEET_DARK) { ink_dark(k, !k->dark); return; }
+    if (what == SHEET_SHOT) { sheet_away(k), k->shot_waits = 1; return; } /* the page without the sheet */
     sheet_away(k);
+    if (what == SHEET_CLEAN) glass_flash(&k->glass);
     if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
     if (what >= SHEET_STOCK) k->code = what;
 }
@@ -167,7 +179,7 @@ static void sleep_begins(ink *k, double now) {
     k->night = 1, k->night_at = now + WOKE_MS;
     apps_home(k);
     home = k->front, k->back_to = was == home ? -1 : was;
-    if (was == home && home >= 0 && k->apps[home].state == OPEN) k->apps[home].fresh = 1, apps_ask(k, home, (wire){.what = WIRE_SHOW, .kind = WIRE_NIGHT, .id = WIRE_VERSION, .at = ALL});
+    if (was == home && home >= 0 && k->apps[home].state == OPEN) k->apps[home].fresh = 1, apps_show(k, home);
     if (home >= 0 && k->apps[home].page >= 0) k->due = k->night_at;
 }
 static void sleeps(ink *k, double now) {
@@ -184,7 +196,7 @@ static void sleeps(ink *k, double now) {
     int to = k->back_to;
     k->back_to = -1;
     if (to >= 0 && k->apps[to].state != FREE) apps_go(k, to, 1);
-    else if (k->front >= 0) k->apps[k->front].fresh = 1, apps_ask(k, k->front, (wire){.what = WIRE_SHOW, .kind = WIRE_AGAIN, .id = WIRE_VERSION, .at = ALL}), again(k);
+    else if (k->front >= 0) k->apps[k->front].fresh = 1, apps_show(k, k->front), again(k);
     glass_flash(&k->glass); /* what comes up now comes after the dark */
 }
 
@@ -317,6 +329,7 @@ int ink_turn(ink *k) {
     if (k->press.until && now >= k->press.until) press_off(k);
     rolls(k, now), present(k, now), sleeps(k, now);
     if (k->sheet && k->soft == SOFT_WAITS && !k->due) sheet_rests(k);
+    if (k->shot_waits && !k->due) k->shot_waits = 0, k->h.shot(k->h.me, k->screen, WIRE_STRIDE);
     if (now - k->active > IDLE_MS) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
     glass_turn(&k->glass);
     return k->code;

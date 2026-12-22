@@ -11,18 +11,15 @@
 #include <unistd.h>
 #include "../touch/touch_dev.h"
 #include "ink.h"
+#include "world.h"
 
 #define LIGHT "/sys/class/backlight/max77696-bl/brightness"
 #define ROOT "/root/chalk"
+#define DARK_NOW "/run/own/dark" /* there: dark. The same two files as v1.0, so that its apps follow */
+#define DARK_KEPT "/root/desk/dark"
 typedef struct { glass_fb screen; touch_dev panel; int key, trial; double finger; } kindle;
 
 static double now(void *me) { (void)me; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
-static void line_of(const char *path, char *out, int n) {
-    FILE *f = fopen(path, "re");
-    if (!f || !fgets(out, n, f)) out[0] = 0;
-    if (f) fclose(f);
-    out[strcspn(out, "\n")] = 0;
-}
 static int power_key(void) {
     for (int i = 0; i < 16; i++) {
         char path[32], name[64] = "";
@@ -76,7 +73,7 @@ static int awake(void *me) {
     if (((kindle *)me)->trial) return 1;
     char word[32];
     struct stat st;
-    line_of("/sys/class/power_supply/max77696-battery/status", word, sizeof word);
+    world_line("/sys/class/power_supply/max77696-battery/status", word, sizeof word);
     return !strcmp(word, "Charging") || !strcmp(word, "Full") || (!stat("/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15); /* the helper's sign of life */
 }
 static void put(const char *path, const char *word) {
@@ -87,7 +84,7 @@ static void put(const char *path, const char *word) {
 static void sleeps(void *me) {
     (void)me;
     char light[32];
-    line_of(LIGHT, light, sizeof light);
+    world_line(LIGHT, light, sizeof light);
     put(LIGHT, "0");
     put("/sys/power/state", "mem"); /* comes back when the power button was pressed */
     if (light[0]) put(LIGHT, light);
@@ -103,8 +100,12 @@ static void shot(void *me, const uint8_t *page, int stride) {
     fclose(f);
 }
 
+static void flag(const char *path, int on) { if (!on) unlink(path); else close(open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644)); }
+static void darken(void *me, int on) { (void)me, flag(DARK_NOW, on), flag(DARK_KEPT, on); }
+
 int main(int argc, char **argv) {
     static kindle k;
+    static panel control;
     static ink all;
     int again = 0;
     for (int i = 1; i < argc; i++) again |= !strcmp(argv[i], "again"), k.trial |= !strcmp(argv[i], "trial");
@@ -112,7 +113,10 @@ int main(int argc, char **argv) {
     mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();
-    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .home = "home", .again = again, .log = fopen("/tmp/ink.log", "ae")};
+    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
+    setenv("TZ", "IST-5:30", 0), tzset(); /* its clock runs on world time */
+    if (kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : ROOT "/fonts")) fprintf(stderr, "ink: no fonts\n");
+    control.w = world_of_kindle(), control.w.no_power = k.trial, s.sheets[0] = panel_sheet(&control);
     if (s.log) setvbuf(s.log, 0, _IOLBF, 0);
     host h = {&k, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }

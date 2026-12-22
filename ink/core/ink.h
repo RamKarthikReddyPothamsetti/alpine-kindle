@@ -47,6 +47,7 @@ typedef struct {
 typedef struct {
     const char *socket, *apps, *places, *home;    /* the socket; the list of apps (apps.txt explains it); the folder for their places; which app is Home */
     int again;                                    /* Ink crashed: the apps of before will be here in a moment */
+    int dark; void (*darken)(void *me, int on);   /* the look at the start; tells the world outside that it changed (may be 0) */
     int pulses;                                   /* our own waveforms, for glass_open(): 0 none */
     sheet sheets[SHEETS];
     FILE *log;
@@ -82,7 +83,7 @@ typedef struct ink {
     sheet *sheet; box sheet_at;
     enum { SOFT_NONE, SOFT_WAITS, SOFT_THERE } soft; /* the page beside the sheet: blurred once, when the sheet has come to rest */
     struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
-    int presses;
+    int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
     struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
     pid_t old;                                    /* an old app has the screen */
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
@@ -97,6 +98,7 @@ int  ink_turn(ink *);                             /* waits for something and ans
 void ink_close(ink *);
 double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
+void ink_dark(ink *, int on);
 void ink_pressed(ink *, const app *, const wire *);
 box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
 
@@ -107,6 +109,7 @@ void apps_home(ink *);
 void apps_settle(ink *, int i);
 void apps_say(ink *, int i, wire m);
 void apps_ask(ink *, int i, wire m);              /* the same, and it has to answer */
+void apps_show(ink *, int i);                     /* he sees it now, in this look */
 void apps_quit(ink *, int i, int keep);
 int  apps_wait(ink *, struct pollfd *, int most);
 void apps_hear(ink *, const struct pollfd *, int n);

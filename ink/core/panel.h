@@ -1,0 +1,15 @@
+/* panel.h: the Control Panel, a sheet for ink.c. What it switches lies outside: kindle.c gives the real things, sim.c pretends. */
+#ifndef INK_PANEL_H
+#define INK_PANEL_H
+#include "plug.h"
+typedef struct { char time[16], date[24], net[36]; int battery, charging, wifi_on; } panel_facts; /* net "": no link */
+typedef struct {
+    void *me;
+    void (*facts)(void *me, panel_facts *);
+    int  (*light)(void *me, int level);                  /* 0 to 10; -1: only tell. Gives the level it has */
+    void (*wifi)(void *me, int on);
+    int  no_power;                                       /* 1: sleep, restart and power off belong to somebody else (a trial) */
+} panel_world;
+typedef struct { panel_world w; panel_facts f; kit_panel shown; int asks, holds; double again; } panel; /* asks: SHEET_RESTART or SHEET_OFF, it waits for "Yes"; holds: a finger has the light */
+sheet panel_sheet(panel *);                              /* set `w` first */
+#endif
