@@ -81,7 +81,8 @@ typedef struct ink {
     int cards, cards_page;
     sheet *sheet; box sheet_at;
     enum { SOFT_NONE, SOFT_WAITS, SOFT_THERE } soft; /* the page beside the sheet: blurred once, when the sheet has come to rest */
-    struct { int x, y, ring; double next; } press;/* ring 0: none */
+    struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
+    int presses;
     struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
     pid_t old;                                    /* an old app has the screen */
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
@@ -96,6 +97,8 @@ int  ink_turn(ink *);                             /* waits for something and ans
 void ink_close(ink *);
 double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
+void ink_pressed(ink *, const app *, const wire *);
+box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
 
 /* apps.c */
 void apps_open(ink *, const char *name);          /* from the list, whatever state it is in */
@@ -114,7 +117,6 @@ double apps_next(ink *);
 /* view.c */
 enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
-box  view_ring(const ink *);
 void view_soften(ink *);                          /* makes the soft page */
 void view_keep(ink *, int i);                     /* its card, before it ends */
 #endif

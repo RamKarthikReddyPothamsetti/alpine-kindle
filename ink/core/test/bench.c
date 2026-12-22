@@ -33,8 +33,9 @@ int main(int argc, char **argv) {
     TIME("header and paper put together", 50, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
     TIME("the paper one step further", 50, a->paper.top = s += 20; view_show(&k, a->paper.window, 1));
     TIME("one row of a list", 100, view_show(&k, (box){0, 400, WIRE_W, 96}, 0));
-    TIME("one ring of a press", 50, k.press.ring = 2; k.press.x = k.press.y = 600; view_show(&k, view_ring(&k), 2));
-    k.press.ring = 0;
+    box dark = {0, 600, 1072, 120};
+    TIME("a row turns dark", 50, k.press.at = dark; view_show(&k, dark, 2));
+    k.press.at = (box){0, 0, 0, 0};
     TIME("a whole page blurred, in four greys", 20, look_soften(k.work, WIRE_W, WIRE_H, WIRE_STRIDE));
     k.cards = 1;
     for (k.many = 1; k.many < 4; k.many++) {}

@@ -64,7 +64,6 @@ static void cards(ink *k, paper *p) {
 
 /* ---- all together ---- */
 
-box view_ring(const ink *k) { return look_ring_box(k->press.x, k->press.y, k->press.ring); }
 static int look_at(const ink *k, int y) {
     if (k->cards) return LOOK_PICTURE;
     if (k->front < 0 || (k->sheet && (k->soft == SOFT_THERE || (y >= k->sheet_at.y && y < k->sheet_at.y + k->sheet_at.h)))) return LOOK_TEXT;
@@ -98,7 +97,7 @@ void view_show(ink *k, box b, int how) {
     if (box_empty(b)) return;
     together(k, b.y, b.y + b.h);
     paper p = {k->screen, WIRE_W, WIRE_H, WIRE_STRIDE, b};
-    if (k->press.ring) look_ring(&p, k->press.x, k->press.y, k->press.ring);
+    if (!box_empty(k->press.at) && !k->sheet && !k->cards) look_pressed(&p, k->press.at);
     for (int y = b.y, end; y < b.y + b.h; y = end) { /* each part in the way that is best for what it is */
         int look = look_at(k, y);
         for (end = y + 1; end < b.y + b.h && look_at(k, end) == look; end++) {}

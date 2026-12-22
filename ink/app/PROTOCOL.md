@@ -19,6 +19,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | OPEN, LEAVE | open the app named in text; go to the page before me. Only from the app in front |
 | KEYS | keyboard kind 0 none, 1 prose, 2 terminal, 3 address, 4 password; text: around the cursor, which stands after `value` bytes |
 | PONG | answer to PING |
+| PRESSED | answer to TOUCH 14: the thing under his finger is this box (value 1: y in rows of the paper). id: that of the TOUCH |
 
 | Ink says | |
 | :-- | :-- |
@@ -27,7 +28,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | SHOWN | frame `id` is taken: the other page is yours again |
 | WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344; never goes round its end |
 | MOVED | the paper rests; value: the first row he sees |
-| TOUCH | kind 1 tap, 2 double, 3 hold, 4 back, 5 forward, 6 top edge, 7 to 9 drag, 10 to 12 pinch, 13 cancelled; x, y: now; w, h: way since the landing; value: paper row under the landing, -1 none; more: pinch x 1000 |
+| TOUCH | kind 1 tap, 2 double, 3 hold, 4 back, 5 forward, 6 top edge, 7 to 9 drag, 10 to 12 pinch, 13 cancelled, 14 a finger rests (id: a number for PRESSED); x, y: now; w, h: way since the landing; value: paper row under the landing, -1 none; more: pinch x 1000 |
 | TYPED | the keyboard: kind, value, x, y, text = what, n, dx, dy, text of `key_out` |
 | QUIT | end within 2 seconds |
 | PING | are you there? |
@@ -36,7 +37,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 
 **Scrolling is Ink's.** It moves the paper, asks for rows ahead of his finger, and goes only as far as there are rows. The app never knows the finger.
 
-**What an app never says:** a display mode, a refresh, a flash. It says what a part *is*. The answer to a press is drawn by Ink.
+**What an app never says:** a display mode, a refresh, a flash. It says what a part *is*. It says which thing lies under his finger; Ink turns that dark while he presses, everywhere in the same way.
 
 **Patience.** An app that leaves a question open for 10 seconds, sends over 1000 messages in a second, or breaks the shape, is ended. Long work belongs in a process of its own.
 

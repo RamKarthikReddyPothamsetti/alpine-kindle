@@ -9,8 +9,7 @@ void look_cards(paper *, int none, int page, int pages);           /* the ground
 void look_frame(paper *, int n, const char *name);                 /* round the n-th card, before its picture is put there */
 void look_where(paper *, box window, int top, int rows);           /* where he is in a paper that scrolls */
 void look_starts(paper *, const char *name);                       /* an app that needs a moment to start */
-enum { LOOK_RINGS = 2, LOOK_RING_MS = 120 };                       /* the answer to a press: so many steps, each so long */
-box  look_ring_box(int x, int y, int step);                        /* step: 1 to LOOK_RINGS */
-void look_ring(paper *, int x, int y, int step);
+enum { LOOK_PRESS_MS = 120 };                                      /* a quick tap shows it at least so long */
+void look_pressed(paper *, box);                                   /* the thing under his finger: dark on light, light on dark */
 void look_soften(uint8_t *page, int w, int h, int stride);         /* a page in, the same page slightly blurred out, in the four greys of LOOK_TEXT: everything beside an open sheet */
 #endif

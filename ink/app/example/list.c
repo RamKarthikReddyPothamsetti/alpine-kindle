@@ -34,6 +34,7 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) { /* the row he sees first i
     const list *l = a->me;
     for (int i = 0, n = 0; i < LINES && n < WIRE_TEXT - 8; i++) if (l->marked[i]) n += snprintf(place + n, 8, "%d ", i);
 }
+static box thing(ink_app *a, int x, int y, int row) { (void)a, (void)x, (void)y; return row < 0 ? (box){0, 0, 0, 0} : (box){0, row / LINE * LINE, WIRE_W, LINE - 1}; }
 static void tapped(ink_app *a, int x, int y, int row) {
     (void)x, (void)y;
     list *l = a->me;
@@ -51,5 +52,5 @@ static void held(ink_app *a, int x, int y, int row) {
 int main(void) {
     static ink_app app;
     static list l;
-    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .strip = strip, .tapped = tapped, .held = held, .hide = hide}, &l);
+    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .strip = strip, .thing = thing, .tapped = tapped, .held = held, .hide = hide}, &l);
 }

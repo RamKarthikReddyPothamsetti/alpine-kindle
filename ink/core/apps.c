@@ -135,7 +135,7 @@ void apps_go(ink *k, int i, int settle) {
     if (a->state == KEPT || a->state == LEAVING) { char name[32]; memcpy(name, a->name, sizeof name), apps_open(k, name); return; }
     if (k->sheet) { if (k->sheet->closed) k->sheet->closed(k->sheet->me); k->sheet = 0, k->soft = SOFT_NONE; }
     if (was == i && k->due) return; /* on its way already */
-    k->cards = k->press.ring = 0, k->front = i, k->went = now;
+    k->cards = 0, k->front = i, k->went = now;
     if (settle) apps_settle(k, i);
     gesture unused[8];
     touch_drop(&k->touch, 0, now, unused); /* a finger that is still down belonged to the page before */
@@ -168,7 +168,7 @@ void apps_open(ink *k, const char *name) {
     if (old) {
         if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
         if (k->front >= 0) k->apps[k->front].used = ink_now(k), apps_ask(k, k->front, (wire){.what = WIRE_HIDE});
-        k->front = -1, k->sheet = 0, k->soft = SOFT_NONE, k->due = k->cards = k->press.ring = 0;
+        k->front = -1, k->sheet = 0, k->soft = SOFT_NONE, k->due = k->cards = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
         gesture unused[8];
         touch_drop(&k->touch, 0, ink_now(k), unused);
         ink_log(k, "old app", name, 0);
@@ -243,7 +243,7 @@ static void hear(ink *k, int i, const wire *m) {
         if (!front) break;
         if (first) k->due = now + FIRST_MS;
         if (k->due || k->cards) break;
-        if (k->press.ring) b = box_join(b, view_ring(k)), k->press.ring = 0; /* the app has answered: that is the better sign */
+        b = ink_answered(k, b);
         view_show(k, b, VIEW_RESTS);
         break;
     case WIRE_READY: a->fresh = 0; break;
@@ -261,6 +261,7 @@ static void hear(ink *k, int i, const wire *m) {
             if (m->value) a->paper_look[y % WIRE_RING / BAND] = (uint8_t)m->kind;
             else if (y < WIRE_H) a->look[y / BAND] = (uint8_t)m->kind;
         break;
+    case WIRE_PRESSED: ink_pressed(k, a, m); break;
     case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a->name, m->value, m->text); break;
     case WIRE_KEYS: a->keys = m->kind; break; /* the keyboard is plugged in here (keys/) */
     case WIRE_OPEN:

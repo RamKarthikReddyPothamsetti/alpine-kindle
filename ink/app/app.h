@@ -18,6 +18,7 @@ typedef struct { /* leave out what you do not need */
     void (*show)(ink_app *, const char *place, int kind);    /* the first call: set up the page. Later: he is back. place: what `hide` said last time; "" when there is none */
     void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still. It is white already, and nothing outside it can be hit */
     void (*strip)(ink_app *, paper *, int from, int to);     /* paint rows from .. to of the paper that scrolls; row `from` is y 0 here */
+    box  (*thing)(ink_app *, int x, int y, int row);         /* his finger rests here: the button or row under it, which Ink then turns dark. As `draw` counts it, or, when row >= 0, with y in rows of the paper. Nothing there: an empty box */
     void (*tapped)(ink_app *, int x, int y, int row);        /* row: of the paper that scrolls, -1 when he tapped beside it */
     void (*held)(ink_app *, int x, int y, int row);
     int  (*back)(ink_app *);                                 /* 0: there is nothing to go back to, so Ink goes to the page before this app */

@@ -88,7 +88,10 @@ static void hear(ink_app *a, const wire *m) {
     case WIRE_MOVED: a->place = m->value; if (on->moved) on->moved(a, a->place); break;
     case WIRE_TYPED: if (on->typed) on->typed(a, m->kind, m->value, m->at.x, m->at.y, m->text); break;
     case WIRE_TOUCH:
-        if (m->kind == WIRE_TAP && on->tapped) on->tapped(a, m->at.x, m->at.y, m->value);
+        if (m->kind == WIRE_DOWN) {
+            box b = on->thing ? on->thing(a, m->at.x, m->at.y, m->value) : (box){0, 0, 0, 0};
+            if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = m->id, .value = m->value >= 0, .at = b});
+        } else if (m->kind == WIRE_TAP && on->tapped) on->tapped(a, m->at.x, m->at.y, m->value);
         else if (m->kind == WIRE_HOLD && on->held) on->held(a, m->at.x, m->at.y, m->value);
         else if (m->kind == WIRE_BACK) { if (!on->back || !on->back(a)) ink_leave(a); }
         else if (on->other) on->other(a, m);

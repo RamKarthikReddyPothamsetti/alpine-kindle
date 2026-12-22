@@ -20,16 +20,9 @@ void look_where(paper *p, box w, int top, int rows) {
 }
 void look_starts(paper *p, const char *name) { kit_text(p, 0, 48, (p->w - kit_width(0, 48, name)) / 2, 640, name, 0); }
 
-static int radius(int step) { return 30 + 40 * step; }
-box look_ring_box(int x, int y, int step) { int r = radius(step); return box_cut((box){x - r, y - r, 2 * r + 1, 2 * r + 1}, (box){0, 0, 1072, 1448}); }
-/* It turns the dots over, so it shows on white and on black. */
-void look_ring(paper *p, int x, int y, int step) {
-    box b = box_cut(look_ring_box(x, y, step), p->clip);
-    int out = radius(step), in = out - 8;
-    for (int j = b.y; j < b.y + b.h; j++) for (int i = b.x; i < b.x + b.w; i++) {
-        int d = (i - x) * (i - x) + (j - y) * (j - y);
-        if (d <= out * out && d >= in * in) p->px[(long)j * p->stride + i] ^= 255;
-    }
+void look_pressed(paper *p, box b) {
+    b = box_cut(b, p->clip);
+    for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) p->px[(long)y * p->stride + x] ^= 255;
 }
 
 /* Twice the mean of 7 by 7 dots, which is close to a round blur of sigma 2.8; then a 4 x 4 pattern makes four greys of it. Plain loops over whole
