@@ -23,6 +23,7 @@
 !/tools/*.sh
 !/tools/*.py
 !/tools/README.md
+!/tools/v1/
 
 # design: only the art and pages that are our own
 /design/*
