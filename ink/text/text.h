@@ -29,7 +29,7 @@ typedef struct { /* to read: len, cur, mark_a, mark_b, edits. To set: reach, fro
     int *row, row_room, head, tail;     /* where rows begin: `head` ones from the start, `tail` ones counted from the text's end, so an edit moves none of them */
     int width, row_h, goal;             /* goal: the x that up and down keep, -1 none */
     text_width *wide; void *me;
-    struct { uint32_t c; int w; } seen[256];
+    struct { uint32_t c; int w; } seen[256]; int plain[128];
     int from, to, shift;                /* the news */
     int hold, word_a, word_b;           /* a finger is marking, and this was its first word */
     char *pool; uint32_t pool_size, pool_a, pool_b;

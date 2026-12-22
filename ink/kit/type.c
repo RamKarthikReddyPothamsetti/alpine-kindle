@@ -81,7 +81,7 @@ static int room(int n) {
         while (it.many && it.l[it.oldest].at >= at) drop_oldest();
         at = 0;
     }
-    while (it.many && it.l[it.oldest].at + it.l[it.oldest].w * it.l[it.oldest].h > at && it.l[it.oldest].at < at + n) drop_oldest();
+    while (it.many && it.l[it.oldest].at >= at && it.l[it.oldest].at < at + n) drop_oldest(); /* none begins before `at` and reaches over it: the last round has seen to that */
     it.put = at + n;
     return at;
 }

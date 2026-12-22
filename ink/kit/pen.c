@@ -1,4 +1,4 @@
-/* pen.c: the uneven pen, in ink or in chalk, and the letters written by hand. The sums are those of desk/pen.h (and of design/inkos/round2/src/pen.js), so what
+/* pen.c: the uneven pen, clean or in chalk, and the letters written by hand. The sums are those of desk/pen.h (and of design/inkos/round2/src/pen.js), so what
  * is drawn here lies where it lies in v1.0. A line is a row of round dots. In chalk each dot leaves a grain of the paper free where there is less chalk than
  * grain; how much chalk depends only on how far inside the line it lies, so a row of dots gives one even line and drawing it again changes nothing. */
 #include <math.h>
@@ -28,7 +28,7 @@ static float stray(float x, unsigned s) {
 /* One round dot, in dots of the paper. press: how hard the hand presses, of 256. */
 static void dot(const kit_pen *k, box c, float x, float y, float r, int v, int press) {
     const kit_look *look = kit_now();
-    int chalk = v && look->chalk;
+    int chalk = v && k->chalk && look->chalk;
     if (chalk) r = r * look->wider + look->more;
     if (!(x + r >= c.x && x - r < c.x + c.w && y + r >= c.y && y - r < c.y + c.h)) return;
     int y0 = (int)ceilf(y - r), y1 = (int)floorf(y + r), full = look->full * press >> 8;
@@ -46,9 +46,9 @@ static void dot(const kit_pen *k, box c, float x, float y, float r, int v, int p
         uint8_t *q = kit_at(k->on, j), ink = look->line;
         if (!v) { kit_row_inside(k->on, j, a, b + 1); continue; }
         if (!chalk && !k->pale) { memset(q + a, ink, (size_t)(b - a + 1)); continue; }
-        const uint8_t *g = kit_grain[j & 255];
+        const uint8_t *g = kit_grain[(j + k->from) & 255];
         for (int i = a; i <= b; i++) { /* rim + slope * (how far inside) > grain, without the root */
-            if (k->pale && ((i + j) & 1)) continue;
+            if (k->pale && ((i + j + k->from) & 1)) { q[i] = look->inside; continue; } /* never what lies behind the thing */
             if (chalk) {
                 int grain = g[i & 255];
                 if (grain >= full) continue;
@@ -63,7 +63,7 @@ static void disc(const kit_pen *k, box c, float x, float y, float r, int v, int 
     if (k->k != 1 || k->x != 0 || k->y != 0) x = k->x + k->k * x, y = k->y + k->k * y, r *= r > 9 ? k->k : sqrtf(k->k); /* lines grow by the root */
     dot(k, c, x, y, r, v, press);
 }
-void kit_disc(kit_pen *k, float x, float y, float r, int v) { disc(k, kit_clip(k->on), x, y, r, v, 256); }
+void kit_disc(kit_pen *k, float x, float y, float r, int v) { disc(k, kit_clip(k->on), x, y, r, v ^ k->turned, 256); }
 
 /* A soft line through the places; a place given twice is a corner. */
 static void curve(const kit_pen *k, const kit_pt *p, int n, path *to) {
@@ -93,7 +93,8 @@ static void ink(kit_pen *k, const path *l, float w, float shake, int v) {
     unsigned s = ++k->seed;
     box c = kit_clip(k->on);
     float d = 0, far = (w + shake + 4) * (k->k > 1 ? k->k : 1);
-    int chalk = kit_now()->chalk;
+    int chalk = k->chalk && kit_now()->chalk;
+    v ^= k->turned;
     for (int i = 0; i < l->n; i++) {
         if (i) d += hypotf(l->p[i].x - l->p[i - 1].x, l->p[i].y - l->p[i - 1].y);
         float X = k->x + k->k * l->p[i].x, Y = k->y + k->k * l->p[i].y;
@@ -118,6 +119,7 @@ void kit_lines(kit_pen *k, const kit_pt *p, int n, float w, float shake, int v) 
 }
 static void fill(const kit_pen *k, const path *l, int v) {
     float lo = 1e9f, hi = -1e9f;
+    v ^= k->turned;
     box c = kit_clip(k->on);
     for (int i = 0; i < l->n; i++) lo = fminf(lo, k->y + k->k * l->p[i].y), hi = fmaxf(hi, k->y + k->k * l->p[i].y);
     if (!(hi >= c.y && lo < c.y + c.h)) return;
@@ -136,7 +138,7 @@ static void fill(const kit_pen *k, const path *l, int v) {
         for (int i = 0; i + 1 < m; i += 2) {
             int a = xs[i] < c.x ? c.x : (int)ceilf(xs[i]), b = xs[i + 1] >= c.x + c.w ? c.x + c.w : (int)floorf(xs[i + 1]) + 1;
             if (b <= a) continue;
-            if (v) kit_row_filled(k->on, y, a, b, k->pale); else kit_row_inside(k->on, y, a, b);
+            if (v) kit_row_filled(k, y, a, b); else kit_row_inside(k->on, y, a, b);
         }
     }
 }
@@ -158,6 +160,7 @@ void kit_oval(kit_pen *k, float x, float y, float rx, float ry, float w, int ins
 /* A long line in pieces of 32 places; each piece knows the place before and after it, so no corner shows where they meet. */
 void kit_stroke(paper *p, const float *xy, int n, float w, unsigned seed) {
     kit_pen k = kit_take(p, seed);
+    k.chalk = KIT.chalk.drawing;
     if (n == 1) kit_disc(&k, xy[0], xy[1], w / 2, 1);
     for (int from = 0; from < n - 1; from += 29) {
         kit_pt t[32]; path l;
@@ -169,6 +172,7 @@ void kit_stroke(paper *p, const float *xy, int n, float w, unsigned seed) {
 }
 void kit_rule(paper *p, int x0, int x1, int y, float w, unsigned seed) {
     kit_pen k = kit_take(p, seed);
+    k.chalk = KIT.chalk.row;
     kit_line(&k, KIT_P({(float)x0, (float)y}, {(x0 + x1) / 2.f, y + 2.f}, {(float)x1, y - 1.f}), w, 1.3f, 1);
 }
 
@@ -198,7 +202,7 @@ float kit_hand_width(const char *t, float size) {
 float kit_write(kit_pen *pen, const char *t, float x, float y, float size, int align, float w, int v) {
     float k = size / CAPITAL;
     if (align) x -= kit_hand_width(t, size) / (align == KIT_MIDDLE ? 2 : 1);
-    if (!kit_can(t)) return (float)kit_text(pen->on, KIT_BOLD, type_px(size), (int)x, (int)y - kit_above(KIT_BOLD, type_px(size)), t, v ? pen->pale ? kit_now()->hint : kit_now()->line : kit_now()->inside);
+    if (!kit_can(t)) return (float)kit_text(pen->on, KIT_BOLD, type_px(size), (int)x, (int)y - kit_above(KIT_BOLD, type_px(size)), t, v ^ pen->turned ? pen->pale ? kit_now()->hint : kit_now()->line : kit_now()->inside);
     if (w <= 0) w = 1.15f + k * 1.05f;
     while (*t) {
         const short *g = strokes(kit_letter(&t)), *q = g + 2;
@@ -219,6 +223,7 @@ void kit_hand(paper *p, const char *t, float x, float y, float size, int align) 
     unsigned s = 1;
     for (const char *c = t; *c; c++) s = s * 31 + (unsigned char)*c;
     kit_pen k = kit_take(p, s % 4999 + 1);
+    k.chalk = KIT.chalk.label;
     kit_write(&k, t, x, y, size, align, 0, 1);
 }
 void kit_hand_fit(const char *t, float size, int room, char *out, size_t cap) {
