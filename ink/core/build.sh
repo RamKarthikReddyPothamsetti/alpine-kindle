@@ -22,6 +22,7 @@ esac
 $CC -o "$OUT/sim" sim.c $CORE -lm
 $CC -o "$OUT/starter" starter.c
 $CC -o "$OUT/list" ../app/example/list.c $APP
+$CC -o "$OUT/start" ../apps/start.c $APP
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/bench" test/bench.c view.c look.c roll.c ../app/wire.c $KIT -lm

@@ -1,5 +1,10 @@
 # The apps Ink can start: name, how, program. "new" apps are linked with app.c and talk to Ink. "old" ones open the screen and the fingers
-# themselves: Ink gives both away and takes them back when the app ends. Read anew at every start of an app. This is only an example.
-home      new  /root/ink/home
-list      new  /root/ink/list
+# themselves: Ink gives both away and takes them back when the app ends. Read anew at every start of an app.
+home      new  /root/chalk/start
+list      new  /root/chalk/list
+notes     old  /root/apps/notes
+books     old  /root/apps/books
+web       old  /root/apps/web
+files     old  /root/apps/files
+settings  old  /root/apps/settings
 terminal  old  /root/term-small/term

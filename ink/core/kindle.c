@@ -1,6 +1,6 @@
 /* kindle.c: Ink on the Kindle. The screen comes from glass/, the fingers from touch/; here are the power button, the memory, the light and the sleep.
- *   ink [again]      again: said by starter.c when the Ink before this one crashed
- * NOT YET RUN on the Kindle's screen (22 Dec 2026): only built, and all of Ink behind it tested with sim.c. */
+ *   ink [trial] [again]      again: said by starter.c when the Ink before this one crashed
+ *   trial: started from another shell. The power button, or 15 minutes without a finger, ends it: that shell knows how to sleep. */
 #include <fcntl.h>
 #include <linux/input.h>
 #include <stdlib.h>
@@ -13,8 +13,8 @@
 #include "ink.h"
 
 #define LIGHT "/sys/class/backlight/max77696-bl/brightness"
-#define PLACES "/root/ink/places"
-typedef struct { glass_fb screen; touch_dev panel; int key; } kindle;
+#define ROOT "/root/chalk"
+typedef struct { glass_fb screen; touch_dev panel; int key, trial; double finger; } kindle;
 
 static double now(void *me) { (void)me; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void line_of(const char *path, char *out, int n) {
@@ -52,8 +52,9 @@ static int next(void *me, event *e) {
     kindle *k = me;
     struct input_event key;
     while (k->key >= 0 && read(k->key, &key, sizeof key) == sizeof key)
-        if (key.type == EV_KEY && key.code == KEY_POWER && key.value == 1) return e->what = EVENT_POWER;
+        if (key.type == EV_KEY && key.code == KEY_POWER && key.value == 1) return e->what = k->trial ? EVENT_OVER : EVENT_POWER;
     int got = touch_dev_next(&k->panel, &e->finger);
+    if (got == TOUCH_DEV_RAW) k->finger = now(0);
     return e->what = got == TOUCH_DEV_RAW ? EVENT_FINGER : got == TOUCH_DEV_LOST ? EVENT_LOST : got == TOUCH_DEV_GONE ? EVENT_OVER : EVENT_NONE;
 }
 /* This kernel has no MemAvailable. What it caches of files can be taken back, but files in memory (Shmem: the apps' pages) are counted there, too. */
@@ -72,11 +73,11 @@ static long room(void *me) {
 }
 static int degrees(void *me) { (void)me; return glass_fb_degrees(); }
 static int awake(void *me) {
-    (void)me;
+    if (((kindle *)me)->trial) return 1;
     char word[32];
     struct stat st;
     line_of("/sys/class/power_supply/max77696-battery/status", word, sizeof word);
-    return !strcmp(word, "Charging") || (!stat("/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15); /* the helper's sign of life */
+    return !strcmp(word, "Charging") || !strcmp(word, "Full") || (!stat("/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15); /* the helper's sign of life */
 }
 static void put(const char *path, const char *word) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -105,15 +106,18 @@ static void shot(void *me, const uint8_t *page, int stride) {
 int main(int argc, char **argv) {
     static kindle k;
     static ink all;
-    mkdir("/run/ink", 0700), mkdir(PLACES, 0700);
+    int again = 0;
+    for (int i = 1; i < argc; i++) again |= !strcmp(argv[i], "again"), k.trial |= !strcmp(argv[i], "trial");
+    k.finger = now(0);
+    mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();
-    settings s = {.socket = WIRE_SOCKET, .apps = "/root/ink/apps.txt", .places = PLACES, .home = "home", .again = argc > 1 && !strcmp(argv[1], "again"), .log = fopen("/tmp/ink.log", "ae")};
+    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .home = "home", .again = again, .log = fopen("/tmp/ink.log", "ae")};
     if (s.log) setvbuf(s.log, 0, _IOLBF, 0);
     host h = {&k, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
     int code;
-    while ((code = ink_turn(&all)) < 0) {}
+    while ((code = ink_turn(&all)) < 0) if (k.trial && now(0) - k.finger > IDLE_MS) { code = 0; break; }
     ink_close(&all);
     return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
 }

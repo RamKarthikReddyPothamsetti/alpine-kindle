@@ -12,12 +12,12 @@ def go(there, x, y, shot=None):
     s = 'wait 500\n' + (f'dump {shot}\n' if shot else '') + f'tap {x} {y}\nwait 900\n'
     p = subprocess.run([os.path.join(HERE, 'out/sim-more')], input=s, capture_output=True, text=True, env=dict(os.environ, INK_SHELL_DIR=os.path.join(HERE, '../desk/out'), SIM_ROOT=td), timeout=60)
     return p.returncode, open(td + '/told').read().split() if os.path.exists(td + '/told') else []
-SCENES, TRIAL = ['sketch', 'wifi', 'video', 'illusions'], ['waves', 'ghosting-rub', 'ghosting-film']
-for k in range(4):
+SCENES, TRIAL = ['sketch', 'wifi', 'video', 'illusions'], ['chalk', 'waves', 'ghosting-rub', 'ghosting-film']
+for k in range(5):
     trial = TRIAL[:k]; w = 1072 // (k + 1)
-    for i, want in enumerate(SCENES + ['inkwell'] + trial):
+    for i, want in enumerate(SCENES + trial[:1] + ['inkwell'] + trial[1:]):
         x, y = (500, 200 + i * 295 + 60) if i < 4 else ((i - 4) * w + 80, 1392)
-        rc, got = go(SCENES + trial, x, y)
+        rc, got = go(SCENES + trial, x, y) # chalk stands before Inkwell's home, the others behind it
         n += 1
         if (rc == 14 and not got) if want == 'inkwell' else (got == [want] and rc == 0): continue
         bad += 1; print('FAIL', trial, 'tap', (x, y), 'wanted', want, 'got', got, rc)
