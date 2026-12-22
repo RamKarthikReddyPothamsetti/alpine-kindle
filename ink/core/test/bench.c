@@ -1,0 +1,58 @@
+/* What it costs, for the Kindle: only computes and prints. The display is not touched (glass_show() is replaced by a counter). */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+#include "../ink.h"
+
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+void glass_show(glass *g, const uint8_t *page, int stride, box b, enum look look, int moving) { (void)g, (void)page, (void)stride, (void)b, (void)look, (void)moving; }
+static int up(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return (d > 0) - (d < 0); }
+#define TIME(what, times, does) do { double t[1000]; for (int i = 0; i < times; i++) { double t0 = now(); does; t[i] = now() - t0; } \
+    qsort(t, times, sizeof *t, up); printf("%-42s %7.3f ms, slowest of %d: %.3f\n", what, t[times / 2], times, t[times - 1]); } while (0)
+
+int main(int argc, char **argv) {
+    static ink k;
+    app *a = &k.apps[0];
+    const char *dir = argc > 1 ? argv[1] : "/dev/shm";
+    char path[200];
+    snprintf(path, sizeof path, "%s/ink-bench-%d", dir, (int)getpid());
+    a->memory = open(path, O_RDWR | O_CREAT | O_EXCL, 0600), unlink(path);
+    uint8_t *row = calloc(1, WIRE_PAGE);
+    for (int i = 0; i < WIRE_MEMORY / WIRE_PAGE; i++) if (write(a->memory, row, WIRE_PAGE) != WIRE_PAGE) return 1;
+    a->state = OPEN, k.many = 1, a->pid = 1;
+    roll_paper(&a->paper, (box){0, 120, WIRE_W, 1328}, 48000, 0, 1);
+    int from, to, id, s = 0;
+    TIME("a whole page put together", 50, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
+    while ((id = roll_ask(&a->paper, &from, &to))) roll_filled(&a->paper, id);
+    roll_step(&a->paper, 0, &from, &to);
+    TIME("header and paper put together", 50, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
+    TIME("the paper one step further", 50, a->paper.top = s += 20; view_show(&k, a->paper.window, 1));
+    TIME("one row of a list", 100, view_show(&k, (box){0, 400, WIRE_W, 96}, 0));
+    TIME("one ring of a press", 50, k.press.ring = 2; k.press.x = k.press.y = 600; view_show(&k, view_ring(&k), 2));
+    k.press.ring = 0;
+    TIME("a whole page blurred, in four greys", 20, look_soften(k.work, WIRE_W, WIRE_H, WIRE_STRIDE));
+    k.cards = 1;
+    for (k.many = 1; k.many < 4; k.many++) {}
+    TIME("the open apps, four of them", 20, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
+
+    int pair[2], fd;
+    char at[200];
+    snprintf(at, sizeof at, "/tmp/ink-bench-%d", (int)getpid());
+    int door = wire_socket(at, 1);
+    pid_t p = fork();
+    wire m = {0};
+    static wire_in in;
+    if (!p) { for (pair[0] = wire_socket(at, 0); wire_take(pair[0], &in, &m, &fd, 1) == 1;) wire_send(pair[0], &m, -1); _exit(0); }
+    pair[1] = accept(door, 0, 0), unlink(at);
+    m.what = WIRE_PING;
+    TIME("a message there and back", 1000, wire_send(pair[1], &m, -1); wire_take(pair[1], &in, &m, &fd, 1));
+    memset(m.text, 'x', sizeof m.text);
+    TIME("the longest message there and back", 1000, wire_send(pair[1], &m, -1); wire_take(pair[1], &in, &m, &fd, 1));
+    close(pair[1]), waitpid(p, 0, 0);
+    return 0;
+}

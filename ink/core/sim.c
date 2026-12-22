@@ -1,0 +1,130 @@
+/* sim.c: Ink without a Kindle, and without a window: the screen is memory, the fingers are lines on stdin. The apps are real programs.
+ *   sim FOLDER [again]     FOLDER holds apps.txt and places/, and the socket and ink.log are made there
+ *   down X Y, move X Y, up     one finger (a fourth word: its slot)          power      the power button
+ *   at MS                      when the next finger line really happened, by the sender's clock: so a busy computer changes no gesture
+ *   text WORDS                 as if the keyboard had typed them             memory KB  so much is free from now on
+ *   end                        (or the end of stdin) Ink ends with 0
+ *   glass FILE, page FILE      what the display was given, and what Ink wants to be there, as PGM pictures
+ *   state                      one line about everything */
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "ink.h"
+
+typedef struct {
+    ink *ink;
+    uint8_t glass[WIRE_H][WIRE_W];
+    char line[4096]; int n, over;
+    int x[16], y[16], shows, flashes, sleeps, gone, taps;
+    long memory; unsigned marker; double at, behind;
+} sim;
+
+static double now(void *me) { (void)me; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static void row(void *me, int x, int y, int w, const uint8_t *codes) { memcpy(&((sim *)me)->glass[y][x], codes, (size_t)w); }
+static unsigned send(void *me, box b, int mode, int full, int told) {
+    sim *s = me;
+    (void)told, (void)b;
+    if (s->gone) abort(); /* Ink draws while an old app has the screen */
+    s->shows++, s->flashes += full && mode == 2 && b.w == WIRE_W && b.h == WIRE_H;
+    return ++s->marker;
+}
+static void taken(void *me, unsigned marker) { (void)me, (void)marker; }
+static int take(void *me, glass_out *out) { ((sim *)me)->gone = 0; *out = (glass_out){me, row, send, taken, now, taken}; return 0; }
+static void let_go(void *me) { ((sim *)me)->gone = 1; }
+static int waits(void *me, struct pollfd *p, int most) { (void)me; if (most > 0) p[0] = (struct pollfd){0, POLLIN, 0}; return most > 0; }
+
+static void state(sim *s) {
+    const ink *k = s->ink;
+    int fds = 0;
+    struct rusage u;
+    for (int i = 0; i < 256; i++) fds += fcntl(i, F_GETFD) >= 0;
+    getrusage(RUSAGE_SELF, &u);
+    const app *a = k->front >= 0 ? &k->apps[k->front] : 0;
+    printf("turns=%ld front=%s whole=%d due=%d cards=%d sheet=%d top=%d rests=%d shows=%d flashes=%d sleeps=%d fds=%d cpu=%ld old=%d places=%d open=", k->turns, a ? a->name : "-", !k->went, k->due != 0, k->cards, k->sheet != 0, a ? a->paper.top : 0,
+           a ? roll_rests(&a->paper) : 1, s->shows, s->flashes, s->sleeps, fds, (long)(u.ru_utime.tv_sec * 1000 + u.ru_utime.tv_usec / 1000 + u.ru_stime.tv_sec * 1000 + u.ru_stime.tv_usec / 1000), k->old != 0, a ? a->told : 0);
+    for (int i = 0; i < k->many; i++) printf("%s%s%s", i ? "," : "", k->apps[k->order[i]].name, k->apps[k->order[i]].state == KEPT ? "*" : "");
+    puts("");
+}
+static void dump(const uint8_t *page, int stride, const char *path) {
+    FILE *f = fopen(path, "w");
+    if (f) fprintf(f, "P5 %d %d 255\n", WIRE_W, WIRE_H);
+    for (int y = 0; f && y < WIRE_H; y++) fwrite(page + (long)y * stride, 1, WIRE_W, f);
+    if (f) fclose(f);
+    puts(f ? "dumped" : "no such file");
+}
+static int next(void *me, event *e) {
+    sim *s = me;
+    *e = (event){.what = EVENT_NONE};
+    while (!s->over) {
+        char *end = memchr(s->line, '\n', (size_t)s->n), word[16] = "", rest[256] = "";
+        if (!end) {
+            struct pollfd p = {0, POLLIN, 0};
+            if (poll(&p, 1, 0) <= 0) return 0;
+            ssize_t got = read(0, s->line + s->n, sizeof s->line - (size_t)s->n);
+            if (got <= 0) { s->over = 1; break; }
+            s->n += (int)got;
+            continue;
+        }
+        *end = 0;
+        sscanf(s->line, "%15s %255[^\n]", word, rest);
+        s->n -= (int)(end + 1 - s->line), memmove(s->line, end + 1, (size_t)s->n);
+        int x = 0, y = 0, slot = 0, up = !strcmp(word, "up");
+        if (up || !strcmp(word, "down") || !strcmp(word, "move")) {
+            sscanf(rest, up ? "%d" : "%d %d %d", up ? &slot : &x, &y, &slot), slot &= 15;
+            if (!up) s->x[slot] = x, s->y[slot] = y;
+            double ms = s->at + s->behind;
+            return e->finger = (touch_raw){s->at && ms < now(0) ? ms : now(0), slot, !up, s->x[slot], s->y[slot]}, e->what = EVENT_FINGER;
+        }
+        if (!strcmp(word, "at")) { /* the shortest way here is the true one: what comes later than that was held up */
+            double behind = now(0) - (s->at = atof(rest));
+            if (!s->behind || behind < s->behind) s->behind = behind;
+            continue;
+        }
+        if (!strcmp(word, "power")) return e->what = EVENT_POWER;
+        if (!strcmp(word, "text")) return snprintf(e->text, sizeof e->text, "%.63s", rest), e->what = EVENT_TEXT;
+        if (!strcmp(word, "memory")) s->memory = atol(rest), s->ink->memory_at = 0;
+        else if (!strcmp(word, "glass")) dump(s->glass[0], WIRE_W, rest);
+        else if (!strcmp(word, "page")) { /* put together anew: an app's page must be whole at any moment */
+            if (!s->ink->due && !s->ink->old) view_show(s->ink, (box){0, 0, WIRE_W, WIRE_H}, VIEW_RESTS);
+            dump(s->ink->screen, WIRE_STRIDE, rest);
+        }
+        else if (!strcmp(word, "state")) state(s);
+        else if (!strcmp(word, "end")) break;
+        else printf("? %s\n", word);
+        fflush(stdout);
+    }
+    return e->what = EVENT_OVER;
+}
+static long room(void *me) { return ((sim *)me)->memory; }
+static int degrees(void *me) { (void)me; return 24; }
+static int awake(void *me) { (void)me; return 1; }
+static void sleeps(void *me) { ((sim *)me)->sleeps++; }
+static void shot(void *me, const uint8_t *page, int stride) { (void)me; dump(page, stride, "shot.pgm"); }
+
+/* A sheet for the tests, half a screen high: a tap makes it darker, one at its left edge restarts the Kindle. */
+static box sheet_open(void *me, double t) { (void)me, (void)t; return (box){0, 0, WIRE_W, 700}; }
+static void sheet_draw(void *me, paper *p, box part) { kit_fill(p, part, (uint8_t)(200 - *(int *)me)); }
+static int sheet_touch(void *me, const gesture *g, box *changed) { *(int *)me += 50, *changed = (box){0, 0, WIRE_W, 700}; return g->what != TAP ? SHEET_STAYS : g->x < 100 ? SHEET_RESTART : SHEET_STAYS; }
+
+int main(int argc, char **argv) {
+    static sim s;
+    static ink all;
+    if (argc < 2 || chdir(argv[1])) { fprintf(stderr, "usage: sim FOLDER [again]\n"); return 2; }
+    mkdir("places", 0700);
+    s.ink = &all, s.memory = 1 << 20;
+    settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .home = "home", .again = argc > 2, .sheets = {{&s.taps, PANEL, sheet_open, sheet_draw, sheet_touch, 0, 0, 0}}, .log = fopen("ink.log", "a")};
+    char socket[108];
+    if (!getcwd(socket, sizeof socket - 8)) return 2;
+    set.socket = strcat(socket, "/socket");
+    fcntl(fileno(set.log), F_SETFD, FD_CLOEXEC), setvbuf(set.log, 0, _IOLBF, 0);
+    host h = {&s, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};
+    if (ink_open(&all, &h, &set)) { fprintf(stderr, "sim: no socket in %s\n", argv[1]); return 1; }
+    int code;
+    while ((code = ink_turn(&all)) < 0) {}
+    ink_close(&all);
+    return code;
+}

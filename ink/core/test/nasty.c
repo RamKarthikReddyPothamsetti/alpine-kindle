@@ -1,0 +1,80 @@
+/* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short. */
+#include "app.h"
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+enum { LINE = 96, HEAD = 120 };
+static int is(const ink_app *a, const char *name) { return !strncmp(a->name, name, strlen(name)); }
+static void pause_ms(int ms) { nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000L}, 0); }
+
+static void draw(ink_app *a, paper *p, box part) {
+    int *n = a->me;
+    char text[64];
+    (void)part;
+    snprintf(text, sizeof text, "%s %d", a->name, *n);
+    kit_text(p, 0, 48, 56, 36, text, 0);
+    if (is(a, "two")) { /* top and bottom always carry the same grey: a page shown half would have two */
+        kit_fill(p, (box){0, 200, 500, 8}, (uint8_t)(*n % 200)), pause_ms(8), kit_fill(p, (box){0, 1400, 500, 8}, (uint8_t)(*n % 200));
+    }
+    if (is(a, "home")) ink_look(a, INK_PICTURE, (box){0, 256, WIRE_W, 640}), kit_fill(p, (box){100, 256, 872, 640}, 120);
+}
+static void strip(ink_app *a, paper *p, int from, int to) {
+    static int strips;
+    if (is(a, "crash") && ++strips > 8) abort();
+    if (is(a, "slow")) pause_ms(300);
+    for (int i = from / LINE; i * LINE < to; i++) {
+        char text[40];
+        snprintf(text, sizeof text, "row %d", i);
+        kit_text(p, 0, 36, 56, i * LINE - from + 30, text, 0);
+        kit_fill(p, (box){56, i * LINE - from + LINE - 2, 900, 2}, 0);
+    }
+}
+static void show(ink_app *a, const char *place, int kind) {
+    if (kind == WIRE_NIGHT) *(int *)a->me = 999;
+    if (kind == WIRE_NEW && *place) *(int *)a->me = atoi(place);
+    if (kind == WIRE_NEW && (is(a, "crash") || is(a, "slow") || is(a, "hang"))) ink_paper(a, (box){0, HEAD, WIRE_W, WIRE_H - HEAD}, 500 * LINE, INK_STAY);
+    if (is(a, "badplace") && *place) abort();
+    if (is(a, "two")) ink_timer(a, 5);
+}
+static void hide(ink_app *a, char place[WIRE_TEXT]) { snprintf(place, WIRE_TEXT, "%d", *(int *)a->me); }
+static void timer(ink_app *a) { ++*(int *)a->me, ink_change(a, INK_ALL), ink_timer(a, 5); }
+static void tapped(ink_app *a, int x, int y, int row) {
+    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5"};
+    (void)row;
+    if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 150 * 5 + x / 215]); return; }
+    if (is(a, "hang")) for (;;) pause_ms(1000);
+    if (is(a, "short")) { int fd = a->memory_file; if (ftruncate(fd, 4096)) {} }
+    if (is(a, "flood")) for (;;) if (wire_send(a->sock, &(wire){.what = WIRE_FRAME, .kind = 7, .id = 1}, -1) < 0) exit(1);
+    if (is(a, "nonsense")) {
+        srand((unsigned)x);
+        for (int i = 0; i < 400; i++) { /* the right shape, wild numbers: Ink must bear it */
+            wire m = {.what = (uint16_t)(rand() % 14), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
+            if (m.what == WIRE_OPEN || m.what == WIRE_LEAVE || m.what == WIRE_SAVED) continue;
+            memset(m.text, rand() % 256, sizeof m.text);
+            if (wire_send(a->sock, &m, -1) < 0) break;
+            if (i % 50 == 49) pause_ms(60);
+        }
+        if (y > 700) { /* and a message that is no message */
+            uint8_t junk[200];
+            memset(junk, 1, sizeof junk);
+            if (send(a->sock, junk, sizeof junk, 0) < 0) {}
+        }
+        return;
+    }
+    ++*(int *)a->me, ink_change(a, (box){0, 0, WIRE_W, HEAD});
+}
+static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text) { (void)what, (void)n, (void)dx, (void)dy; *(int *)a->me += (int)strlen(text), ink_change(a, INK_ALL); }
+
+int main(void) {
+    static ink_app app;
+    static int n;
+    const char *name = getenv("INK_APP");
+    if (name && !strcmp(name, "mute")) for (;;) pause_ms(1000); /* never even connects */
+    static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed};
+    return ink_run(&app, &all, &n);
+}

@@ -1,0 +1,308 @@
+/* ink.c: the loop, and what a finger means. First his finger, then the apps, then what is due by the clock; then it waits. */
+#include <math.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "ink.h"
+
+static const box ALL = {0, 0, WIRE_W, WIRE_H};
+double ink_now(ink *k) { return k->h.now(k->h.me); }
+void ink_log(ink *k, const char *what, const char *name, long number) { if (k->set.log) fprintf(k->set.log, "%.0f %s %s %ld\n", ink_now(k), name, what, number); }
+
+static void nothing(int sig) { (void)sig; } /* an ended child only has to interrupt poll() */
+
+int ink_open(ink *k, const host *h, const settings *s) {
+    memset(k, 0, sizeof *k);
+    k->h = *h, k->set = *s, k->front = k->back_to = k->code = -1;
+    for (int i = 0; i < APPS; i++) k->apps[i].sock = k->apps[i].memory = k->apps[i].before = -1;
+    for (int i = 0; i < GUESTS; i++) k->guests[i].sock = -1;
+    memset(k->screen, 255, sizeof k->screen);
+    signal(SIGPIPE, SIG_IGN);
+    struct sigaction a = {.sa_handler = nothing};
+    sigaction(SIGCHLD, &a, 0);
+    if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
+    if (h->take(h->me, &k->out)) return -1;
+    glass_open(&k->glass, &k->out, s->pulses);
+    k->rules = touch_usual(), touch_open(&k->touch, &k->rules);
+    k->active = ink_now(k), k->woke = -1e9;
+    if (s->again) k->due = k->active + 500; /* the apps of before knock now; then Home, if none of them was in front */
+    else apps_home(k);
+    return 0;
+}
+void ink_close(ink *k) {
+    for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
+    for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
+    close(k->door), unlink(k->set.socket);
+    k->h.let_go(k->h.me);
+}
+
+/* ---- what waits to be shown, and the paper ---- */
+
+static app *front(ink *k) { return k->front >= 0 ? &k->apps[k->front] : 0; }
+static void again(ink *k) { if (!k->due) k->due = ink_now(k) + SHOW_MS; } /* the whole screen, as soon as it is complete */
+
+static void present(ink *k, double now) {
+    app *a = front(k);
+    int from, to, whole = a && a->page >= 0 && !a->fresh && (!a->paper.window.h || roll_ready(&a->paper));
+    if (!k->due || (!k->cards && !whole && now < k->due)) return;
+    if (!a && !k->cards) { k->due = 0, apps_home(k); return; }
+    if (a) roll_step(&a->paper, now, &from, &to), a->whole |= whole;
+    k->due = 0, k->press.ring = 0, k->came = now;
+    double went = a && !k->cards ? k->went : 0, ready = ink_now(k);
+    view_show(k, ALL, VIEW_RESTS);
+    if (!went) return;
+    ink_log(k, whole ? "is ready after ms:" : "is not ready after ms:", a->name, (long)(ready - went)); /* the app's part, and then ours and glass/'s */
+    ink_log(k, "is with the display after ms:", a->name, (long)(ink_now(k) - went));
+    if (whole) k->went = 0;
+}
+static void rolls(ink *k, double now) {
+    app *a = front(k);
+    if (!a || a->state != OPEN || !a->paper.window.h) return;
+    int from, to, id, step = k->due || k->cards ? ROLL_STILL : roll_step(&a->paper, now, &from, &to), top = a->paper.window.y;
+    if (step == ROLL_MOVED) view_show(k, a->paper.window, roll_rests(&a->paper) ? VIEW_RESTS : VIEW_MOVES);
+    if (step == ROLL_ROWS) {
+        box b = {0, top + from - a->paper.top, WIRE_W, to - from};
+        if (k->press.ring) b = box_join(b, view_ring(k)), k->press.ring = 0;
+        view_show(k, b, VIEW_RESTS);
+    }
+    if (step == ROLL_MOVED && k->went) a->whole = 1, ink_log(k, "is whole after ms:", a->name, (long)(ink_now(k) - k->went)), k->went = 0;
+    if ((id = roll_ask(&a->paper, &from, &to))) apps_ask(k, k->front, (wire){.what = WIRE_WANT, .id = id, .at = {0, from, WIRE_W, to - from}});
+    if (roll_rests(&a->paper) && a->paper.seen && a->told != a->paper.top) a->told = a->paper.top, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .value = a->told});
+}
+
+/* ---- a press, a sheet ---- */
+
+static void press(ink *k, double now) {
+    if (!k->press.ring || now < k->press.next) return;
+    box b = view_ring(k);
+    k->press.ring = k->press.ring < LOOK_RINGS ? k->press.ring + 1 : 0;
+    if (k->press.ring) b = view_ring(k), k->press.next = now + LOOK_RING_MS;
+    view_show(k, b, k->press.ring ? VIEW_PRESS : VIEW_RESTS);
+}
+static void pressed(ink *k, int x, int y, double now) {
+    if (k->due) return;
+    k->press.x = x, k->press.y = y, k->press.ring = 1, k->press.next = now + LOOK_RING_MS;
+    view_show(k, view_ring(k), VIEW_PRESS);
+}
+
+static void sheet_away(ink *k) {
+    if (!k->sheet) return;
+    if (k->sheet->closed) k->sheet->closed(k->sheet->me);
+    k->sheet = 0, k->soft = SOFT_NONE, again(k);
+}
+static void sleep_begins(ink *k, double now);
+static void sheet_says(ink *k, int what, box changed) {
+    if (what == SHEET_STAYS) { view_show(k, box_cut(changed, k->sheet_at), VIEW_RESTS); return; }
+    sheet_away(k);
+    if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
+    if (what >= SHEET_STOCK) k->code = what;
+}
+/* The sheet stands where it will stay (today at once; later perhaps when the finger that pulls it has let go). Only now is everything
+ * beside it blurred, once, and shown together with it. */
+static void sheet_rests(ink *k) { view_soften(k), view_show(k, ALL, VIEW_RESTS); }
+static int sheet_opens(ink *k, int what, double now) {
+    for (int i = 0; i < SHEETS; i++) {
+        sheet *s = &k->set.sheets[i];
+        if (!s->open || s->opens != what) continue;
+        if (k->sheet == s) return 1;
+        sheet_away(k);
+        if (k->cards) k->cards = 0, again(k);
+        k->sheet_at = box_cut(s->open(s->me, now), ALL);
+        if (box_empty(k->sheet_at)) return 1;
+        k->sheet = s, k->soft = SOFT_WAITS;
+        if (front(k)) roll_landed(&front(k)->paper, now); /* what lies under it stands still */
+        if (!k->due) sheet_rests(k);
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- the open apps ---- */
+
+static void cards_open(ink *k) {
+    sheet_away(k);
+    k->cards = 1, k->cards_page = 0, k->due = ink_now(k);
+}
+static int card_at(const ink *k, int x, int y) {
+    for (int c = 0; c < CARDS && k->cards_page * CARDS + c < k->many; c++) if (box_has(look_card(c), x, y)) return k->order[k->cards_page * CARDS + c];
+    return -1;
+}
+static void cards_touch(ink *k, const gesture *g) {
+    int dx = g->x - g->x0, dy = g->y - g->y0, i = card_at(k, g->x0, g->y0), pages = (k->many + CARDS - 1) / CARDS;
+    if (g->what == TAP) { if (i >= 0) apps_go(k, i, 1); else if (k->front >= 0) k->cards = 0, k->due = ink_now(k); }
+    else if (g->what == DRAG_END && -dy >= 120 && -dy > abs(dx) && i >= 0) {
+        if (k->front == i) apps_home(k), k->cards = 1; /* the app he came from: Home is behind the cards now */
+        apps_quit(k, i, 0), k->due = ink_now(k);
+    } else if (g->what == DRAG_END && abs(dx) >= 150 && abs(dx) > abs(dy)) {
+        int page = k->cards_page + (dx < 0 ? 1 : -1);
+        if (page >= 0 && page < pages) k->cards_page = page, k->due = ink_now(k);
+    } else if (g->what == BACK) k->cards = 0, k->due = ink_now(k);
+}
+/* Along the bottom edge: 1 = the app used before this one, -1 = back again. The order stays as it is until he does something in the app. */
+static void neighbour(ink *k, int way) {
+    int at = -1;
+    for (int j = 0; j < k->many; j++) if (k->order[j] == k->front) at = j;
+    at = at < 0 && way < 0 ? -1 : at + way;
+    if (at >= 0 && at < k->many) apps_go(k, k->order[at], 0);
+}
+
+/* ---- sleep ---- */
+
+/* Home paints the picture for the night; when it is on the glass (or Home is too slow) the Kindle sleeps. */
+static void sleep_begins(ink *k, double now) {
+    if (k->night || k->old || now - k->woke < WOKE_MS) return;
+    int was = k->front, home = -1;
+    k->night = 1, k->night_at = now + WOKE_MS;
+    apps_home(k);
+    home = k->front, k->back_to = was == home ? -1 : was;
+    if (was == home && home >= 0 && k->apps[home].state == OPEN) k->apps[home].fresh = 1, apps_ask(k, home, (wire){.what = WIRE_SHOW, .kind = WIRE_NIGHT, .id = WIRE_VERSION, .at = ALL});
+    if (home >= 0 && k->apps[home].page >= 0) k->due = k->night_at;
+}
+static void sleeps(ink *k, double now) {
+    gesture unused[8];
+    if (k->night == 1 && (!k->due || now >= k->night_at)) k->night = 2, k->night_at = now + 2 * WOKE_MS, glass_flash(&k->glass);
+    if (k->night != 2 || (glass_next(&k->glass) < 1e17 && now < k->night_at)) return;
+    ink_log(k, "sleeps", "", 0);
+    sync(); /* nothing half-written may wait in memory: the battery may run out */
+    k->h.sleep(k->h.me);
+    now = ink_now(k);
+    ink_log(k, "is awake", "", 0);
+    k->warm_at = k->night = 0, k->woke = k->active = now;
+    touch_drop(&k->touch, 1, now, unused), k->finger.rolls = 0;
+    int to = k->back_to;
+    k->back_to = -1;
+    if (to >= 0 && k->apps[to].state != FREE) apps_go(k, to, 1);
+    else if (k->front >= 0) k->apps[k->front].fresh = 1, apps_ask(k, k->front, (wire){.what = WIRE_SHOW, .kind = WIRE_AGAIN, .id = WIRE_VERSION, .at = ALL}), again(k);
+    glass_flash(&k->glass); /* what comes up now comes after the dark */
+}
+
+/* ---- fingers ---- */
+
+static void tell(ink *k, int kind, const gesture *g) {
+    app *a = front(k);
+    if (!a || a->state != OPEN) return;
+    const roll *r = &a->paper;
+    int row = g->y0 - r->window.y + r->top;
+    if (g->y0 < r->window.y || g->y0 >= r->window.y + r->window.h || row >= r->rows) row = -1;
+    apps_say(k, k->front, (wire){.what = WIRE_TOUCH, .kind = kind, .at = {g->x, g->y, g->x - g->x0, g->y - g->y0}, .value = row, .more = (int)(g->scale * 1000)});
+    if (kind != WIRE_DRAG && kind != WIRE_PINCH) apps_ask(k, k->front, (wire){.what = WIRE_PING}); /* so an app that hangs is noticed */
+}
+/* A tap that cannot be meant for what is on the glass now. */
+static int too_early(const ink *k) {
+    double after = k->finger.landed - k->came;
+    int same = abs(k->finger.x - k->finger.tapped_x) <= REPEAT_DOTS && abs(k->finger.y - k->finger.tapped_y) <= REPEAT_DOTS;
+    return k->due || after < (same ? REPEAT_MS : GUARD_MS);
+}
+static void finger(ink *k, const gesture *g) {
+    static const uint8_t passed[] = {[DOUBLE] = WIRE_DOUBLE, [BACK] = WIRE_BACK, [FORWARD] = WIRE_FORWARD, [PINCH_BEGIN] = WIRE_PINCH_BEGIN, [PINCH] = WIRE_PINCH, [PINCH_END] = WIRE_PINCH_END, [CANCEL] = WIRE_CANCEL};
+    double now = ink_now(k);
+    app *a = front(k);
+    roll *r = a ? &a->paper : 0;
+    if (k->night) return;
+    switch (g->what) { /* what belongs to Ink wherever he is */
+    case DOWN:
+        k->finger.landed = g->ms, k->finger.x = g->x, k->finger.y = g->y, k->finger.rolls = k->finger.holds = 0;
+        k->finger.stops = r && !k->sheet && !k->cards && roll_landed(r, now); /* a finger that stops the paper presses nothing */
+        return;
+    case HOME: if (k->sheet) sheet_away(k); else apps_home(k); return;
+    case SWITCHER: cards_open(k); return;
+    case APP_BEFORE: neighbour(k, 1); return;
+    case APP_AFTER: neighbour(k, -1); return;
+    case CLEAN: glass_flash(&k->glass); return;
+    case SHOT: k->h.shot(k->h.me, k->screen, WIRE_STRIDE); return;
+    case PANEL: case GLANCE: case SEND: if (sheet_opens(k, g->what, now)) return; break;
+    default: break;
+    }
+    if (k->cards) { cards_touch(k, g); return; }
+    if (k->sheet) {
+        box changed = {0, 0, 0, 0};
+        if ((g->what == TAP && !box_has(k->sheet_at, g->x, g->y)) || g->what == BACK) sheet_away(k);
+        else { int says = k->sheet->touch(k->sheet->me, g, &changed); sheet_says(k, says, changed); }
+        return;
+    }
+    if (!a) return;
+    switch (g->what) {
+    case TAP:
+        if (k->finger.stops || too_early(k)) return;
+        k->finger.tapped_x = g->x, k->finger.tapped_y = g->y;
+        apps_settle(k, k->front), pressed(k, g->x, g->y, now), tell(k, WIRE_TAP, g);
+        return;
+    case TOP: if (r->window.h && r->top) roll_to(r, 0); else tell(k, WIRE_TOP, g); return;
+    case DRAG_BEGIN:
+        apps_settle(k, k->front);
+        k->finger.rolls = !k->finger.holds && r->window.h && r->rows > r->window.h && box_has(r->window, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
+        if (k->finger.rolls) k->press.ring = 0, roll_drag(r, g->y, 1);
+        else tell(k, WIRE_DRAG_BEGIN, g);
+        return;
+    case DRAG: if (k->finger.rolls) roll_drag(r, g->y, 0); else tell(k, WIRE_DRAG, g); return;
+    case DRAG_END: if (k->finger.rolls) roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); else tell(k, WIRE_DRAG_END, g); return;
+    case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
+    case CANCEL: if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
+    default: if (g->what < (int)sizeof passed && passed[g->what]) tell(k, passed[g->what], g);
+    }
+}
+/* What a finger can mean depends on what is on the glass. What is off here is left to the app. */
+static void rules(ink *k) {
+    const app *a = front(k);
+    touch_rules r = touch_usual();
+    if (k->cards || k->sheet) r.drags = DRAG_UP_DOWN | DRAG_SIDEWAYS;
+    else if (a) {
+        if (a->paper.top > 0 && a->paper.window.h) r.on |= TOUCH_ON(TOP);
+        if (a->more) r.on |= TOUCH_ON(FORWARD) | TOUCH_ON(PINCH), r.drags = a->paper.window.h ? DRAG_UP_DOWN | DRAG_SIDEWAYS : DRAG_FREE;
+    }
+    if (r.on != k->rules.on || r.drags != k->rules.drags) k->rules = r, touch_set(&k->touch, &r);
+}
+static void fingers(ink *k) {
+    event e;
+    gesture g[8];
+    rules(k);
+    while (k->code < 0 && k->h.next(k->h.me, &e)) {
+        double now = ink_now(k);
+        k->active = now;
+        if (e.what == EVENT_OVER) k->code = 0;
+        else if (e.what == EVENT_FINGER || e.what == EVENT_LOST) {
+            int n = e.what == EVENT_LOST ? touch_drop(&k->touch, 1, now, g) : touch_feed(&k->touch, e.finger, g);
+            for (int i = 0; i < n && !k->old; i++) finger(k, &g[i]);
+        } else if (k->old) continue; /* the old app reads the power button, too */
+        else if (e.what == EVENT_POWER) sleep_begins(k, now);
+        else if (e.what == EVENT_TEXT && k->front >= 0) { wire m = {.what = WIRE_TYPED}; memcpy(m.text, e.text, sizeof e.text), apps_say(k, k->front, m); }
+    }
+    int n = touch_time(&k->touch, ink_now(k), g); /* only now: a lift that waits unread would become a hold */
+    for (int i = 0; i < n && !k->old; i++) finger(k, &g[i]);
+}
+
+/* ---- the loop ---- */
+
+static double soonest(ink *k) {
+    double t = apps_next(k);
+    app *a = front(k);
+    if (k->old) return fmin(t, ink_now(k) + 1000); /* its end interrupts poll(), except in the moment before poll() begins */
+    if (k->due) t = fmin(t, k->due);
+    if (k->press.ring) t = fmin(t, k->press.next);
+    if (k->sheet && k->sheet->next) t = fmin(t, k->sheet->next(k->sheet->me));
+    if (a && !k->due && !k->cards) t = fmin(t, roll_next(&a->paper));
+    if (k->night) t = fmin(t, k->night_at);
+    return fmin(fmin(t, k->active + IDLE_MS), fmin(glass_next(&k->glass), touch_next(&k->touch)));
+}
+int ink_turn(ink *k) {
+    struct pollfd p[8 + 1 + GUESTS + APPS];
+    int mine = k->h.wait(k->h.me, p, 8), all = mine + apps_wait(k, p + mine, 1 + GUESTS + APPS);
+    double left = soonest(k) - ink_now(k);
+    if (poll(p, (nfds_t)all, left > 1e8 ? -1 : left > 0 ? (int)left + 1 : 0) < 0) for (int i = 0; i < all; i++) p[i].revents = 0;
+    k->turns++;
+    if (ink_now(k) >= k->warm_at) k->warm_at = ink_now(k) + 60000, glass_warm(&k->glass, k->h.degrees(k->h.me)); /* once a minute, but nothing wakes up for it */
+    fingers(k);
+    if (!k->old) rolls(k, ink_now(k)); /* before the apps have their say: his finger comes first */
+    apps_hear(k, p + mine, all - mine);
+    apps_reap(k);
+    double now = ink_now(k);
+    apps_look(k, now);
+    if (k->old || k->code >= 0) return k->code;
+    if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
+    press(k, now), rolls(k, now), present(k, now), sleeps(k, now);
+    if (k->sheet && k->soft == SOFT_WAITS && !k->due) sheet_rests(k);
+    if (now - k->active > IDLE_MS) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
+    glass_turn(&k->glass);
+    return k->code;
+}

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Builds Ink, its stand-in for the Mac, the starter, the example app and the test apps into a folder.
+#   ./build.sh mac FOLDER       with address and undefined-behaviour checks
+#   ./build.sh kindle FOLDER    static 32-bit ARM (and the real Ink, which the Mac cannot build)
+set -e
+cd "$(dirname "$0")"
+OUT=${2:?where to}
+mkdir -p "$OUT"
+KIT=stub/kit.c # until kit/ is there
+W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -Istub"
+CORE="ink.c apps.c view.c look.c roll.c ../app/wire.c ../glass/glass.c ../touch/touch.c $KIT"
+APP="../app/app.c ../app/wire.c $KIT"
+case "$1" in
+mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
+kindle)
+    T=$(cd ../../tools && pwd)
+    export ZIG_GLOBAL_CACHE_DIR="$T/zig-cache" ZIG_LOCAL_CACHE_DIR="$T/zig-cache"
+    zig() { "$T/zig-aarch64-macos-0.17.1/zig" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -s "$@"; }
+    CC="zig $W" ;;
+*) echo "usage: ./build.sh mac|kindle FOLDER" >&2; exit 2 ;;
+esac
+$CC -o "$OUT/sim" sim.c $CORE -lm
+$CC -o "$OUT/starter" starter.c
+$CC -o "$OUT/list" ../app/example/list.c $APP
+$CC -o "$OUT/nasty" test/nasty.c $APP
+$CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
+$CC -o "$OUT/bench" test/bench.c view.c look.c roll.c ../app/wire.c $KIT -lm
+[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

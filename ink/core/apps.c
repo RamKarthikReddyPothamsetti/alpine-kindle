@@ -1,0 +1,374 @@
+/* apps.c: starting apps, listening to them, ending them. An app may crash, hang or talk nonsense at any moment: then it goes, and he is back at Home. */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "ink.h"
+
+static int is_home(const ink *k, int i) { return !strcmp(k->apps[i].name, k->set.home); }
+static int find(const ink *k, const char *name) {
+    for (int i = 0; i < APPS; i++) if (k->apps[i].state != FREE && !strcmp(k->apps[i].name, name)) return i;
+    return -1;
+}
+
+/* ---- his place in each app: one small file each, so it outlives the app, Ink and a restart ---- */
+
+static void place_path(const ink *k, const char *name, const char *end, char out[300]) { snprintf(out, 300, "%s/%s%s", k->set.places, name, end); }
+static void place_put(ink *k, const char *name, int row, const char *text) {
+    char at[300], hidden[300];
+    place_path(k, name, "", at), place_path(k, name, ".new", hidden);
+    FILE *f = fopen(hidden, "w");
+    if (!f) { ink_log(k, "his place cannot be kept", name, errno); return; }
+    fprintf(f, "%d\n%s", row, text);
+    if (fclose(f) || rename(hidden, at)) ink_log(k, "his place cannot be kept", name, errno); /* no fsync: Ink must not wait for the disk here. Before a sleep everything is written through */
+}
+static int place_get(const ink *k, const char *name, wire *m) {
+    char at[300];
+    place_path(k, name, "", at);
+    FILE *f = fopen(at, "r");
+    if (!f) return 0;
+    int ok = fscanf(f, "%d", &m->value) == 1 && fgetc(f) == '\n';
+    if (ok) m->text[fread(m->text, 1, WIRE_TEXT - 1, f)] = 0;
+    fclose(f);
+    return ok;
+}
+
+/* ---- the end of an app ---- */
+
+static void out_of_order(ink *k, int i) {
+    int n = 0;
+    for (int j = 0; j < k->many; j++) if (k->order[j] != i) k->order[n++] = k->order[j];
+    k->many = n;
+    if (k->cards_page * CARDS >= k->many) k->cards_page = k->many ? (k->many - 1) / CARDS : 0;
+}
+static void forget(ink *k, int i) {
+    out_of_order(k, i), k->apps[i] = (app){.state = FREE, .sock = -1, .memory = -1};
+    for (int j = 0; j < APPS; j++) if (k->apps[j].before == i) k->apps[j].before = -1;
+}
+static void stop(const app *a) { if (a->pid > 1 && (a->sock >= 0 || a->state == STARTING)) if (kill(-a->pid, SIGKILL)) kill(a->pid, SIGKILL); } /* only while it is surely still this program; with everything it started */
+/* It has gone, or it has to go now. */
+static void start(ink *k, const char *name, const char *program, int i);
+static int listed(ink *k, const char *name, int *old, char program[200]);
+static void lost(ink *k, int i, const char *why) {
+    app *a = &k->apps[i];
+    double now = ink_now(k);
+    int home = is_home(k, i), front = k->front == i;
+    ink_log(k, why, a->name, (long)(now - a->since));
+    stop(a);
+    if (a->sock >= 0) close(a->sock);
+    if (a->memory >= 0) close(a->memory);
+    if (a->state != LEAVING && a->placed && !a->whole) { /* it never got its page done: perhaps the place kills it. The next start is a fresh one */
+        char at[300];
+        place_path(k, a->name, "", at), unlink(at);
+    }
+    a->sock = a->memory = -1, a->pid = 0;
+    if (a->state == LEAVING && a->keep) a->state = KEPT;
+    else forget(k, i);
+    if (k->back_to == i) k->back_to = -1;
+    if (front) k->front = -1;
+    if (home) {
+        k->home_falls = now - k->home_at < 5000 ? k->home_falls + 1 : 1;
+        if (k->home_falls >= 5) k->code = 1; /* without Home there is nothing to stand on: starter.c counts this */
+    }
+    char program[200];
+    int old;
+    if (front) apps_home(k);
+    else if (home && listed(k, k->set.home, &old, program) && !old) start(k, k->set.home, program, i); /* behind what he is looking at */
+    else if (k->cards) k->due = now; /* one card less */
+}
+void apps_quit(ink *k, int i, int keep) {
+    app *a = &k->apps[i];
+    if (a->state == KEPT) { if (!keep) forget(k, i); return; }
+    if (a->state == STARTING || a->sock < 0) { lost(k, i, "ended before it was ready"); return; }
+    if (keep) view_keep(k, i);
+    a->state = LEAVING, a->keep = keep, a->since = ink_now(k);
+    if (!keep) out_of_order(k, i);
+    apps_say(k, i, (wire){.what = WIRE_QUIT});
+}
+
+/* ---- to and from the front ---- */
+
+void apps_say(ink *k, int i, wire m) {
+    if (k->apps[i].sock >= 0 && wire_send(k->apps[i].sock, &m, -1)) k->apps[i].asked = -1e9; /* it has not read hundreds of messages: apps_look() ends it */
+}
+void apps_ask(ink *k, int i, wire m) {
+    if (!k->apps[i].asked) k->apps[i].asked = ink_now(k);
+    apps_say(k, i, m);
+}
+void apps_settle(ink *k, int i) {
+    if (i < 0 || is_home(k, i) || k->apps[i].state == LEAVING || (k->many && k->order[0] == i)) return;
+    out_of_order(k, i);
+    memmove(k->order + 1, k->order, (size_t)k->many++ * sizeof *k->order);
+    k->order[0] = i;
+}
+static void show(ink *k, int i) {
+    app *a = &k->apps[i];
+    wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .at = {0, 0, WIRE_W, WIRE_H}};
+    if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a->name, &m), a->told = m.value;
+    a->fresh = 1, apps_ask(k, i, m);
+}
+static void start(ink *k, const char *name, const char *program, int i) {
+    app *a = &k->apps[i];
+    *a = (app){.state = STARTING, .sock = -1, .memory = -1, .page = -1, .is_new = 1, .before = -1, .since = ink_now(k)};
+    snprintf(a->name, sizeof a->name, "%s", name);
+    a->asked = a->since;
+    if (is_home(k, i)) k->home_at = a->since;
+    fflush(0);
+    if ((a->pid = fork())) return; /* also -1: it never answers, and is ended like that */
+    setsid();
+    signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL);
+    int fd = open("/proc/self/oom_score_adj", O_WRONLY); /* if memory runs out all the same, the kernel takes an app and not Ink */
+    if (fd >= 0) { if (write(fd, "500", 3) < 0) {} close(fd); }
+    setenv("INK_SOCKET", k->set.socket, 1), setenv("INK_APP", a->name, 1);
+    execl(program, program, (char *)0);
+    _exit(127);
+}
+void apps_go(ink *k, int i, int settle) {
+    app *a = &k->apps[i];
+    int was = k->front;
+    double now = ink_now(k);
+    if (a->state == KEPT || a->state == LEAVING) { char name[32]; memcpy(name, a->name, sizeof name), apps_open(k, name); return; }
+    if (k->sheet) { if (k->sheet->closed) k->sheet->closed(k->sheet->me); k->sheet = 0, k->soft = SOFT_NONE; }
+    if (was == i && k->due) return; /* on its way already */
+    k->cards = k->press.ring = 0, k->front = i, k->went = now;
+    if (settle) apps_settle(k, i);
+    gesture unused[8];
+    touch_drop(&k->touch, 0, now, unused); /* a finger that is still down belonged to the page before */
+    if (was >= 0 && was != i) {
+        k->apps[was].used = now, k->apps[was].saved = 0, coast_stop(&k->apps[was].paper.run), k->apps[was].paper.finger = 0;
+        if (k->apps[was].state == OPEN) apps_ask(k, was, (wire){.what = WIRE_HIDE});
+    }
+    if (a->state == OPEN && (was != i || a->is_new)) show(k, i);
+    k->due = a->state == OPEN && a->page >= 0 ? now + SHOW_MS : a->since + NAME_MS > now ? a->since + NAME_MS : now;
+}
+void apps_home(ink *k) { k->back_to = -1, apps_open(k, k->set.home); }
+
+/* The list of apps: a line for each, "name new|old program". */
+static int listed(ink *k, const char *name, int *old, char program[200]) {
+    FILE *f = fopen(k->set.apps, "r");
+    char line[300], word[32], how[8];
+    int found = 0;
+    if (!f) ink_log(k, "no list of apps", k->set.apps, errno);
+    while (f && !found && fgets(line, sizeof line, f)) found = sscanf(line, "%31s %7s %199s", word, how, program) == 3 && !strcmp(word, name);
+    if (f) fclose(f);
+    *old = found && !strcmp(how, "old");
+    return found;
+}
+void apps_open(ink *k, const char *name) {
+    int i = find(k, name), old, kept = -1, unused = -1;
+    char program[200];
+    if (i >= 0 && k->apps[i].state != KEPT && k->apps[i].state != LEAVING) { apps_go(k, i, 1); return; }
+    if (i >= 0 && k->apps[i].state == LEAVING) lost(k, i, "he wants it again before it has gone"); /* its last words came with HIDE */
+    if (!listed(k, name, &old, program)) { ink_log(k, "no such app", name, 0); return; }
+    if (old) {
+        if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
+        if (k->front >= 0) k->apps[k->front].used = ink_now(k), apps_ask(k, k->front, (wire){.what = WIRE_HIDE});
+        k->front = -1, k->sheet = 0, k->soft = SOFT_NONE, k->due = k->cards = k->press.ring = 0;
+        gesture unused[8];
+        touch_drop(&k->touch, 0, ink_now(k), unused);
+        ink_log(k, "old app", name, 0);
+        k->h.let_go(k->h.me);
+        fflush(0);
+        if ((k->old = fork()) == 0) { signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
+        return;
+    }
+    if ((i = find(k, name)) < 0) for (i = 0; i < APPS && k->apps[i].state != FREE; i++) {}
+    for (int j = k->many - 1; j >= 0; j--) { /* no room in the table: the one unused the longest makes way */
+        if (kept < 0 && k->apps[k->order[j]].state == KEPT) kept = k->order[j];
+        if (unused < 0 && k->order[j] != k->front && k->apps[k->order[j]].state == OPEN) unused = k->order[j];
+    }
+    if (i == APPS && (i = kept >= 0 ? kept : unused) < 0) return;
+    if (k->apps[i].state == OPEN) k->apps[i].state = LEAVING, k->apps[i].keep = 0, lost(k, i, "ended for another one");
+    start(k, name, program, i);
+    apps_go(k, i, 1);
+}
+
+/* ---- listening ---- */
+
+static pid_t other_side(int sock) {
+#ifdef __APPLE__
+    pid_t p = 0; socklen_t n = sizeof p;
+    return getsockopt(sock, 0 /* SOL_LOCAL */, 2 /* LOCAL_PEERPID */, &p, &n) ? 0 : p;
+#else
+    struct { pid_t pid; uid_t uid; gid_t gid; } who; socklen_t n = sizeof who;
+    return getsockopt(sock, SOL_SOCKET, SO_PEERCRED, &who, &n) ? 0 : who.pid;
+#endif
+}
+/* Somebody says who he is: an app we started, one that was open when an earlier Ink crashed, or one started by hand. */
+static int welcome(ink *k, int sock, const wire_in *in, const wire *m, int memory) {
+    struct stat st;
+    int i = find(k, m->text);
+    if (m->what != WIRE_HELLO || memory < 0 || fstat(memory, &st) || !S_ISREG(st.st_mode) || st.st_size < WIRE_MEMORY || !m->text[0] || strlen(m->text) >= sizeof k->apps[0].name || strpbrk(m->text, "/. \n")) return 0;
+    if (i >= 0 && k->apps[i].state == LEAVING) return 0;
+    if (i >= 0 && k->apps[i].state == OPEN) return 0; /* it is open already */
+    if (i < 0) for (i = 0; i < APPS && k->apps[i].state != FREE; i++) {}
+    if (i == APPS) return 0;
+    app *a = &k->apps[i];
+    if (a->state != STARTING) {
+        *a = (app){.page = -1, .before = -1, .is_new = !m->kind, .since = ink_now(k), .used = ink_now(k) - m->more, .saved = m->kind == 1};
+        snprintf(a->name, sizeof a->name, "%s", m->text);
+    }
+    a->state = OPEN, a->sock = sock, a->memory = memory, a->in = *in, a->asked = 0, a->pid = other_side(sock), a->more = m->value;
+    if (!is_home(k, i)) { /* the order of before */
+        int at = 0;
+        out_of_order(k, i);
+        while (at < k->many && k->apps[k->order[at]].used > a->used && a->used) at++;
+        memmove(k->order + at + 1, k->order + at, (size_t)(k->many++ - at) * sizeof *k->order);
+        k->order[at] = i;
+    }
+    ink_log(k, m->kind ? "is here again" : "is open", a->name, (long)(ink_now(k) - a->since));
+    if (k->front == i) show(k, i), k->due = a->since + NAME_MS;
+    else if (m->kind == 2 || (!m->kind && k->front < 0 && !k->old)) apps_go(k, i, 1);
+    return 1;
+}
+
+static int within(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void hear(ink *k, int i, const wire *m) {
+    app *a = &k->apps[i];
+    int front = k->front == i;
+    double now = ink_now(k);
+    box b = {within(m->at.x, 0, WIRE_W), within(m->at.y, 0, 1 << 28), within(m->at.w, 0, WIRE_W), within(m->at.h, 0, 1 << 28)};
+    a->asked = 0;
+    switch (m->what) {
+    case WIRE_FRAME:
+        if (m->kind != 0 && m->kind != 1) break;
+        int first = a->page < 0;
+        a->page = m->kind, a->fresh = 0;
+        apps_say(k, i, (wire){.what = WIRE_SHOWN, .id = m->id}); /* from now on Ink reads only this page */
+        if (!front) break;
+        if (first) k->due = now + FIRST_MS;
+        if (k->due || k->cards) break;
+        if (k->press.ring) b = box_join(b, view_ring(k)), k->press.ring = 0; /* the app has answered: that is the better sign */
+        view_show(k, b, VIEW_RESTS);
+        break;
+    case WIRE_READY: a->fresh = 0; break;
+    case WIRE_PAPER:
+        b = box_cut((box){0, b.y, WIRE_W, b.h}, (box){0, 0, WIRE_W, WIRE_H});
+        roll_paper(&a->paper, b, within(m->value, 0, 1 << 28), m->more, m->kind);
+        a->told = m->more >= 0 ? m->more : a->told;
+        if (front && m->kind && a->page >= 0 && !k->due) k->due = now + FIRST_MS; /* header and rows come up together */
+        break;
+    case WIRE_STALE: roll_stale(&a->paper, b.y, b.y + b.h); break;
+    case WIRE_FILLED: roll_filled(&a->paper, m->id); break;
+    case WIRE_LOOK:
+        if (m->kind < LOOK_TEXT || m->kind > LOOK_FILM || !b.h || b.h > WIRE_RING) break;
+        for (int y = b.y; y < b.y + b.h; y++)
+            if (m->value) a->paper_look[y % WIRE_RING / BAND] = (uint8_t)m->kind;
+            else if (y < WIRE_H) a->look[y / BAND] = (uint8_t)m->kind;
+        break;
+    case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a->name, m->value, m->text); break;
+    case WIRE_KEYS: a->keys = m->kind; break; /* the keyboard is plugged in here (keys/) */
+    case WIRE_OPEN:
+        if (!front) break; /* nobody else may take the glass away from him */
+        apps_open(k, m->text);
+        if (k->front >= 0 && k->front != i) k->apps[k->front].before = i;
+        break;
+    case WIRE_LEAVE:
+        if (!front) break;
+        if (a->before >= 0 && a->before != i && k->apps[a->before].state == OPEN) apps_go(k, a->before, 1);
+        else apps_home(k);
+        break;
+    default: break; /* PONG; and what a newer app says that we do not know yet */
+    }
+}
+
+int apps_wait(ink *k, struct pollfd *p, int most) {
+    int n = 0;
+    if (n < most) p[n++] = (struct pollfd){k->door, POLLIN, 0};
+    for (int i = 0; i < GUESTS && n < most; i++) if (k->guests[i].sock >= 0) p[n++] = (struct pollfd){k->guests[i].sock, POLLIN, 0};
+    for (int i = 0; i < APPS && n < most; i++) if (k->apps[i].sock >= 0) p[n++] = (struct pollfd){k->apps[i].sock, POLLIN, 0};
+    return n;
+}
+void apps_hear(ink *k, const struct pollfd *p, int n) {
+    wire m;
+    double now = ink_now(k);
+    for (int j = 0; j < n; j++) {
+        if (!p[j].revents) continue;
+        for (int g = 0; g < GUESTS; g++) if (k->guests[g].sock == p[j].fd) {
+            int fd, got = wire_take(k->guests[g].sock, &k->guests[g].in, &m, &fd, 0);
+            if (!got) { if (fd >= 0) close(fd); break; }
+            if (got < 0 || !welcome(k, k->guests[g].sock, &k->guests[g].in, &m, fd)) { close(k->guests[g].sock); if (fd >= 0) close(fd); }
+            k->guests[g].sock = -1;
+            break;
+        }
+        for (int i = 0; i < APPS; i++) {
+            app *a = &k->apps[i];
+            if (a->sock != p[j].fd || p[j].fd < 0) continue;
+            for (int turn = 0, got = 1, fd; turn < 32 && a->sock == p[j].fd; turn++) { /* then the others have their turn, and his finger */
+                if ((got = wire_take(a->sock, &a->in, &m, &fd, 0)) == 0) break;
+                if (fd >= 0) close(fd);
+                if (now - a->second > 1000) a->second = now, a->heard = 0;
+                if (got < 0) lost(k, i, a->state == LEAVING ? "has ended" : "has gone");
+                else if (++a->heard > FLOOD) lost(k, i, "talks without end");
+                else hear(k, i, &m);
+            }
+            break;
+        }
+        if (p[j].fd == k->door) {
+            int s = accept(k->door, 0, 0), g = 0;
+            while (g < GUESTS && k->guests[g].sock >= 0) g++;
+            if (s >= 0 && g == GUESTS) close(s), s = -1;
+            if (s < 0) continue;
+            fcntl(s, F_SETFD, FD_CLOEXEC), fcntl(s, F_SETFL, O_NONBLOCK);
+            setsockopt(s, SOL_SOCKET, SO_SNDBUF, &(int){128 << 10}, sizeof(int));
+#ifdef __APPLE__
+            setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));
+#endif
+            k->guests[g].sock = s, k->guests[g].in.n = 0, k->guests[g].since = now;
+        }
+    }
+}
+void apps_reap(ink *k) {
+    int status;
+    for (pid_t p; (p = waitpid(-1, &status, WNOHANG)) > 0;) {
+        for (int i = 0; i < APPS; i++) if (k->apps[i].pid == p && k->apps[i].state == STARTING) lost(k, i, "ended before it said a word");
+        if (p != k->old) continue;
+        k->old = 0;
+        int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        ink_log(k, "old app has ended", "", code);
+        if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
+        if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
+        glass_open(&k->glass, &k->out, k->set.pulses);
+        apps_home(k);
+        glass_flash(&k->glass);
+    }
+}
+
+/* ---- patience and memory ---- */
+
+void apps_look(ink *k, double now) {
+    int leaving = 0, victim = -1;
+    for (int g = 0; g < GUESTS; g++) if (k->guests[g].sock >= 0 && now - k->guests[g].since > QUIT_MS) close(k->guests[g].sock), k->guests[g].sock = -1;
+    for (int i = 0; i < APPS; i++) {
+        app *a = &k->apps[i];
+        if (a->state == LEAVING && now - a->since > QUIT_MS) lost(k, i, "did not end by itself");
+        else if ((a->state == OPEN || a->state == STARTING) && a->asked && now - a->asked > PATIENCE) lost(k, i, "does not answer");
+        leaving |= a->state == LEAVING;
+    }
+    if (leaving && k->memory_at < now + SHOW_MS) k->memory_at = now + SHOW_MS; /* one at a time */
+    if (now < k->memory_at || leaving) return;
+    k->memory_at = 1e18;
+    for (int j = k->many - 1; j >= 0; j--) if (k->apps[k->order[j]].state == OPEN && k->order[j] != k->front && k->apps[k->order[j]].saved) {
+        k->memory_at = now + MEMORY_MS; /* only then is there a reason to wake up for it */
+        if (victim < 0 || k->apps[k->order[j]].used < k->apps[victim].used) victim = k->order[j];
+    }
+    if (victim < 0 || k->h.room(k->h.me) >= LOW_KB) return;
+    ink_log(k, "makes room", k->apps[victim].name, k->h.room(k->h.me));
+    apps_quit(k, victim, 1);
+    k->memory_at = now + SHOW_MS; /* and look again when it has gone */
+}
+double apps_next(ink *k) {
+    double next = k->memory_at;
+    for (int g = 0; g < GUESTS; g++) if (k->guests[g].sock >= 0) next = fmin(next, k->guests[g].since + QUIT_MS);
+    for (int i = 0; i < APPS; i++) {
+        const app *a = &k->apps[i];
+        if (a->state == LEAVING) next = fmin(next, a->since + QUIT_MS);
+        else if (a->state != FREE && a->state != KEPT && a->asked) next = fmin(next, a->asked + PATIENCE);
+    }
+    return next;
+}

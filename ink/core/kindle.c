@@ -1,0 +1,119 @@
+/* kindle.c: Ink on the Kindle. The screen comes from glass/, the fingers from touch/; here are the power button, the memory, the light and the sleep.
+ *   ink [again]      again: said by starter.c when the Ink before this one crashed
+ * NOT YET RUN on the Kindle's screen (22 Dec 2026): only built, and all of Ink behind it tested with sim.c. */
+#include <fcntl.h>
+#include <linux/input.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "../touch/touch_dev.h"
+#include "ink.h"
+
+#define LIGHT "/sys/class/backlight/max77696-bl/brightness"
+#define PLACES "/root/ink/places"
+typedef struct { glass_fb screen; touch_dev panel; int key; } kindle;
+
+static double now(void *me) { (void)me; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+static void line_of(const char *path, char *out, int n) {
+    FILE *f = fopen(path, "re");
+    if (!f || !fgets(out, n, f)) out[0] = 0;
+    if (f) fclose(f);
+    out[strcspn(out, "\n")] = 0;
+}
+static int power_key(void) {
+    for (int i = 0; i < 16; i++) {
+        char path[32], name[64] = "";
+        snprintf(path, sizeof path, "/dev/input/event%d", i);
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0 && ioctl(fd, EVIOCGNAME(sizeof name - 1), name) >= 0 && strstr(name, "onkey")) return fd;
+        if (fd >= 0) close(fd);
+    }
+    return -1;
+}
+static int take(void *me, glass_out *out) { return glass_fb_open(&((kindle *)me)->screen, out); }
+static void let_go(void *me) {
+    kindle *k = me;
+    glass_fb_close(&k->screen);
+    /* The panel leaves out a place that did not change, so an old app must know the last one, or its first tap can get lost. */
+    FILE *f = k->panel.s[0].know_x && k->panel.s[0].know_y ? fopen("/run/own/touch", "we") : 0;
+    if (f) fprintf(f, "%d %d\n", k->panel.s[0].x, k->panel.s[0].y), fclose(f);
+}
+static int waits(void *me, struct pollfd *p, int most) {
+    kindle *k = me;
+    int n = 0;
+    if (n < most) p[n++] = (struct pollfd){k->panel.fd, POLLIN, 0};
+    if (n < most && k->key >= 0) p[n++] = (struct pollfd){k->key, POLLIN, 0};
+    return n;
+}
+static int next(void *me, event *e) {
+    kindle *k = me;
+    struct input_event key;
+    while (k->key >= 0 && read(k->key, &key, sizeof key) == sizeof key)
+        if (key.type == EV_KEY && key.code == KEY_POWER && key.value == 1) return e->what = EVENT_POWER;
+    int got = touch_dev_next(&k->panel, &e->finger);
+    return e->what = got == TOUCH_DEV_RAW ? EVENT_FINGER : got == TOUCH_DEV_LOST ? EVENT_LOST : got == TOUCH_DEV_GONE ? EVENT_OVER : EVENT_NONE;
+}
+/* This kernel has no MemAvailable. What it caches of files can be taken back, but files in memory (Shmem: the apps' pages) are counted there, too. */
+static long room(void *me) {
+    (void)me;
+    FILE *f = fopen("/proc/meminfo", "re");
+    char line[128];
+    long v, all = 0;
+    while (f && fgets(line, sizeof line, f)) {
+        if (sscanf(line, "MemFree: %ld", &v) == 1 || sscanf(line, "Buffers: %ld", &v) == 1 || sscanf(line, "Cached: %ld", &v) == 1) all += v;
+        else if (sscanf(line, "Shmem: %ld", &v) == 1) all -= v;
+    }
+    if (!f) return 1L << 30;
+    fclose(f);
+    return all;
+}
+static int degrees(void *me) { (void)me; return glass_fb_degrees(); }
+static int awake(void *me) {
+    (void)me;
+    char word[32];
+    struct stat st;
+    line_of("/sys/class/power_supply/max77696-battery/status", word, sizeof word);
+    return !strcmp(word, "Charging") || (!stat("/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15); /* the helper's sign of life */
+}
+static void put(const char *path, const char *word) {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0 || write(fd, word, strlen(word)) < 0) perror(path);
+    if (fd >= 0) close(fd);
+}
+static void sleeps(void *me) {
+    (void)me;
+    char light[32];
+    line_of(LIGHT, light, sizeof light);
+    put(LIGHT, "0");
+    put("/sys/power/state", "mem"); /* comes back when the power button was pressed */
+    if (light[0]) put(LIGHT, light);
+}
+static void shot(void *me, const uint8_t *page, int stride) {
+    (void)me;
+    char path[64];
+    snprintf(path, sizeof path, "/mnt/us/screenshots/%ld.pgm", (long)time(0));
+    FILE *f = fopen(path, "we");
+    if (!f) return;
+    fprintf(f, "P5 %d %d 255\n", WIRE_W, WIRE_H);
+    for (int y = 0; y < WIRE_H; y++) fwrite(page + (long)y * stride, 1, WIRE_W, f);
+    fclose(f);
+}
+
+int main(int argc, char **argv) {
+    static kindle k;
+    static ink all;
+    mkdir("/run/ink", 0700), mkdir(PLACES, 0700);
+    if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
+    k.key = power_key();
+    settings s = {.socket = WIRE_SOCKET, .apps = "/root/ink/apps.txt", .places = PLACES, .home = "home", .again = argc > 1 && !strcmp(argv[1], "again"), .log = fopen("/tmp/ink.log", "ae")};
+    if (s.log) setvbuf(s.log, 0, _IOLBF, 0);
+    host h = {&k, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};
+    if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
+    int code;
+    while ((code = ink_turn(&all)) < 0) {}
+    ink_close(&all);
+    return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
+}

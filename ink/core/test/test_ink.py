@@ -1,0 +1,249 @@
+"""Ink as a whole: real programs, a real socket, a pretend screen (sim.c). Tests the rules, not a picture.
+   python3 test_ink.py FOLDER_WITH_THE_BUILT_PROGRAMS [only THIS]      ends with "N checks, M failed"
+   On the Mac all at once, each with an Ink of its own; on the Kindle one after the other. """
+import glob, os, shutil, signal, subprocess, sys, tempfile, threading, time
+
+BIN = os.path.abspath(sys.argv[1])
+ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
+MAC = sys.platform == 'darwin'
+SHM = '/tmp' if MAC else '/dev/shm'
+W, H = 1072, 1448
+checks = failed = 0
+
+def ok(good, what):
+    global checks, failed
+    checks += 1
+    if not good:
+        failed += 1
+        print('FAILED:', what, flush=True)
+
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'home']
+ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5']
+
+def processes():
+    out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='] if MAC else ['ps', '-o', 'pid,ppid,args'], capture_output=True, text=True).stdout
+    return [(int(p[0]), int(p[1]), p[2]) for p in (l.split() for l in out.splitlines()) if len(p) > 2 and p[0].isdigit()]
+
+class Sim:
+    def __init__(self, again=False, folder=None, starter=False):
+        self.dir = folder or tempfile.mkdtemp(prefix='ink')
+        if not folder:
+            old = self.dir + '/old.sh'
+            with open(old, 'w') as f: f.write('#!/bin/sh\nsleep 0.6\nexit $(cat %s/code)\n' % self.dir)
+            os.chmod(old, 0o755)
+            self.old_code(0)
+            for a in ('nasty', 'list'): os.symlink(BIN + '/' + a, self.dir + '/' + a) # so ps tells whose they are
+            with open(self.dir + '/apps.txt', 'w') as f:
+                f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
+        cmd = ([BIN + '/starter'] if starter else []) + [BIN + '/sim', self.dir] + (['again'] if again else [])
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1)
+    def apps(self): return sorted(p for p, _, c in processes() if c.startswith(self.dir + '/') and not c.endswith('.sh'))
+    def old_code(self, n):
+        with open(self.dir + '/code', 'w') as f: f.write(str(n))
+    def say(self, line): self.p.stdin.write(('at %.3f\n' % (time.monotonic() * 1000) if line[:2] in ('do', 'mo', 'up') else '') + line + '\n')
+    def state(self):
+        self.say('state')
+        line = self.p.stdout.readline()
+        if not line: raise EOFError('Ink has gone: ' + open(self.dir + '/err').read()[-3000:])
+        s = dict(w.split('=', 1) for w in line.split())
+        for k in s:
+            if k not in ('front', 'open'): s[k] = int(s[k])
+        s['open'] = [a for a in s['open'].split(',') if a]
+        return s
+    def until(self, good, what, seconds=4.0):
+        end = time.time() + seconds
+        while True:
+            s = self.state()
+            if good(s): ok(True, what); return s
+            if time.time() > end: ok(False, '%s: %s\n%s' % (what, s, self.log()[-400:])); return s
+            time.sleep(.004)
+    def log(self): return open(self.dir + '/ink.log').read()
+    def tap(self, x, y, wait=.25):
+        """wait: Ink rightly ignores a tap that comes too soon after a new page."""
+        time.sleep(wait); self.say('down %d %d' % (x, y)); time.sleep(.07); self.say('up')
+    def swipe(self, x0, y0, x1, y1, ms=120, rest=0):
+        self.say('down %d %d' % (x0, y0))
+        for i in range(1, 9):
+            time.sleep(ms / 8000); self.say('move %d %d' % (x0 + (x1 - x0) * i // 8, y0 + (y1 - y0) * i // 8))
+        time.sleep(rest); self.say('up')
+    def home(self): self.swipe(536, 1440, 536, 1000, 60)
+    def before(self): self.swipe(200, 1435, 700, 1430, 80)
+    def after(self): self.swipe(800, 1435, 300, 1430, 80)
+    def switcher(self): self.swipe(536, 1440, 536, 1000, 60, rest=.45)
+    def open(self, name):
+        i = ICON.index(name); self.tap(i % 5 * 215 + 100, 900 + i // 5 * 150 + 60, .43) # longer: on the same spot as before
+    def at_home(self, what='Home is there'): return self.until(lambda s: s['front'] == 'home' and s['whole'] and not s['due'], what)
+    def shown(self, name, what=None): return self.until(lambda s: s['front'] == name and s['whole'] and not s['due'], what or name + ' is shown')
+    def cards(self, what='the open apps'): self.switcher(); return self.until(lambda s: s['cards'] and not s['due'], what)
+    def dump(self, what='page'):
+        """glass: what the display was given, some moments later. page: what Ink wants to be there."""
+        path = self.dir + '/dump.pgm'; self.say('%s %s' % (what, path)); self.p.stdout.readline()
+        return open(path, 'rb').read()[-W * H:]
+    def end(self, code=0):
+        try: self.say('end')
+        except OSError: pass
+        got = self.p.wait(8)
+        ok(got == code, 'Ink ends with %s: %s %s' % (code, got, open(self.dir + '/err').read()[-3000:]))
+        self.gone()
+    def gone(self):
+        for p in self.apps():
+            try: os.kill(p, signal.SIGKILL)
+            except OSError: pass
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+def row_dark(picture, y, x0=0, x1=1050): return sum(picture[y * W + x0:y * W + x1]) < (x1 - x0) * 128
+
+def test_basic():
+    s = Sim(); s.at_home()
+    s.open('list'); st = s.shown('list'); ok(st['open'] == ['list'], 'the list is open'); time.sleep(.5)
+    p = s.dump(); ok(row_dark(p, 117), "the header's line is there"); ok(not row_dark(p, 122), 'line 1 is not marked')
+    s.tap(500, 180); time.sleep(.6)
+    p = s.dump(); ok(row_dark(p, 122), 'a tap marks line 1'); ok(not row_dark(p, 122 + 96), 'and only that')
+    time.sleep(1.5); ok(s.dump('glass') == s.dump(), 'the display was given just that')
+    s.swipe(500, 1100, 500, 500, 100)
+    s.until(lambda t: t['rests'] and t['top'] > 700, 'a flick runs on after the finger')
+    time.sleep(.2); st = s.state(); top = st['top']; ok(st['places'] == top, 'and the app knows where it stopped')
+    s.home(); s.at_home(); s.open('list'); st = s.shown('list'); ok(st['top'] == top, 'it is where he left it')
+    s.swipe(300, 700, 306, 760, 300, rest=.4); time.sleep(.3); st = s.until(lambda t: t['rests'], 'at rest'); ok(20 < top - st['top'] < 70, 'a slow finger moves it, and it stays: %d %d' % (st['top'], top))
+    s.swipe(5, 700, 400, 700); s.at_home('Back from an app that has nowhere to go leads Home')
+    s.open('plain1'); s.shown('plain1'); s.say('text hello'); time.sleep(.3); a = s.dump(); s.say('text hello'); time.sleep(.3); ok(a != s.dump(), 'typed text reaches the app')
+    s.end()
+
+def test_order():
+    s = Sim(); s.at_home()
+    for a in ('plain1', 'plain2', 'plain3'): s.open(a); s.shown(a); s.home(); s.at_home()
+    ok(s.state()['open'] == ['plain3', 'plain2', 'plain1'], 'the last used first')
+    s.before(); s.shown('plain3', 'from Home to the last app'); s.before(); s.shown('plain2'); s.before(); s.shown('plain1')
+    ok(s.state()['open'][0] == 'plain3', 'leafing keeps the order'); s.before(); time.sleep(.2); s.shown('plain1', 'the oldest is the end')
+    s.after(); s.shown('plain2'); s.tap(500, 700); s.until(lambda t: t['open'][0] == 'plain2', 'using one makes it the last used')
+    s.before(); s.shown('plain3')
+    s.cards('up and hold: the open apps'); p = s.dump(); ok(len(set(p)) > 2, 'with pictures of them')
+    s.tap(772, 400); s.shown('plain3', 'a tap opens the second card')
+    s.cards(); s.swipe(280, 500, 285, 150); st = s.until(lambda t: 'plain3' not in t['open'], 'a card pushed up is closed'); ok(st['cards'] and len(st['open']) == 2, 'the others stay')
+    s.home(); s.at_home('Home leads out of the cards')
+    s.end()
+
+def test_nasty():
+    s = Sim(); s.at_home()
+    s.open('crash'); s.shown('crash'); s.swipe(500, 1200, 500, 200, 80); time.sleep(.3); s.swipe(500, 1200, 500, 200, 80)
+    st = s.at_home('an app that crashes while it scrolls: Home'); ok('crash' not in st['open'], 'and it is gone')
+    s.open('short'); s.shown('short'); s.tap(500, 500); time.sleep(.3); s.home(); s.at_home('an app that cuts its memory off hurts nobody')
+    s.open('nonsense'); s.shown('nonsense')
+    for x in (501, 77, 212): s.tap(x, 300); time.sleep(.7); s.state()
+    s.tap(77, 900); s.at_home('nonsense: it goes')
+    s.open('flood'); s.shown('flood'); s.tap(500, 500); s.at_home('one that talks without end goes'); ok('talks without end' in s.log(), 'for that reason')
+    s.open('plain1'); s.shown('plain1', 'the others still work')
+    s.home(); s.at_home(); s.open('hang'); s.shown('hang'); s.tap(500, 500); time.sleep(.2); t = time.time()
+    s.home(); st = s.at_home('one that hangs cannot keep him'); ok(time.time() - t < 1, 'he leaves at once'); ok('hang' in st['open'], 'it has its time')
+    s.until(lambda t: 'hang' not in t['open'], 'after 10 s without an answer it is ended', 12)
+    s.open('badplace'); s.shown('badplace'); s.home(); s.at_home(); s.cards(); s.swipe(280, 500, 285, 150); time.sleep(.2); s.home(); s.at_home()
+    s.open('badplace'); s.until(lambda t: 'badplace has gone' in s.log(), 'a place that kills the app'); s.at_home(); s.open('badplace'); s.shown('badplace', 'is forgotten')
+    s.end()
+
+def test_slow():
+    s = Sim(); s.at_home(); s.open('slow'); st = s.shown('slow'); time.sleep(1.2)
+    s.swipe(500, 1200, 500, 300, 100); tops = []; end = time.time() + 6
+    while time.time() < end:
+        st = s.state()
+        if not tops or tops[-1] != st['top']: tops.append(st['top'])
+        if st['rests'] and st['top'] > 1000: break
+        time.sleep(.02)
+    ok(st['rests'] and st['top'] > 1500, 'a slow app: the paper gets there: %s' % tops); ok(tops == sorted(tops), 'and never goes back'); ok(len(tops) > 5, 'it moves with what is there: %s' % tops)
+    t = time.time(); s.home(); s.at_home(); ok(time.time() - t < .6, 'and Home does not wait for it')
+    s.end()
+
+def test_whole():
+    s = Sim(); s.at_home(); s.open('two'); s.shown('two'); seen = set(); torn = 0
+    for i in range(60):
+        p = s.dump(); a, b = p[203 * W + 100], p[1403 * W + 100]; torn += a != b; seen.add(a)
+    ok(not torn, 'a page is never shown half: %d of 60' % torn); ok(len(seen) > 10, 'while it changes all the time: %d' % len(seen))
+    s.home(); s.at_home(); time.sleep(3); a = s.state()['shows']; time.sleep(.5); ok(s.state()['shows'] == a, 'in the background it draws nothing')
+    s.end()
+
+def test_memory():
+    s = Sim(); s.at_home()
+    s.open('list'); s.shown('list'); s.tap(500, 180); time.sleep(.3); s.swipe(500, 1200, 500, 300, 100); s.until(lambda t: t['rests'] and t['top'] > 800, 'scrolled'); time.sleep(.3); top = s.state()['top']; s.home(); s.at_home()
+    s.open('plain1'); s.shown('plain1'); s.tap(500, 700); s.home(); s.at_home()
+    s.say('memory 1000'); s.until(lambda t: t['open'] == ['plain1*', 'list*'], 'memory is short: the apps are ended, and stay in the list'); ok(s.log().find('list makes room') < s.log().find('plain1 makes room'), 'the one unused the longest first')
+    s.say('memory 900000'); s.cards(); p = s.dump(); ok(min(p[y * W + x] for y in range(100, 640) for x in range(580, 960)) < 200, 'their pictures are still there')
+    s.tap(772, 400); st = s.shown('list', 'a tap starts it again'); ok(st['top'] == top, 'at its place: %d %d' % (st['top'], top))
+    for i in range(3): s.swipe(500, 300, 500, 1300, 60); time.sleep(.5)
+    s.until(lambda t: t['rests'] and t['top'] == 0, 'the top'); time.sleep(.3); ok(row_dark(s.dump(), 122), 'and with its mark')
+    s.end()
+
+def test_leak():
+    s = Sim(); s.at_home()
+    for a in ('list', 'plain1'): s.open(a); s.shown(a); s.home(); s.at_home()
+    before = s.state(); names = lambda: set(glob.glob(SHM + '/ink-*')); files = names()
+    rss = lambda: int(subprocess.run(['ps', '-o', 'rss=', '-p', str(s.p.pid)], capture_output=True, text=True).stdout or 0) if MAC else int([l for l in open('/proc/%d/status' % s.p.pid) if 'VmRSS' in l][0].split()[1])
+    m = 0
+    for i in range(67): # Home, an app, the other one, Home: 201 switches
+        s.before(); a = s.until(lambda t: t['front'] != 'home' and not t['due'], 'switch %d' % i, 2)['front']
+        s.before(); s.until(lambda t: t['front'] not in ('home', a) and not t['due'], 'and on', 2)
+        s.home(); s.at_home()
+        if i == 20: m = rss()
+    after = s.state(); ok(after['fds'] == before['fds'], 'no file stays open: %d, %d' % (before['fds'], after['fds'])); ok(names() == files, 'nothing in shared memory')
+    ok(rss() - m < 3000, 'no memory gets lost: %d KB, then %d' % (m, rss())); ok(len(s.apps()) == 3, 'three apps run: %s' % s.apps())
+    s.end()
+
+def test_close():
+    s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); before = s.state()['fds']
+    for i in range(6):
+        s.open('plain2'); s.shown('plain2'); s.cards(); s.swipe(280, 500, 285, 150); s.until(lambda t: 'plain2' not in t['open'], 'closed'); s.home(); s.at_home()
+    s.until(lambda t: t['fds'] == before, 'six starts and ends leave no file open'); ok(len(s.apps()) == 2, 'and no program')
+    s.end()
+
+def test_again():
+    s = Sim(); s.at_home(); s.open('plain1'); s.shown('plain1'); s.home(); s.at_home(); s.open('list'); s.shown('list'); time.sleep(.2)
+    s.swipe(500, 1200, 500, 300, 100); s.until(lambda t: t['rests'] and t['top'] > 800, 'scrolled'); time.sleep(1.2); st = s.state(); picture = s.dump(); kids = s.apps()
+    s.p.kill(); s.p.wait(); t = time.time(); n = Sim(again=True, folder=s.dir)
+    n.shown('list', 'after kill -9 the app in front is in front again'); print('  the picture is back %.0f ms after the new start' % (1000 * (time.time() - t)))
+    st2 = n.until(lambda t: len(t['open']) == 2, 'the others too')
+    ok(st2['open'] == st['open'], 'in the same order: %s %s' % (st['open'], st2['open'])); ok(st2['top'] == st['top'], 'at the same place'); time.sleep(.8); ok(n.dump() == picture, 'with the same picture')
+    ok(s.apps() == kids, 'and nothing was started twice')
+    n.home(); n.at_home(); n.before(); n.shown('list'); n.tap(500, 500); time.sleep(.5); ok(n.dump() != picture, 'and it answers'); n.end()
+
+def test_sheet():
+    s = Sim(); s.at_home(); s.open('list'); s.shown('list'); time.sleep(.4); a = s.dump(); s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'down from the top right: the sheet'); p = s.dump(); ok(p[:700 * W] == bytes([200]) * 700 * W, 'whole and sharp')
+    soft, sharp = p[700 * W:], a[700 * W:]; ok(set(soft) == {0, 85, 170, 255}, 'everything beside it is in the four greys: %s' % sorted(set(soft)))
+    ok(all(soft[i * W:(i + 100) * W] != sharp[i * W:(i + 100) * W] for i in range(0, 700, 100)), 'and blurred everywhere'); ok(abs(sum(soft) - sum(sharp)) < len(soft), 'but neither lighter nor darker: %.2f' % ((sum(soft) - sum(sharp)) / len(soft)))
+    s.tap(500, 300); time.sleep(.2); p = s.dump(); ok(p[0] == 150 and p[700 * W:] == soft, 'a tap is for the sheet, not for the page under it')
+    s.tap(500, 1000); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside it closes it'); ok(s.dump() == a, 'the page is as before')
+    s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.home(); st = s.until(lambda t: not t['sheet'], 'Home closes it'); ok(st['front'] == 'list', 'and only it')
+    s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.tap(50, 300); ok(s.p.wait(4) == 11, '"restart" goes to own-init'); s.gone()
+
+def test_idle():
+    s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)
+    a = s.state(); time.sleep(2); b = s.state(); ok(b['turns'] - a['turns'] <= 2, 'nothing happens: Ink sleeps, %d turns in 2 s' % (b['turns'] - a['turns'])); s.end()
+
+def test_starter():
+    s = Sim(starter=True); s.at_home(); s.open('plain1'); s.shown('plain1')
+    def kill_ink():
+        for p, up, _ in processes():
+            if up == s.p.pid: os.kill(p, signal.SIGKILL)
+    kill_ink(); time.sleep(.6); s.shown('plain1', 'starter.c brings Ink back, and the app with it')
+    for i in range(4): kill_ink(); time.sleep(.4)
+    ok(s.p.wait(3) == 13, 'five crashes in a row: given up with 13'); s.gone()
+
+def test_old():
+    s = Sim(); s.at_home(); s.open('old'); s.until(lambda t: t['old'], 'the old app has the screen'); s.swipe(900, 30, 900, 400); s.tap(100, 960, 0); s.until(lambda t: not t['old'], 'it has ended'); s.at_home('and Home is back'); time.sleep(.3); ok(s.state()['open'] == [], 'fingers of the old app mean nothing to Ink')
+    s.old_code(11); s.open('old'); ok(s.p.wait(4) == 11, 'its "restart" is handed on to own-init'); s.gone()
+    s = Sim(); s.at_home(); s.open('plain1'); s.shown('plain1'); time.sleep(.5); a = s.dump(); s.say('power'); s.until(lambda t: t['sleeps'] == 1, 'the power button: sleep', 6); s.shown('plain1', 'and after it the same app'); time.sleep(.5); ok(s.dump() == a, 'with its page')
+    s.say('power'); time.sleep(.4); ok(s.state()['sleeps'] == 1, 'the press that woke it does not send it to sleep again'); s.end()
+
+def run(name, test):
+    t = time.time()
+    try: test()
+    except Exception as e: ok(False, '%s: %r' % (name, e))
+    print('%s: %.1f s' % (name[5:], time.time() - t), flush=True)
+all_of_them = [threading.Thread(target=run, args=(n, t), name=n, daemon=True) for n, t in list(globals().items()) if n.startswith('test_') and ONLY in n]
+for t in all_of_them:
+    t.start()
+    if not MAC: t.join(240)
+end = time.time() + 100
+for t in all_of_them:
+    t.join(max(0, end - time.time()))
+    if t.is_alive(): ok(False, 'it hangs: ' + t.name)
+print('%d checks, %d failed' % (checks, failed))
+sys.stdout.flush()
+os._exit(failed > 0)

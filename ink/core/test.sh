@@ -1,0 +1,37 @@
+#!/bin/sh
+# Builds everything on the Mac, runs all tests, then breaks copies of the code to prove that the tests notice. Last line: "N checks, M failed".
+cd "$(dirname "$0")" || exit 2
+T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
+sh build.sh mac "$T/bin" || { echo "1 checks, 1 failed"; exit 1; }
+"$T/bin/roll_test" > "$T/roll"
+{ python3 test/test_ink.py "$T/bin" > "$T/ink"; touch "$T/go"; } &
+N=0
+broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test)
+    N=$((N + 1))
+    (
+        D="$T/$N"; mkdir -p "$D/ink" && cp -R ../app ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh stub test "$D/ink/core/"
+        sed "$3" "$D/ink/$2" > "$D/new"
+        if cmp -s "$D/new" "$D/ink/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
+        cp "$D/new" "$D/ink/$2"
+        QUICK=1 sh "$D/ink/core/build.sh" mac "$D/bin" > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
+        while [ ! -e "$T/go" ]; do sleep .2; done # one after the other: the tests are about time
+        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
+        [ $? = 0 ] && echo "FAILED: not noticed: $1" || echo "noticed: $1"
+    ) > "$T/broken$N" 2>&1 &
+}
+broken "rows are shown while the app paints them" core/roll.c 's/^static int blocked(.*/static int blocked(const roll *r, int top) { (void)r, (void)top; return 0; }/' roll
+broken "a strip goes round the end of the ring" core/roll.c 's/else to = least(to, (from . WIRE_RING + 1) \* WIRE_RING);//' roll
+broken "the run-out leaps to where it should be by now" core/roll.c 's/coast_hold(&r->run, now, can), r->at = can;/{}/' roll
+broken "a finger that stops the paper is forgotten" core/roll.c 's/    return went;/    return 0;/' roll
+broken "the app paints on without waiting for SHOWN" app/app.c 's/if (!a->visible || a->waiting || a->sock < 0) return;/if (!a->visible || a->sock < 0) return;/' whole
+broken "his place is not kept" core/apps.c 's/fscanf(f, "%d", &m->value) == 1/fscanf(f, "%d", \&m->value) == 5/' memory
+broken "Ink takes the fingers of an old app" core/ink.c 's/i < n \&\& !k->old; i++) finger/i < n; i++) finger/' old
+broken "a tap goes through the sheet" core/ink.c 's/^    if (k->sheet) {$/    if (0) {/' sheet
+broken "the ended app's memory stays open" core/apps.c 's/    if (a->memory >= 0) close(a->memory);//' close
+broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
+wait
+cat "$T/roll" "$T/ink" "$T"/broken*
+set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink")
+F=$(cat "$T"/broken* | grep -vc '^noticed')
+echo "$(($1 + $5 + N)) checks, $(($3 + $7 + F)) failed"
+[ $(($3 + $7 + F)) = 0 ]

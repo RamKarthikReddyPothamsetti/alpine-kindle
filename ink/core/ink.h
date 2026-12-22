@@ -1,0 +1,120 @@
+/* ink.h: Ink itself. One program, one thread, one loop (ink.c), and all it knows is in `struct ink`.
+ *   ink.c   the loop: fingers, sheets, press, old apps, sleep     apps.c  starting, listening to and ending apps
+ *   view.c  puts the screen together                              roll.c  a paper that scrolls
+ *   look.c  what Ink draws itself (placeholders)                  plug.h  how the sheets are plugged in
+ *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
+#ifndef INK_INK_H
+#define INK_INK_H
+#include <poll.h>
+#include <stdio.h>
+#include <sys/types.h>
+#include "../app/wire.h"
+#include "look.h"
+#include "plug.h"
+#include "roll.h"
+
+enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
+enum {
+    PATIENCE = 10000,    /* ms: an app that has not answered for so long is ended */
+    QUIT_MS = 2000,      /* so long it has for its last words */
+    SHOW_MS = 80,        /* an app he comes back to may paint what is new, so that the glass changes only once */
+    FIRST_MS = 150,      /* the same for the rows of a new page */
+    NAME_MS = 600,       /* an app that starts slower than this shows its name meanwhile */
+    GUARD_MS = 200,      /* a finger that lands so soon after a new page meant the old one: nobody reacts that fast */
+    REPEAT_MS = 400, REPEAT_DOTS = 60, /* on the same spot (5 mm) longer: it is an impatient repeat */
+    WOKE_MS = 1500,      /* the press that woke the Kindle may arrive so late: it is no new press */
+    IDLE_MS = 15 * 60 * 1000,
+    MEMORY_MS = 30000, LOW_KB = 60 << 10, /* a guess, to be measured with real apps */
+    FLOOD = 1000,        /* messages a second; a film needs 21 */
+};
+
+/* What Ink needs from the outside. */
+enum { EVENT_NONE, EVENT_FINGER, EVENT_LOST, EVENT_POWER, EVENT_TEXT, EVENT_OVER };
+typedef struct { int what; touch_raw finger; char text[64]; } event;
+typedef struct {
+    void *me;
+    int    (*take)(void *me, glass_out *);        /* takes the screen; 0: fine */
+    void   (*let_go)(void *me);                   /* gives it away, for an old app. The fingers are read by both: nobody owns them, and Ink then ignores them */
+    int    (*wait)(void *me, struct pollfd *, int most); /* what to wait for */
+    int    (*next)(void *me, event *);            /* the next thing that happened, EVENT_NONE at the end */
+    double (*now)(void *me);
+    long   (*room)(void *me);                     /* KB of memory that are free */
+    int    (*degrees)(void *me);                  /* how warm the display is */
+    int    (*awake)(void *me);                    /* 1: it hangs on the cable, so it does not fall asleep by itself */
+    void   (*sleep)(void *me);                    /* comes back when the power button has woken it */
+    void   (*shot)(void *me, const uint8_t *page, int stride);
+} host;
+typedef struct {
+    const char *socket, *apps, *places, *home;    /* the socket; the list of apps (apps.txt explains it); the folder for their places; which app is Home */
+    int again;                                    /* Ink crashed: the apps of before will be here in a moment */
+    int pulses;                                   /* our own waveforms, for glass_open(): 0 none */
+    sheet sheets[SHEETS];
+    FILE *log;
+} settings;
+
+enum { FREE, STARTING, OPEN, LEAVING, KEPT };     /* KEPT: ended because memory was short. Its card is still there, and a tap starts it at its place */
+typedef struct {
+    int state;
+    char name[32];
+    pid_t pid;
+    int sock, memory;                             /* its line; its pages and its ring */
+    wire_in in;
+    int page, fresh, is_new;                      /* the page to show, -1 none yet; it has not answered SHOW; it was never shown */
+    uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
+    roll paper;
+    int told, saved, keep, placed, whole, before; /* the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
+    int keys, more;                               /* the keyboard it wants; it wants every gesture (HELLO) */
+    double since, asked, used, second; int heard; /* started or told to quit; the oldest question without an answer (0: none); last seen by him; messages in this second */
+} app;
+
+typedef struct ink {
+    host h;
+    settings set;
+    glass_out out; glass glass;
+    touch touch; touch_rules rules;
+    app apps[APPS];
+    int order[APPS], many;                        /* the open apps, the one used last first, without Home */
+    int front, code;                              /* -1: none; what Ink ends with, -1: it goes on */
+    int door;
+    struct { int sock; wire_in in; double since; } guests[GUESTS]; /* connected, but they have not said who they are */
+    double due, came, went; long turns;           /* the front's page waits to be shown, until then at most (0: it is on the glass); when a page came up; when he went there, 0: long ago */
+    int cards, cards_page;
+    sheet *sheet; box sheet_at;
+    enum { SOFT_NONE, SOFT_WAITS, SOFT_THERE } soft; /* the page beside the sheet: blurred once, when the sheet has come to rest */
+    struct { int x, y, ring; double next; } press;/* ring 0: none */
+    struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
+    pid_t old;                                    /* an old app has the screen */
+    int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
+    uint8_t screen[WIRE_STRIDE * WIRE_H];         /* what he should see */
+    uint8_t soft_page[WIRE_PAGE];                 /* the app's own page stays sharp in its memory: closing the sheet asks nothing of the app */
+    uint8_t work[WIRE_PAGE];                      /* a page before it is made small */
+    uint8_t card[APPS][CARD_W * CARD_H];          /* only of apps that are KEPT */
+} ink;
+
+int  ink_open(ink *, const host *, const settings *);
+int  ink_turn(ink *);                             /* waits for something and answers it. -1, or the code to end with */
+void ink_close(ink *);
+double ink_now(ink *);
+void ink_log(ink *, const char *what, const char *name, long number);
+
+/* apps.c */
+void apps_open(ink *, const char *name);          /* from the list, whatever state it is in */
+void apps_go(ink *, int i, int settle);           /* to the front. settle: it is now the one used last */
+void apps_home(ink *);
+void apps_settle(ink *, int i);
+void apps_say(ink *, int i, wire m);
+void apps_ask(ink *, int i, wire m);              /* the same, and it has to answer */
+void apps_quit(ink *, int i, int keep);
+int  apps_wait(ink *, struct pollfd *, int most);
+void apps_hear(ink *, const struct pollfd *, int n);
+void apps_reap(ink *);
+void apps_look(ink *, double now);                /* patience, memory */
+double apps_next(ink *);
+
+/* view.c */
+enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
+void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
+box  view_ring(const ink *);
+void view_soften(ink *);                          /* makes the soft page */
+void view_keep(ink *, int i);                     /* its card, before it ends */
+#endif
