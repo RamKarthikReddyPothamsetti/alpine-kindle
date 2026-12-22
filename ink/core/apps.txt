@@ -7,7 +7,7 @@ books      old  /root/apps/books
 web        old  /root/apps/web
 ai         old  /root/apps/ai
 files      old  /root/apps/files
-settings   old  /root/apps/settings
+settings   new  /root/chalk/settings
 terminal   old  /root/term-small/term
 sketch     old  /root/apps/sketch
 wifi       old  /root/apps/wifi

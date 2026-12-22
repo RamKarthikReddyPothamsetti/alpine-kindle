@@ -51,6 +51,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist"};
     (void)row;
     if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 130 * 5 + x / 215]); return; }
+    if (is(a, "typist") && y < HEAD) { ink_open_app(a, "old"); return; }
     if (is(a, "typist")) { static int off; asks(a, off), off = !off; return; }
     if (is(a, "hang")) for (;;) pause_ms(1000);
     if (is(a, "short")) { int fd = a->memory_file; if (ftruncate(fd, 4096)) {} }

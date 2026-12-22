@@ -16,6 +16,7 @@ static void nothing(int sig) { (void)sig; } /* an ended child only has to interr
 int ink_open(ink *k, const host *h, const settings *s) {
     memset(k, 0, sizeof *k);
     k->h = *h, k->set = *s, k->front = k->back_to = k->code = -1;
+    k->old_from = -1;
     for (int i = 0; i < APPS; i++) k->apps[i].sock = k->apps[i].memory = k->apps[i].before = -1;
     for (int i = 0; i < GUESTS; i++) k->guests[i].sock = -1;
     memset(k->screen, 255, sizeof k->screen);

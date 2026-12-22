@@ -49,6 +49,7 @@ static void out_of_order(ink *k, int i) {
 static void forget(ink *k, int i) {
     out_of_order(k, i), k->apps[i] = (app){.state = FREE, .sock = -1, .memory = -1};
     for (int j = 0; j < APPS; j++) if (k->apps[j].before == i) k->apps[j].before = -1;
+    if (k->old_from == i) k->old_from = -1;
 }
 static void stop(const app *a) { if (a->pid > 1 && (a->sock >= 0 || a->state == STARTING)) if (kill(-a->pid, SIGKILL)) kill(a->pid, SIGKILL); } /* only while it is surely still this program; with everything it started */
 /* It has gone, or it has to go now. */
@@ -273,6 +274,7 @@ static void hear(ink *k, int i, const wire *m) {
         if (!front) break; /* nobody else may take the glass away from him */
         apps_open(k, m->text);
         if (k->front >= 0 && k->front != i) k->apps[k->front].before = i;
+        if (k->old) k->old_from = i;
         break;
     case WIRE_LEAVE:
         if (!front) break;
@@ -340,7 +342,12 @@ void apps_reap(ink *k) {
         if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
         if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
         glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark);
-        apps_home(k);
+        int from = k->old_from;
+        k->old_from = -1;
+        if (code == 0 && from >= 0) { /* "back": to the page that opened it. 13 is "home"; anything else is a crash */
+            char name[sizeof k->apps[from].name];
+            memcpy(name, k->apps[from].name, sizeof name), apps_open(k, name);
+        } else apps_home(k);
         glass_flash(&k->glass);
     }
 }

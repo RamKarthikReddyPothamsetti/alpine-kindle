@@ -91,6 +91,7 @@ typedef struct ink {
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
     struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
     pid_t old;                                    /* an old app has the screen */
+    int old_from;                                 /* the app that opened it, -1: none */
     typing typing;
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_STRIDE * WIRE_H];         /* what he should see */

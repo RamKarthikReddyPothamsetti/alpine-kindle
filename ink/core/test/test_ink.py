@@ -281,6 +281,8 @@ def test_starter():
 
 def test_old():
     s = Sim(); s.at_home(); s.open('old'); s.until(lambda t: t['old'], 'the old app has the screen'); s.swipe(900, 30, 900, 400); s.tap(100, 960, 0); s.until(lambda t: not t['old'], 'it has ended'); s.at_home('and Home is back'); time.sleep(.3); ok(s.state()['open'] == [], 'fingers of the old app mean nothing to Ink')
+    s.open('typist'); s.shown('typist'); s.tap(500, 100); s.until(lambda t: t['old'], 'an app opens an old one'); s.until(lambda t: not t['old'], 'it goes back'); s.shown('typist', 'to the app that opened it'); time.sleep(.3)
+    s.old_code(13); s.tap(500, 100); s.until(lambda t: t['old'], 'once more'); s.until(lambda t: not t['old'], 'it goes home'); s.at_home('and home it is'); time.sleep(.3)
     s.old_code(11); s.open('old'); ok(s.p.wait(4) == 11, 'its "restart" is handed on to own-init'); s.gone()
     s = Sim(); s.at_home(); s.open('plain1'); s.shown('plain1'); time.sleep(.5); a = s.dump(); s.say('power'); s.until(lambda t: t['sleeps'] == 1, 'the power button: sleep', 6); s.shown('plain1', 'and after it the same app'); time.sleep(.5); ok(s.dump() == a, 'with its page')
     s.say('power'); time.sleep(.4); ok(s.state()['sleeps'] == 1, 'the press that woke it does not send it to sleep again'); s.end()
