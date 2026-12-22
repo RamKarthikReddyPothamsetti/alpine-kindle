@@ -19,16 +19,17 @@ static const entry all[] = {
     {"Video", "/root/apps/video", 0, 0, 3},
     {"Illusions", "/root/apps/illusions", 0, 0, 4},
     {"Inkwell's home screen", 0, 0, 0, 0},
+    {"Rub test", "/root/apps/ghosting-rub", 0, 0, 0}, /* a test of the film (design/film): it goes when its file goes */
 };
 enum { MOST = sizeof all / sizeof *all };
 static const entry *shown[MOST];
-static int n, scene_h = SCENE_H;
+static int n, nscene, scene_h = SCENE_H; /* the first nscene rows are drawn scenes, the others share one line of text at the bottom */
 
 static int there(const char *path) { return path && access(path, X_OK) == 0; }
 static rect row(int i) {
-    if (i < n - 1) return (rect){0, TOP_Y + i * scene_h, W, scene_h};
-    int y = TOP_Y + (n - 1) * scene_h;
-    return (rect){0, y, W, H - y < 98 ? H - y : 98};
+    if (i < nscene) return (rect){0, TOP_Y + i * scene_h, W, scene_h};
+    int y = TOP_Y + nscene * scene_h, w = W / (n - nscene);
+    return (rect){(i - nscene) * w, y, w, H - y < 98 ? H - y : 98};
 }
 
 static void ground(int y) {
@@ -99,13 +100,13 @@ static void paper_text(font *f, int px, int x, int y, const char *t, unsigned ch
 }
 
 static void draw(void) {
-    n = 0;
-    for (int i = 0; i < MOST; i++) if (!all[i].ours || there(all[i].ours) || there(all[i].old)) shown[n++] = &all[i];
-    scene_h = n > 4 ? (H - TOP_Y - 98) / (n - 1) : SCENE_H;
+    n = nscene = 0;
+    for (int i = 0; i < MOST; i++) if (!all[i].ours || there(all[i].ours) || there(all[i].old)) shown[n++] = &all[i], nscene += all[i].scene != 0;
+    scene_h = nscene > 3 ? (H - TOP_Y - 98) / nscene : SCENE_H;
     header("More");
     for (int i = 0; i < n; i++) {
         rect r = row(i);
-        if (i < n - 1) {
+        if (i < nscene) {
             int f = r.y + (r.h >= SCENE_H ? 284 : r.h - 25);
             hand_on();
             if (shown[i]->scene == 1) scene_sketch(f);
@@ -113,7 +114,7 @@ static void draw(void) {
             else if (shown[i]->scene == 3) scene_video(f);
             else if (shown[i]->scene == 4) scene_illusions(f);
         } else {
-            paper_text(&f_ui, 28, 60, r.y + 32, shown[i]->label, BLACK);
+            paper_text(&f_ui, 28, r.x + 60, r.y + 32, shown[i]->label, BLACK);
         }
     }
 }
