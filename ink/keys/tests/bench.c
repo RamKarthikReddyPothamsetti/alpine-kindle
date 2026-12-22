@@ -1,5 +1,5 @@
-/* bench.c: how long finding a word takes, on the Kindle too: it only computes. ./bench DIR (with words.txt) [ms]: rests so long before each lift, so that
- * the processor has gone down to its slow clock, as after a real press. */
+/* bench.c: how long finding a word takes, on the Kindle too: it only computes. ./bench DIR (with words.txt, and pairs.bin or not: "the" stands before the
+ * words of the first part, it has the most pairs) [ms]: rests so long before each lift, so that the processor has gone down to its slow clock, as after a real press. */
 #define _POSIX_C_SOURCE 200809L
 #include <time.h>
 #include "field.h"
@@ -19,7 +19,7 @@ int main(int c, char **v) {
         word_tap w[WORD_LONG]; word_found h; int m = (int)strlen(longs[l]);
         double top = 0, low = 1e9;
         for (int i = 0; i < m; i++) w[i] = (word_tap){.c = (uint8_t)(longs[l][i] - 'a'), .x = k.hand.x[longs[l][i] - 'a'] + 9, .y = k.hand.y[longs[l][i] - 'a'] + 30, .at = 1};
-        for (int r = 0; r < 5; r++) { t = ms(), words_find(&k.words, &k.hand, w, m, &h), t = ms() - t; top = t > top ? t : top, low = t < low ? t : low; }
+        for (int r = 0; r < 5; r++) { t = ms(), words_find(&k.words, &k.hand, "the", w, m, &h), t = ms() - t; top = t > top ? t : top, low = t < low ? t : low; }
         printf("find %-22s %.2f to %.2f ms\n", longs[l], low, top);
     }
     for (int i = 0; i < 5; i++) {

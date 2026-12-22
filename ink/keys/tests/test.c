@@ -1,4 +1,5 @@
-/* test.c: the rules of the keyboard, through touch.c and a field that behaves like an app. ./test DIR (a folder it may write in, with words.txt) */
+/* test.c: the rules of the keyboard, through touch.c and a field that behaves like an app. ./test DIR (a folder it may write in, with words.txt and
+ * made.bin: a few made-up pairs, see test.sh) */
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -233,6 +234,37 @@ static void test_slide(void) {
     }
     snprintf(got, sizeof got, "%d of %d", words, all), ok(words >= 37, "his typing: at least 37 words right", got);
 }
+/* The word before. The pairs are made up: "my hair", "my friend", "no harm", "over there", "<S> hair", "i dont". */
+static const char *after(const char *before, const char *typed) { fresh(KEYS_PROSE, before), k.words.mines = 0, type(typed); return f.s + strlen(before); }
+static void test_pairs(void) {
+    char made[300], pairs[300], alone[80];
+    snprintf(made, sizeof made, "%s/made.bin", dir), snprintf(pairs, sizeof pairs, "%s/pairs.bin", dir);
+    again(0), snprintf(alone, sizeof alone, "%s", after("their ", "har "));
+    fresh(KEYS_PROSE, "over "); int there = 0; while (strcmp(slides_word[there].word, "there")) there++;
+    slide(there, 1), same(f.s, "over the ", "without pairs this slide is read as another word");
+    link(made, pairs), again(0), ok(k.words.pairs.words > 5, "the pairs are there", "");
+    same(after("my ", "har "), "hair ", "the word before decides"), same(after("no ", "har "), "harm ", "another one, another word"), same(after("No ", "har "), "harm ", "written big too");
+    same(after("their ", "har "), alone, "a word before that says nothing changes nothing"), same(after("no, ", "har "), alone, "nor one behind a comma"), same(after("a.no ", "har "), alone, "nor a part of an address");
+    same(after("", "har "), "hair ", "the start of a text begins a sentence"), same(after("no. ", "har "), "hair ", "so does a full stop"), same(after("no\n", "har "), "hair ", "and a new line");
+    same(after("my ", "fried "), "fried ", "a right word stays, though friend is likely there"), same(after("my ", "harm "), "harm ", "also when it never follows");
+    after("no ", "har"), same(k.cell[1], "harm", "it counts for the row"), after("my ", "h"), ok(strstr(row(), "|hair|") != 0, "from the first letter on", row());
+    fresh(KEYS_PROSE, "over "), slide(there, 1), same(f.s, "over there ", "and for a slide");
+    k.words.mines = 0;
+    for (int i = 0; i < 3; i++) words_used(&k.words, "hair", 1);
+    ok(pairs_more(&k.words, pairs_before(&k.words, "my"), k.words.mine[0].pair) > 0, "a word he uses often keeps its pairs", "");
+    ok(pairs_more(&k.words, pairs_before(&k.words, "i"), pairs_number(&k.words, "don't")) > 0, "what the web writes dont counts for don't", "");
+    /* A file that is cut or broken is no file, or at least does no harm. */
+    static uint8_t b[4000]; int fd = open(pairs, O_RDONLY), n = (int)read(fd, b, sizeof b), taken = 0; close(fd), unlink(pairs);
+    for (int i = 0; i < n + 200; i++) {
+        uint8_t was = i < n ? 0 : b[i * 7919 % n];
+        if (i >= n) b[i * 7919 % n] = (uint8_t)(was ^ (1 << i % 8));
+        fd = open(pairs, O_WRONLY | O_CREAT | O_TRUNC, 0600), ok(write(fd, b, (size_t)(i < n ? i : n)) >= 0, "written", ""), close(fd), checks--;
+        int is = pairs_open(&k.words, pairs); word_found w; word_tap t[] = {{.c = 2}, {.c = 18}, {.c = 19}};
+        if (i < n) taken += is; else b[i * 7919 % n] = was;
+        words_find(&k.words, &k.hand, "my", t, 3, &w);
+    }
+    num(taken, 0, "a file that ends too early is not taken"), unlink(pairs), again(0);
+}
 /* An app that is slow shows a text that is some letters old. */
 static void test_late(void) {
     for (int late = 1; late < 6; late++) { again(0), fresh(KEYS_PROSE, ""), f.late = late, type("teh qick fox"), ok(!strcmp(f.s, "the quick fox"), "nothing is lost with a slow app", f.s); }
@@ -296,7 +328,7 @@ int main(int c, char **v) {
     if (c < 2) return 2;
     dir = v[1], snprintf(file, sizeof file, "%s/learned.txt", dir), f.now = 1000, again(0);
     ok(k.words.many > 80000, "the word list is there", "");
-    test_places(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_kinds(), test_held(), test_space(), test_slide(), test_late(), test_look(), test_wild();
+    test_places(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
     keys_close(&k);
     static keys none; num(keys_open(&none, "/nowhere"), 0, "without a list"), k = none, dir = "/nowhere";
     fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "teh ", "it still types"), keys_close(&k);

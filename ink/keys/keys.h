@@ -1,7 +1,8 @@
 /* keys.h: the one keyboard of the system. Fingers in (touch_keys() of touch.h), changes of the text out. It opens no screen and draws only when asked.
  *
  * How Ink uses it:
- *   keys_open(&k, dir)              once. dir holds words.txt (the word list) and gets learned.txt (his words). Returns 0 without a list: it types, without words.
+ *   keys_open(&k, dir)              once. dir holds words.txt (the word list), pairs.bin (which word follows which; it works without) and gets
+ *                                   learned.txt (his words). Returns 0 without a list: it types, without words.
  *   keys_show(&k, kind, b, a)       a field gets the keyboard, and again after EVERY change of its text or cursor: what stands before and after the cursor
  *                                   (the last 200 bytes before are enough; "" in a terminal or a password).
  *   keys_touch(), keys_time()       each returns how many key_out it has. Do them in order. Read all waiting fingers first, then the time.
@@ -10,7 +11,8 @@
  * touch_rules.keys is the box keys_box() gives; below it lies the free strip, which is not the keyboard's. A tap above it that shall close the keys is
  * Ink's to see (K_CLOSE is in the contract; nothing here sends it yet).
  *
- * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns.   ADDRESS   signs in the quick row, slides without spaces.
+ * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns, and looks at the word before for all of it.
+ * ADDRESS   signs in the quick row, slides without spaces.
  * TERMINAL  letters as typed; Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
 #ifndef INK_KEYS_H
 #define INK_KEYS_H

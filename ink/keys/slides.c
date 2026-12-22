@@ -21,7 +21,7 @@ static const float TAP_DOTS = 60, JUMP_DOTS = 280;
 
 typedef struct { float x[26], y[26], far[26][26], one[26][26], w, h, m; } board; /* the letters as a slide passes them, how far apart, one divided by that; a key's width, height, and the middle of both */
 typedef struct { float x[PLACES], y[PLACES]; } way;
-typedef struct { uint32_t at; float score; } look;                  /* at: a word of the list, or his own (MINE | number) */
+typedef struct { uint32_t at; float score, often; } look;           /* at: a word of the list, or his own (MINE | number); often: how common, as ln of a count */
 #define MINE (1u << 31)
 
 static float ln_of(int prior) { return (float)prior * 10 / (float)words_prior(100); } /* how common, as ln of a count */
@@ -115,7 +115,7 @@ static float ends_cost(const slide *s, int from, int to) {
 static int look_at(slide *s, const uint8_t *w, int n, float often, uint32_t at, float least) {
     const board *b = &s->b;
     uint8_t l[WORD_LONG];
-    float sum[WORD_LONG], limit = s->many == TOP ? s->top[TOP - 1].score + often + SLOW * 1.5f : FLT_MAX, len = 0, cx = 0, cy = 0, miss = 0;
+    float sum[WORD_LONG], limit = s->many == TOP ? s->top[TOP - 1].score + OFTEN * often + SLOW * 1.5f : FLT_MAX, len = 0, cx = 0, cy = 0, miss = 0;
     if (least >= limit) return 0;
     int m = letters_of(w, n, l);
     if (m < 2) return 1;
@@ -148,11 +148,12 @@ static int look_at(slide *s, const uint8_t *w, int n, float often, uint32_t at, 
         float t = fabsf(sum[i] * one - s->when[l[i]]);
         if (s->slow[l[i]] > 0 && t < .25f) hint += s->slow[l[i]] * (1 - 4 * t);
     }
-    score -= SLOW * fminf(hint, 1.5f) + often;
+    score -= SLOW * fminf(hint, 1.5f) + OFTEN * often;
     if (s->many == TOP && score >= s->top[TOP - 1].score) return 1;
+    for (int i = 0; i < s->many; i++) if (s->top[i].at == at) return 1; /* it was here as one that often follows the word before */
     int i = s->many < TOP ? s->many++ : TOP - 1;
     for (; i > 0 && s->top[i - 1].score > score; i--) s->top[i] = s->top[i - 1];
-    s->top[i] = (look){at, score};
+    s->top[i] = (look){at, score, often};
     return 1;
 }
 /* The letters a path may begin or end with, the nearest first. */
@@ -214,11 +215,11 @@ static int prepare(slide *s, const word_hand *h, const int (*path)[2], const int
     s->hints = slow_places(&s->b, path, ms, n, all, s->slow, s->when), s->many = 0;
     return 1;
 }
-int slide_word(const word_store *w, const word_hand *h, const int (*path)[2], const int *ms, int n, char out[3][WORD_ROOM]) {
+int slide_word(const word_store *w, const word_hand *h, const char *before, const int (*path)[2], const int *ms, int n, char out[3][WORD_ROOM]) {
     slide s;
     uint8_t from[ENDS], to[ENDS], l[WORD_LONG];
     float best[3];
-    int many = 0;
+    int many = 0, last = pairs_before(w, before);
     if (n > PATH_MOST) n = PATH_MOST;
     if (!w->pool || n < 2 || !prepare(&s, h, path, ms, n)) return 0;
     int a = near_letters(&s.b, s.p.x[0], s.p.y[0], from), b = near_letters(&s.b, s.p.x[PLACES - 1], s.p.y[PLACES - 1], to);
@@ -226,25 +227,31 @@ int slide_word(const word_store *w, const word_hand *h, const int (*path)[2], co
         const word_mine *m = &w->mine[i];
         int p = words_mine_prior(m), len = 0;
         for (; p >= 0 && m->s[len]; len++) if ((l[len] = (uint8_t)words_code(m->s[len])) == 26) p = -1;
-        if (p >= 0 && memchr(from, l[0], (size_t)a) && memchr(to, l[len - 1], (size_t)b)) look_at(&s, l, len, OFTEN * ln_of(p), MINE | (uint32_t)i, 0);
+        if (p >= 0 && memchr(from, l[0], (size_t)a) && memchr(to, l[len - 1], (size_t)b)) look_at(&s, l, len, ln_of(p) + .1f * (float)pairs_more(w, last, m->pair), MINE | (uint32_t)i, 0);
+    }
+    word_next next;
+    for (uint32_t i = 0; (next = pairs_next(w, last, i)).more >= 0; i++) {
+        const uint8_t *q = w->pool + (next.place & 0xFFFFFF);
+        int len = (int)(next.place >> 24);
+        if (len < 2 || !*q || !memchr(from, q[1], (size_t)a) || !memchr(to, q[len], (size_t)b) || memchr(q + 1, 26, (size_t)len)) continue;
+        look_at(&s, q + 1, len, .1f * (float)(*q + next.more), next.place, 0);
     }
     for (int near = 0; near < a + b - 1; near++) for (int i = near < b ? 0 : near - b + 1; i <= near && i < a; i++) { /* the nearest ends first: then most of the rest can be left out */
         int k = from[i] * 26 + to[near - i];
         float least = ends_cost(&s, from[i], to[near - i]);
         for (uint32_t at = w->first[k]; at < w->first[k + 1]; at++) {
             const uint8_t *q = w->pool + (w->order[at] & 0xFFFFFF);
-            if (!look_at(&s, q + 1, (int)(w->order[at] >> 24), OFTEN * .1f * *q, w->order[at], least)) break;
+            if (!look_at(&s, q + 1, (int)(w->order[at] >> 24), .1f * *q, w->order[at], least)) break;
         }
     }
     for (int i = 0; i < s.many; i++) {
         uint32_t at = s.top[i].at;
         char t[WORD_ROOM] = "";
         int len = 0;
-        float often;
-        if (at & MINE) { const word_mine *m = &w->mine[at & ~MINE]; often = ln_of(words_mine_prior(m)), len = m->len, memcpy(t, m->s, (size_t)len + 1); for (int j = 0; j < len; j++) l[j] = (uint8_t)words_code(t[j]); }
-        else { const uint8_t *q = w->pool + (at & 0xFFFFFF); often = .1f * *q, len = (int)(at >> 24), memcpy(l, q + 1, (size_t)len); for (int j = 0; j < len; j++) t[j] = (char)('a' + l[j]); }
+        if (at & MINE) { const word_mine *m = &w->mine[at & ~MINE]; len = m->len, memcpy(t, m->s, (size_t)len + 1); for (int j = 0; j < len; j++) l[j] = (uint8_t)words_code(t[j]); }
+        else { const uint8_t *q = w->pool + (at & 0xFFFFFF); len = (int)(at >> 24), memcpy(l, q + 1, (size_t)len); for (int j = 0; j < len; j++) t[j] = (char)('a' + l[j]); }
         uint8_t once[WORD_LONG];
-        float score = passes(&s.b, &s.p, once, letters_of(l, len, once)) - PASS_OFTEN * often + PASS_FIRST * s.top[i].score;
+        float score = passes(&s.b, &s.p, once, letters_of(l, len, once)) - PASS_OFTEN * s.top[i].often + PASS_FIRST * s.top[i].score;
         int k = 0;
         while (k < many && strcmp(out[k], t)) k++;
         if (k < many && best[k] <= score) continue;

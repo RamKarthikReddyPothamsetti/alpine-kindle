@@ -5,9 +5,12 @@ cd "$(dirname "$0")"
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 python3 -I tests/data.py ../../apps/tests > "$T/data.h"
 mkdir -p "$T/dir" "$T/b/ink/keys" && cp ../../apps/words/words.txt "$T/dir/"
+# Pairs that are made up: the real list may not lie in git. The numbers are big: the first word is common, and its pair must count.
+printf '%s\t%s\n' "my hair" 300000000 "my friend" 300000000 "no harm" 90000000 "over there" 900000000 "<S> hair" 900000000 "<S> the" 900000000 "I dont" 5000000 "my zzqx" 5000000 > "$T/made.txt"
+python3 -I ../../apps/words/pairs.py "$T/made.txt" "$T/dir/made.bin" > /dev/null
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I$T"
 KIT=""; for f in ../kit/*.c; do KIT="$KIT $f"; done
-OURS="keys.c fingers.c layout.c look.c words.c learn.c slides.c"
+OURS="keys.c fingers.c layout.c look.c words.c learn.c pairs.c slides.c"
 clang $W -Wno-format -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/test" tests/test.c $OURS ../touch/touch.c $KIT -lm
 R=0; "$T/test" "$T/dir" > "$T/log" || R=1
 sed '$d' "$T/log"
@@ -19,9 +22,9 @@ broken() { # what it breaks, the file, the sed command
     sed "$3" "$2" > "$B/$n-$2"
     if cmp -s "$2" "$B/$n-$2"; then echo "FAILED: nothing was broken: $1" > "$T/bad$n"; return; fi
     (   all=""; for f in $OURS; do [ "$f" = "$2" ] && all="$all $B/$n-$f" || all="$all $f"; done
-        mkdir "$T/d$n" && ln "$T/dir/words.txt" "$T/d$n/words.txt"
-        clang -std=c11 -D_GNU_SOURCE= -w -O1 -I"$T" -I. -o "$T/t$n" tests/test.c $all "$T"/*.o -lm
-        if "$T/t$n" "$T/d$n" > "$T/l$n" 2>&1; then echo "FAILED: not noticed: $1" > "$T/bad$n"; fi ) &
+        mkdir "$T/d$n" && ln "$T/dir/words.txt" "$T/dir/made.bin" "$T/d$n/"
+        clang -std=c11 -D_GNU_SOURCE= -w -O1 -I"$T" -I. -o "$T/t$n" tests/test.c $all "$T"/*.o -lm || { echo "FAILED: does not build: $1" > "$T/bad$n"; exit; }
+        if "$T/t$n" "$T/d$n" > "$T/l$n" 2>&1; then echo "FAILED: not noticed: $1" > "$T/bad$n"; fi ) 2> /dev/null &
 }
 broken "a word is never corrected" words.c 's/return f->typed - h\[0\].score > need/return 0 \&\& f->typed > need/'
 broken "words of the list are corrected too" words.c 's/SURE_LISTED = NAT(4)/SURE_LISTED = NAT(-9)/'
@@ -44,6 +47,12 @@ broken "a word seen once is written down" learn.c 's/WRITTEN = 2/WRITTEN = 1/'
 broken "the old file is written over" learn.c 's/snprintf(tmp, sizeof tmp, "%s.new", file)/snprintf(tmp, sizeof tmp, "%s", file)/'
 broken "a slow app confuses it" keys.c 's/k->is_late = 1, k->late_inside = inside;/take(k, before, inside);/'
 broken "a pressed key is not taken back" look.c 's/pattern(p, (box){s->b.x, s->b.y, s->b.w, s->b.h + SHADE}, 0, GROUND);//'
+broken "the word before means nothing" pairs.c 's/COUNTS = .8f/COUNTS = 0/'
+broken "a sentence has no beginning" keys.c 's/return k->more || k->lost ? 0 : "";/return 0;/'
+broken "a comma is looked through" keys.c 's/while (end && k->before\[end - 1\] == . .)/while (end \&\& strchr(" ,", k->before[end - 1]))/'
+broken "a word that follows takes every other's place" words.c 's/SURE_FITS = NAT(2)/SURE_FITS = NAT(-9)/'
+broken "a slide does not know the word before" slides.c 's/last = pairs_before(w, before)/last = -1/'
+broken "a file of pairs that is cut is taken" pairs.c 's/if (!good) .*$//'
 wait
 for n in $(seq $M); do if [ -f "$T/bad$n" ]; then cat "$T/bad$n"; else K=$((K + 1)); fi; done
 echo "broken copies noticed: $K of $M"

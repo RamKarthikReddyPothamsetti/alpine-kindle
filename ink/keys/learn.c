@@ -30,7 +30,7 @@ static word_mine *add(word_store *s, const char *t) {
     if (m) return m;
     if (s->mines < MINE_MOST) m = &s->mine[s->mines++];
     else for (int i = 0; i < MINE_MOST; i++) if (!m || s->mine[i].n < m->n || (s->mine[i].n == m->n && s->mine[i].seq < m->seq)) m = &s->mine[i]; /* the one he needs least goes */
-    *m = (word_mine){.len = (uint8_t)len, .listed = (uint8_t)(have > 0 ? have : 0), .seq = ++s->seq};
+    *m = (word_mine){.len = (uint8_t)len, .listed = (uint8_t)(have > 0 ? have : 0), .pair = pairs_number(s, t), .seq = ++s->seq};
     memcpy(m->s, t, (size_t)len + 1);
     return m;
 }

@@ -1,0 +1,206 @@
+the lecture starts at nine and i still have to print the slides.
+read chapter four before the lab on thursday.
+the professor said the exam covers everything up to last week.
+ask rohan if he has the notes from monday.
+a stack is last in first out and a queue is first in first out.
+i need to finish the report before i go home.
+buy milk, eggs and some bread on the way back.
+the proof uses induction on the length of the list.
+we should meet in the library after lunch.
+heat flows from the hot body to the cold one.
+the train leaves at six so pack tonight.
+derive the equation again without looking at the book.
+my roommate wants to borrow the charger.
+the second question was harder than the first.
+call mom when you get there.
+the current through a coil lags the voltage.
+do not forget to submit the form by friday.
+this theorem only works for finite groups.
+the answer is wrong because i dropped a minus sign.
+there is a quiz on tuesday about chapter two.
+i think the bug is in the loop that reads the file.
+he explained it twice and i still did not get it.
+the enzyme binds to the substrate at the active site.
+write the introduction last.
+can you send me the link to the video.
+sort the array first, then search it.
+the hostel food was better than usual today.
+it rained all day and the match was cancelled.
+a good summary has one idea per line.
+the kernel decides which process runs next.
+return the two books to the library.
+i want to learn how to draw hands.
+the slope of the curve gives the speed.
+pay the fees before the tenth.
+she got the internship in pune.
+the memory is freed when the function ends.
+why does the light bend when it enters water.
+revise the formulas every morning for ten minutes.
+the meeting was moved to next week.
+use a pencil for the diagrams.
+the film was too long but the ending was great.
+the battery lasts about two days.
+check the units before you put in the numbers.
+i should sleep earlier this week.
+the project needs a clear plan and a small first step.
+most of the errors come from the sensor.
+the cat slept on my notebook again.
+two events are independent if one tells nothing about the other.
+the shop near the gate closes at ten.
+we lost the game in the last minute.
+the cost grows with the square of the input.
+remember to ask about the project deadline.
+the graph has a sharp peak near zero.
+i left my bottle in the lecture hall.
+the author argues that cities shape how people think.
+this chapter is mostly examples.
+add the salt after the water boils.
+there are three ways to solve this.
+the wifi in block c is down again.
+the key idea is to cut the problem in half.
+he owes me two hundred rupees.
+write down what you already know.
+the reaction is slow at room temperature.
+i could not find a seat in the reading room.
+compare the results with the table on page twelve.
+the bus was full so we walked.
+an exam is not the end of the world.
+the voltage drops across the resistor.
+make a list of all the open questions.
+i like the way this book explains things.
+the compiler gives a warning for unused variables.
+bring your id card to the test.
+the flight was late by three hours.
+the integral of the function is zero over one period.
+try to explain it to a friend in simple words.
+the king lost the war and his throne.
+my handwriting gets worse when i am in a hurry.
+the lab report is due at midnight.
+light behaves like a wave and like a particle.
+we ate dosa at the corner shop.
+the new version is faster but uses more memory.
+draw the free body diagram first.
+a hash table finds an item in constant time.
+i am not sure what the question means.
+the teacher was in a good mood today.
+keep the window open at night.
+the signal is too weak on the third floor.
+start with the easy questions.
+the market fell after the news.
+wash the clothes on sunday.
+the first draft is always bad and that is fine.
+this proof has a gap in the middle.
+we need five more people for the trip.
+the pump stopped working in the evening.
+ask the office for a new key.
+the sample was too small to say anything.
+the moon was very bright last night.
+turn off the lights when you leave.
+i have a headache and too much work.
+the matrix is singular so it has no inverse.
+the cells divide every few hours.
+karan said he will bring the speaker.
+the rule holds only when the mass is constant.
+put the phone away and read for an hour.
+the road was blocked near the temple.
+do the last three problems again tomorrow.
+the river floods every summer.
+this tool prints the time of each step.
+the group has to choose a topic by wednesday.
+the old laptop is still good enough for typing.
+the price of the ticket went up.
+a small change in the input can change everything.
+i forgot the password for the portal.
+the scale on this axis is wrong.
+we watched the match in the common room.
+the argument in the second part is weak.
+the acid turns the paper red.
+get the bike fixed before the weekend.
+the server crashed because the disk was full.
+his talk was short and very clear.
+a tree with n nodes has one edge less.
+i will write to the dean about the room.
+the coffee here is terrible.
+the last slide has all the references.
+sketch the graph for small and for large values.
+the weather is nice so we should go out.
+each student gets five minutes to present.
+the pressure rises when the volume shrinks.
+lend me your calculator for an hour.
+the story is set in a small town in the hills.
+save the file before you close the lid.
+the noise from the road keeps me awake.
+the circuit has two loops and one battery.
+nobody knew the answer to the third part.
+i want to visit my grandmother in december.
+the table shows the mean and the error.
+the paper cites a study with forty people.
+the paint needs a day to dry.
+check whether the door is locked.
+the second law says that entropy never falls.
+the class was cancelled without any notice.
+my shoes are still wet from the rain.
+the loop runs one time too many.
+the city was built on seven hills.
+we have to share one microscope.
+the tutor marks the sheets on saturday.
+the experiment failed because the glass was dirty.
+note the date and the name of the source.
+a vector has a length and a direction.
+i am going to the gym after dinner.
+the plan looks good but the budget is tight.
+the bridge can carry forty tons.
+our team came second in the contest.
+the poem is about leaving home.
+plants need light, water and air.
+the queue at the counter was very long.
+the teacher asked for one page, not ten.
+the wave slows down in shallow water.
+run the script twice and compare the output.
+i missed the start of the class.
+the cable is broken near the plug.
+the empire grew too fast to be governed.
+the interest is added at the end of each year.
+there is no shortcut for this one.
+he plays the guitar in the evening.
+the probability of both is the product.
+ask for more time if you need it.
+the soup was cold and too salty.
+the default value is empty.
+the camera needs a new lens.
+clean the desk before you start.
+the ball falls faster near the end.
+she reads the paper before breakfast.
+the question has more than one right answer.
+the patient was given a small dose.
+the curve is flat at the top.
+we took the wrong road and lost an hour.
+learn the terms, then the ideas behind them.
+the engine gets hot after a while.
+the deadline for the course choice is monday.
+i sold my old phone to a friend.
+the law was changed ten years ago.
+the shape of the leaf tells you the species.
+the water tank on the roof is empty.
+write one test for each rule.
+the museum is free on the first sunday.
+the screen is easy to read in the sun.
+the bond breaks and heat is released.
+what did you get for the last problem.
+the hall was half empty at the end.
+the speaker talked about sleep and memory.
+my timetable has a gap on wednesday.
+the map is older than the building.
+the filter removes the high frequencies.
+the doctor told him to rest for a week.
+two lines cross in at most one point.
+the bill came to nine hundred rupees.
+the door of the lab was left open.
+the idea is simple but the details are not.
+the ferry stops running after dark.
+sum the rows and then the columns.
+the leaves turn yellow in autumn.
+i need a quiet place to think.
+the worst case is when the list is already sorted.
+the next step is to test it with real data.
+good night, see you at breakfast.

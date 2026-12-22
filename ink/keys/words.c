@@ -17,7 +17,7 @@ enum {
     COST_LOST = NAT(3.2), COST_LOST_TWIN = NAT(2.5), COST_LOST_SLOW = NAT(.7), COST_LOST_SIGN = NAT(1.5), /* the panel joins two quick taps: the second l of "hello" gets lost */
     COST_MORE = NAT(5.5), COST_MORE_TWIN = NAT(1), COST_SWAP = NAT(3), COST_NO_SPACE = NAT(3.5), COST_GROW = NAT(.55),
     UNKNOWN = 96, UNKNOWN_LETTER = 3,            /* a word of nobody's list counts as this common (10 ln), and less with each letter */
-    SURE = NAT(1.2), SURE_LISTED = NAT(4), SURE_NEXT = NAT(.35), SURE_SHORT = NAT(1.5), WORSE = NAT(2.5), /* a word that fits so much worse than the letters as they are is not offered */
+    SURE = NAT(1.2), SURE_LISTED = NAT(4), SURE_FITS = NAT(2), SURE_NEXT = NAT(.35), SURE_SHORT = NAT(1.5), WORSE = NAT(2.5), /* a word that fits so much worse than the letters as they are is not offered */
     FAR = 1 << 28
 };
 static const float COMMON = .62f, PAIR = 27;     /* what being common is worth; ln of all words counted together */
@@ -28,7 +28,7 @@ static char letter(int c) { return c == 26 ? '\'' : (char)('a' + c); }
 
 /* ---- the list ---- */
 static uint32_t hash(const uint8_t *w, int n) { uint32_t h = 2166136261u; while (n--) h = (h ^ *w++) * 16777619u; return h ^ h >> 15; }
-static uint32_t look_up(const word_store *s, const uint8_t *w, int n) {
+uint32_t words_place(const word_store *s, const uint8_t *w, int n) {
     if (!s->slot || n < 1 || n > WORD_LONG) return 0;
     for (uint32_t i = hash(w, n) & s->mask, v; (v = s->slot[i]); i = (i + 1) & s->mask)
         if ((int)(v >> 24) == n && !memcmp(s->pool + (v & 0xFFFFFF) + 1, w, (size_t)n)) return v;
@@ -46,7 +46,7 @@ static int line_of(const char **p, const char *end, uint8_t w[WORD_LONG], int *c
     *common = many < 1 ? 0 : (int)fmin(255, fmax(1, 10 * log(many)));
     return n;
 }
-void words_close(word_store *s) { free(s->pool), free(s->slot), free(s->order), s->pool = 0, s->slot = s->order = 0, s->many = 0; }
+void words_close(word_store *s) { free(s->pool), free(s->slot), free(s->order), s->pool = 0, s->slot = s->order = 0, s->many = 0, pairs_close(&s->pairs); }
 int words_open(word_store *s, const char *file) {
     memset(s, 0, sizeof *s);
     int fd = open(file, O_RDONLY | O_CLOEXEC);
@@ -97,14 +97,14 @@ int words_open(word_store *s, const char *file) {
         }
     return 1;
 }
-static int code_all(const char *s, uint8_t w[WORD_LONG]) {
+int words_codes(const char *s, uint8_t w[WORD_LONG]) {
     int n = 0;
     for (; s[n]; n++) { int c = words_code(s[n]); if (c < 0 || n == WORD_LONG) return 0; w[n] = (uint8_t)c; }
     return n;
 }
 int words_have(const word_store *s, const char *t) {
     uint8_t w[WORD_LONG];
-    uint32_t v = look_up(s, w, code_all(t, w));
+    uint32_t v = words_place(s, w, words_codes(t, w));
     return v ? s->pool[v & 0xFFFFFF] : -1;
 }
 static const word_mine *own(const word_store *s, const char *t) {
@@ -173,7 +173,7 @@ static int begins(const search *f, const uint8_t *w, int len, int most) {
     for (int i = 0; i < f->n && a < most; i++) a += f->cost[i][w[i]];
     return a;
 }
-/* One word, p: its bonus. */
+/* One word, p: its bonus, what being common is worth to it. */
 static void look(search *f, const uint8_t *w, int len, int p) {
     int most = (f->row.bound > f->fix.bound ? f->row.bound : f->fix.bound) + p, b = FAR;
     int c = len == f->n ? same_cost(f, w, most) : len == f->n + 1 ? lost_one(f, w, most) : len == f->n - 1 ? more_one(f, w, most) : FAR;
@@ -209,7 +209,7 @@ static void two_words(const word_store *s, search *f, const word_hand *h, const 
             if (d > 3 || w[k] == 26) continue;
             cost = (int)(16 * d * d);
         }
-        uint32_t a = look_up(s, w, k), b = look_up(s, w + k + as, n - k - as);
+        uint32_t a = words_place(s, w, k), b = words_place(s, w + k + as, n - k - as);
         if (!a || !b || !(a = s->pool[a & 0xFFFFFF]) || !(b = s->pool[b & 0xFFFFFF])) continue;
         if ((k == 1 && w[0] != 0 && w[0] != 8) || (n - k - as == 1 && w[n - 1] != 0 && w[n - 1] != 8)) continue; /* one letter alone: only a and i */
         char both[WORD_LONG + 2];
@@ -232,26 +232,26 @@ static void begin_costs(const search *f, const int least[3], uint16_t low[3][27 
         low[2][at] = (uint16_t)least_of(as + least[2], y[a] + f->more[0] + third, x[a] + f->more[1] + third, FAR);
     }
 }
-void words_find(const word_store *s, const word_hand *h, const word_tap *t, int n, word_found *out) {
+void words_find(const word_store *s, const word_hand *h, const char *before, const word_tap *t, int n, word_found *out) {
     search f;
     uint8_t w[WORD_LONG];
     int sum[WORD_LONG + 1] = {0}, prior[256];
     char as[WORD_ROOM] = "";
-    out->rows = out->fixes = out->typed = 0;
+    out->rows = out->fixes = out->typed = out->fits = 0;
     if (!s->pool || n < 1 || n > WORD_LONG) return;
     prepare(&f, h, t, n);
     for (int i = 0; i < n; i++) w[i] = t[i].c, sum[i + 1] = sum[i] + f.cost[i][w[i]], as[i] = letter(w[i]), as[i + 1] = 0;
     for (int i = 0; i < 256; i++) prior[i] = words_prior(i);
     const word_mine *m = own(s, as);
-    int common = words_have(s, as), mine = m ? words_mine_prior(m) : -1;
-    out->typed = sum[n] - (mine > 0 ? mine : words_prior(common > 0 ? common : UNKNOWN - UNKNOWN_LETTER * n));
+    int common = words_have(s, as), mine = m ? words_mine_prior(m) : -1, last = pairs_before(s, before), more = last < 0 ? 0 : pairs_more(s, last, pairs_number(s, as));
+    out->typed = sum[n] - (mine > 0 ? mine : words_prior(common > 0 ? common : UNKNOWN - UNKNOWN_LETTER * n)) - words_prior(more);
     if (!common) return; /* a word never to offer: what he typed stays */
     f.row = (best){WORD_ROW, 0, out->typed + WORSE, out->row}, f.fix = (best){WORD_FIX, 0, out->typed + WORSE, out->fix};
     /* His own words first: they are few, and a good one makes the rest shorter. */
     for (int i = 0; i < s->mines; i++) {
         uint8_t q[WORD_LONG];
         int p = words_mine_prior(&s->mine[i]), len = s->mine[i].len;
-        if (p >= 0 && len >= n - 1) code_all(s->mine[i].s, q), look(&f, q, len, p);
+        if (p >= 0 && len >= n - 1) words_codes(s->mine[i].s, q), look(&f, q, len, p + words_prior(pairs_more(s, last, s->mine[i].pair)));
     }
     two_words(s, &f, h, t, w, sum);
     int least[3] = {0, COST_GROW, FAR}; /* what the best fitting letters would cost, what one letter more or one less costs at least */
@@ -264,6 +264,15 @@ void words_find(const word_store *s, const word_hand *h, const word_tap *t, int 
     static const int turn[] = {0, 1, -1};
     uint16_t low[3][27 * 27];
     if (n > 1) begin_costs(&f, least, low);
+    /* The words that often follow the one before: they are worth more than their place in the list says, which ends the search below early. */
+    word_next next;
+    for (uint32_t i = 0; (next = pairs_next(s, last, i)).more >= 0; i++) {
+        const uint8_t *q = s->pool + (next.place & 0xFFFFFF);
+        int len = (int)(next.place >> 24), p, k = len == n ? 0 : len == n - 1 ? 2 : 1, bound = f.fix.bound > f.row.bound ? f.fix.bound : f.row.bound;
+        if (len < 1 || len < n - 1 || !*q) continue;
+        p = words_prior(*q + next.more);
+        if (n < 2 || len < 2 || low[k][q[1] * 27 + q[2]] - p < bound) look(&f, q + 1, len, p);
+    }
     for (int k = 0; k < 2 + WORD_LONG; k++) {
         int len = k < 3 ? n + turn[k] : n + k - 1, cost = k < 3 ? least[k] : COST_GROW * (len - n) + least[0];
         if (len > WORD_LONG) break;
@@ -274,6 +283,7 @@ void words_find(const word_store *s, const word_hand *h, const word_tap *t, int 
         }
     }
     out->rows = f.row.many, out->fixes = f.fix.many;
+    out->fits = !more && last >= 0 && out->fixes && pairs_more(s, last, pairs_number(s, out->fix[0].s)) > 0;
 }
 int words_sure(const word_store *s, const word_tap *t, int n, const word_found *f) {
     char as[WORD_ROOM] = "";
@@ -281,7 +291,7 @@ int words_sure(const word_store *s, const word_tap *t, int n, const word_found *
     if (!f->fixes || n < 2) return 0;
     for (int i = 0; i < n; i++) { if (!t[i].at) return 0; as[i] = letter(t[i].c), as[i + 1] = 0; } /* only what he has just typed */
     if (!strcmp(as, h[0].s)) return 0;
-    int need = words_known(s, as) ? SURE_LISTED : SURE;
+    int need = words_known(s, as) ? f->fits ? SURE_FITS : SURE_LISTED : SURE;
     if (n == 2) need += SURE_SHORT;
     return f->typed - h[0].score > need && (f->fixes < 2 || h[1].score - h[0].score > SURE_NEXT);
 }

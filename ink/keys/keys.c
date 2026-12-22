@@ -1,4 +1,4 @@
-/* keys.c: what a press, a slide or a held key means for the text. Fingers: fingers.c, words: words.c, slides.c, learn.c, places: layout.c, look: look.c. */
+/* keys.c: what a press, a slide or a held key means for the text. Fingers: fingers.c, words: words.c, pairs.c, slides.c, learn.c, places: layout.c, look: look.c. */
 #include "keys.h"
 #include <math.h>
 #include <stdio.h>
@@ -55,6 +55,18 @@ static int word_now(const keys *k) {
     if (n == k->have) return k->more ? 0 : n;
     return strchr(" \n\t(['\"-", k->before[k->have - n - 1]) ? n : 0;
 }
+/* The word before the one of n letters at the cursor, in small letters. "": a sentence begins there. 0: something else, or we do not see it. */
+static const char *word_before(const keys *k, int n, char w[WORD_ROOM]) {
+    int end = k->have - n, from;
+    while (end && k->before[end - 1] == ' ') end--;
+    if (!end) return k->more || k->lost ? 0 : "";
+    if (strchr(".?!\n", k->before[end - 1])) return "";
+    for (from = end; from && is_letter(k->before[from - 1]); from--) {}
+    if (from == end || end - from > WORD_LONG || (from ? !strchr(" \n\t([\"-", k->before[from - 1]) : k->more)) return 0;
+    snprintf(w, WORD_ROOM, "%.*s", end - from, k->before + from);
+    for (char *c = w; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+    return w;
+}
 /* How it is written: 0 small, 1 First, 2 ALL, -1 mixed: his own way, leave it alone. low: in small letters. */
 static int style_of(const char *s, int n, char *low) {
     int big = 0, small = 0;
@@ -87,13 +99,13 @@ static int kept(const keys *k, const char *s) { for (int i = 0; i < 8; i++) if (
 
 /* The words for what stands before the cursor now. */
 static void suggest(keys *k) {
-    char low[WORD_ROOM];
+    char low[WORD_ROOM], last[WORD_ROOM];
     word_found f;
     int n = k->kind == KEYS_PROSE ? word_now(k) : 0, style = n ? style_of(k->before + k->have - n, n, low) : -1;
     k->row = ROW_SIGNS, k->cells = k->sure = 0;
     if (n && style >= 0 && k->words.pool) {
         if (k->taps != n) for (k->taps = 0; k->taps < n; k->taps++) k->tap[k->taps] = (word_tap){.c = (uint8_t)words_code(low[k->taps])}; /* he did not type it just now */
-        words_find(&k->words, &k->hand, k->tap, n, &f);
+        words_find(&k->words, &k->hand, word_before(k, n, last), k->tap, n, &f);
         snprintf(k->cell[0], sizeof k->cell[0], "%.*s", n, k->before + k->have - n), k->cells = 1;
         k->sure = words_sure(&k->words, k->tap, n, &f) && !kept(k, low);
         if (k->sure) snprintf(k->cell[k->cells++], sizeof k->cell[0], "%s", f.fix[0].s);
@@ -213,8 +225,8 @@ static void choose(keys *k, int i) {
     show_row(k);
 }
 int keys_slid(keys *k) {
-    char out[3][WORD_ROOM];
-    int n = slide_word(&k->words, &k->hand, (const int (*)[2])k->f.path, k->f.ms, k->f.n, out), prose = k->kind == KEYS_PROSE;
+    char out[3][WORD_ROOM], before[WORD_ROOM];
+    int prose = k->kind == KEYS_PROSE, n = slide_word(&k->words, &k->hand, prose ? word_before(k, 0, before) : 0, (const int (*)[2])k->f.path, k->f.ms, k->f.n, out);
     if (!n) return 0;
     go_on(k);
     int last = k->have ? k->before[k->have - 1] : ' ';
@@ -356,6 +368,7 @@ int keys_open(keys *k, const char *dir) {
     memset(k, 0, sizeof *k);
     snprintf(list, sizeof list, "%s/words.txt", dir), snprintf(k->file, sizeof k->file, "%s/learned.txt", dir);
     int ok = words_open(&k->words, list);
+    snprintf(list, sizeof list, "%s/pairs.bin", dir), pairs_open(&k->words, list);
     layout_hand(&k->hand), words_load(&k->words, &k->hand, k->file);
     k->save = 1e18, k->now = k->said_at = -1e18, k->kind = KEYS_PROSE;
     wipe(k), fingers_drop(k), show_row(k), show_keys(k), keys_again(k);
