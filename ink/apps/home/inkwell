@@ -1,0 +1,3 @@
+#!/bin/sh
+# An "old" app of apps.txt: Ink ends with this number, and own-init then starts Inkwell's own home screen once ("More", at the bottom).
+exit 14

@@ -3,6 +3,7 @@
  *   trial: started from another shell. The power button, or 15 minutes without a finger, ends it: that shell knows how to sleep. */
 #include <fcntl.h>
 #include <linux/input.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -100,6 +101,8 @@ static void shot(void *me, const uint8_t *page, int stride) {
     fclose(f);
 }
 
+static volatile sig_atomic_t told_to_end;
+static void ends(int sig) { (void)sig, told_to_end = 1; }
 static void flag(const char *path, int on) { if (!on) unlink(path); else close(open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644)); }
 static void darken(void *me, int on) { (void)me, flag(DARK_NOW, on), flag(DARK_KEPT, on); }
 
@@ -121,7 +124,8 @@ int main(int argc, char **argv) {
     host h = {&k, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
     int code;
-    while ((code = ink_turn(&all)) < 0) if (k.trial && now(0) - k.finger > IDLE_MS) { code = 0; break; }
+    signal(SIGTERM, ends);
+    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - k.finger > IDLE_MS)) { code = 0; break; }
     ink_close(&all);
     return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
 }
