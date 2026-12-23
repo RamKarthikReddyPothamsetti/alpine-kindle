@@ -9,6 +9,9 @@ The tests make every film themselves (`test/films.py`: ffmpeg's own patterns, dr
 | Size | 64 x 48 to 3840 x 2160 | in time |
 | Black bars | above and below, at the sides, burnt in; none, but a dark film; a drawing on black | only real bars are cut |
 | Contents | colour, black and white, drawn on white, drawn on black, slides that change once a minute, fast cuts, slow fades, grain, very dark, very bright, one single shade | light and dark parts stay apart, a still thing stands still, a drawing has white paper |
+| Parts of a picture | half black and half white; a photograph on a slide, a slide in a slide, boxes that cut a page in two, writing up to the edge of its box or in the colour of the page, a table of near shades, faint writing on a dimmed slide, a ground that slopes, a dark room with a bright window, a man against the light, lights at night, a photograph that flies in | each part has its own contrast; grounds are white with dark writing, photographs are never negatives; nothing flashes |
+| Any slide | made by chance: any shades, boxes, photographs | 1 of about 5,600 checks failed (one slope beside a box of the same shade stays as filmed) |
+| Known limits | a night scene drawn in nothing but plain boxes on black looks like a diagram on black and becomes dark lines on white; sharp light things on pure black (stars, far city lights) count as drawn and become dark on white; a round spotlight on a dimmed slide gets a dark, square corner | |
 | Length | 1 s, 5 s, 3 hours (only its places); length not known | begins, ends, says so |
 | Sound | none, one, several tracks, shorter than the picture, begins late | the clock is right within 60 ms |
 | Subtitles | text in the film, a file beside it, two languages, damaged; pictures (DVD, Blu-ray: only the command is tested, no such film was at hand) | text in time; pictures of words are drawn into the film |

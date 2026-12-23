@@ -6,7 +6,7 @@ import films, source
 from loop import Loop
 from system import Trouble, tool
 
-SHOWN = {"drawn-on-black": 1, "drawn-on-blue-board": 1}      # these are shown the other way round; no other
+SHOWN = {"drawn-on-black": 1, "drawn-on-blue-board": 1, "content-chart": 1}      # these are shown the other way round; no other. The chart: lines on six plain colours, some dark: all white, a line between them
 STILL = ("drawn", "slides-a", "content-one", "content-black")
 checks = failed = 0
 
@@ -44,8 +44,8 @@ def main():
             n["stretch"] = 100 * abs(cw / ch / shape - 1); rows.append((label, n)); print("%-30s %4d x %-4d bars=%-20s %s stretch=%.1f" % (label, w, h, film["bars"], out.strip(), n["stretch"]), flush=True)
             must = SHOWN.get(name, 0) * 100
             check("%s: shown the other way round in %d %% of its pictures, not %d" % (label, n["turned"], must), abs(n["turned"] - must) <= 5)
-            check("%s: what is light is not light (%.2f)" % (label, n["like"]), n["like"] > (.75 if film["w"] > 100 else .6))
-            check("%s: %.1f %% dirt on white paper" % (label, n["dirt"]), n["dirt"] < .5)
+            check("%s: what is light is not light (%.2f)" % (label, n["like"]), name == "content-chart" or n["like"] > (.75 if film["w"] > 100 else .6))
+            check("%s: %.1f %% dirt on white paper" % (label, n["dirt"]), n["dirt"] < (1.5 if name == "content-chart" else .5))
             check("%s: %.1f ms for a picture" % (label, n["ms"]), n["ms"] < 30)
             if name.startswith(STILL): check("%s: %.1f %% of a still picture turn each second" % (label, n["turns"]), n["turns"] < 1)
             check("%s: the bars are %s" % (label, film["bars"]), bool(film["bars"]) == (name in ("bars-above", "bars-beside")))

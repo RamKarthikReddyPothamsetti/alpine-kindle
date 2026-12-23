@@ -49,10 +49,21 @@ The sound is the clock. mpv says where it is; the Kindle's clock follows it. Wha
 - A picture that got lost is noticed by its number: LOST, and a new stream from the same place.
 
 ## From colours to dots: one rule for all films
+Nothing here knows which film it is, no list of shades, sites or kinds of films. Every picture is looked at alone, and what was found in the last one only makes the decision steadier.
 1. **Calm:** each square of 4 x 4 dots follows the film as fast as it moves together; grain does not move together, so it fades.
-2. **Ground:** is one shade flat over most of the picture? Then that is paper: pure white. If it is a dark one with drawn things on it, the picture is turned over first (his rule; a button turns that off). Judged from the picture alone, held over time.
-3. **Brightness:** what the film uses is stretched over all we have, and the middle is lifted, because paper is darker than a screen. At a cut at once, else slowly, so that nothing pumps.
-4. **Edges:** what differs from its surroundings is made to differ more. **Dots:** a fixed pattern (blue noise) decides, and a dot turns only when it is clear.
+2. **Drawn or filmed?** The picture is cut into cells of 8 x 8 dots: plain, with a sharp step, or soft. A **ground** is a large place whose shade lies in one plane (it may slope evenly from side to side; in nine films
+   drawn places were off by 0.0 to 1.0 shades, filmed ones by 1.1 to 20) and on which something sharp stands. Pieces of one plane are one ground. What stands on it belongs to it, as far as its shade is to be seen between the
+   strokes; of two grounds the one that lies inside the other has it. What is left and really stops at a straight edge, on at least half of its sides, is a filmed part (a photograph on a slide). If grounds and what is on them do not explain three quarters of
+   the picture, all of it is a film. A dark ground has to prove more: more sharp than soft, and not a scene full of shapes, because that would be a negative.
+3. **Brightness, for each part alone.** On a ground every dot shows how far it is from its ground: the ground is white, whatever shade it had, and what is on it is dark (his rule: half black, half white = all white). So a
+   dimmed slide or a blue board reads like paper; what counts as faint depends on how light the ground is. Where two grounds of different shades meet there is a thin line. A filmed part uses all the shades we have, with its middle lifted, because
+   paper is darker than a screen. At a cut at once, else slowly, so that nothing pumps. A dark ground that appears in the middle of a scene is turned after a quarter of a second, with a short fade.
+4. **Sections of a filmed part:** a dark room with a bright window has two. A section is what is about equally light, up to a strong edge (a guided filter). Sections move a little towards each other, and in each of them
+   what differs is made stronger, the fainter the more, but never what is only grain. So there is something to see in the dark and in the light.
+5. **Edges and dots:** what differs from its surroundings is made to differ more. A fixed pattern (blue noise) decides, and a dot turns only when it is clear.
+
+How we know: `test/parts.py` (situations), `test/chance.py` (slides made by chance, which nobody has seen before; `chance.py 480 5000` makes others), `test/contents.py` (films), `test/memory.c`. The numbers in
+`sections()` were chosen on ten scenes of two free films and five moving clips: 7.1 % of the film's detail is lost instead of 9.2 %, at the same number of turning dots.
 
 ## Later
 A web page gives the same player a rectangle and an address, and this program does the rest. Its own grey pictures would come in where `Player.begin` starts ffmpeg. Films that lie only on the Kindle are not played: he is told to share them first.

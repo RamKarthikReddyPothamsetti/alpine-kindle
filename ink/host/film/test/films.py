@@ -50,13 +50,13 @@ def make(folder):
     shades("shape-wide-dots", "720x576", extra=",setsar=64/45", seconds=5)
     shades("shape-marked-turned", "1280x720", seconds=5); film("shape-turned", "-display_rotation", "90", "-i", at("shape-marked-turned.mp4"), "-c", "copy"); films.pop("shape-marked-turned")
     # bars
-    shades("bars-above", "1280x544", extra=",pad=1280:720:0:88"); shades("bars-beside", "960x720", extra=",pad=1280:720:160:0"); shades("bars-none-dark", extra=",eq=brightness=-.42,crop=iw:ih*3/4,pad=1280:720:0:0:color=0x030303", rate="25")
+    shades("bars-above", "1280x544", extra=",pad=1280:720:0:88"); shades("bars-beside", "960x720", extra=",pad=1280:720:160:0"); shades("bars-none-dark", extra=",lutyuv=y=val*.16+16,crop=iw:ih*3/4,pad=1280:720:0:0:color=0x030303", rate="25")
     # contents
     pages("drawn-on-white", 20, 250); pages("drawn-on-black", 235, 14); pages("drawn-on-blue-board", 230, 48); pages("slides-a-minute", 30, 245, seconds=130); pages("slides-fast", 30, 245, each=.5, seconds=6, n=12)
     shades("content-cuts", extra=",negate=enable='lt(mod(t,.8),.4)'"); shades("content-fades", extra=",fade=in:0:60,fade=out:80:60", rate="24")
     shades("content-grain", extra=",noise=alls=28:allf=t"); shades("content-very-dark", extra=",lutyuv=y=val*.16+16"); shades("content-very-bright", extra=",lutyuv=y=val*.2+185")
     film("content-one-shade", "-f", "lavfi", "-i", "color=gray:s=1280x720:r=24", "-t", "4", *x264); film("content-black", "-f", "lavfi", "-i", "color=black:s=1280x720:r=24", "-t", "4", *x264)
-    film("content-colour", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30", *tone, "-t", "6", *x264); shades("content-interlaced", "720x576", rate="50", extra=",tinterlace=interleave_top,fieldorder=tff", out=["-c:v", "mpeg2video", "-q:v", "3", "-flags", "+ilme+ildct"], end=".mpg")
+    film("content-chart", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30", *tone, "-t", "6", *x264); shades("content-colour", extra=",format=yuv444p,geq=lum=lum(X\\,Y):cb=128+90*sin(X/90+T):cr=128+90*cos(Y/70-T)"); shades("content-interlaced", "720x576", rate="50", extra=",tinterlace=interleave_top,fieldorder=tff", out=["-c:v", "mpeg2video", "-q:v", "3", "-flags", "+ilme+ildct"], end=".mpg")
     # sound
     shades("sound-none", sound=False); shades("sound-short", more=["-af", "atrim=0:2"]); shades("sound-late", more=["-af", "adelay=1500"])
     film("sound-two", "-i", at("speed-24.mp4"), "-f", "lavfi", "-i", "sine=f=700", "-map", "0:v", "-map", "0:a", "-map", "1:a", "-c:v", "copy", "-shortest", "-disposition:a:0", "0", "-disposition:a:1", "default", end=".mkv")

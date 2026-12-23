@@ -36,19 +36,21 @@ int main(int argc, char **argv) {
         if (t > slowest) slowest = t;
     }
     if (!n) { puts("no pictures"); return 1; }
-    static double seen[70000];
+    static double seen[70000]; int over = 0;                                                       /* cells on a dark ground that was turned */
+    for (int p = 0; p < d->cells; p++) over += d->parts[d->of[p]].ground && d->parts[d->of[p]].dark;
     double sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, dirty = 0, paper = 0;
     int m = 0;
     for (int y = 0; y + 16 <= h; y += 16) for (int x = 0; x + 16 <= w; x += 16) {
         double a = 0, b = 0; int lo = 255, hi = 0;
         for (int j = y; j < y + 16; j++) for (int i = x; i < x + 16; i++) { int g = kept[j * w + i]; a += g, b += glass[j * w + i]; lo = g < lo ? g : lo, hi = g > hi ? g : hi; }
-        if (d->ground && hi - lo <= 6 && (d->turned ? hi < DARK : lo > LIGHT)) dirty += b, paper += 256;
+        const int p = y / C * d->gw + x / C;
+        if (d->parts[d->of[p]].ground && hi - lo <= 6 && abs(lo - d->shade[p]) <= 6 && abs(hi - d->shade[p]) <= 6) dirty += b, paper += 256;
         a /= 256, b = 1 - b / 256, sa += a, sb += b, saa += a * a, sbb += b * b, sab += a * b, seen[m++] = b;
     }
     qsort(seen, (size_t)m, sizeof *seen, order);
     double va = saa / m - sa / m * sa / m, vb = sbb / m - sb / m * sb / m, like = va < 1 || vb < 1e-5 ? 1 : (sab / m - sa / m * sb / m) / sqrt(va * vb), seconds = n / rate;
     printf("ms=%.1f slowest=%.1f kb=%.0f turns=%.1f like=%.2f range=%.0f dirt=%.2f turned=%d n=%d\n", ms / n, slowest, bytes / seconds / 1000, seconds > 1 ? turns / all / (seconds - 1) * 100 : 0,
-           d->turned ? -like : like, 100 * (seen[m - 1 - m / 50] - seen[m / 50]), paper > 0 ? 100 * dirty / paper : 0, turned * 100 / n, n);
+           over * 2 > d->cells ? -like : like, 100 * (seen[m - 1 - m / 50] - seen[m / 50]), paper > 0 ? 100 * dirty / paper : 0, turned * 100 / n, n);
     if (argc > 5) {
         FILE *f = fopen(argv[5], "wb");
         fprintf(f, "P5 %d %d 255\n", w, h);
