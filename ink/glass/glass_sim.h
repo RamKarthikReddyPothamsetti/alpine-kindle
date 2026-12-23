@@ -36,6 +36,7 @@ typedef struct {
     double clock;
     unsigned marker, seed;
     int hiccups;                    /* the driver is late now and then */
+    int walls;                      /* a full refresh drives ink to both ends, so it also helps a dot that lacks pushes; and at an end it stops */
     int fail_next;                  /* so many of the next refreshes fail */
     sim_refresh q[64];
     int n;

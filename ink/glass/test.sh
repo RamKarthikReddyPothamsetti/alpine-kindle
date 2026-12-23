@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")"
 GLASS_TABLE=${GLASS_TABLE:-$HOME/Kindle-archive/waves/maker-table.bin.gz}
 B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
-PARTS="glass.c glass_rules.c glass_send.c glass_dots.c glass_jobs.c"
+PARTS="glass.c glass_rules.c glass_send.c glass_dots.c glass_jobs.c glass_film.c"
 SMALL="-DGLASS_W=96 -DGLASS_H=64 -DGLASS_CELL_W=16 -DGLASS_CELL_H=8 -DGLASS_PLACE=32 -DGLASS_JOIN=200"
 CHECKED="-fsanitize=address,undefined -fno-sanitize-recover=all"
 CC="cc -std=c11 -Wall -Wextra -Werror -O2 -I."
@@ -37,12 +37,15 @@ $CC $SMALL $CHECKED $PARTS glass_sim.c glass_test.c -o "$B/test"
 echo "the rules without NEON:"
 $CC $SMALL -DGLASS_PLAIN $PARTS glass_sim.c glass_test.c -o "$B/plain"
 "$B/plain" "$B/maker.bin" "$B" 1500
+echo "a film:"
+$CC $SMALL $CHECKED $PARTS glass_sim.c glass_film_test.c -o "$B/film" -lm
+"$B/film" "$B/maker.bin"
 echo "faults that are known (README.md); they do not count here:"
 "$B/test" "$B/maker.bin" "$B" 0 faults || true
 
 # Broken on purpose: what, the file, the line as it is, the line as it must not be.
 echo "broken on purpose:"
-broken=0; caught=0
+broken=0; caught=0; TEST=glass_test.c; ARGS="$B 250 quiet"
 breaks() {
     cp $PARTS glass.h glass_inside.h "$B/"
     python3 - "$B/$2" "$3" "$4" <<'P'
@@ -53,9 +56,9 @@ assert text.count(line) == 1, 'not found once: ' + line
 open(name, 'w').write(text.replace(line, other).replace('"../box.h"', '"box.h"'))
 P
     sed 's|"../box.h"|"box.h"|' glass.h > "$B/glass.h"; cp ../box.h "$B/"
-    (cd "$B" && cc -std=c11 -w -O1 $SMALL $PARTS "$OLDPWD/glass_sim.c" "$OLDPWD/glass_test.c" -I. -o broken)
+    (cd "$B" && cc -std=c11 -w -O1 $SMALL $PARTS "$OLDPWD/glass_sim.c" "$OLDPWD/$TEST" -I. -o broken -lm)
     broken=$((broken + 1))
-    if r=$("$B/broken" "$B/maker.bin" "$B" 250 quiet); then echo "NOT CAUGHT: $1"
+    if r=$("$B/broken" "$B/maker.bin" $ARGS); then echo "NOT CAUGHT: $1"
     elif [ "${r%failed}" = "$r" ]; then echo "CRASHED: $1"
     else caught=$((caught + 1)); echo "caught: $1 ($r)"; fi
 }
@@ -78,5 +81,13 @@ breaks "a full picture refresh beside other dots that move" glass_jobs.c "(p == 
 breaks "a new temperature under unfinished dots" glass_rules.c "if (g->jobs || (g->told == g->warm" "if ((g->told == g->warm"
 breaks "a flash in the middle of a movement" glass_jobs.c "if (g->jobs || box_empty(g->flash)) return 1e18;" \
     "if (!box_empty(g->flash)) return 0; else return 1e18;"
+TEST=glass_film_test.c ARGS=quiet
+breaks "a field that does not wait for itself" glass_film.c "if (fields == 4 && f->end[k] > now) return f->end[k];" ""
+breaks "a whole picture that turns dots which still move" glass_film.c "turn[i] &= (uint8_t)~m[i];" "(void)0;"
+breaks "a film that begins on greys as if they were black" glass_film.c "((have[i] ^ bits[i]) | grey)" "(have[i] ^ bits[i])"
+breaks "a film that goes on after a page was drawn over it" glass.c "    if (overlap(b, g->film.b)) g->film.on = 0;
+    const" "    const"
+breaks "a film that ends without a flash" glass_film.c "g->flash = box_join(g->flash, g->film.b);" "(void)0;"
+breaks "a film that begins under something unfinished" glass_film.c "if (overlap(b, g->job[i].b)) {" "if (0) {"
 echo "$caught of $broken broken rules caught"
 [ "$caught" = "$broken" ]

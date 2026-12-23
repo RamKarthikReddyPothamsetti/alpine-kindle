@@ -61,7 +61,7 @@ int glass_open(glass *g, const glass_out *out, int own) {
     g->out = *out;
     g->pushes = unknown_kind ? 0 : own;
     g->told = -1;
-    g->warm = 18;
+    g->warm = g->degrees = 18;
     g->moved = -1e18;
     g->unknown = SCREEN;
     memset(g->state, UNKNOWN, sizeof g->state);
@@ -73,6 +73,7 @@ void glass_show(glass *g, const uint8_t *dots, int stride, box b, enum look look
     const glass_page page = {dots, stride, look};
     b = box_cut(b, SCREEN);
     if (box_empty(b)) return;
+    if (overlap(b, g->film.b)) g->film.on = 0;
     const double now = glass_now(g);
     const int fast = moving || look == LOOK_FILM || look == LOOK_PRESS;
     glass_set_rules(g);
@@ -110,6 +111,7 @@ static void flash(glass *g) {
     glass_driver_ready(g, wave);
     if (glass_blocked(g, b, wave, 0) > 0) return;
     g->flash = (box){0, 0, 0, 0};
+    if (overlap(b, g->film.b)) g->film.on = 0;
     FOR_PLACES(b, r, c)
         if (inside(place_box(r, c), b)) g->worn[r][c] = 0;
     if (!glass_send(g, b, wave, 1, 0)) glass_lost(g, b);
@@ -142,6 +144,7 @@ void glass_flash(glass *g) {
 /* The driver is told two degrees less than the sensor says, so the ink rather gets a little more than it needs; above
  * 26 nothing gets faster. Without a sensor, or with one that cannot be right: 18, which the driver takes by itself. */
 void glass_warm(glass *g, int degrees) {
+    g->degrees = degrees >= 60 || degrees < -30 ? 18 : degrees > 0 ? degrees : 0;
     if (degrees >= 60 || degrees < -30) g->warm = 18;
     else if (degrees >= 28) g->warm = 26;
     else g->warm = degrees > 2 ? degrees - 2 : 0;

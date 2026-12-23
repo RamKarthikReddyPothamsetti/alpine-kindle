@@ -3,7 +3,7 @@
  * An app says ASK with the words he chose. A sheet comes over the page: the words, three ready questions, a line for his own. With the question go what stands around the words,
  * where they are from and a picture of the page he sees. The answer is shown while it is written. The computer keeps the talk (host/ask/talks.py), so the app Sonnet can go on with it.
  * The question is a thing of the line: without a computer it waits on our disk, also when the sheet is gone.
- * The app Sonnet has no line of its own: its questions and messages pass through here (ASK, ASKED in app/PROTOCOL.md). */
+ * The questions of the app Sonnet pass through here, too (ASK, ASKED in app/PROTOCOL.md); whatever else it says to the computer goes the way of all apps (half.c). */
 #ifndef INK_SONNET_H
 #define INK_SONNET_H
 #include <sys/types.h>
@@ -23,8 +23,6 @@ typedef struct {
     pid_t painter;                             /* a process of its own makes the picture of the page: to write it to the disk can take a second */
     char *raw; int raw_n; talk said; roll roll; int rolls; /* the answer as it came; as it is shown; a finger moves it */
     double due;                                /* what has come is shown then; 0: nothing has */
-    char app[32];                              /* the app that hears of everything: Sonnet */
-    int file, file_type;                       /* a message from the computer for it, which comes in pieces */
     uint8_t parts[LINE_SMALL];
 } sonnet;
 void sonnet_open(struct ink *);

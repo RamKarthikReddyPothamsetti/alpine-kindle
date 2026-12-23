@@ -5,6 +5,7 @@
 #ifndef SONNET_H
 #define SONNET_H
 #include "app.h"
+#include "../../line/line.h"
 #include "../../text/talk.h"
 #include "keep.h"
 

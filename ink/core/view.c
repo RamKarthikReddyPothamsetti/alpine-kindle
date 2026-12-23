@@ -9,7 +9,7 @@ static void dots_from(int memory, long at, uint8_t *out, size_t want) {
     if (got < (ssize_t)want) memset(out + (got > 0 ? got : 0), kit_now()->board, want - (size_t)(got > 0 ? got : 0));
 }
 /* Rows y0 .. y1 of an app as he should see them. Rows the app is painting over keep what the screen holds. */
-static void app_rows(const app *a, int y0, int y1, paper *screen) {
+static void app_rows(const ink *k, const app *a, int y0, int y1, paper *screen) {
     const roll *r = &a->paper;
     long stride = screen->stride, page = (long)a->page * WIRE_PAGE;
     uint8_t *out = screen->px + y0 * stride;
@@ -27,11 +27,13 @@ static void app_rows(const app *a, int y0, int y1, paper *screen) {
         else if (row < r->lo || row >= r->hi) memset(out, kit_now()->board, (size_t)(n * stride));
         else n = 1;
     }
-    if (!apps_scrolls(a)) return;
     paper p = *screen;
-    p.clip = box_cut((box){0, y0, p.w, y1 - y0}, r->window);
+    p.clip = (box){0, y0, p.w, y1 - y0};
+    film_draw(k, (int)(a - k->apps), &p);
     box over = box_cut(a->cover, p.clip);
     for (int y = over.y; y < over.y + over.h; y++) dots_from(a->memory, page + y * stride + over.x, p.px + y * stride + over.x, (size_t)over.w);
+    if (!apps_scrolls(a)) return;
+    p.clip = box_cut(p.clip, r->window);
     look_where(&p, r->window, r->top, r->rows); /* last: the page knows nothing of it */
 }
 
@@ -45,7 +47,7 @@ static box card_of(const app *a, box place) {
 box view_card(const ink *k, int n) { return card_of(&k->apps[k->order[k->cards_page * look_cards_on(k->turned) + n]], look_card(n, k->turned)); }
 /* The page of an app, w x h dots large (w at most CARD_W): each dot is the mean of those that come together in it. First whole rows are added up, which the compiler
  * does 8 dots at a time; and nothing is divided on the way, because this processor cannot. */
-static void small(const app *a, uint8_t *work, uint8_t *out, int w, int h, int stride) {
+static void small(const ink *k, const app *a, uint8_t *work, uint8_t *out, int w, int h, int stride) {
     box all = wire_page(a->turned);
     paper p = {work, all.w, all.h, wire_stride(a->turned), all};
     int column[CARD_W + 1], most = (all.w / w + 1) * (all.h / h + 1);
@@ -53,7 +55,7 @@ static void small(const app *a, uint8_t *work, uint8_t *out, int w, int h, int s
     for (int i = 0; i <= w; i++) column[i] = i * all.w / w;
     for (int n = 1; n <= most; n++) part[n] = 65536u / (unsigned)n + 1;
     memset(work, 255, WIRE_PAGE);
-    app_rows(a, 0, all.h, &p);
+    app_rows(k, a, 0, all.h, &p);
     for (int j = 0; j < h; j++, out += stride) {
         uint16_t sum[WIRE_H] = {0};
         int y0 = j * all.h / h, rows = (j + 1) * all.h / h - y0;
@@ -67,7 +69,7 @@ static void small(const app *a, uint8_t *work, uint8_t *out, int w, int h, int s
 }
 void view_keep(ink *k, int i) {
     box b = card_of(&k->apps[i], (box){0, 0, CARD_W, CARD_H});
-    small(&k->apps[i], k->work, k->card[i], b.w, b.h, CARD_W);
+    small(k, &k->apps[i], k->work, k->card[i], b.w, b.h, CARD_W);
 }
 static void cards(ink *k, paper *p) {
     int on = look_cards_on(k->turned), first = k->cards_page * on;
@@ -77,7 +79,7 @@ static void cards(ink *k, paper *p) {
         box b = view_card(k, n);
         uint8_t *to = p->px + (long)b.y * p->stride + b.x;
         look_frame(p, b, k->apps[i].name);
-        if (k->apps[i].state != KEPT) small(&k->apps[i], k->work, to, b.w, b.h, p->stride);
+        if (k->apps[i].state != KEPT) small(k, &k->apps[i], k->work, to, b.w, b.h, p->stride);
         else for (int y = 0; y < b.h; y++) memcpy(to + (long)y * p->stride, k->card[i] + (long)y * CARD_W, CARD_W);
     }
 }
@@ -100,7 +102,7 @@ static void together(ink *k, int y0, int y1) {
     p.clip = (box){0, y0, p.w, y1 - y0};
     if (k->cards) { cards(k, &p); return; }
     if (k->zoom.is) zoom_rows(k, y0, y1, k->screen);
-    else if (k->front >= 0) app_rows(&k->apps[k->front], y0, y1, &p);
+    else if (k->front >= 0) app_rows(k, &k->apps[k->front], y0, y1, &p);
     else kit_ground(&p, p.clip, 0);
     if (k->front >= 0 && k->apps[k->front].page < 0) look_starts(&p, k->apps[k->front].name);
     if (typing_there(k) && y1 > WIRE_KEYS_TOP) {
@@ -118,6 +120,16 @@ void view_bare(ink *k) { k->sheet = 0, k->share.word.says[0] = 0, together(k, 0,
 int view_aside(const ink *k) { return k->turned ? (WIRE_H - WIRE_W) / 2 : 0; }
 /* The page in front decides which way everything lies. */
 static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? k->apps[k->front].wish : k->apps[k->front].turned); }
+/* Each part to the glass in the way that is best for what it is. */
+static void to_glass(ink *k, box b, int how) {
+    for (int y = b.y, end; y < b.y + b.h; y = end) {
+        int look = look_at(k, y);
+        for (end = y + 1; end < b.y + b.h && look_at(k, end) == look; end++) {}
+        box part = {b.x, y, b.w, end - y};
+        if (k->turned) part = turn_page(k->screen, k->on_glass, part);
+        glass_show(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, how == VIEW_PRESS ? LOOK_PRESS : (enum look)look, how != VIEW_RESTS);
+    }
+}
 void view_show(ink *k, box b, int how) {
     if (k->cards || k->turned != lies(k)) b = WHOLE;
     if (k->turned != lies(k)) k->turned = !k->turned, k->cards_page = 0; /* the pages of cards were those of the other shape */
@@ -127,11 +139,9 @@ void view_show(ink *k, box b, int how) {
     paper p = ink_paper(k, k->screen);
     p.clip = b;
     if (!box_empty(k->press.at) && !k->sheet && !k->cards) look_pressed(&p, k->press.at);
-    for (int y = b.y, end; y < b.y + b.h; y = end) { /* each part in the way that is best for what it is */
-        int look = look_at(k, y);
-        for (end = y + 1; end < b.y + b.h && look_at(k, end) == look; end++) {}
-        box part = {b.x, y, b.w, end - y};
-        if (k->turned) part = turn_page(k->screen, k->on_glass, part);
-        glass_show(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, how == VIEW_PRESS ? LOOK_PRESS : (enum look)look, how != VIEW_RESTS);
-    }
+    box f = box_cut(film_live(k), b); /* there the film shows itself, and what lies over it */
+    if (box_empty(f)) { to_glass(k, b, how); return; }
+    film_again(k);
+    const box around[] = {{b.x, b.y, b.w, f.y - b.y}, {b.x, f.y + f.h, b.w, b.y + b.h - f.y - f.h}, {b.x, f.y, f.x - b.x, f.h}, {f.x + f.w, f.y, b.x + b.w - f.x - f.w, f.h}};
+    for (int i = 0; i < 4; i++) if (!box_empty(around[i])) to_glass(k, around[i], how);
 }

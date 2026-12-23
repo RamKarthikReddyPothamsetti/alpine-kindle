@@ -74,6 +74,7 @@ static void lost(ink *k, int i, const char *why) {
     if (a->state == LEAVING && a->keep) a->state = KEPT;
     else forget(k, i);
     if (k->back_to == i) k->back_to = -1;
+    film_gone(k, i);
     if (front) k->front = -1;
     if (home) {
         k->home_falls = now - k->home_at < 5000 ? k->home_falls + 1 : 1;
@@ -97,9 +98,10 @@ void apps_quit(ink *k, int i, int keep) {
 
 /* ---- to and from the front ---- */
 
-void apps_say(ink *k, int i, wire m) {
-    if (k->apps[i].sock >= 0 && wire_send(k->apps[i].sock, &m, -1)) k->apps[i].asked = -1e9; /* it has not read hundreds of messages: apps_look() ends it */
+void apps_give(ink *k, int i, wire m, int fd) {
+    if (k->apps[i].sock >= 0 && wire_send(k->apps[i].sock, &m, fd)) k->apps[i].asked = -1e9; /* it has not read hundreds of messages: apps_look() ends it */
 }
+void apps_say(ink *k, int i, wire m) { apps_give(k, i, m, -1); }
 void apps_ask(ink *k, int i, wire m) {
     if (!k->apps[i].asked) k->apps[i].asked = ink_now(k);
     apps_say(k, i, m);
@@ -282,8 +284,11 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_CAN:
         a->can = m->value ? a->can | m->kind : a->can & ~m->kind;
         if (m->kind == WIRE_ZOOM) a->zooms = m->value ? b : (box){0, 0, 0, 0};
+        if (m->kind == WIRE_TWICE) a->twice[m->id & 1] = m->value ? b : (box){0, 0, 0, 0};
         if (m->kind == WIRE_TURN && m->more) a->wish = m->more == 2;
         break;
+    case WIRE_TALK: half_talk(k, i, m); break;
+    case WIRE_FILM: film_place(k, i, m); break;
     case WIRE_PONG: if (front) zoom_hears(k, m->id); break;
     case WIRE_SYSTEM: if (front) ink_asks(k, m->kind); break;
     case WIRE_DUE: ring_hears(k, i, m->kind, m->id, (long)(uint32_t)m->value, m->text); break;

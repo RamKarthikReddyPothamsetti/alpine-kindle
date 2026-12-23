@@ -114,6 +114,10 @@ def test_computer_off():
     s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('Be slow'); until(lambda: c.asked(), 'an answer begins'); time.sleep(1); c.goes(); until(lambda: 'no computer' in s.log(), 'the computer is switched off in the middle', 15); s.rests(); c.comes(); until(lambda: c.answers() == 1, 'on again: it is asked once more', 40); s.rests(still=.8)
     same([t['who'] for t in c.talks.load('one')['turns']], ['me', 'ai', 'me', 'ai'], 'there is one answer'); ok('word59' in last(c, 'one')['text'] and 'why' not in c.talks.load('one')['turns'][2], 'and it is whole'); over(s, c)
 
+def test_short_break(): # so short that Ink never says that the computer is away
+    s, c, w = started(ONE, TWO); was = s.pid(); c.goes(); until(lambda: s.state()['front'] == 'sonnet', 'the connection has gone'); s.tap(400, s.row(1)); s.back(); s.tap(400, s.row(0)); time.sleep(.5); same(s.pid(), was, 'it lives'); ok('talks without end' not in s.log(), 'and does not say the same for ever')
+    c.comes(); s.rests(still=.6); s.back(); s.tap(400, s.row(1)); s.rests(still=.6); until(lambda: os.path.exists(s.own + '/two.talk') and 'Flour' in own(s, 'two.talk'), 'what was lost is asked for again', 15); same(s.pid(), was, 'it is still the same one'); over(s, c)
+
 def test_sleep():
     s, c, w = started(ONE); s.tap(400, s.row(0)); a = s.page(); s.say('power'); until(lambda: s.state()['sleeps'] == '1', 'asleep and awake again'); s.rests(still=.6); same(s.state()['front'], 'sonnet', 'the same app'); alike(s.page(), a, 'the same page'); s.ask('Be slow'); time.sleep(1); s.say('power'); until(lambda: s.state()['sleeps'] == '2', 'asleep while an answer is written'); s.rests(still=.6)
     until(lambda: c.answers() == 1, 'it is written all the same', 25); until(lambda: 'word59' in own(s, 'one.talk'), 'and is there when he wakes it'); over(s, c)

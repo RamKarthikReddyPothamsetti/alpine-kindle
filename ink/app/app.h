@@ -29,10 +29,12 @@ typedef struct { /* leave out what you do not need */
     void (*hide)(ink_app *, char place[WIRE_TEXT]);          /* he left, or the Kindle goes to sleep. Save what must not be lost; write into `place` how to find back here. After it: `show` */
     void (*clip)(ink_app *, int fd);                         /* there is something else to paste: a clip, as clip_read() of text/ takes it, from its beginning. fd is closed for you */
     void (*arrived)(ink_app *, const char *folder);          /* a new file lies in this folder, also while he does not see you */
+    void (*talked)(ink_app *, int type, const char *text, int n); /* our half on the computer says something (n bytes, a 0 behind them). type 0: the computer is not there now, 1: it is, 2: our half has just come and knows nothing yet */
+    void (*clock)(ink_app *, int runs, int ms, int speed, box at); /* the film: does it play, and where is it (speed 100: as it was made); at: the part of the page its picture takes. Twice a second, and when it changes */
     void (*quit)(ink_app *);
     void (*timer)(ink_app *);
     void (*readable)(ink_app *, int fd);
-    void (*asked)(ink_app *, const wire *, int fd);          /* ASKED, for the app Sonnet: PROTOCOL.md. fd is closed for you */
+    void (*asked)(ink_app *, const wire *);                  /* what becomes of a question of ink_ask_this() (ASKED in PROTOCOL.md) */
     void (*rang)(ink_app *, int id, long when, const char *text); /* what ink_ring() asked for is due now: Ink has brought this app to the front. `when` is the time it was due, so a late one can be told */
 } ink_calls;
 
@@ -50,6 +52,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     box dirty, behind;             /* to be painted; what the hidden page lacks */
     box window; int rows;          /* the paper that scrolls */
     int dark;                      /* the look it was painted in */
+    box twice[2], film; int film_id, fields; /* ink_can_double(), ink_film() */
     int own_edge, under, pen;      /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
     int can, wish, keys, painted;  /* may be turned; he wants it turned; which keyboard is open; how the page Ink has was painted */
     wire later; int down;          /* the strip that waits for ink_here(); the number of his last touch */
@@ -82,11 +85,15 @@ int  ink_ask(ink_app *, const void *clip, int n);            /* "Ask": the sheet
 void ink_ring(ink_app *, int id, long when, const char *text); /* Ink keeps it, also while this app is gone or the Kindle is off: at `when` (seconds since 1970) the app is brought to the front and `rang` is called. The same id again replaces it; when 0 takes it away. Up to 16 for all apps */
 void ink_set(ink_app *, int what, int value);                /* a setting of the power: WIRE_SAVER, WIRE_LIMIT, WIRE_SAVER_AT_TEN. Only from the app in front */
 int  ink_saver(const ink_app *);                             /* the battery saver is on: an app that moves by itself keeps still, and looks seldom */
+void ink_film(ink_app *, int id, box part, int fields);      /* a film plays in the middle of this part of the page, as soon as our half on the computer has opened one (ink/host/film): Ink shows it, `draw` leaves the part alone. What ink_over() lays over it is seen all the same, in black and white. fields 4: smooth; 1: whole pictures, sharper and fewer. id: another film. An empty box: no more. Again when the page has another shape */
+void ink_film_stands(ink_app *);                              /* my film stands still from now on: at once, before the computer has heard of it */
+void ink_can_double(ink_app *, box one, box other);          /* in these parts two quick taps are WIRE_DOUBLE, and each quick one after them, too (`other`). A single tap waits a moment for the second, so only where that does no harm */
 void ink_open_app(ink_app *, const char *name);
 int  ink_open_file(ink_app *, const char *name, const char *path); /* open that app with this file. 0: it did not work */
 int  ink_file_given(ink_app *, char *path, int room);        /* in `show`: another app opened this one with a file, here is its path. It says so once; 0: with none */
 void ink_system(ink_app *, int what);                        /* from a tap on such a button. Ink asks him first, in its own words, and does it; you hear `hide` before */
-int  ink_talk(ink_app *, wire m, const void *b, int n);      /* ASK, for the app Sonnet; b: goes along as a file, or 0 */
+int  ink_ask_this(ink_app *, const void *parts, int n);      /* for the app Sonnet: a whole question. It gets a number (`asked`) and arrives, also when the computer comes tomorrow. 0: it did not work */
+void ink_talk(ink_app *, int channel, int type, const char *text); /* to our half on the computer, now or never; channel: which half (LINE_ASK, LINE_PAGE, LINE_FILM of line/line.h), type: 16 to 255. The answers come to `talked`. type 0 only asks whether the computer is there */
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */
 void ink_watch(ink_app *, int fd, int on);                   /* `readable` whenever there is something to read; 4 at most */

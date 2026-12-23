@@ -16,7 +16,8 @@
   alpine sharerun            takes what the Kindle sends (passages, notes, files) to ~/Kindle/From the Kindle; in the foreground, beside `run`; Ctrl-C ends it
   alpine shared [N]          prints the path and the content of the newest N things shared from the Kindle (default 1)
   alpine line                the one line of InkOS (ink/line): copied texts and what is shared, both ways; in the foreground; Ctrl-C ends it
-  alpine on                  keeps run, videorun, airun, sharerun, keys and line up (each restarts by itself) and syncs while the Kindle is reachable
+  alpine film                the films of InkOS (ink/host/film); in the foreground; Ctrl-C ends it
+  alpine on                  keeps run, videorun, airun, sharerun, keys, line and film up (each restarts by itself) and syncs while the Kindle is reachable
   alpine off                 ends a running `alpine on` and its children
   alpine login on|off        starts `alpine on` at login (a LaunchAgent) or stops doing so
   alpine keys                sends this Mac's typing to the Kindle while both Command keys are flicked on and off
@@ -420,5 +421,6 @@ if __name__ == "__main__":
     elif args[:1] == ["login"] and args[1:] in (["on"], ["off"]): sys.exit(login(args[1]))
     elif args == ["keys"]: import keys; sys.exit(keys.main())
     elif args == ["line"]: sys.path.insert(0, os.path.join(HERE, "..", "ink", "line")); import line; sys.exit(line.main(["serve"]))
+    elif args == ["film"]: sys.path.insert(0, os.path.join(HERE, "..", "ink", "host", "film")); import film; sys.exit(film.main(["serve"]))
     elif args[:1] == ["selftest"]: import selftest; sys.exit(selftest.main(args[1:]))
     else: print(__doc__); sys.exit(0 if args in ([], ["help"], ["--help"]) else 2)

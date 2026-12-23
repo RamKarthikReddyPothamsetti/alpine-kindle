@@ -77,6 +77,10 @@ static void push(glass_sim *s, int x, int y, int mode, int told, int a, int b) {
     const sim_table *t = table(s, mode, told);
     int was = s->name[y][x], real = was == SIM_G10 ? 10 : was == SIM_G20 ? 20 : was, white = sim_number(s, 30),
         *extra = &s->extra[y][x], to;
+    if (s->walls && mode == 2 && was >= SIM_LOOSE) {
+        s->pos[y][x] = sim_number(s, s->name[y][x] = b == 10 ? SIM_G10 : b == 20 ? SIM_G20 : b);
+        return;
+    }
     if (!t->any[a][b]) {
         /* the ink stays as it is, whatever the driver believes */
         if (mode == 8 && b % 10 == 0 && s->pos[y][x] == sim_number(s, b))
@@ -89,6 +93,7 @@ static void push(glass_sim *s, int x, int y, int mode, int told, int a, int b) {
         return;
     }
     int pos = s->pos[y][x] += t->net[a][b];
+    if (s->walls && b % 30 == 0 && (pos < 0 || pos > white)) pos = s->pos[y][x] = pos < 0 ? 0 : white;
     if (b == 0 || b == 30) to = pos == (b ? white : 0) ? b : pos > 0 && pos < white ? SIM_LOOSE : SIM_WRONG;
     else if (mode == 8) to = b == 2 || b == 28 ? SIM_LOOSE : pos == sim_number(s, b) ? b : SIM_WRONG;
     else {
@@ -181,7 +186,8 @@ static unsigned sim_send(void *me, box b, int mode, int full, int told) {
         s->range = sim_range(*s->told);
         for (int y = 0; y < GLASS_H; y++)
             for (int x = 0; x < GLASS_W; x++) {
-                if (s->name[y][x] >= SIM_LOOSE)
+                if (s->name[y][x] >= SIM_LOOSE && s->walls) continue;
+                else if (s->name[y][x] >= SIM_LOOSE)
                     bad(s, SIM_LEFT, "the temperature changed under an unfinished dot", x, y, s->name[y][x]);
                 else s->pos[y][x] = sim_number(s, s->name[y][x]);
             }

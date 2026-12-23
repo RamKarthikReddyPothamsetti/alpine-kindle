@@ -121,7 +121,7 @@ static void grows(sonnet *s) { /* a bit more of the answer */
 
 /* ---- to the computer ---- */
 
-static void tell(sonnet *s, int what, const char *t) { wire m = {.kind = what}; snprintf(m.text, sizeof m.text, "%s", t), ink_talk(s->a, m, 0, 0); }
+static void tell(sonnet *s, int what, const char *t) { ink_talk(s->a, LINE_ASK, what, t); }
 static void wants_list(sonnet *s, int what, const char *t) { if (s->computer) s->expects++, tell(s, what, t); }
 static void wish_tell(sonnet *s, const wish *w) { char t[WIRE_TEXT]; snprintf(t, sizeof t, w->what == NAMED ? "%s\t%s" : "%s", w->id, w->title), wants_list(s, w->what, t); }
 static void wishes(sonnet *s, int what, const char *id, const char *title) {
@@ -149,7 +149,7 @@ static void ask(sonnet *s) {
     if (s->k.asks == ASKED_MOST) { say(s, "Too many questions are waiting for your computer.", ""); return; }
     memcpy(s->sent_id, s->id, ID), snprintf(s->sent, sizeof s->sent, "%s", q + a); /* it stays in the line until Ink has it: so it is never lost */
     n = part_put(s->work, "talk", s->id), n += part_put(s->work + n, "question", s->sent);
-    ink_talk(s->a, (wire){.kind = WIRE_ASK_THIS, .id = 1}, s->work, n);
+    ink_ask_this(s->a, s->work, n);
 }
 
 /* ---- pages ---- */
@@ -427,37 +427,35 @@ static void numbered(sonnet *s, uint64_t number) { /* Ink has the question on it
     } else say(s, "This couldn't be sent. Please try again.", "");
     s->sent[0] = 0;
 }
-static int take(int fd, char *to, int room) { int n = 0; for (ssize_t r; fd >= 0 && n < room && (r = pread(fd, to + n, (size_t)(room - n), n)) > 0;) n += (int)r; return n; }
-static void heard(ink_app *a, const wire *m, int fd) {
+static void asked_is(ink_app *a, const wire *m) { /* what becomes of a question */
     sonnet *s = a->me;
     uint64_t number = (uint64_t)(uint32_t)m->more << 32 | (uint32_t)m->id;
-    int n;
-    switch (m->kind) {
-    case WIRE_ASK_NUMBER: numbered(s, number); break;
-    case WIRE_ASK_COMPUTER:
-        n = s->computer, s->computer = m->value;
-        if (m->value) connected(s); else s->expects = 0;
-        if (n == s->computer) break;
-        if (s->page == LIST) page_new(s, a->place); else refresh(s), ink_change(a, (box){0, 0, WIRE_W, TOP});
-        break;
-    case WIRE_ASK_DONE:
+    if (m->kind == WIRE_ASK_NUMBER) numbered(s, number);
+    else if (m->kind == WIRE_ASK_PIECE) piece(s, number, m->value, m->text);
+    else if (m->kind == WIRE_ASK_DONE) {
         wants_list(s, SAY_TALKS, "");
         for (int i = 0; i < s->k.asks; i++) if (s->k.ask[i].number == number && strcmp(s->k.ask[i].talk, s->id)) tell(s, SAY_TALK, s->k.ask[i].talk);
         if (s->page == TALK && !s->fresh) tell(s, SAY_TALK, s->id);
-        break;
-    case PIECE: piece(s, number, m->value, m->text); break;
-    case SAY_TALKS:
-        if ((n = take(fd, s->work, DOC)) == DOC) break;
+    }
+}
+static void talked(ink_app *a, int type, const char *t, int n) {
+    sonnet *s = a->me;
+    int was = s->computer;
+    if (type <= 2) {
+        s->computer = type > 0;
+        if (s->computer) connected(s); else s->expects = 0;
+        if (was == s->computer) return;
+        if (s->page == LIST) page_new(s, a->place); else refresh(s), ink_change(a, (box){0, 0, WIRE_W, TOP});
+    } else if (n >= DOC) return;
+    else if (type == SAY_TALKS) {
         if (s->expects) s->expects--;
         if (!s->expects) keep_granted(&s->k);
         if (s->menu_n && s->row >= 0) menu_away(s); /* its row may be somewhere else now */
-        keep_list(&s->k, s->work, n);
+        keep_list(&s->k, t, n);
         if (s->page == LIST) paper_new(s, a->place); else ink_change(a, says_box());
-        break;
-    case SAY_TALK: if ((n = take(fd, s->work, DOC)) < DOC) talk_came(s, s->work, n); break;
-    default: break;
-    }
+    } else if (type == SAY_TALK) talk_came(s, t, n);
 }
+static int take(int fd, char *to, int room) { int n = 0; for (ssize_t r; fd >= 0 && n < room && (r = pread(fd, to + n, (size_t)(room - n), n)) > 0;) n += (int)r; return n; }
 static void clip(ink_app *a, int fd) { sonnet *s = a->me; int n = take(fd, s->work, s->room); if (n < s->room) clip_read(&s->clip, s->work, n); }
 
 /* ---- coming and going ---- */
@@ -481,7 +479,7 @@ static void show(ink_app *a, const char *place, int kind) {
     else if (s->keys) keys_tell(s);
     if (!s->here && !ink_saver(a)) wave(s, 1), alarm_set(s);
     s->here = 1;
-    ink_talk(a, (wire){.kind = WIRE_ASK_LISTEN}, 0, 0); /* the answer says whether the computer is there, and then we ask it for all that may have changed */
+    ink_talk(a, LINE_ASK, 0, ""); /* the answer says whether the computer is there, and then we ask it for all that may have changed */
 }
 static void timer(ink_app *a) {
     sonnet *s = a->me;
@@ -502,5 +500,5 @@ int main(void) {
     if (!keep_open(&s.k, from_env("INK_SONNET_OWN", "/root/chalk/sonnet-own")) || !talk_open(&s.said, TEXT_MOST) || !text_open(&s.line, ASK_MOST, TEXT_ONE_LINE) || !clip_open(&s.clip, TEXT_MOST) || !clip_open(&s.out, TEXT_MOST)) return 1;
     if (!(s.doc = malloc(DOC)) || !(s.now = malloc(ANSWER)) || !(s.work = malloc((size_t)s.room)) || !(s.spare = malloc((size_t)s.room))) return 1;
     return ink_run(&a, &(ink_calls){.show = show, .draw = sonnet_draw, .strip = sonnet_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide, .quit = quit,
-        .timer = timer, .clip = clip, .asked = heard}, &s);
+        .timer = timer, .clip = clip, .asked = asked_is, .talked = talked}, &s);
 }

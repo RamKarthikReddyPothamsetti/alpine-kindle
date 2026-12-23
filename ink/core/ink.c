@@ -23,6 +23,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     signal(SIGPIPE, SIG_IGN);
     struct sigaction a = {.sa_handler = nothing};
     sigaction(SIGCHLD, &a, 0);
+    film_open(k), half_open(k);
     share_open(k); /* first: the process it starts inherits what is open */
     power_open(k), ring_open(k);
     if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
@@ -48,7 +49,7 @@ static void goodbye(ink *k) {
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
 }
 void ink_close(ink *k) {
-    typing_close(k), goodbye(k), power_close(k), sonnet_close(k), share_close(k);
+    typing_close(k), goodbye(k), power_close(k), sonnet_close(k), half_close(k), share_close(k);
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
     for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
     close(k->door), unlink(k->set.socket);
@@ -325,13 +326,15 @@ static void rules(ink *k) {
     if (!glance) r.on &= ~TOUCH_ON(GLANCE);
     if (k->cards || k->sheet) r.drags = DRAG_UP_DOWN | DRAG_SIDEWAYS;
     else if (a) {
+        memcpy(r.twice, a->twice, sizeof r.twice);
         if (a->paper.top > 0 && stands_free(a) && !(a->can & WIRE_EDGE)) r.on |= TOUCH_ON(TOP);
         if (a->more) r.on |= TOUCH_ON(FORWARD) | TOUCH_ON(PINCH), r.drags = apps_scrolls(a) ? DRAG_UP_DOWN | DRAG_SIDEWAYS : DRAG_FREE;
         if (a->can & WIRE_PEN) r.dead = PEN_DEAD, r.together = PEN_TOGETHER, r.on &= ~TOUCH_ON(PINCH); /* without PINCH a finger that lands later does not join the one that draws */
     }
     r.keys = typing_box(k), r.side = k->turned;
     if (r.side != k->rules.side) { gesture unused[8]; touch_drop(&k->touch, 0, ink_now(k), unused); k->finger.rolls = 0; } /* a finger that is down still means the page as it lay before */
-    if (r.side != k->rules.side || r.on != k->rules.on || r.drags != k->rules.drags || r.dead != k->rules.dead || r.together != k->rules.together || memcmp(&r.keys, &k->rules.keys, sizeof r.keys)) k->rules = r, touch_set(&k->touch, &r);
+    if (r.side != k->rules.side || r.on != k->rules.on || r.drags != k->rules.drags || r.dead != k->rules.dead || r.together != k->rules.together || memcmp(&r.keys, &k->rules.keys, sizeof r.keys)
+        || memcmp(r.twice, k->rules.twice, sizeof r.twice)) k->rules = r, touch_set(&k->touch, &r);
 }
 static void fingers(ink *k) {
     event e;
@@ -367,7 +370,7 @@ static double soonest(ink *k) {
     if (k->sheet && k->sheet->next) t = fmin(t, k->sheet->next(k->sheet->me));
     if (a && !k->due && !k->cards) t = fmin(t, fmin(roll_next(&a->paper), zoom_next(k)));
     if (k->night) t = fmin(t, k->night_at);
-    t = fmin(t, typing_next(k));
+    t = fmin(fmin(t, typing_next(k)), film_next(k, ink_now(k)));
     return fmin(fmin(t, k->active + power_idle(k)), fmin(glass_next(&k->glass), touch_next(&k->touch)));
 }
 int ink_turn(ink *k) {
@@ -388,7 +391,7 @@ int ink_turn(ink *k) {
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);
-    typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), sleeps(k, now);
+    typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), film_turn(k, now), sleeps(k, now);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);
     if (now - k->active > power_idle(k)) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
     glass_turn(&k->glass);

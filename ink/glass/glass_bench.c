@@ -1,7 +1,7 @@
 /* glass_bench: how much of the Kindle's processor glass needs for a whole screen. It draws nothing and opens no display: the
  * frame buffer is ordinary memory. Build it for the Kindle and run it there in /tmp:
  *   zig cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -I. glass.c glass_rules.c glass_send.c \
- *       glass_dots.c glass_jobs.c glass_bench.c -o glass-bench */
+ *       glass_dots.c glass_jobs.c glass_film.c glass_bench.c -o glass-bench */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>

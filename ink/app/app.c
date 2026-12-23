@@ -11,11 +11,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifdef __APPLE__
-#define SHM "/tmp"
-#else
-#define SHM "/dev/shm"
-#endif
 enum { PATIENCE = 30000 }; /* ms: so long an app waits for a new Ink when the old one has gone */
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
@@ -91,6 +86,12 @@ static void strip(ink_app *a, const wire *m) {
     say(a, &(wire){.what = WIRE_FILLED, .id = m->id, .at = m->at});
 }
 
+static void talked(ink_app *a, const wire *m, int fd) { /* a long one lies in a file */
+    if (!a->on->talked) return;
+    if (fd < 0) { a->on->talked(a, m->kind, m->text, m->value); return; }
+    char *t = mmap(0, (size_t)m->value + 1, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (t != MAP_FAILED) a->on->talked(a, m->kind, t, m->value), munmap(t, (size_t)m->value + 1);
+}
 static void hear(ink_app *a, const wire *m, int fd) {
     const ink_calls *on = a->on;
     char place[WIRE_TEXT] = "";
@@ -131,7 +132,9 @@ static void hear(ink_app *a, const wire *m, int fd) {
     case WIRE_ARRIVED: if (on->arrived) on->arrived(a, m->text); break;
     case WIRE_CANNOT: a->no_power |= m->kind == WIRE_POWER; break;
     case WIRE_RANG: if (on->rang) on->rang(a, m->id, (long)(uint32_t)m->value, m->text); break;
-    case WIRE_ASKED: if (on->asked) on->asked(a, m, fd); break;
+    case WIRE_ASKED: if (on->asked) on->asked(a, m); break;
+    case WIRE_TALKED: talked(a, m, fd); break;
+    case WIRE_CLOCK: if (on->clock) on->clock(a, m->kind, m->value, m->more, m->at); break;
     case WIRE_QUIT: a->over = 1; break;
     case WIRE_PING: say(a, &(wire){.what = WIRE_PONG, .id = m->id}); break;
     default: break; /* a newer Ink says things we do not know yet */
@@ -149,10 +152,12 @@ static int join(ink_app *a) {
     if (a->own_edge) ink_own_edge(a, 1);
     if (a->pen) ink_pen(a, 1);
     if (!box_empty(a->pinch)) say_pinch(a);
+    if (!box_empty(a->twice[0]) || !box_empty(a->twice[1])) ink_can_double(a, a->twice[0], a->twice[1]);
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
     if (a->window.h) say_paper(a, 1, a->place); /* a new Ink: it finds the page as it was, and asks for the paper once more */
     say(a, &(wire){.what = WIRE_FRAME, .id = a->waiting = ++a->frame, .kind = a->shown, .value = a->painted, .at = wire_page(a->painted)});
+    if (!box_empty(a->film)) ink_film(a, a->film_id, a->film, a->fields);
     return 0;
 }
 
@@ -246,7 +251,7 @@ static int hand_over(ink_app *a, wire m, const void *b, int n) {
 int  ink_copy(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){.what = WIRE_COPY}, clip, n); }
 int  ink_share(ink_app *a, const void *clip, int n, int more) { return hand_over(a, (wire){.what = WIRE_SHARE, .more = more}, clip, n); }
 int  ink_ask(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){.what = WIRE_ASK}, clip, n); }
-int  ink_talk(ink_app *a, wire m, const void *b, int n) { m.what = WIRE_ASK; if (b) return hand_over(a, m, b, n); say(a, &m); return a->sock >= 0; }
+int  ink_ask_this(ink_app *a, const void *parts, int n) { return hand_over(a, (wire){.what = WIRE_ASK, .kind = WIRE_ASK_THIS, .id = 1}, parts, n); }
 void ink_share_file(ink_app *a, const char *path, const char *name, int more) {
     wire m = {.what = WIRE_SHARE, .kind = 1, .more = more};
     snprintf(m.text, sizeof m.text, "%s\n%s", path, name), say(a, &m);
@@ -257,6 +262,10 @@ void ink_ring(ink_app *a, int id, long when, const char *text) {
 }
 void ink_set(ink_app *a, int what, int value) { say(a, &(wire){.what = WIRE_SET, .kind = what, .value = value}); }
 int  ink_saver(const ink_app *a) { char at[128]; const char *end = strrchr(a->socket, '/'); snprintf(at, sizeof at, "%.*s/saver", end ? (int)(end - a->socket) : 1, end ? a->socket : "."); return !access(at, F_OK); }
+void ink_film(ink_app *a, int id, box part, int fields) { a->film = part, a->film_id = id, a->fields = fields, say(a, &(wire){.what = WIRE_FILM, .id = id, .kind = fields, .value = a->turned, .at = part}); }
+void ink_film_stands(ink_app *a) { say(a, &(wire){.what = WIRE_FILM, .id = a->film_id}); }
+void ink_talk(ink_app *a, int channel, int type, const char *text) { wire m = {.what = WIRE_TALK, .kind = type, .value = channel}; snprintf(m.text, sizeof m.text, "%s", text), say(a, &m); }
+void ink_can_double(ink_app *a, box one, box other) { a->twice[0] = one, a->twice[1] = other; for (int i = 0; i < 2; i++) say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TWICE, .id = i, .value = !box_empty(a->twice[i]), .at = a->twice[i]}); }
 void ink_open_app(ink_app *a, const char *name) { wire m = {.what = WIRE_OPEN}; snprintf(m.text, sizeof m.text, "%s", name), say(a, &m); }
 /* The path lies as open/NAME beside Ink's socket until the app NAME takes it: a path may be longer than a message, and the app may not even run yet. */
 static void given_at(const ink_app *a, const char *name, char dir[128], char at[192]) {

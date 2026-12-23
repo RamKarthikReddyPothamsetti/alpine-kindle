@@ -69,6 +69,11 @@ static void wait_and_forget(glass *g, int i) {
     g->out.done(g->out.me, g->run[i].marker);
     g->run[i] = g->run[--g->runs];
 }
+void glass_forget(glass *g) {
+    const double now = glass_now(g);
+    for (int i = 0; i < g->runs; i++)
+        if (g->run[i].end <= now) wait_and_forget(g, i--);
+}
 /* The driver makes one box of this one and those of the same kind that it has not read yet, if they touch: also of
  * the dots between them. */
 static box as_joined(const glass *g, box b, glass_wave wave) {

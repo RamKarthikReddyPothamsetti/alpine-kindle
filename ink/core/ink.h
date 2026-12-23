@@ -4,7 +4,8 @@
  *   turn.c  a page that lies sideways                         typing.c  the keyboard
  *   ask.c   "Restart now?"                             panel.c  the Control Panel
  *   zoom.c   a pinch that he sees                  ring.c  alarms and timers   power.c  battery saver, charging limit
- *   share.c   the clipboard, "Share" and the line to the computer           sonnet.c  "Ask", and the way of the app Sonnet to the computer
+ *   share.c   the clipboard, "Share" and the line to the computer           sonnet.c  "Ask"
+ *   half.c  an app and its half on the computer       film.c  a film that plays in a page
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
 #ifndef INK_INK_H
@@ -22,6 +23,8 @@
 #include "sonnet.h"
 #include "power.h"
 #include "ring.h"
+#include "film.h"
+#include "half.h"
 
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
 enum {
@@ -79,11 +82,13 @@ typedef struct {
     int page, turned, fresh, is_new;              /* the page to show, -1 none yet; that page lies sideways; it has not answered SHOW; it was never shown */
     uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
     roll paper;
+    box twice[2];                                 /* here a second tap counts as one double tap (CAN) */
     box zooms;                                    /* the part of its page that two fingers make larger or smaller (CAN) */
     int can, wish;                                /* CAN; he wants it turned, whenever it can be */
     box cover, cover_next;                        /* the box of the page that lies over the paper; the one that comes with the next FRAME */
     int told, saved, keep, placed, whole, before; /* the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
     struct { int kind, at; char text[WIRE_TEXT]; } typed; /* the keyboard it wants, 0 none; what stands around the cursor, which is after `at` bytes */
+    int half, unsaid;                             /* the channel on which it speaks with its half on the computer, 0: none; a message was lost (half.c) */
     int more, clip;                               /* it wants every gesture (HELLO); the clipboard it knows (share.copies) */
     double since, asked, used, second; int heard; /* started or told to quit; the oldest question without an answer (0: none); last seen by him; messages in this second */
 } app;
@@ -113,6 +118,8 @@ typedef struct ink {
     share share;
     sonnet sonnet;
     power power; ring ring;
+    film film;
+    struct { int fd, lost; } half[LINE_CHANNELS]; /* a long message for an app, of which more is to come */
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
     uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */
@@ -140,6 +147,7 @@ void apps_go(ink *, int i, int settle);           /* to the front. settle: it is
 void apps_home(ink *);
 void apps_settle(ink *, int i);
 void apps_say(ink *, int i, wire m);
+void apps_give(ink *, int i, wire m, int fd);     /* the same, with a file */
 void apps_ask(ink *, int i, wire m);              /* the same, and it has to answer */
 void apps_show(ink *, int i);                     /* he sees it now, in this look */
 void apps_quit(ink *, int i, int keep);

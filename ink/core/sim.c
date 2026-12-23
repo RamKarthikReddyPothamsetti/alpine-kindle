@@ -5,7 +5,8 @@
  *   text WORDS                 as if the keyboard had typed them             memory KB  so much is free from now on
  *   end                        (or the end of stdin) Ink ends with 0
  *   glass FILE, page FILE      what the display was given, and what Ink wants to be there, as PGM pictures
- *   state                      one line about everything */
+ *   state                      one line about everything          film       one line about the film that plays
+ *   open NAME                  starts this app, or goes to it */
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,6 +89,12 @@ static int next(void *me, event *e) {
         }
         if (!strcmp(word, "power")) return e->what = EVENT_POWER;
         if (!strcmp(word, "text")) return snprintf(e->text, sizeof e->text, "%.63s", rest), e->what = EVENT_TEXT;
+        if (!strcmp(word, "open")) { apps_open(s->ink, rest); continue; }
+        if (!strcmp(word, "film")) {
+            const film *f = &s->ink->film;
+            printf("runs=%d ms=%d shown=%d left=%d store=%d stream=%d wide=%d high=%d fields=%d whole=%d placed=%d covered=%d speed=%d sent=%ld worst=%d turned=%d\n", f->runs, (int)(f->place + (f->runs ? (now(0) - f->since) * f->speed / 100 : 0)), f->total, f->total_left, f->many, f->stream, f->wide, f->high, f->fields, f->whole, f->placed, f->covered, f->speed, (long)s->shows, (int)f->late, s->ink->turned), fflush(stdout);
+            continue;
+        }
         if (!strcmp(word, "memory")) s->memory = atol(rest), s->ink->memory_at = 0;
         else if (!strcmp(word, "glass")) dump((paper){s->glass[0], WIRE_W, WIRE_H, WIRE_W, {0, 0, 0, 0}}, rest);
         else if (!strcmp(word, "page")) { /* put together anew: an app's page must be whole at any moment */

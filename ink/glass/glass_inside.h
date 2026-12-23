@@ -3,6 +3,7 @@
  *   glass_send.c    what the driver holds, and what may be sent to it when
  *   glass_dots.c    rows of dots: everything that looks at single bytes
  *   glass_jobs.c    what is not finished yet, and what is worn out
+ *   glass_film.c    a rectangle that never rests
  *   glass.c         what the other programs call */
 #ifndef INK_GLASS_INSIDE_H
 #define INK_GLASS_INSIDE_H
@@ -40,9 +41,6 @@ enum why { AT_REST, AFTER_MOVING, BEFORE_MOVING };
 
 /* The display's modes by the driver's numbers. OWN is a free place in the display's table, for a waveform of our own. */
 enum { MODE_DU = 1, MODE_GC16 = 2, MODE_A2 = 4, MODE_GL16 = 5, MODE_DU4 = 7, MODE_OWN = 8 };
-/* The driver picks the pushes by mode and temperature. We may tell it another temperature than the real one, to get
- * other pushes. */
-typedef struct { int mode, told; } glass_wave;
 
 /* Bits of glass.greys. */
 enum { SOFT_GREYS = 1, PICTURE_GREYS = 2 };
@@ -90,6 +88,7 @@ int glass_boxes(glass *, int pass, box b, box out[8]);
 int glass_held(const glass *);                          /* how many refreshes the display holds now */
 /* call it before dots are written for a refresh of this kind */
 void glass_driver_ready(glass *, glass_wave);
+void glass_forget(glass *);                             /* those that are done; asks the display, not only the clock */
 /* until when such a refresh has to wait; 0: it may go now */
 double glass_blocked(glass *, box, glass_wave, int may_follow);
 /* behind: the refresh this one has to follow, 0: none. 0: it failed */

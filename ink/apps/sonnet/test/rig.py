@@ -20,6 +20,7 @@ class Wire:
             if not self.whole: a.close(); continue
             try: b = socket.create_connection(('127.0.0.1', self.to), 2)
             except OSError: a.close(); continue
+            b.settimeout(None) # a line on which nobody speaks for a while is not broken
             self.ends += [a, b]
             for x, y in ((a, b), (b, a)): threading.Thread(target=self.carry, args=(x, y), daemon=True).start()
     def carry(self, x, y):

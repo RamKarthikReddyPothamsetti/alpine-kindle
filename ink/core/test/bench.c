@@ -11,6 +11,9 @@
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 void glass_show(glass *g, const uint8_t *page, int stride, box b, enum look look, int moving) { (void)g, (void)page, (void)stride, (void)b, (void)look, (void)moving; }
+int line_say(line *l, int c, int t, const void *d, int n) { (void)l, (void)c, (void)t, (void)d, (void)n; return 1; }
+void apps_say(ink *k, int i, wire m) { (void)k, (void)i, (void)m; }
+void apps_give(ink *k, int i, wire m, int fd) { (void)k, (void)i, (void)m, (void)fd; }
 int typing_there(const ink *k) { (void)k; return 0; }
 void share_draw(const ink *k, paper *p) { (void)k, (void)p; } /* no keyboard here */
 double ink_now(ink *k) { (void)k; return now(); }

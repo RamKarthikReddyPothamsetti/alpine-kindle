@@ -7,9 +7,9 @@ cd "$(dirname "$0")"
 OUT=${2:?where to}
 mkdir -p "$OUT"
 KIT=$(ls ../kit/*.c)
-GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c"
+GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c ../glass/glass_film.c"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
-CORE="ink.c apps.c ring.c power.c zoom.c view.c turn.c look.c roll.c ask.c panel.c typing.c share.c sonnet.c ../png/png.c ../line/line.c ../line/keep.c ../text/text.c ../text/draw.c ../text/talk.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
+CORE="ink.c apps.c ring.c film.c half.c power.c zoom.c view.c turn.c look.c roll.c ask.c panel.c typing.c share.c sonnet.c ../png/png.c ../line/line.c ../line/keep.c ../text/text.c ../text/draw.c ../text/talk.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
 APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
@@ -42,6 +42,7 @@ fi
 Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client
 [ ! -f $Wi/wifi.c ] || $CC -I../text -o "$OUT/wifi" $Wi/wifi.c $Wi/draw.c $Wi/rules.c $Wi/wpa.c $Wi/join.c $Wi/campus.c $Wi/store.c $Wi/dhcp_$DHCP.c ../text/text.c $APP
 [ ! -f $Wi/test/home.c ] || $CC -o "$OUT/wifi-home" $Wi/test/home.c $APP # a Home for its tests
+[ ! -f ../apps/video/video.c ] || $CC -o "$OUT/video" ../apps/video/video.c $APP # Video: the pictures come from host/film
 S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle
 V=../apps/terminal; VT=$V/third/libvterm
 if [ -f $V/terminal.c ]; then # the Terminal, and the keeper of its shells. libvterm is somebody else's: it is built by itself, without our warnings
@@ -53,5 +54,5 @@ fi
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/power_test" test/power_test.c power_pretend.c $CORE -lm
-$CC -o "$OUT/bench" test/bench.c zoom.c view.c turn.c look.c roll.c ../app/wire.c $KIT -lm
+$CC -o "$OUT/bench" test/bench.c film.c half.c ${GLASS#* } zoom.c view.c turn.c look.c roll.c ../app/wire.c $KIT -lm
 [ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c power_kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

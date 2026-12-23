@@ -52,12 +52,13 @@ Read them in this order; `glass_inside.h` explains the states first.
 | `glass_inside.h` | what the parts share |
 | `glass_rules.c` | from a state to the shade wanted: which refresh |
 | `glass_send.c` | what the driver holds, and when something may be sent (rules 2 to 5) |
+| `glass_film.c` | a rectangle that never rests: a film |
 | `glass_jobs.c` | what is not finished yet, what is worn out |
 | `glass.c` | ties them together; pages that move |
 | `glass_dots.c` | the loops over single bytes, in plain C and in NEON |
 | `glass_fb.c` | the real display |
 
-A program is built with the five parts `glass.c glass_rules.c glass_send.c glass_dots.c glass_jobs.c`, and `glass_fb.c`
+A program is built with the six parts `glass.c glass_rules.c glass_send.c glass_dots.c glass_jobs.c glass_film.c`, and `glass_fb.c`
 for the Kindle or `glass_sim.c` for a test. It calls `glass_show()` for a new page and `glass_turn()` at the time that
 `glass_next()` names.
 
@@ -65,11 +66,11 @@ for the Kindle or `glass_sim.c` for a test. It calls `glass_show()` for a new pa
 
 `./test.sh` runs everything on an ordinary computer. `glass_sim.c` is a pretend display that reads late, joins, waits, and
 counts every push. The tests send thousands of random pages through it and ask: is every dot what it should be, with all
-its pushes? Then 14 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
+its pushes? `glass_film_test.c` does the same with films. Then 20 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
 table, which belongs to its maker; `test.sh` says where to put it. `glass_dots_test.c` checks NEON against plain C.
 
 If you only tidy up, build `glass_trace.c` with the old and the new code: it prints a checksum of everything that is sent
-to the display. `glass_bench.c` measures the time on the Kindle.
+to the display. `glass_bench.c` measures the time on the Kindle, `glass_film_bench.c` how fast films are there.
 
 ## Known fault
 

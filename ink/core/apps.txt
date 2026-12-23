@@ -12,5 +12,5 @@ clock      new  /root/chalk/clock
 terminal   new  /root/chalk/terminal
 sketch     new  /root/chalk/sketch
 wifi       new  /root/chalk/wifi
-video      old  /root/apps/video
+video      new  /root/chalk/video
 illusions  old  /root/apps/illusions

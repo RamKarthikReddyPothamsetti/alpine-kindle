@@ -74,11 +74,27 @@ typedef struct {
     double end, length;     /* when it should be done, and how long it moves the ink */
 } glass_run;
 
+/* The driver picks the pushes by mode and temperature. We may tell it another temperature than the real one, to get
+ * other pushes. */
+typedef struct { int mode, told; } glass_wave;
+
+/* A rectangle with a film (glass_film.c). */
+typedef struct {
+    box b;
+    int fields, on;                             /* on: nothing else has been drawn there since */
+    glass_wave wave;
+    int known, slot, owed, hurry;               /* known: bits, whose `have` is right; owed: dots had to wait; hurry: said once */
+    double end[4];                              /* when each field (or one of the last four whole pictures) stands still */
+    uint8_t have[GLASS_W * GLASS_H / 8];        /* the dots that are there, field after field, 1: black */
+    uint8_t moves[4][GLASS_W * GLASS_H / 8];    /* whole pictures: which dots each of the last four turns */
+} glass_film_state;
+
 typedef struct {
     glass_out out;
     int pushes;                                 /* our own waveform: how many pushes it has; 0: not loaded */
     int own;                                    /* our own waveform is in use now (dark pages) */
     int told, warm;                             /* the temperature the driver is told now; what it would be told */
+    int degrees;                                /* what it really is */
     /* [why][state][wanted]: which refresh takes the dot on, and its state after that */
     uint8_t pass[3][32][32], next[3][32][32];
     uint8_t to_white[32], to_black[32];         /* the state after a fast refresh */
@@ -99,6 +115,7 @@ typedef struct {
     uint8_t want[GLASS_H][GLASS_W];             /* what the page wants, as shades 0 to 30 */
     uint8_t state[GLASS_H][GLASS_W];            /* what is there: enum state in glass_inside.h */
     uint8_t line[GLASS_W];
+    glass_film_state film;
 } glass;
 
 /* ---- what the others call ---- */
@@ -114,6 +131,17 @@ void glass_flash(glass *);
 void glass_warm(glass *, int degrees);          /* what the sensor says; 99: there is no sensor */
 /* say it before the first dark (or light) page: that moves in another way */
 void glass_dark(glass *, int on);
+
+/* ---- a film (glass_film.c) ----
+ * One picture of a film at b (its width a multiple of 16, its height of 2), at any speed: 1 bit for a dot, 1 is black, the
+ * left one highest, no gaps between the rows. fields: 4, then `field` says which quarter of the dots it has (one of each
+ * 2 x 2: top left, bottom right, top right, bottom left), and they come in this order; or 1, all of them.
+ * 0: it is on its way. Above 0: too soon; when to come again, with this one or a newer one. -1: no such box.
+ * The page must have been there before, and whatever else is shown over the box interrupts the film for a moment. */
+double glass_film(glass *, box b, int fields, int field, const uint8_t *bits);
+double glass_film_ms(const glass *, box);       /* how long one refresh of this box needs now: four pictures go into this time */
+int glass_film_owes(const glass *);             /* a whole picture left dots out that still moved: show it again */
+void glass_film_end(glass *);                   /* no more: its place is flashed when all is quiet */
 
 /* ---- the real display (glass_fb.c) ---- */
 typedef struct {

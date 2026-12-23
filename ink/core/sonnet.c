@@ -8,11 +8,6 @@
 #include <unistd.h>
 #include "../png/png.h"
 #include "ink.h"
-#ifdef __APPLE__
-#define SHM "/tmp"
-#else
-#define SHM "/dev/shm"
-#endif
 enum { EDGE_T = 64, SMALL = 412, LARGE = 1010, LEFT = 60, WIDE = 952, PASSAGE_Y = 94, PASSAGE_ROW = 46, SOURCE_Y = 194, TOOLS_Y = 252, FIELD_Y = 356, ANSWER_Y = 356, BUTTON_W = 304, BUTTON_STEP = 324, FIELD_H = 84,
        SHOWS_MS = 300 }; /* the display follows no quicker */
 enum { NO = 0x15 }; /* line/PROTOCOL.md: here the answer ends, and the rest says why */
@@ -225,32 +220,17 @@ static int typed(void *me, const wire *m, box *changed) {
 
 /* ---- the app Sonnet ---- */
 
-static int app_of(const ink *k) { for (int i = 0; i < APPS; i++) if (k->sonnet.app[0] && k->apps[i].state == OPEN && !strcmp(k->apps[i].name, k->sonnet.app)) return i; return -1; }
-static void tells(ink *k, int kind, uint64_t number, int value, const char *t, int n, int fd) {
-    int i = app_of(k);
+static void tells(ink *k, int kind, uint64_t number, int value, const char *t, int n) {
     wire m = {.what = WIRE_ASKED, .kind = kind, .id = (int32_t)(uint32_t)number, .more = (int32_t)(uint32_t)(number >> 32), .value = value};
-    if (i < 0) return;
     if (n) memcpy(m.text, t, (size_t)n);
-    if (wire_send(k->apps[i].sock, &m, fd)) k->apps[i].asked = -1e9;
+    half_tell(k, LINE_ASK, m, -1);
 }
 static void app_asks(ink *k, const wire *m, int fd) {
     struct stat st;
     ssize_t n = fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) ? -1 : pread(fd, k->sonnet.parts, sizeof k->sonnet.parts, 0);
     uint64_t id = n > 0 && st.st_size == n && k->share.up ? line_put(&k->share.line, LINE_ASK, "", k->sonnet.parts, (int)n, 0) : 0;
     if (id) line_ping(&k->share.line, ink_now(k));
-    tells(k, WIRE_ASK_NUMBER, id, m->id, "", 0, -1);
-}
-static void file_ends(sonnet *s) { if (s->file >= 0) close(s->file); s->file = -1; }
-static void for_the_app(ink *k, int type, const uint8_t *d, int n, int more) { /* it can be long: so it goes on as a file without a name */
-    sonnet *s = &k->sonnet;
-    char name[64];
-    if (s->file < 0 || type != s->file_type) {
-        file_ends(s), snprintf(name, sizeof name, SHM "/ink-asked-%d", (int)getpid()), unlink(name);
-        s->file = open(name, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600), s->file_type = type;
-        if (s->file >= 0) unlink(name);
-    }
-    if (s->file >= 0 && write(s->file, d, (size_t)n) != n) file_ends(s);
-    if (s->file >= 0 && !more) tells(k, type, 0, 0, "", 0, s->file), file_ends(s);
+    tells(k, WIRE_ASK_NUMBER, id, m->id, "", 0);
 }
 
 /* ---- from outside ---- */
@@ -268,22 +248,18 @@ static void sheet_begins(ink *k, int fd) {
     ink_sheet(k, &s->sheet);
 }
 void sonnet_hears(ink *k, int i, const wire *m, int fd) {
-    sonnet *s = &k->sonnet;
-    if (!m->kind) { if (i == k->front) sheet_begins(k, fd); return; }
-    snprintf(s->app, sizeof s->app, "%s", k->apps[i].name);
-    if (m->kind == WIRE_ASK_THIS) app_asks(k, m, fd);
-    else if (m->kind == WIRE_ASK_LISTEN) tells(k, WIRE_ASK_COMPUTER, 0, here(k), "", 0, -1);
-    else if (k->share.up) line_say(&k->share.line, LINE_ASK, m->kind, m->text, (int)strlen(m->text));
+    if (m->kind == WIRE_ASK_WORDS && i == k->front) sheet_begins(k, fd);
+    if (m->kind == WIRE_ASK_THIS) k->apps[i].half = LINE_ASK, app_asks(k, m, fd);
 }
 void sonnet_got(ink *k, int type, const uint8_t *d, int n, int more) {
     sonnet *s = &k->sonnet;
-    if (type != LINE_PIECE) { for_the_app(k, type, d, n, more); return; }
+    if (type != LINE_PIECE) { half_hears(k, LINE_ASK, type, d, n, more); return; }
     if (n < 12 || more) return;
     uint64_t number = get64(d);
     int at = (int)get32(d + 8);
     d += 12, n -= 12;
     if (number == s->ask && (s->is == SONNET_WAITS || s->is == SONNET_WRITES) && at >= 0 && at <= s->raw_n && at + n < SONNET_ANSWER) memcpy(s->raw + at, d, (size_t)n), s->raw_n = at + n, s->is = SONNET_WRITES, later(k);
-    for (int i = 0, m; i < n; i += m) m = n - i < WIRE_TEXT ? n - i : WIRE_TEXT - 1, tells(k, LINE_PIECE, number, at + i, (const char *)d + i, m, -1);
+    for (int i = 0, m; i < n; i += m) m = n - i < WIRE_TEXT ? n - i : WIRE_TEXT - 1, tells(k, WIRE_ASK_PIECE, number, at + i, (const char *)d + i, m);
 }
 static void answered(ink *k, const line_event *e) {
     sonnet *s = &k->sonnet;
@@ -292,28 +268,27 @@ static void answered(ink *k, const line_event *e) {
     ssize_t n = fd < 0 ? -1 : read(fd, s->raw, SONNET_ANSWER - 1);
     if (n >= 0) s->raw_n = (int)n, s->is = answer_n(s) ? SONNET_DONE : SONNET_FAILED, later(k);
     if (fd >= 0) close(fd);
-    unlink(e->path), tells(k, WIRE_ASK_DONE, number, 0, "", 0, -1);
+    unlink(e->path), tells(k, WIRE_ASK_DONE, number, 0, "", 0);
 }
 void sonnet_event(ink *k, const line_event *e) {
     sonnet *s = &k->sonnet;
     int waits = k->sheet == &s->sheet && s->is == SONNET_WAITS;
-    if (e->what == LINE_HERE || e->what == LINE_AWAY) { tells(k, WIRE_ASK_COMPUTER, 0, e->what == LINE_HERE, "", 0, -1); if (waits) later(k); }
-    if (e->what == LINE_JOIN) file_ends(s);
+    if ((e->what == LINE_HERE || e->what == LINE_AWAY) && waits) later(k);
     if (e->channel != LINE_ASK) return;
     if (e->what == LINE_GOT) answered(k, e);
     if (e->what != LINE_SENT && e->what != LINE_FAILED) return;
     if (e->path && e->path[0]) unlink(e->path); /* the picture has gone along */
-    if (e->what == LINE_SENT) tells(k, WIRE_ASK_SENT, e->id, 0, "", 0, -1);
+    if (e->what == LINE_SENT) tells(k, WIRE_ASK_SENT, e->id, 0, "", 0);
     else if (e->id == s->ask) s->raw_n = snprintf(s->raw, SONNET_ANSWER, "%cThis couldn't be sent.", NO), s->is = SONNET_FAILED, later(k);
 }
 void sonnet_open(ink *k) {
     sonnet *s = &k->sonnet;
-    s->file = -1, s->sheet = (sheet){.me = k, .open = opens, .draw = draws, .touch = touches, .turn = turns, .next = next, .closed = closed, .at = covers, .writes = writes, .typed = typed};
+    s->sheet = (sheet){.me = k, .open = opens, .draw = draws, .touch = touches, .turn = turns, .next = next, .closed = closed, .at = covers, .writes = writes, .typed = typed};
     if (!clip_open(&s->clip, SONNET_WORDS) || !text_open(&s->line, SONNET_LINE, TEXT_ONE_LINE) || !talk_open(&s->said, SONNET_ANSWER + SONNET_LINE)) return;
     s->raw = malloc(SONNET_ANSWER);
 }
 void sonnet_close(ink *k) {
     sonnet *s = &k->sonnet;
     if (s->painter) { int status; waitpid(s->painter, &status, 0), sonnet_reaped(k, s->painter); }
-    file_ends(s), clip_close(&s->clip), text_close(&s->line), talk_close(&s->said), free(s->raw);
+    clip_close(&s->clip), text_close(&s->line), talk_close(&s->said), free(s->raw);
 }
