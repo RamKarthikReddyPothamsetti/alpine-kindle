@@ -1,0 +1,46 @@
+# The computer's half of Web, new
+
+One sentence: **the page is one long paper of black and white rows; the computer paints rows, the Kindle moves them.** Everything below follows from that.
+
+## What was wrong before
+The old half grew from single cases. It guessed what a picture is from the page's elements, with a rule for each surprise; it kept a second book about what the Kindle has; it scrolled there and back for each piece; and each new site brought a new exception.
+
+## Five parts, each with one job
+| Part | Knows | Does not know |
+|---|---|---|
+| `chrome` | how to talk to one Chrome: pages, fingers, typing, pictures of the window | the Kindle, dots |
+| `paper` | which rows of this page exist, how old each is, what he needs next | Chrome, how dots are made |
+| `dots` (C) | colours in, black and white out, row by row | pages, elements, sites |
+| `talk` | the messages on the line, one at a time, newest wins | what is in them |
+| `web` | ties them together; one loop, no threads that share anything | details of the others |
+What only a Mac or only Linux can do (where Chrome lies, where the profile lies) is in one small file each.
+
+## The paper
+- A row is named by its place in the page and by the **edition** of the page. A new edition begins when the page is another one or was laid out anew. Within one edition a row can only be painted again, never move.
+- One list on the computer: for each block of 64 rows, what was sent last. A look at the page compares, and sends the blocks that differ. That is the only way anything is ever sent: first sight, reading ahead, an advert that changes, a menu that opens.
+- **The window of Chrome is ours, not his.** The Kindle stands where he is. Chrome may stand elsewhere to paint ahead, in the direction he goes; it comes to his place when he rests or touches something. A tap names the row and column of the page, never a place on the glass.
+- **Bars that stay** (top, bottom) are found by the dots: rows that are the same on the window at two places of the page, but not on the paper. They go to the Kindle as two small papers of their own that do not move.
+- What scrolls inside a page (a list, a chat) is a paper, too, when it fills most of the window; else a finger on it goes to Chrome.
+
+## From colours to dots: one rule (built: dots.c, parts.py)
+Chrome is asked one thing per look: where letters stand and in which colour, and where pictures lie. Everything else the dots say themselves:
+1. **Areas:** what runs together without a step in colour is one area. A colour gradient is one, too.
+2. **Ground:** an area is ground when words stand on it, when it is wide, or when it is the largest. Ground is white. Where two grounds meet there is a thin line.
+3. **Things on the ground** are black by their distance in colour from the ground nearest to them; pale things are a pattern of dots. Letters are always black, whatever their colour. Emoji are small drawings.
+4. **Photo or drawing:** in drawings and pictures of text neighbouring dots are exactly alike (99 of 100), in photos hardly ever (at most 20 of 100). Photos keep their shades. Each of their dots has its own threshold that hangs on its place in the page (blue noise), so a photo does not change when the window moves.
+Dark mode turns everything but photos. A dark site needs nothing of its own: its ground becomes white like any other.
+Measured on the 25 pages of test/pages.py, three places each (test/test_dots.py), the worst counts: same rows, other dots: 0.10 %. Every line of words readable in light and dark. A photo's brightness off by 19 of 255. 25 to 35 ms for a window on a busy Mac; Chrome's own picture takes 30 to 190.
+Second look at 16 real websites (test/real.py), none of them known to the rule: all readable, light and dark. Weak: the sea on a street map (some of it white, some grey).
+
+## The line
+Channel 5. To the Kindle: `page` (edition, length, bars, title, address, what can be done), `rows` (edition, place, packed dots), `mark`, `field`, `say`. From the Kindle: `at` (where he is, which way), `tap`, `hold`, `type`, `key`, `go`, `back`, `want` (rows he waits for; they go first). Newest `at` wins; nothing is queued twice.
+A break of the line costs nothing: the Kindle keeps its rows, says the edition it has, and gets what differs.
+
+## Films
+A rectangle of the page that changes by itself more than 5 times a second is given to `host/film` with its place. No other special case.
+
+## Limits set before building (measured over all situations, the worst counts)
+- First rows after an address: when Chrome has painted anything, 150 ms later on the glass's side of the line.
+- Rows ahead: two windows in the way he goes, one behind, within 1 s of rest. He meets a white row in fewer than 1 of 100 quick swipes on the cable, 1 of 20 on Wi-Fi.
+- `dots`: a whole window in less than half the time Chrome needs for its picture.
+- No site is named anywhere in the code.
