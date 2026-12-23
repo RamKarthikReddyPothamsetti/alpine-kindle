@@ -48,11 +48,12 @@ void page_lay(web *w, int go, int all) {
     int same = !memcmp(&b, &old, sizeof b), rows = w->at.l - b.y - w->at.b;
     if (!all && !same && w->moving) { w->lay_later = 1; return; } /* a new paper would tear it from his finger */
     if (rows < b.h) rows = b.h;
-    go = within(go == INK_STAY ? w->a->place : go, 0, rows - b.h), w->laid = b;
+    if (go != INK_STAY) go = within(go, 0, rows - b.h);
+    w->laid = b;
     if (all || !same) ink_paper(w->a, b, rows, go), w->want_from = w->want_to = w->lay_later = 0;
     else {
         if (rows != w->laid_rows) ink_grow(w->a, rows);
-        if (go != w->a->place && !w->moving) ink_go(w->a, go);
+        if (go != INK_STAY && go != w->a->place && !w->moving) ink_go(w->a, go);
     }
     w->laid_rows = rows;
     if (!same) ink_change(w->a, ink_all(w->a));

@@ -198,7 +198,7 @@ void ink_change(ink_app *a, box part) { a->dirty = box_join(a->dirty, box_cut(pa
 void ink_paper(ink_app *a, box window, int rows, int place) {
     a->window = box_cut(window, wire_page(0)), a->rows = rows, shape(a);
     if (place != INK_STAY) a->place = place;
-    say_paper(a, 1, a->place), ink_change(a, a->cover);
+    say_paper(a, 1, place), ink_change(a, a->cover); /* to stay is Ink's business: his finger may have moved it meanwhile */
 }
 void ink_grow(ink_app *a, int rows) { a->rows = rows, say_paper(a, 0, INK_STAY), ink_change(a, a->cover); }
 void ink_go(ink_app *a, int place) {

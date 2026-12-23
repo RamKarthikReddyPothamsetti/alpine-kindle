@@ -47,6 +47,12 @@ def test_bars():
     ok(300 < t <= 400, 'the page went: %d' % t); same(s.shows(c.page, t, 88, H - 120), [], 'between them the page'); s.swift(500, 1100, 500, 300); s.swift(500, 1100, 500, 300); [s.swift(500, 1100, 500, 200, 60) for i in range(4)]; s.settled(); same(top(s), c.page.most(), 'down to its end'); same(s.shows(c.page, c.page.most(), 88, H - 120), [], 'the last rows are above the lower bar')
     c.page.top = 0; c.show(); s.settled(); same(s.shows(c.page, c.page.most(), 0, H - 120), [], 'the upper bar goes: its place is page again'); whole(s, 'with a bar'); over(s)
 
+def test_bar_goes(): # the site's own bar goes away just when he swipes on: the page gets a new window, and stays in his hand
+    c = Computer(page=Page(1, 60 * H, top=100)); s = web(c); lost = []
+    for i in range(12): # the news comes before, while and after he puts his finger down (swift() waits .2 s first)
+        was, wait = top(s), .15 + i * .015; c.page.top = 0 if c.page.top else 100; c.v += 1; threading.Timer(wait, c.show).start(); s.swift(500, 1100, 500, 500); s.settled()
+        if top(s) < was + 550: lost.append((round(wait, 3), top(s) - was))
+    same(lost, [], 'no swipe is lost when the window changes'); over(s)
 def test_live():
     """The page changes by itself: longer, another bit of it, another place, another page."""
     c = Computer(); s = web(c); s.swipe(500, 1100, 500, 600); s.settled(); t = top(s)

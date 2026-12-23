@@ -114,7 +114,7 @@ void apps_settle(ink *k, int i) {
 void apps_show(ink *k, int i) {
     app *a = &k->apps[i];
     wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .more = k->dark};
-    if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a, &m), a->told = m.value;
+    if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a, &m), a->paper.at = a->told = m.value;
     m.at = wire_page(a->wish);
     a->fresh = 1, apps_ask(k, i, m), share_shows(k, i);
 }

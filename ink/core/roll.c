@@ -14,13 +14,16 @@ static int old(const roll *r, int top) { return most(most(r->old_lo, r->lo), top
 /* The app is painting over rows he sees: they must not be looked at now. */
 static int blocked(const roll *r, int top) { return r->ask_id && r->ask_lo < r->hi && r->ask_hi > r->lo && r->ask_lo < bottom(r, top) && r->ask_hi > top; }
 
+/* A finger that holds the paper keeps it, whatever the app says meanwhile: it goes on from the new place. */
 void roll_paper(roll *r, box window, int rows, int place, int all_new) {
+    const double finger = r->anchor - r->at; /* where it is on the glass */
     if (window.h != r->window.h || window.y != r->window.y) all_new = 1;
     r->window = window, r->rows = most(rows, 0);
     if (all_new) r->lo = r->hi = r->old_lo = r->old_hi = r->ask_id = r->seen = 0;
     r->hi = least(r->hi, r->rows), r->lo = least(r->lo, r->hi);
-    if (place >= 0) r->at = place, coast_stop(&r->run), r->finger = 0;
+    if (place >= 0) r->at = place, coast_stop(&r->run);
     r->at = inside(r->at, 0, last_top(r));
+    if (place >= 0) r->anchor = r->at + finger;
     if (r->run.on) coast_limit(&r->run, r->next, r->run.v > 0 ? last_top(r) : 0);
 }
 /* Rows he sees are painted anew where they are. Of the others the ring just lets go: they come again when they are needed. */

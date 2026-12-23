@@ -137,6 +137,23 @@ int main(void) {
         roll_landed(&r, t), roll_drag(&r, 900, 1), roll_lift(&r, t + 400, .2);
         OK(!r.run.on, "a slow lift: it stays");
     }
+    for (int place = -1; place < 9000; place += 5061) { /* the app says something new about its paper while his finger holds it */
+        double t = 0;
+        begin(48000, 5000);
+        for (; t < 500; t += 5) turn(t, 0);
+        roll_landed(&r, t), roll_drag(&r, 1000, 1), roll_drag(&r, 900, 0);
+        roll_paper(&r, (box){0, 0, 1072, 1448}, 48000, place, 1);
+        OK(r.finger && r.at == (place < 0 ? 5100 : place), "the finger keeps it: %d at %.0f", r.finger, r.at);
+        roll_drag(&r, 700, 0);
+        OK(r.at == (place < 0 ? 5300 : place + 200), "and goes on from there: %.0f", r.at);
+        roll_lift(&r, t, 3);
+        OK(r.run.on, "and it runs on");
+        double run_end = r.run.end;
+        roll_paper(&r, (box){0, 120, 1072, 1328}, 48000, -1, 1);
+        OK(r.run.on && r.run.end == run_end, "a run goes on when it shall stay");
+        roll_paper(&r, r.window, 48000, 700, 0);
+        OK(!r.run.on && r.at == 700, "without a finger it goes where the app says");
+    }
     srand(4); /* anything he and the app can do, in any order: never a hole, never an old row at rest */
     for (int round = 0; round < 40; round++) {
         double t = 0; int down = 0, y = 700;
