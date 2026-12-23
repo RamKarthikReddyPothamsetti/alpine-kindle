@@ -42,8 +42,8 @@ void kit_put(paper *p, const kit_pic *pic, int x, int y) { kit_pen k = kit_take(
 void kit_sign(kit_pen *k, int what, float x, float y) {
     switch (what) {
     case SIGN_WIFI: case SIGN_WIFI_2: case SIGN_WIFI_1: case SIGN_NO_WIFI:
-        kit_disc(k, x, y + 21, 5, 1);
-        for (int r = 17; r < (what == SIGN_WIFI_1 ? 18 : what == SIGN_WIFI_2 ? 32 : 50); r += 14) kit_line(k, KIT_P({x - r * .76f, y + 21 - r * .64f}, {x, y + 21 - r}, {x + r * .76f, y + 21 - r * .64f}), 5, 1, 1);
+        kit_disc(k, x, y + 18, 6, 1); /* the dot, and an arc more for each step (kit_signal) */
+        for (int r = 20; r <= (what == SIGN_WIFI_1 ? 0 : what == SIGN_WIFI_2 ? 20 : 38); r += 18) kit_line(k, KIT_P({x - r * .76f, y + 18 - r * .64f}, {x, y + 18 - r}, {x + r * .76f, y + 18 - r * .64f}), 6, 1, 1);
         for (int v = 0; v < 2 && what == SIGN_NO_WIFI; v++) kit_lines(k, KIT_P({x - 27, y - 27}, {x + 27, y + 27}), v ? 5.5f : 15, .5f, v);
         break;
     case SIGN_DARK: {

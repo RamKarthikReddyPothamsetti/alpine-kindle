@@ -184,6 +184,14 @@ static void hits(void) {
     for (int x = 0; x < 1072; x += 4) for (int y = 0; y < 1448; y += 4) { int n = kit_ask_hit(&p, &(kit_ask){.thing = {56, 500, 460, 96}}, x, y, &d); yes += n == 1, no += n == 0; }
     CHECK(yes > 800 && abs(yes - no) < 200);
     for (int i = 0; i < 8; i++) CHECK(kit_panel_hit(&scene_panel, 110 + 122 * i, 290, &d) == (i == 2 ? PANEL_SHEET : i) && (i == 2 || (d.w == 100 && box_has(d, 110 + 122 * i, 290))));
+    { /* a signal that trembles by 1 dB, anywhere, changes its sign at most once; a better one never shows less; a clear change always shows */
+        for (int d = -110; d < -20; d++) {
+            int now = kit_signal(0, d), changes = 0;
+            for (int i = 0; i < 40; i++) { int was = now; now = kit_signal(was, d + i % 3 - 1), changes += now != was; }
+            CHECK(changes <= 1), CHECK(kit_signal(0, d + 1) >= kit_signal(0, d));
+            for (int was = 1; was < 4; was++) CHECK(kit_signal(was, d) >= 1 && kit_signal(was, d) <= 3 && (kit_signal(was, d) == kit_signal(0, d) || abs(kit_signal(was, d) - kit_signal(0, d)) == 1)), CHECK(kit_signal(was, d + 4) >= kit_signal(0, d) && kit_signal(was, d - 4) <= kit_signal(0, d));
+        }
+    }
     { /* the Wi-Fi shows its three steps, off looks different, and the computer's sign and the percent have a place of their own */
         paper w = sheet(1072, 1448);
         kit_panel s = scene_panel;

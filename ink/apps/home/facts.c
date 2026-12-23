@@ -1,5 +1,6 @@
 /* facts.c: see facts.h. The same files and rules as the bar of today (desk/shell.h). */
 #include "facts.h"
+#include "kit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,13 +33,6 @@ double facts_clock(const facts *f) { /* the tests set it forward: the file `ahea
     return t.tv_sec * 1e3 + t.tv_nsec / 1e6 + atof(ahead) * 1e3;
 }
 
-/* dBm to 1 .. 3. It changes only 3 dB beyond a limit, so that the sign does not flip. */
-static int strength(int was, int dbm) {
-    int n = 1 + (dbm >= -75) + (dbm >= -63);
-    if (was && n > was && dbm < (was == 1 ? -75 : -63) + 3) return was;
-    if (was && n < was && dbm >= (was == 3 ? -63 : -75) - 3) return was;
-    return n;
-}
 /* This Wi-Fi driver tells its strength only through wpa_supplicant. It is asked every 10 s and answers in 1 to 4 ms; the answer is read the next time, only
  * the first one is waited for. Without an answer the network counts as strong. */
 static void ask(facts *f) {
@@ -55,14 +49,14 @@ static void hear(facts *f, int wait) {
     for (ssize_t n; f->sock >= 0 && (n = recv(f->sock, a, sizeof a - 1, wait ? 0 : MSG_DONTWAIT)) >= 0; wait = 0) {
         a[n] = 0;
         int dbm = strncmp(a, "RSSI=", 5) ? 0 : atoi(a + 5);
-        if (dbm < 0 && dbm > -127) f->level = strength(f->level, dbm);
+        if (dbm < 0 && dbm > -127) f->level = kit_signal(f->level, dbm);
     }
 }
 static int wifi(facts *f) {
     char word[32];
     line_of(f, "/sys/class/net/wlan0/carrier", word, sizeof word);
     if (strcmp(word, "1")) { if (f->sock >= 0) close(f->sock); f->sock = -1, f->level = 0, f->asked = 0; return 0; }
-    if (f->root[0]) { line_of(f, "/dbm", word, sizeof word); if (word[0]) f->level = strength(f->level, atoi(word)); }
+    if (f->root[0]) { line_of(f, "/dbm", word, sizeof word); if (word[0]) f->level = kit_signal(f->level, atoi(word)); }
     else {
         hear(f, 0);
         if (!f->asked || facts_steady(f) - f->asked >= ASK_MS) { ask(f); if (!f->level) hear(f, 1); }

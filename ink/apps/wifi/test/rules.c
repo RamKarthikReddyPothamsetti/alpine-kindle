@@ -69,7 +69,7 @@ static void lists(void) {
     CHECK(status_parse("bssid=aa\nwpa_state=COMPLETED\n", &st) && !st.name.n, "ssid is not found in bssid");
     char v[20];
     CHECK(!value_of("xssid=1\n", "ssid", v, sizeof v) && value_of("a=1\nssid=zz\n", "ssid", v, sizeof v) && !strcmp(v, "zz"), "a key is found only at the start of a line");
-    CHECK(strength(-50) == STRONG && strength(-65) == FAIR && strength(-80) == WEAK && strength(-90) == TOO_WEAK && !strcmp(strength_words(-90), "Weak"), "signal words");
+    CHECK(!strcmp(strength_words(-50), "Strong") && !strcmp(strength_words(-65), "Fair") && !strcmp(strength_words(-90), "Weak"), "signal words");
 }
 static void passwords(void) {
     char hex[33];

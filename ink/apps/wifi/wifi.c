@@ -43,7 +43,7 @@ static unsigned long sig_of(const wifi *n) {
         if (n->row[i].kind != ROW_NET) continue;
         const seen *s = &n->net[n->row[i].net];
         for (int k = 0; k < s->name.n; k++) h = h * 33 + s->name.b[k];
-        h = h * 33 + (unsigned long)(strength(s->level) * 4 + s->secure * 2 + is_current(n, s));
+        h = h * 33 + (unsigned long)(kit_signal(0, s->level) * 4 + s->secure * 2 + is_current(n, s));
     }
     return h * 33 + (unsigned long)(n->off * 4 + n->up * 2 + (!n->n_row && n->scan_at > 0 && n->read_at > 0)); /* only an empty list says that it is looking */
 }

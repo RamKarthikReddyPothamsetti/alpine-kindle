@@ -95,7 +95,7 @@ int join_step(join *j, double now) {
         for (int i = 0; i < n; i++) if (k[i].id == j->id && (k[i].temp || k[i].off) && j->saw_link) { join_cancel(j, 0); return fail(j, j->secure ? WHY_WRONG_PASSWORD : WHY_FAILED); }
     }
     if (now - j->began > j->patience) {
-        int weak = strength(j->level) == TOO_WEAK;
+        int weak = j->level < HOPELESS;
         join_cancel(j, 0);
         return fail(j, weak ? WHY_TOO_WEAK : j->saw_link ? WHY_FAILED : WHY_NO_ANSWER);
     }

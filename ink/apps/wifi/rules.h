@@ -20,8 +20,7 @@ int  known_parse(const char *list_networks, known *out, int most);   /* -1 if it
 int  status_parse(const char *status, link_status *);                /* 0 if it has no state */
 int  value_of(const char *text, const char *key, char *out, size_t room); /* "key=value" at the start of a line */
 
-enum { STRONG, FAIR, WEAK, TOO_WEAK };
-int  strength(int level);                              /* one of the four */
+enum { HOPELESS = -82 };                                /* dBm; below it, a network that does not answer is too far away */
 const char *strength_words(int level);                 /* "Strong", "Fair", "Weak" */
 
 enum { PASSWORD_OK, PASSWORD_SHORT, PASSWORD_LONG, PASSWORD_BAD };

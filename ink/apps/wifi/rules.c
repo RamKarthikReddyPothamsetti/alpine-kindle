@@ -1,5 +1,6 @@
 /* rules.c: see rules.h. */
 #include "rules.h"
+#include "kit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,8 +120,7 @@ int status_parse(const char *text, link_status *s) {
     return 1;
 }
 
-int strength(int level) { return level >= -60 ? STRONG : level >= -72 ? FAIR : level >= -82 ? WEAK : TOO_WEAK; }
-const char *strength_words(int level) { return (const char *const[]){"Strong", "Fair", "Weak", "Weak"}[strength(level)]; }
+const char *strength_words(int level) { return (const char *const[]){"Weak", "Fair", "Strong"}[kit_signal(0, level) - 1]; }
 
 int password_check(const char *pw) {
     size_t n = strlen(pw);

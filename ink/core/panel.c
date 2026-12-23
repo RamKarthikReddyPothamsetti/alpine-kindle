@@ -5,17 +5,10 @@
 enum { WIFI, DARK, ROTATE, SHOT_, CLEAN_, SLEEP, RESTART, OFF, LOOK_MS = 2000 }; /* so often the facts are read while it is open */
 static ask asks(int what) { return (ask){what, 60, 198, {500, 146, ASK_YES_W, ASK_YES_H}}; }
 
-/* dBm to 1 .. 3, from what was measured with this driver: the limits lie between a good place and a weak one. A step changes only 3 dB beyond its limit, so that the sign does not flip. */
-static int strength(int was, int dbm) {
-    int n = 1 + (dbm >= -75) + (dbm >= -63);
-    if (was && n > was && dbm < (was == 1 ? -75 : -63) + 3) return was;
-    if (was && n < was && dbm >= (was == 3 ? -63 : -75) - 3) return was;
-    return n;
-}
 static void refresh(panel *p, double now) {
     kit_panel *s = &p->shown;
     p->w.facts(p->w.me, &p->f);
-    p->level = !p->f.net[0] ? 0 : p->f.dbm ? strength(p->level, p->f.dbm) : p->level;
+    p->level = !p->f.net[0] ? 0 : p->f.dbm ? kit_signal(p->level, p->f.dbm) : p->level;
     *s = (kit_panel){p->f.time, p->f.date, p->f.net[0] ? p->f.net : 0, p->f.battery, p->f.charging, p->w.light(p->w.me, -1), {0}, p->level, p->f.computer};
     s->state[WIFI] = p->f.wifi_on ? KIT_ON : KIT_FREE;
     s->state[DARK] = kit_now()->board < 128 ? KIT_ON : KIT_FREE;

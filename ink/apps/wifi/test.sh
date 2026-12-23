@@ -8,7 +8,7 @@ F="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../../app -I../../kit -I../..
 SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 sh ../../core/build.sh mac "$T/bin" > "$T/build.log" 2>&1 # Ink, the stand-in, Settings, this app and a Home for its tests
 for p in sim wifi wifi-home start settings; do [ -x "$T/bin/$p" ] || { cat "$T/build.log"; echo "1 checks, 1 failed"; exit 1; }; done
-cc $F $SAFE -o "$T/rules" test/rules.c rules.c store.c campus.c || { echo "1 checks, 1 failed"; exit 1; }
+cc $F $SAFE -o "$T/rules" test/rules.c rules.c store.c campus.c ../../kit/signal.c || { echo "1 checks, 1 failed"; exit 1; }
 Z=../../../tools/zig-aarch64-macos-0.17.1/zig # the real one is Linux only: it must at least build for the Kindle
 if [ -x "$Z" ]; then ZIG_GLOBAL_CACHE_DIR="$T/zc" ZIG_LOCAL_CACHE_DIR="$T/zc" "$Z" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 $F -o "$T/kindle-wifi" wifi.c draw.c rules.c wpa.c join.c campus.c store.c dhcp_kindle.c ../../text/text.c ../../app/app.c ../../app/wire.c $(ls ../../kit/*.c) -lm || { echo "1 checks, 1 failed"; exit 1; }; fi
 run() { # bin folder, out folder, group, result file
@@ -28,7 +28,7 @@ broken() { # what is broken, the file, the sed command, which test must notice: 
         sed "$3" "$2" > "$D/$2"
         if cmp -s "$2" "$D/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
         if [ "$4" = rules ]; then
-            cc $F -w -I"$D" -o "$D/rules" "$D/test/rules.c" "$D/rules.c" "$D/store.c" "$D/campus.c" > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
+            cc $F -w -I"$D" -o "$D/rules" "$D/test/rules.c" "$D/rules.c" "$D/store.c" "$D/campus.c" ../../kit/signal.c > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
             "$D/rules" > "$D/log" 2>&1 && echo "FAILED: not noticed: $1" || echo "noticed: $1"
         else
             mkdir "$D/bin" && cp "$T"/bin/* "$D/bin/" 2> /dev/null

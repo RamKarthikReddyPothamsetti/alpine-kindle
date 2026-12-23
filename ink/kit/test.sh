@@ -56,6 +56,7 @@ broken "text ends elsewhere than it is measured" type.c 's/        x += by, t = 
 broken "a menu lies over its thing" parts.c 's/int y = below ? thing.y + thing.h + KIT.menu_away/int y = below ? thing.y + thing.h - 20/'
 broken "a finger hits what is not available" parts.c 's/if (n < 0 || (n \&\& h->state\[n - 1\] == KIT_NOT)) return -1;/if (n < 0) return -1;/'
 broken "a line has no smooth edge" pen.c "s/kit_nearer(row + i, 1 + /kit_nearer(row + i, 3 + 0 * /"
+broken "the Wi-Fi sign flips at a limit" signal.c "s/HOLD_DB = 3/HOLD_DB = 0/"
 broken "a small drawing keeps its steps" smooth.c "s/all >= 6 ? 0xAA/all >= 9 ? 0xAA/"
 wait
 cat "$O"/broken*
