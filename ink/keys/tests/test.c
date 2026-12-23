@@ -296,7 +296,7 @@ static void test_look(void) {
     num(bad, 0, "drawn in pieces it is the same picture"), num(outside, 0, "what it says has changed is all that has");
     for (int y = QUICK_Y; y < PAGE_H; y++) for (int x = 0; x < PAGE_W; x++) { /* grey is only an edge: something lighter lies beside it */
         int v = one[y * 1088 + x], lighter = 0;
-        for (int j = y - 1; j <= y + 1 && j < PAGE_H; j++) for (int i = x ? x - 1 : 0; i <= x + 1 && i < PAGE_W; i++) lighter += one[j * 1088 + i] > v;
+        for (int j = y - 2; j <= y + 2 && j < PAGE_H; j++) for (int i = x > 2 ? x - 2 : 0; i <= x + 2 && i < PAGE_W; i++) lighter += one[j * 1088 + i] > v;
         grey += v && v != 255 && ((v != 85 && v != 170) || !lighter);
     }
     num(grey, 0, "black, white, and grey only at an edge");

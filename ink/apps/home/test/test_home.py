@@ -19,12 +19,12 @@ def usage(pid):
     u = Usage(); ctypes.CDLL(None).proc_pid_rusage(pid, 0, ctypes.byref(u)); return {'wakes': u.n[2] + u.n[3], 'memory': u.n[7]}
 
 class Sim:
-    def __init__(self, program='home', clock=(15, 42)):
+    def __init__(self, program='home', clock=(15, 42), extra=()):
         self.dir = tempfile.mkdtemp(prefix='home'); d = self.dir
         for a in ('list', program): os.symlink(f'{BIN}/{a}', f'{d}/{"home" if a == program else a}')
         os.symlink(ROOT + '/desk/out/house.bin', d + '/house.bin')
         open(d + '/old.sh', 'w').write('#!/bin/sh\nexit 14\n'); os.chmod(d + '/old.sh', 0o755)
-        open(d + '/apps.txt', 'w').write(f'home new {d}/home\ninkwell old {d}/old.sh\nrub old {d}/not-there\n' + ''.join(f'{a} new {d}/list\n' for a in [*ROOMS, *MORE]))
+        open(d + '/apps.txt', 'w').write(f'home new {d}/home\ninkwell old {d}/old.sh\nrub old {d}/not-there\n' + ''.join(f'{a} new {d}/list\n' for a in [*ROOMS, *MORE, *extra]))
         self.root = d + '/kindle'; b = self.root + '/sys/class/power_supply/max77696-battery'
         for p in (b, self.root + '/sys/class/net/wlan0', self.root + '/run/own'): os.makedirs(p)
         self.battery = b; self.put(b + '/capacity', 72), self.put(b + '/status', 'Discharging'), self.put(self.root + '/sys/class/net/wlan0/carrier', 1), self.put(self.root + '/dbm', -50)
@@ -90,10 +90,11 @@ def test_night(clock):
     time.sleep(3); d = dots(s.picture(), desk(clock, 'after 100\n')[0][1], 40, 500); ok(not d, 'awake: the clock is built again: %s' % d[:3]); s.end()
 
 def test_rooms():
-    s = Sim(); s.there('home'); rest = s.picture()
+    s = Sim(extra=('clock',)); s.there('home'); rest = s.picture()
     for name, (x, y) in ROOMS.items():
         s.tap(x, y); s.there(name, f'a tap opens {name}'); s.home(); s.there('home')
-    s.tap(300, 1400), s.tap(536, 300), time.sleep(.3); ok(s.state()['front'] == 'home', 'nothing on clock and ground')
+    s.tap(300, 1400), time.sleep(.3); ok(s.state()['front'] == 'home', 'nothing on the ground')
+    s.tap(536, 300); s.there('clock', 'a tap on the clock opens Clock'); s.home(); s.there('home'); s.tap(536, 100); s.there('clock', 'and on the sky around it'); s.home(); s.there('home')
     time.sleep(.5); a = s.picture(); s.say('down 216 900'); time.sleep(.3); b = s.picture(); s.say('move 216 960'); s.say('move 216 1040'); s.say('up')
     dark = sum(v == 0 for y in range(820, 990) for v in b[y * W + 70:y * W + 360]); light = sum(v == 0 for y in range(820, 990) for v in a[y * W + 70:y * W + 360])
     ok(dark > light * 2 and dark > 170 * 290 * .5, f'the room under his finger is dark: {light} {dark}'); ok(not dots(a, b, 1010, 1040), 'but not its name')

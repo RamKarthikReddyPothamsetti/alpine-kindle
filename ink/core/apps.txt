@@ -8,6 +8,7 @@ web        old  /root/apps/web
 ai         old  /root/apps/ai
 files      new  /root/chalk/files
 settings   new  /root/chalk/settings
+clock      new  /root/chalk/clock
 terminal   new  /root/chalk/terminal
 sketch     old  /root/apps/sketch
 wifi       old  /root/apps/wifi

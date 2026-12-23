@@ -66,7 +66,24 @@ static int buttons(enum page page, const rows *r, box b[2], const char *label[2]
 }
 
 /* ---- the battery page ---- */
-enum { GX = 140, GY = 1000, GW = 868, GH = 400 }; /* the corner of the two axes, and their length */
+enum { SWITCHES = 3, SWITCH_Y = 880, SWITCH_STEP = 150 };      /* the middles of the three switches */
+static const int SETS[SWITCHES] = {WIRE_SAVER, WIRE_SAVER_AT_TEN, WIRE_LIMIT};
+static const char *const SWITCH_NAME[SWITCHES] = {"Battery saver", "On at 10 %", "Stop charging at 80 %"};
+static int switch_y(int i) { return SWITCH_Y + i * SWITCH_STEP; }
+static int switch_state(const world *w, int i) { return i == 2 && !w->can_limit ? KIT_NOT : (i == 0 ? w->saver : i == 1 ? w->at_ten : w->limit) ? KIT_ON : KIT_FREE; }
+static const char *switch_words(const world *w, int i) {
+    if (i == 0) return "Dim light, a still Home, and sleep after 5 minutes.";
+    if (i == 1) return "Turns the saver on by itself at 10 %.";
+    return w->can_limit ? "Stops at 80 % and starts again below 75 %." : "This Kindle can't stop charging.";
+}
+static box switch_row(int i) { return (box){KIT.edge, switch_y(i) - 50, WIRE_W - 2 * KIT.edge, 100 + 44}; }
+static int switch_at(const settings *s, int x, int y) { /* which one, -1 none; the pale one is never hit */
+    box b[SWITCHES];
+    for (int i = 0; i < SWITCHES; i++) b[i] = switch_row(i);
+    int i = kit_nearest(b, SWITCHES, x, y);
+    return i >= 0 && switch_state(&s->w, i) != KIT_NOT ? i : -1;
+}
+enum { GX = 140, GY = 700, GW = 868, GH = 240 }; /* the corner of the two axes, and their length */
 static void words(paper *p, int px, int x, int top, const char *t, int right) {
     int w = kit_width(KIT_PLAIN, px, t), at = right ? x - w : x;
     kit_bare(p, (box){at - 6, top - 4, w + 12, px + 14});
@@ -89,6 +106,10 @@ static void battery_draw(paper *p, const settings *s) {
     }
     words(p, 28, GX, GY + 20, "24 hours ago", 0);
     words(p, 28, GX + GW, GY + 20, "now", 1);
+    for (int i = 0; i < SWITCHES; i++) {
+        kit_switch(p, KIT.edge, switch_y(i), SWITCH_NAME[i], switch_state(w, i));
+        words(p, 28, KIT.edge + 4, switch_y(i) + 44, switch_words(w, i), 0);
+    }
     if (w->n < 2) {
         const char *m = "The graph fills in over the next few hours.";
         words(p, 28, GX + GW / 2 - kit_width(KIT_PLAIN, 28, m) / 2, GY - GH * 3 / 4 - 14, m, 0);
@@ -144,6 +165,7 @@ static void show(ink_app *a, const char *place, int kind) {
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) { snprintf(place, WIRE_TEXT, "%d", (int)((settings *)a->me)->page); }
 static box thing(ink_app *a, int x, int y, int row) {
+    int i;
     (void)row;
     const settings *s = a->me;
     box dark = {0, 0, 0, 0};
@@ -153,6 +175,7 @@ static box thing(ink_app *a, int x, int y, int row) {
     if (kit_header_hit(&head, x, y, &dark) >= 0) return dark;
     rows_of(s, s->page, &r);
     for (int i = 0; i < r.n; i++) if (s->page == P_SETTINGS && kit_row_hit(&p, row_y(&r, i), &r.row[i], x, y, &dark) >= 0) return dark;
+    if (s->page == P_BATTERY && (i = switch_at(s, x, y)) >= 0) return kit_switch_box(KIT.edge, switch_y(i), SWITCH_NAME[i]);
     return button_at(a, &r, x, y, &dark) ? dark : (box){0, 0, 0, 0};
 }
 static int back(ink_app *a) {
@@ -170,8 +193,13 @@ static void tapped(ink_app *a, int x, int y, int row) {
     kit_head head = {.title = TITLE[s->page]};
     if (kit_header_hit(&head, x, y, &dark) == 0) { if (!back(a)) ink_leave(a); return; }
     rows_of(s, s->page, &r);
-    int does = button_at(a, &r, x, y, &dark);
+    int does = button_at(a, &r, x, y, &dark), on = s->page == P_BATTERY ? switch_at(s, x, y) : -1;
     if (does) { ink_system(a, does); return; }
+    if (on >= 0) { /* Ink does it; what is shown follows at once, and is read again the next time he comes */
+        int *value = on == 0 ? &s->w.saver : on == 1 ? &s->w.at_ten : &s->w.limit;
+        *value = !*value, ink_set(a, SETS[on], *value), ink_change(a, ink_all(a));
+        return;
+    }
     for (int i = 0; s->page == P_SETTINGS && i < r.n; i++) {
         if (kit_row_hit(&p, row_y(&r, i), &r.row[i], x, y, &dark) < 0) continue;
         if (i == 0) ink_open_app(a, "wifi");

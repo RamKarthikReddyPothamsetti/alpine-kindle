@@ -67,6 +67,9 @@ class Kindle:
                 elif word == "mark":
                     b = [int(n) for n in text.split()]; self.check(len(b) == 4 and b[0] >= 0 <= b[1] and b[2] > 0 < b[3] and b[0] + b[2] <= W and b[1] + b[3] <= H, line)
                 elif word == "at": self.check(re.fullmatch(r"(end [01]|-?\d{1,4} [01]( -?\d{1,4})?)", text), line)
+                elif word == "marked": self.check(text == "same" or re.fullmatch(r"(\d+ \d+ \d+ \d+( |$))*", text), line)
+                elif word == "link": self.check(re.fullmatch(r"\d+ \d+ \d+ \d+ \S+", text), line)
+                elif word == "quote": self.check(re.fullmatch(r"(words|before|after) .*|end", text), line)
                 elif word == "leave": self.check(line == "leave", "leave with something after it: " + line)
                 elif word == "place":
                     m = re.fullmatch(r"(\d+) (\d+) (\d+) (\d+) (\d+)", text); self.check(m and not self.expect, line)
@@ -1560,7 +1563,46 @@ def sides():
         ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
     finally: k.close(); mac.stop()
 
-SUITES = {"sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
+PAGES["https://words.test/"] = VIEW + """<title>Words</title><style>body{margin:0;font:24px/40px Georgia}p{margin:0 20px 20px}</style>
+<p id=a>The quick <b>br</b>own fox, she said, jumps over the lazy dog.</p><p id=b>A <a href="https://words.test/next">link of words</a> and more.</p><p id=c>\u4eca\u65e5\u306f\u5929\u6c17\u304c\u3044\u3044</p>""" + LONG
+PAGES["https://winlist.test/"] = VIEW + "<title>Both</title><style>body{margin:0;height:110vh}</style><div style='height:200px;background:#ccc'></div><div id=list style='height:400px;overflow-y:auto'>" + LONG + "</div>"
+
+def rows():
+    """`rows 1`: the Kindle scrolls by itself, whatever scrolls here, and says where it is (`scroll V P`); and the words he chooses."""
+    mac = Mac(); k = Kindle(mac.sock, ahead=True); k.say("rows 1")
+    place = lambda: [int(n) for n in k.last.get("place", "0 0 0 0 0").split()]
+    top = lambda: mac.js("document.querySelector('#list').scrollTop")
+    try:
+        ok("the page is there", go(mac, k, "https://long.test/") and until(lambda: place()[2] > 0), k.last)
+        v = place()[0]; k.say("scroll %d 1001" % v)
+        ok("it goes to the row he is at", until(lambda: place()[1] == 1001) and mac.js("scrollY") == 500.5, (place(), mac.js("scrollY"))); ok("the picture is the page's there", same(mac, k))
+        k.say("scroll %d 5000" % (v + 7)); time.sleep(.8); ok("a row of another page is not looked for", place()[1] == 1001, place())
+        n = len(k.strips); ok("rows are read ahead", until(lambda: len(k.strips) > n or n > 1, 5), n)
+        for url, title in (("https://innerlist.test/", "List"), ("https://winlist.test/", "Both")):
+            ok("a page with a list in it: " + title, go(mac, k, url, title) and until(lambda: place()[2] > 2 * H and place()[3] > 300), place())
+            v, p, l, t, b = place(); n = len(k.strips); k.say("scroll %d 700" % v)
+            ok("the list goes", until(lambda: place()[1] == 700) and top() == 350, (place(), top())); ok("its length and its bars", l == mac.js("document.querySelector('#list').scrollHeight") * 2 + t + b, place())
+            ok("the list is read ahead, too, and stands where it stood", until(lambda: len(k.strips) >= n + 2, 6) and until(lambda: top() == 350 and mac.js("scrollY") == 0, 3), (len(k.strips) - n, top()))
+        go(mac, k, "https://words.test/", "Words"); x, y = spot(mac, "#a b"); told = lambda w: k.last.get(w)
+        def ask(line, word):
+            k.last.pop(word, None); k.say(line); until(lambda: word in k.last, 3); return k.last.get(word)
+        def text():
+            n = len(k.lines); k.say("mark text"); until(lambda: k.lines[-1][1] == "quote end", 3); out = {}
+            for _, l in k.lines[n:]:
+                if l.startswith("quote ") and l != "quote end": _, part, t = l.split(" ", 2); out[part] = out.get(part, "") + t
+            return out
+        one = ask("mark %d %d" % (x, y), "marked"); ok("a word in two pieces is one", len(one.split()) == 4 and text()["words"] == "brown", (one, text()))
+        fox = mac.js("(() => { const r = document.createRange(), t = document.querySelector('#a').lastChild; r.setStart(t, 5); r.setEnd(t, 8); const b = r.getBoundingClientRect(); return [b.x * 2, b.y * 2]; })()")
+        two = ask("mark to %d %d" % (fox[0] + 30, fox[1] + 20), "marked"); got = text(); ok("he slides on: whole words", got["words"] == "brown fox,", got); ok("and what stands around them", got["before"] == "The quick " and got["after"].startswith(" she said, jumps"), got)
+        back = ask("mark to %d %d" % (50, y), "marked"); ok("and back over the first one", text()["words"] == "The quick brown", text())
+        bx, by = spot(mac, "#b"); ask("mark to %d %d" % (300, by), "marked"); ok("over two paragraphs", text()["words"].startswith("brown fox, she said, jumps over the lazy dog.\\nA link"), text()); ok("a box for each line", len(told("marked").split()) == 4 * 3, told("marked"))
+        lx, ly = spot(mac, "#b a"); ok("a link says where it goes", ask("mark %d %d" % (lx, ly), "link").endswith(" https://words.test/next"), told("link"))
+        cx, cy = spot(mac, "#c"); ask("mark %d %d" % (60, cy), "marked"); ok("a language without spaces", 0 < len(text()["words"]) < 5, text())
+        ok("beside all words there is nothing", ask("mark 1040 %d" % cy, "marked") == "", told("marked"))
+        ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
+    finally: k.close(); mac.stop()
+
+SUITES = {"rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
 
 def main(names):
     if names:

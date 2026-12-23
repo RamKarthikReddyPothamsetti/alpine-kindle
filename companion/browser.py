@@ -28,7 +28,7 @@ HISTORY = {"undo": 4, "redo": 12}   # Cmd+Z, Cmd+Shift+Z as the keys they are: e
 POPUPS, CLICK = 3, 5.0             # pop-ups on top of the main tab; seconds after a click a pop-up may open
 TAB = ("frame", "frames", "worlds", "loading", "scale", "going", "opening", "failed", "rest", "nav", "field_at", "base", "leaving", "arrived",
        "held", "backed", "bounced", "previews", "tones", "verdicts", "lit", "short", "moving", "bits", "shot", "quiet", "edges", "inline", "side")
-WHY = {"NAME_NOT_RESOLVED": "address not found", "INTERNET_DISCONNECTED": "the Mac is offline", "CONNECTION_REFUSED": "the site refuses",
+WHY = {"NAME_NOT_RESOLVED": "address not found", "INTERNET_DISCONNECTED": "your computer is offline", "CONNECTION_REFUSED": "the site refuses",
        "TIMED_OUT": "the site does not answer", "CONNECTION_TIMED_OUT": "the site does not answer", "ADDRESS_UNREACHABLE": "the site does not answer",
        "CERT": "its certificate is not valid", "SSL": "no safe connection"}
 # In the page's own world, because only there window.open can be replaced: new tabs stay in the one tab, sign-in pop-ups open as real windows.
@@ -207,7 +207,7 @@ class Page:
         self.held = None   # a finger drags: [where it is, how much of that was scrolled, the page's place before, could it scroll that way]
         self.backed, self.bounced = None, set()   # the page that Back went to, until he touches something; pages that send him forward again
         self.watching, self.previews, self.tones, self.verdicts, self.lit, self.short, self.looking = False, {}, {}, picture.Verdicts(), False, False, threading.Lock()
-        self.quiet, self.edges = 0.0, False   # no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
+        self.quiet, self.edges, self.rows = 0.0, False, False   # rows: the client scrolls whatever scrolls here by itself. quiet: no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         self.w, self.h, self.zoom = w, h, zoom
         self.turned, self.side = False, False   # the Kindle's Rotate switch; the page lies sideways now
@@ -491,7 +491,7 @@ class Page:
             if self.leaving: raise Leaving()
             try:
                 if self.shot: self.shot.done.wait(LIMIT); self.shot = None
-                ask = "alpine.look(%s, %s, %s, %s)" % (self.zoom, json.dumps([n for n, i in self.moving.items.items() if i.at]), json.dumps(self.edges), json.dumps(self.inline))
+                ask = "alpine.look(%s, %s, %s, %s, %s)" % (self.zoom, json.dumps([n for n, i in self.moving.items.items() if i.at]), json.dumps(self.edges), json.dumps(self.inline), json.dumps(self.rows))
                 got = self.js(ask)
                 # Without "clip": right after a swipe the page says it has moved when it is not drawn yet, and a clip then cuts out a white band.
                 shot = c.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})
@@ -558,12 +558,14 @@ class Page:
             if self.shot: self.shot.done.wait(LIMIT); self.shot = None
             self.quiet, home, got, back = float("inf"), None, None, None
             try:
-                home = self.js("alpine.place()")
-                got = self.js("alpine.away(%r, %s, %s)" % (y, self.zoom, json.dumps(self.inline)))
+                names = ("lane", "laneAway", "laneBack") if self.rows else ("place", "away", "back")   # rows: whatever scrolls here, also a list inside the page
+                home = self.js("alpine.%s()" % names[0])
+                got = self.js("alpine.%s(%r, %s, %s)" % (names[1], y, self.zoom, json.dumps(self.inline)))
+                got.setdefault("before", home)
                 got["png"] = base64.b64decode(c.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True}).get()["data"])
             finally:
                 for _ in range(3 if home else 0):   # exactly the same place; if the page has moved by itself, it is put right once more
-                    try: back = self.js("alpine.back(%r)" % home[1])
+                    try: back = self.js("alpine.%s(%r)" % (names[2], home[1]))
                     except (ChromeError, ChromeTimeout): time.sleep(.05); continue
                     if back == home: break
                 self.quiet = time.time() + .3
@@ -699,6 +701,16 @@ class Page:
         if r <= l or b <= t: return None
         if self.side: return (ph - b, l, b - t, r - l)   # page -> glass
         return (l, t, r - l, b - t)
+
+    def lane(self, y):
+        """To this place (the page's own px) of whatever scrolls here."""
+        if not self.side: self.held, self.rest = None, [0, 0]; self.js("alpine.laneTo(%r)" % y)
+
+    def words(self, what, x=0, y=0):
+        """He chooses words: start, to (a place in the view) -> boxes or a link; text -> the words and what stands around them; off."""
+        if self.side: return None
+        at = self.point(x, y)
+        return self.js({"start": "alpine.words.start(%f, %f, %s)" % (at["x"], at["y"], self.zoom), "to": "alpine.words.to(%f, %f, %s)" % (at["x"], at["y"], self.zoom), "text": "alpine.words.text(2000)", "off": "alpine.words.off()"}[what])
 
     def drag(self, x, y, d, e=None):
         """The finger that landed there has moved d dots (down is more) and is still down: the page goes along. e: to the right, in a page he has zoomed into."""

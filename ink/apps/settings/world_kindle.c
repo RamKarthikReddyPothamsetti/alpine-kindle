@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #define BATTERY "/sys/class/power_supply/max77696-battery/"
+#define POWER_FILE "/root/chalk/power" /* core/power.c keeps it: "saver=0 limit=0 at10=0 can_limit=1" */
 #define BATTERY_LOG "/mnt/us/linux/battery.log" /* own-init adds a line every ten minutes: time, percent, state */
 static void line(const char *path, char *out, int n) {
     FILE *f = fopen(path, "re");
@@ -45,6 +46,8 @@ void world_read(world *w) {
     line(BATTERY "status", s, sizeof s), w->charging = !strcmp(s, "Charging") || !strcmp(s, "Full");
     line(BATTERY "cycle_count", s, sizeof s);
     if (s[0]) w->cycles = atoi(s);
+    line(POWER_FILE, s, sizeof s);
+    sscanf(s, "saver=%d limit=%d at10=%d can_limit=%d", &w->saver, &w->limit, &w->at_ten, &w->can_limit);
     line("/etc/alpine-release", w->alpine, sizeof w->alpine);
     line("/sys/class/net/wlan0/carrier", s, sizeof s);
     if (!strcmp(s, "1")) network(w->net, sizeof w->net);

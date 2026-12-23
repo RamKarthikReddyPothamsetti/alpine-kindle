@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 KIT=$(ls ../kit/*.c)
 GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
-CORE="ink.c apps.c zoom.c view.c turn.c look.c roll.c ask.c panel.c typing.c share.c ../line/line.c ../line/keep.c ../text/text.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
+CORE="ink.c apps.c ring.c power.c zoom.c view.c turn.c look.c roll.c ask.c panel.c typing.c share.c ../line/line.c ../line/keep.c ../text/text.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
 APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
@@ -20,7 +20,7 @@ kindle)
     CC="zig $W" ;;
 *) echo "usage: ./build.sh mac|kindle FOLDER" >&2; exit 2 ;;
 esac
-$CC -o "$OUT/sim" sim.c $CORE -lm
+$CC -o "$OUT/sim" sim.c power_pretend.c $CORE -lm
 $CC -o "$OUT/starter" starter.c
 $CC -o "$OUT/list" ../app/example/list.c $APP
 $CC -o "$OUT/start" ../apps/start.c $APP
@@ -28,11 +28,14 @@ $CC -o "$OUT/start" ../apps/start.c $APP
 [ ! -f ../apps/files/files.c ] || [ ! -f ../../third_party/puff/puff.c ] || $CC -o "$OUT/files" ../apps/files/*.c ../../third_party/puff/puff.c ../text/text.c $APP # Files; its pictures are inflated by third_party/puff
 B=../apps/books; P=../../third_party/puff/puff.c # Books: its other half, MuPDF, is the program `mutool`; books.js tells it what to do. The trash is that of Notes
 [ ! -f $B/books.c ] || [ ! -f $P ] || { $CC -o "$OUT/books" $B/*.c $P ../apps/notes/files.c ../text/text.c ../text/note.c $APP; cp $B/render.js "$OUT/books.js"; }
+B=../apps/web; [ ! -f $B/web.c ] || $CC -o "$OUT/web" $B/*.c ../text/text.c $APP
 H=../apps/home
 if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
     $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP
     [ ! -s ../../desk/out/house.bin ] || cp ../../desk/out/house.bin "$OUT/" # its drawing lies beside it
 fi
+[ ! -f ../apps/clock/clock.c ] || $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c $APP # Clock: the rules of alarms and the page
+[ ! -f ../apps/clock/test/home.c ] || $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
 S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle
 V=../apps/terminal; VT=$V/third/libvterm
 if [ -f $V/terminal.c ]; then # the Terminal, and the keeper of its shells. libvterm is somebody else's: it is built by itself, without our warnings
@@ -43,5 +46,6 @@ if [ -f $V/terminal.c ]; then # the Terminal, and the keeper of its shells. libv
 fi
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
+$CC -o "$OUT/power_test" test/power_test.c power_pretend.c $CORE -lm
 $CC -o "$OUT/bench" test/bench.c zoom.c view.c turn.c look.c roll.c ../app/wire.c $KIT -lm
-[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c ../png/png.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm
+[ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c power_kindle.c ../png/png.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

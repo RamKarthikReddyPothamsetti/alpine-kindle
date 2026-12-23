@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "world.h"
+#include "power.h"
 
 #define BATTERY "/sys/class/power_supply/max77696-battery/"
 #define LIGHT "/sys/class/backlight/max77696-bl/brightness"
@@ -62,6 +63,7 @@ static void facts(void *me, panel_facts *f) {
 static int bright(int level) { return (level * level * 4095 + 50) / 100; }
 static int light(void *me, int level) {
     (void)me;
+    if (level > 5 && !access(POWER_SAVER_FLAG, F_OK)) level = 5; /* the battery saver: at most half */
     if (level >= 0 && level <= 10) { put(LIGHT, bright(level)), put(LIGHT_KEPT, bright(level)); return level; }
     int now = number(LIGHT), best = 0;
     for (int i = 1; i < 11; i++) if (abs(bright(i) - now) < abs(bright(best) - now)) best = i;

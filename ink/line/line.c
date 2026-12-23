@@ -20,7 +20,7 @@
 #define MSG_NOSIGNAL 0
 #endif
 
-enum { HELLO = 1, REFUSE, SEEN, GIVE, PING, MORE = 128, HEAD = 4, HELLO_MIN = 88, OLD = 1, TAKEN = 2 };
+enum { HELLO = 1, REFUSE, SEEN, GIVE, PING, CALM, MORE = 128, HEAD = 4, HELLO_MIN = 88, OLD = 1, TAKEN = 2 };
 enum { FLOOR = 8192, TOP = 1 << 20, FULL_OUT = 16384, PER_TURN = 131072 };
 static const int WEIGHT[8] = { 0, 0, 0, 0, 0, 4, 4, 1 };   /* a page and a film share evenly, a file gets a ninth of the way but never nothing */
 
@@ -145,6 +145,7 @@ static int fill(line *l, double now) { /* how many bytes it put in */
     for (int ch = 1; ch < LINE_CHANNELS; ch++)
         if (c->taken[ch] + credit(ch) >= c->told[ch] + credit(ch) / 4 && (p = frame(c, 0, GIVE, 9)))
             p[0] = (uint8_t)ch, c->told[ch] = c->taken[ch] + credit(ch), put64(p + 1, c->told[ch]), asks = 1;
+    if (c->rest_told != l->rest + 1 && (p = frame(c, 0, CALM, 1))) p[0] = (uint8_t)l->rest, c->rest_told = l->rest + 1;
     int size = 0;
     int clean = 0;
     if (c->limited && !c->probe && now - c->probed > 10000) c->probe = 1;
@@ -405,6 +406,7 @@ uint64_t line_put(line *l, int ch, const char *name, const void *data, int n, co
     if (n) memcpy(p + 8 + a + b, data, (size_t)n);
     return id;
 }
+void line_rest(line *l, int on) { l->rest = on != 0; }
 void line_ping(line *l, double now) { if (l->c.fd >= 0 && l->c.asked <= l->c.heard) l->c.ping = 1, l->c.asked = now; }
 int line_part(uint8_t *to, int size, const char *name, const void *data, int n) {
     int h = data ? snprintf((char *)to, (size_t)size, "%s %d\n", name, n) : snprintf((char *)to, (size_t)size, "%s *\n", name);

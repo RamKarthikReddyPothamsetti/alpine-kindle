@@ -11,7 +11,8 @@ import door, keep, road
 
 VERSION = OLDEST = 1
 CONTROL, KEYS, STATE, CLIP, ASK, PAGE, FILM, FILE = range(8)
-HELLO, REFUSE, SEEN, GIVE, PING, MORE, PIECE = 1, 2, 3, 4, 5, 128, 16
+HELLO, REFUSE, SEEN, GIVE, PING, CALM, MORE, PIECE = 1, 2, 3, 4, 5, 6, 128, 16
+RINGS = 3                                       # on STATE: a timer or an alarm rings; the text
 CHUNK, FLOOR, TOP, CREDIT, OUT = 4096, 8192, 1 << 20, 65536, 16384
 WEIGHT = {PAGE: 4, FILM: 4, FILE: 1}
 THINGS = (CLIP, ASK, FILE)
@@ -36,6 +37,7 @@ class Conn:
         self.vt, self.vt_now, self.begun = [0] * 8, 0, {}
         self.in_all = self.in_other = self.in_told = self.out_all = self.seen_all = 0
         self.window, self.calm, self.base, self.last, self.grew, self.cut, self.limited = 4 * FLOOR, False, -1, [9e9] * 3, -9e9, -9e9, False
+        self.rest = False                                                # the Kindle saves its battery: look in seldom
         self.marks, self.heard, self.spoke, self.used, self.born, self.rtt = collections.deque(), now, now, now, now, 0
         p = struct.pack("<4sHHQI16I4s", b"CHLK", VERSION, OLDEST, me, int(take_over), *[credit(c) for c in range(16)], b"\0" * 4)
         self.out += HEAD.pack(len(p), 0, HELLO) + p
@@ -56,7 +58,7 @@ class Conn:
         if self.in_other != self.in_told: self.control(SEEN, struct.pack("<Q", self.in_all)); self.in_told = self.in_other
         for c in range(1, 16):
             if self.taken[c] + credit(c) >= self.told[c] + credit(c) // 4: self.told[c] = self.taken[c] + credit(c); self.control(GIVE, struct.pack("<BQ", c, self.told[c])); asks = True
-        beat = 10 if now - self.used > 60 else 2                          # nobody uses it: let the Kindle's radio rest
+        beat = 30 if self.rest else 10 if now - self.used > 60 else 2        # nobody uses it, or the Kindle saves power: let its radio rest
         if now - self.spoke >= beat: self.control(PING, struct.pack("<I", beat * 1000)); self.spoke = now; asks = True
         self.beat = beat
         while len(self.out) < OUT:
@@ -125,6 +127,7 @@ class Conn:
             if c or type != SEEN: self.in_other += 4 + n
             if c == 0:
                 if type == SEEN and n >= 8: self.seen(struct.unpack_from("<Q", d)[0], now)
+                elif type == CALM and n >= 1: self.rest = bool(d[0])
                 elif type == GIVE and n >= 9 and d[0] < 16: self.limit[d[0]] = max(self.limit[d[0]], struct.unpack_from("<Q", d, 1)[0])
                 continue
             if c >= 16: continue
@@ -137,6 +140,13 @@ class Conn:
             got.append((c, type & 127, d))
         del b[:at]
         return got
+
+
+def rings(system, channel, type, data):
+    """A timer or an alarm rings on the Kindle: a sound and a small notice, nothing that opens a window. True when that was it."""
+    if channel != STATE or type != RINGS: return False
+    system.sound(); system.notify("InkOS", data.decode("utf-8", "replace"))
+    return True
 
 
 class Line:
@@ -305,7 +315,7 @@ def main(args):
                 know.update(there=what != "away", since=time.time(), pid=os.getpid()); know.update(way=m["way"]) if what == "join" else None; keep.write(status, json.dumps(know).encode())
             if what == "got" and c == FILE: latest(files, m["path"]); system.notify("From the Kindle", os.path.basename(m["path"]))
             print(what, {CLIP: "text", ASK: "question", FILE: "file"}.get(c, ""), m.get("way", ""), flush=True)       # no names, no texts
-        line = Line(state, files, system, got=lambda *m: inside.tell(*m) if inside else None, event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS, ask=os.environ["LINE_ASK"].split() if os.environ.get("LINE_ASK") else None)
+        line = Line(state, files, system, got=lambda *m: rings(system, *m) or (inside.tell(*m) if inside else None), event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS, ask=os.environ["LINE_ASK"].split() if os.environ.get("LINE_ASK") else None)
         inside = door.Door(state, line.say); event("away", 0)
         for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: line.stop())
         line.run(); event("away", 0); inside.close(); return 0

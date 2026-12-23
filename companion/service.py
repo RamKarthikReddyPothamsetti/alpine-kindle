@@ -10,10 +10,10 @@ AGAIN = 60                   # a Chrome that dies twice within so many seconds i
 FETCH = 120                  # seconds for a film lookup before he is told it failed
 SLIDES = 600                 # seconds for making a book of slides before the child is stopped
 STOOD = 2                    # seconds that a film must have run at one place, and the page not moved since, for a clean refresh (a black flash) where it ended
-MOVES = ("swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
+MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "live": "live 1",
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
          "film": r"film (jump -?10|toggle|speed (?:25|50|75|100|125|150|175|200|225|250|275|300)|controls)"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
@@ -43,6 +43,7 @@ class Client:
         self.cleans, self.moves = [], None                   # boxes that get a clean refresh; the place where a picture plays
         self.n, self.shown = 0, 0                            # last frame sent, last frame that it has on its screen
         self.live, self.pending = False, None                 # inline video, and its box waiting for the last shown
+        self.rows = False                                    # it scrolls by itself whatever scrolls here (`rows 1`): asks for places with `scroll`
         self.ahead, self.a = False, None                     # it keeps rows for later (`ahead 1`); what we know of that page (ahead.Ahead)
         self.place_want, self.placed = None, None            # the `place` for the picture that goes next, and the one it was told last
         self.keys, self.spot, self.spotted = 0, None, None   # how many `type` and `key` lines are done; the `caret` line for the picture that goes next, and the last one it was told
@@ -247,6 +248,7 @@ class Service:
                 if client is self.client: client.live = True; self.live.here(True)
             return
         if word == "ahead": client.ahead = True; client.wake(); return   # it keeps rows for later
+        if word == "rows": client.rows = True; return
         if word != "look": self.touched = time.time()
         if word == "look": client.again()
         page = self.page
@@ -322,7 +324,7 @@ class Service:
         """Is there a page? Starts Chrome when it may. False: not now, and the Kindle was told why."""
         if self.signing_in():
             self.close_page()
-            if self.down != "sign-in" or (got and got[0] != "dead"): self.say("The sign-in window is open on the Mac. Web goes on when it is closed.")
+            if self.down != "sign-in" or (got and got[0] != "dead"): self.say("The sign-in window is open on your computer. Web goes on when it is closed.")
             self.down = "sign-in"
             return False
         if self.down == "sign-in": self.down = False
@@ -412,6 +414,7 @@ class Service:
             box = page.mark(*n)
             if box: client.line("mark", "%d %d %d %d" % box)
             return
+        if word == "mark": self.words(page, client, n); return
         self.acted = time.time()
         if word in MOVES: self.stands, self.after = self.acted, None   # where the film ended is something else now
         page.moving.touched()
@@ -433,6 +436,8 @@ class Service:
             if self.at or self.box: self.at = "end"
             if page.pulled(*n[:4]): page.reload(); self.say("Loading again")
             else: page.swipe(n[0], n[1], n[1] - n[3], n[4] is None or n[4] < browser.FLICK, n[0] - n[2])
+        elif word == "scroll":
+            if client.a and client.a.v == n[0]: page.lane(n[1] / self.zoom)   # else he scrolled a page that is not this one any more
         elif word == "page": page.turn(n[1], n[2], n[0] == "down")
         elif word == "film": self.film_do(parts, client)
         elif word == "forward": page.step(1)
@@ -654,7 +659,7 @@ class Service:
         st = page.status(); first = st
         self.left(st)
         self.tell(client, st, {k: self.last.get(k) for k in ("reader", "canread", "title", "video")} if self.last.get("url") == st["url"] else {})
-        page.edges, page.inline, keys = bool(client.ahead), client.live, client.keys
+        page.edges, page.inline, page.rows, keys = bool(client.ahead), client.live, client.rows, client.keys
         if getattr(self, "turn_by", 0):
             if now > self.turn_by or not page.turned: self.turn_by = 0
             elif self.film_full(page): self.turn_by = 0; self.soon(.1, .4)
@@ -695,12 +700,30 @@ class Service:
         if getattr(page, "side", False): return None   # no read ahead sideways
         if not client.ahead: return None
         h = client.h
-        if not client.a: client.a = ahead.Ahead(client.w, h, lambda: next(self.vs))
+        if not client.a: client.a = ahead.Ahead(client.w, h, lambda: next(self.vs), client.rows)
         z = self.zoom
         fits = not page.base and abs(page.scale - 1) < .005 and not got["reader"] and got.get("scrolls")   # not zoomed in with two fingers, not the reading view, the window scrolls
+        main, key = got.get("main"), ((page.arrived, st["url"]), z, got["reader"], round(page.scale * 100))
+        if client.rows: got, fits, key = {**got, "y": main["y"], "len": main["len"], "bars": main["bars"]} if main else got, bool(main) and not page.base and abs(page.scale - 1) < .005, (*key, main and main["id"])
         spans = [(max(0, y), min(h, y + b)) for x, y, a, b, *_ in got["pictures"]]
-        return client.a.see(((page.arrived, st["url"]), z, got["reader"], round(page.scale * 100)), ahead.rows_at(got["y"], z), ahead.rows_at(got.get("len", 0), z) if fits else 0,
+        return client.a.see(key, ahead.rows_at(got["y"], z), ahead.rows_at(got.get("len", 0), z) if fits else 0,
                             *got.get("bars", (0, 0)), got["bits"], spans, fits)
+
+    def words(self, page, client, n):
+        """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`. The answers: `marked X Y W H ...`, a box for each line; `link X Y W H ADDRESS`; `quote`."""
+        to, x, y, what = n
+        if what == "off": page.words("off"); return
+        if what == "text":
+            for part, text in (page.words("text") or {}).items():
+                text = text.replace("\\", "\\\\").replace("\n", "\\n")
+                for i in range(0, len(text), 900): client.line("quote", part + " " + text[i:i + 900])   # 900 letters are 3600 bytes at most
+            client.line("quote", "end")
+            return
+        if not (x < client.w and y < client.h): return
+        got = page.words("to" if to else "start", x, y)
+        if got is None: client.line("marked", "same")
+        elif got.get("link"): client.line("link", "%d %d %d %d " % tuple(got["box"]) + got["link"])
+        else: client.line("marked", " ".join("%d %d %d %d" % tuple(b) for b in got["boxes"]))
 
     def next_ahead(self):
         """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle."""

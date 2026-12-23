@@ -9,6 +9,7 @@ typedef struct {
     long memory_used, memory_all;      /* MB */
     long up;                           /* seconds since the start */
     int cycles;                        /* -1: unknown */
+    int saver, at_ten, limit, can_limit; /* battery saver; turns on by itself at 10 %; charging stops at 80 %; this Kindle can stop charging: what Ink keeps (core/power.c) */
     char alpine[24];                   /* version of the Linux below, "" if unknown */
     long now;                          /* seconds; the clock of `at` below */
     int n; long at[WORLD_POINTS]; int percent[WORLD_POINTS]; /* the battery of the last 24 hours, oldest first */

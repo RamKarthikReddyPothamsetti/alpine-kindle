@@ -13,6 +13,12 @@ def copy(data):      # both programs stay behind to serve the clipboard: their o
 def paste(): return subprocess.run(["wl-paste", "--no-newline"] if WAYLAND else ["xclip", "-selection", "clipboard", "-o"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=10).stdout
 
 
+def sound():      # whichever of the two sound players is there; a computer without sound has nobody to tell
+    for play in (["paplay", "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"], ["canberra-gtk-play", "-i", "alarm-clock-elapsed"]):
+        try: subprocess.Popen(play, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
+        except OSError: pass
+
+
 def notify(title, text):
     try: subprocess.Popen(["notify-send", "--", title, text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError: pass     # a computer without a screen has nobody to tell

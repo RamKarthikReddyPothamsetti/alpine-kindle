@@ -23,7 +23,7 @@ def one(system):
     P = lambda *a: os.path.join(d, *a); read = lambda *a: open(P(*a), "rb").read() if os.path.exists(P(*a)) else None
     doors = {h: port() for h in ("cable", "wifi", "far")}; doors["cable"][0].close(); s, kport = port(); s.close()       # no cable yet
     tools = {"pbcopy": 'cat > "$D/clipboard"', "pbpaste": 'cat "$D/clipboard"', "osascript": 'for a; do printf "%s|" "$a"; done >> "$D/popups"; echo >> "$D/popups"',
-             "wl-copy": 'cat > "$D/clipboard"', "wl-paste": 'cat "$D/clipboard"', "notify-send": 'for a; do printf "%s|" "$a"; done >> "$D/popups"; echo >> "$D/popups"',
+             "afplay": 'echo "$@" >> "$D/sounds"', "paplay": 'echo "$@" >> "$D/sounds"', "wl-copy": 'cat > "$D/clipboard"', "wl-paste": 'cat "$D/clipboard"', "notify-send": 'for a; do printf "%s|" "$a"; done >> "$D/popups"; echo >> "$D/popups"',
              "ssh": 'if [ "$1" = -G ]; then echo "hostname 127.0.0.1"; echo "port $(cat "$D/port-$2")"; exit; fi\nfor h; do w=$v; v=$h; done; echo "$h $*" >> "$D/ssh"; exec python3 -I "%s" %d' % (os.path.join(HERE, "relay.py"), kport)}
     for n, t in tools.items(): open(P("bin", n), "w").write("#!/bin/sh\n" + t + "\n"); os.chmod(P("bin", n), 0o755)
     for h in doors: open(P("port-" + h), "w").write(str(doors[h][1]))
@@ -61,6 +61,8 @@ def one(system):
         check(system + ": a file from the Kindle comes, after a break", until(lambda: any(l.startswith("sent") and " 7 " in l for l in said()), 40) and read("cf", "notes.epub") == b)
         check(system + ": it went on at %.1f MB" % (going(0)[n] / 1e6), going(0)[n] >= at * .9)
         check(system + ": and a word about it pops up", until(lambda: b"notes.epub" in (read("popups") or b"")))
+        tell("ring Timer finished"); check(system + ": a ring on the Kindle plays a sound and shows its words", until(lambda: read("sounds") and b"Timer finished" in (read("popups") or b"")))
+        tell("rest 1"); tell("ring Alarm 7:00 AM"); check(system + ": and the line goes on after the Kindle says that it saves power", until(lambda: b"Alarm 7:00 AM" in (read("popups") or b"")))
         # another program uses the line through the door
         s, b = door.enter(P("cs")), bytearray(); s.settimeout(5)
         def comes(n):

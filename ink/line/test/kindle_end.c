@@ -48,6 +48,8 @@ int main(int argc, char **argv) {
                 } else if (sscanf(in, "say %d %d %d", &ch, &type, &size) == 3) printf("said %d\n", line_say(&M.l, ch, type, text, size));
                 else if (sscanf(in, "slow %d", &M.slow) == 1) {}
                 else if (!strcmp(in, "ping")) line_ping(&M.l, now());
+                else if (!strncmp(in, "ring ", 5)) printf("said %d\n", line_say(&M.l, LINE_STATE, 3, in + 5, (int)strlen(in + 5))); /* a timer rings */
+                else if (!strncmp(in, "rest ", 5)) line_rest(&M.l, atoi(in + 5));
                 else if (!strcmp(in, "stat")) { struct rusage u; getrusage(RUSAGE_SELF, &u); printf("stat %lld %d %.0f %.3f %ld\n", M.film, M.films, (double)M.l.c.window, M.l.c.base, (long)u.ru_maxrss); }
                 else if (!strcmp(in, "quit")) { line_close(&M.l); return 0; }
                 have -= (int)(e + 1 - in); memmove(in, e + 1, (size_t)have + 1);

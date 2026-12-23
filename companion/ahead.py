@@ -14,7 +14,8 @@ def rows_at(css, zoom): return math.floor(css * zoom + .5)
 
 
 class Ahead:
-    def __init__(self, w, h, next_v):
+    def __init__(self, w, h, next_v, sure=False):   # sure: the Kindle also wants the place of a page that is not read ahead, and asks for its rows itself (`rows 1`)
+        self.sure, self.fits = sure, False
         self.w, self.h, self.row, self.next_v = w, h, w // 8, next_v
         self.key, self.dir, self.off, self.strikes = None, 1, False, []
         self.P = self.L = None            # the picture at rest: its first row; the page's length
@@ -58,11 +59,12 @@ class Ahead:
         if self.key is not None and (key != self.key or (L and self.L and L != self.L)): self.new()
         self.key = key
         if L: self.L = L
-        ok = bool(ok and L > 0 and not self.off)
-        if ok:
+        self.fits = ok = bool(ok and L > 0)
+        if ok and (self.sure or not self.off):
             self.T = T if T >= self.T else (self.T + T) // 2
             self.B = B if B >= self.B else (self.B + B) // 2
-            ok = self.T + self.B <= self.h * 3 // 5
+            self.fits = ok = self.T + self.B <= (self.h - 200 if self.sure else self.h * 3 // 5)
+        ok = ok and not self.off
         T, B, h, row = self.T, self.B, self.h, self.row
         if ok:
             if self.P is not None and P != self.P: self.dir = 1 if P > self.P else -1
@@ -82,7 +84,7 @@ class Ahead:
         self.P, self.ok = P, ok
         return self.tell()
 
-    def tell(self): return (self.v, self.P, self.L if self.ok else 0, self.T if self.ok else 0, self.B if self.ok else 0)   # the `place` line
+    def tell(self): return (self.v, self.P, *((self.L, self.T, self.B) if self.ok or self.sure and self.fits else (0, 0, 0)))   # the `place` line
 
     def give_up(self): self.off, self.ok = True, False   # for this page no more
 

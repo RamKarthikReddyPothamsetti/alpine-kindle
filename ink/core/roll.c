@@ -1,6 +1,7 @@
 #include "roll.h"
 #include "../app/wire.h" /* WIRE_RING */
 
+enum { HOLD_MS = 15 }; /* so often it looks whether the rows it waits for are there */
 static int least(int a, int b) { return a < b ? a : b; }
 static int most(int a, int b) { return a > b ? a : b; }
 static double inside(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -116,6 +117,7 @@ int roll_step(roll *r, double now, int *from, int *to) {
     }
     int can = reach(r);
     if (r->run.on && can >= 0 && can != target(r)) coast_hold(&r->run, now, can), r->at = can; /* it waits here for rows, and goes on with the speed it has now */
+    if (r->run.on && can == r->top) r->next = fmax(r->next, now + HOLD_MS); /* nothing new to show yet: it need not look all the time */
     if (waits(r, can)) return ROLL_STILL;
     if (!r->seen || (can != r->top && now >= r->next)) {
         r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = 0;

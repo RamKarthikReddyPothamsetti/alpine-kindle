@@ -282,6 +282,8 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_PONG: if (front) zoom_hears(k, m->id); break;
     case WIRE_SYSTEM: if (front) ink_asks(k, m->kind); break;
+    case WIRE_DUE: ring_hears(k, i, m->kind, m->id, (long)(uint32_t)m->value, m->text); break;
+    case WIRE_SET: if (front) power_set(k, m->kind, m->value); break;
     case WIRE_PRESSED: ink_pressed(k, a, m); break;
     case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a, m->value, m->text); break;
     case WIRE_KEYS:

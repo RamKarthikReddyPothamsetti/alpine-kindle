@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
     mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700), mkdir(ROOT "/line", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();
-    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .clip = "/run/ink/clip", .line = ROOT "/line", .files = "/mnt/us/documents", .home = "home", .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
+    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .clip = "/run/ink/clip", .line = ROOT "/line", .files = "/mnt/us/documents", .home = "home", .ring_file = ROOT "/ring", .power_file = ROOT "/power", .hw = power_world_kindle(), .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
     setenv("TZ", "IST-5:30", 0), tzset(); /* its clock runs on world time */
     if (kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : ROOT "/fonts")) fprintf(stderr, "ink: no fonts\n");
     control.w = world_of_kindle(), control.w.no_power = s.no_power = k.trial, s.sheets[0] = panel_sheet(&control);
@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
     int code;
     signal(SIGTERM, ends);
-    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > IDLE_MS)) { code = 0; break; }
+    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > POWER_IDLE_MS)) { code = 0; break; }
     ink_close(&all);
     return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
 }

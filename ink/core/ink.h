@@ -3,7 +3,7 @@
  *   view.c  puts the screen together                              roll.c  a paper that scrolls
  *   turn.c  a page that lies sideways                         typing.c  the keyboard
  *   ask.c   "Restart now?"                             panel.c  the Control Panel
- *   zoom.c   a pinch that he sees
+ *   zoom.c   a pinch that he sees                  ring.c  alarms and timers   power.c  battery saver, charging limit
  *   share.c   the clipboard, "Share" and the line to the computer
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
@@ -19,6 +19,8 @@
 #include "roll.h"
 #include "typing.h"
 #include "share.h"
+#include "power.h"
+#include "ring.h"
 
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
 enum {
@@ -31,7 +33,6 @@ enum {
     GUARD_MS = 200,      /* a finger that lands so soon after a new page meant the old one: nobody reacts that fast */
     REPEAT_MS = 400, REPEAT_DOTS = 60, /* on the same spot (5 mm) longer: it is an impatient repeat */
     WOKE_MS = 1500,      /* the press that woke the Kindle may arrive so late: it is no new press */
-    IDLE_MS = 15 * 60 * 1000,
     MEMORY_MS = 30000, LOW_KB = 60 << 10, /* a guess, to be measured with real apps */
     FLOOD = 1000,        /* messages a second; a film needs 21 */
 };
@@ -60,6 +61,8 @@ typedef struct {
     const char *words;                            /* the folder with words.txt; 0: a keyboard without words */
     int pulses;                                   /* our own waveforms, for glass_open(): 0 none */
     sheet sheets[SHEETS];
+    const char *ring_file, *power_file;           /* what is due, and the battery settings: small files that survive a restart. ring.h, power.h */
+    power_world hw;                               /* the clock of the world, the battery, the charger and the light: power.h */
     int no_power;                                 /* 1: sleep, restart and what else ends Ink belong to somebody else (a trial) */
     FILE *log;
 } settings;
@@ -100,12 +103,13 @@ typedef struct ink {
     sheet *sheet; box sheet_at;                   /* its place as it counts it itself: sheet_box() */
     struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
-    struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
+    struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds, at_top; } finger; /* at_top: the paper stood at its top when he began; stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
     struct { enum { ZOOM_NO, ZOOM_MOVES, ZOOM_ENDS, ZOOM_WAITS } is; box at; int x, y, x0, y0, fresh, id; double scale, next, until; } zoom; /* zoom.c. ENDS: the app does not know yet that the fingers have gone; WAITS: its next page is the sharp one. x0, y0: what lay here lies at x, y now */
     pid_t old;                                    /* an old app has the screen */
     int old_from;                                 /* the app that opened it, -1: none */
     typing typing;
     share share;
+    power power; ring ring;
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
     uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */

@@ -25,6 +25,8 @@ void facts_read(facts *f, bar_facts *b) { (void)f; reads++, *b = (bar_facts){bat
 void ink_change(ink_app *x, box b) { (void)x; dirty = box_join(dirty, box_cut(b, ink_all(x))); }
 void ink_timer(ink_app *x, int ms) { (void)x; alarms_off = ms < 0, alarm_at = steady + ms; }
 void ink_open_app(ink_app *x, const char *name) { (void)x; snprintf(opened, sizeof opened, "%s", name); }
+static int saver;
+int ink_saver(const ink_app *x) { (void)x; return saver; }
 void ink_leave(ink_app *x) { (void)x; ok(0, "Home leaves", 0); }
 void ink_look(ink_app *x, int look, box b) { (void)x; ok(!box_empty(b), "a look for nothing", look); if (look == INK_FILM) films++; else texts++; }
 int ink_run(ink_app *x, const ink_calls *c, void *me) { (void)x, (void)c, (void)me; return 0; }
@@ -152,7 +154,8 @@ int main(int argc, char **argv) {
         ok(box_has(b, x, y) && !box_has(b, x, y + 130) && b.w == house_rooms[i].w - 8, "its lamp goes out", i);
     }
     opened[0] = 0, p = paints;
-    for (int i = 0; i < 4; i++) { int x[] = {300, 536, 20, 300}, y[] = {300, 520, 700, 1400}; tapped(&a, x[i], y[i], -1), ok(!opened[0] && box_empty(thing(&a, x[i], y[i], -1)), "nothing on clock, date, sky and ground", i); }
+    for (int i = 0; i < 4; i++) { int x[] = {300, 536, 20, 300}, y[] = {300, 520, 700, 1400}; opened[0] = 0, tapped(&a, x[i], y[i], -1), ok(i < 2 ? !strcmp(opened, "clock") : !opened[0], "the clock and the date open Clock, the margin and the ground nothing", i); ok(box_empty(thing(&a, x[i], y[i], -1)), "and none of them turns dark", i); }
+    opened[0] = 0, tapped(&a, 300, HOUSE_BAR - 1, -1), ok(!opened[0], "the bar on top opens nothing", 0);
     ok(back(&a) && h.page == THE_HOUSE, "there is nothing behind the house", 0);
     tapped(&a, 870, 1360, -1), paint(), ok(h.page == MORE && right() && alarms_off, "more: nothing wakes it there", h.page);
     for (int k = 0; k < h.more.n; k++) {
@@ -170,6 +173,14 @@ int main(int argc, char **argv) {
     pass(9000), ok(right() && !h.house.until, "dark at rest", 0), tapped(&a, 870, 1360, -1), paint(), ok(right() && h.house.out[88 * HOUSE_W + 4 * 100] == 255, "more, dark: without squares", 0);
     a.dark = 0, come(WIRE_AGAIN), ok(right() && h.page == MORE && h.house.out[88 * HOUSE_W + 4 * 100] == 0, "more, light again: still more, with squares", h.page), back(&a), paint();
     for (int i = 0; i < 120; i++) pass(i * 37 % 9000), go(), a.dark = i % 5 == 0, pass(i * 991 % 400000), come(i % 7 ? WIRE_AGAIN : WIRE_NIGHT), ok(right(), "in and out, at any moment", i);
+
+    /* the battery saver: the house keeps still, and the bar is looked at seldom */
+    long f;
+    saver = 0, go(), come(WIRE_AGAIN), pass(20000), f = films, r = reads, pass(300000);
+    ok(films > f && reads - r > 20, "without the saver a piece moves now and then, and the bar is looked at every 10 seconds", films - f);
+    saver = 1, go(), come(WIRE_AGAIN), ok(!h.house.until && right(), "the saver: Home does not move when he comes", 0);
+    f = films, r = reads, pass(300000), ok(films == f && !h.house.until && right(), "and no piece moves by itself", films - f), ok(reads - r <= 8, "the bar is looked at once a minute", reads - r);
+    saver = 0;
 
     /* without the drawing */
     house_open(&h.house, "/nowhere"), go(), dirty = ink_all(&a), come(WIRE_AGAIN), pass(100000), opened[0] = 0, tapped(&a, 200, 600, -1), ok(right() && !strcmp(opened, "web"), "no house.bin: plain rooms that work", 0);

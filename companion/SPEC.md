@@ -45,6 +45,9 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   `speed N` (the film's speed in percent, told once per change; a new link knows 100) | `controls 0|1` (do our controls show in the page now; a new link knows 0)
 - Two fingers: the Kindle shows its own picture larger or smaller at once, the Mac then sends the sharp one. While `scale` is over 100 a finger moves the page in every
   direction and a swipe to the side is no Back (but one that lands within 100 dots of the left edge). Less than 108 % springs back to 100.
+- Words he chooses (InkOS): `mark X Y` (he holds there) | `mark to X Y` (his finger is there now; one at a time, after the answer) | `mark text` (the words, please) | `mark off`. The Mac answers the first two with
+  `marked X Y W H ...` (a box for each line, view dots; `marked same`: as before; `marked` alone: no words there) or `link X Y W H ADDRESS` (he holds a link), and `mark text` with lines `quote words|before|after TEXT`
+  (each up to 900 letters, to be put together; `\n` is a new line, `\\` a backslash) and `quote end`. Nothing is chosen in the page itself: the site notices nothing.
 - Back: the start page is always the first page of the history; a page that only sent him forward again is left out the next time. A swipe down of at least
   half of the view where nothing scrolls up any more loads the page again.
 - The Kindle multiplies a finger's way before it tells it (1.7 times, not where he has zoomed in), and `drag` may name a place a little ahead of the finger; `swipe` then names the real one.
@@ -57,6 +60,8 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   reader, scale, width, page length, a list inside the page scrolled, or the rows differ from what a later look shows). L = 0: the page itself does not scroll (a list in it does): keep nothing.
   Sent whenever one of them changed while the page rests, also together with `at end`; never in answers to `drag`. T + B over half the view: L = 0.
   `ahead V P` directly followed by `frame 0 0 0 W H CODE BYTES` (W the view's width, H up to its height): rows P .. P+H-1 for the Kindle's store; never drawn at once, no `shown`; an old V is thrown away.
+  The Kindle scrolls by itself (InkOS; both sides optional): `rows 1` after `ahead 1`. Then a list that is all that scrolls counts as the page (`place` is about it), and `place` comes with every
+  picture of a page that scrolls. `scroll V P` (Kindle to Mac): he is at page row P now; the Mac goes there and answers with the picture and its `place`. An old V is not answered with a move.
   Any other line between them, a frame 0 without `ahead`, or a frame 0 that is not at x = y = 0 and as wide as the view ends the connection like any wrong frame.
   The Kindle keeps rows by page row (up to 16384); a swipe is drawn from them, and the rows under T and B are not overwritten by the answers to `drag`. It clears them when V changes, L = 0, the connection is new, or the zoom or scale changes.
   The Mac (companion/ahead.py, Page.away): when idle (nothing to send, last frame shown, 250 ms after a touch, page loaded, scale 100) one step = scroll there, take the picture, scroll back to exactly the same place

@@ -1,0 +1,144 @@
+/* The rules of power.c and ring.c without a screen: the saver, the limit for charging, the alarm that wakes the Kindle, what is due. Files in a temporary folder
+ * stand for the world (power_pretend.c). Prints "N checks, M failed". */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "../ink.h"
+
+static int checks, failed;
+static void check(int good, const char *what) { checks++; if (!good) failed++, printf("FAILED: %s\n", what); }
+static char dir[200];
+static void put(const char *name, const char *text) { char p[300]; snprintf(p, sizeof p, "%s/%s", dir, name); FILE *f = fopen(p, "w"); if (f) fputs(text, f), fclose(f); }
+static void drop(const char *name) { char p[300]; snprintf(p, sizeof p, "%s/%s", dir, name); unlink(p); }
+static int has(const char *name) { char p[300]; snprintf(p, sizeof p, "%s/%s", dir, name); return !access(p, F_OK); }
+static char *said(const char *name) { static char b[4][200]; static int n; char p[300]; char *s = b[n++ & 3]; snprintf(p, sizeof p, "%s/%s", dir, name); FILE *f = fopen(p, "r"); s[0] = 0; if (f) { size_t r = fread(s, 1, 199, f); s[r] = 0; fclose(f); } s[strcspn(s, "\n")] = 0; return s; }
+static const char *file(void) { return said("power"); }
+
+static void open_ink(ink *k) {
+    char sock[300], pf[300], rf[300];
+    memset(k, 0, sizeof *k);
+    snprintf(sock, sizeof sock, "%s/socket", dir), snprintf(pf, sizeof pf, "%s/power", dir), snprintf(rf, sizeof rf, "%s/ring", dir);
+    static char s1[300], s2[300], s3[300];
+    snprintf(s1, sizeof s1, "%s", sock), snprintf(s2, sizeof s2, "%s", pf), snprintf(s3, sizeof s3, "%s", rf);
+    k->set.socket = s1, k->set.power_file = s2, k->set.ring_file = s3, k->set.hw = power_world_pretend(dir);
+    k->front = -1;
+    power_open(k), ring_open(k);
+}
+
+int main(void) {
+    static ink k;
+    char tmpl[] = "/tmp/power-test-XXXXXX";
+    if (!mkdtemp(tmpl)) return 2;
+    snprintf(dir, sizeof dir, "%s", tmpl);
+    open_ink(&k);
+    check(!strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1") && !strcmp(said("charge"), "1") && !has("saver"), "a new Ink: everything off, charging allowed, the file is there for Settings");
+    check(power_next(&k) > 1e17 && power_idle(&k) == POWER_IDLE_MS, "nothing to look at, 15 minutes");
+
+    /* the saver */
+    power_set(&k, WIRE_SAVER, 1);
+    check(!strcmp(file(), "saver=1 limit=0 at10=0 can_limit=1") && has("saver") && !strcmp(said("light"), "half"), "the saver: written, a sign for other programs, the light at most half");
+    check(power_idle(&k) == POWER_SAVER_IDLE_MS, "the saver sleeps after 5 minutes");
+    power_set(&k, WIRE_SAVER, 7);
+    check(k.power.saver == 1, "any value but 0 means on");
+    open_ink(&k);
+    check(k.power.saver == 1 && has("saver"), "after a restart the saver is still on, and its sign is there");
+    power_set(&k, WIRE_SAVER, 0);
+    check(!has("saver") && power_idle(&k) == POWER_IDLE_MS && !strncmp(file(), "saver=0", 7), "off again: the sign is gone, 15 minutes");
+    power_set(&k, 99, 1);
+    check(!strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1"), "a setting that does not exist changes nothing");
+
+    /* the saver turns itself on at 10 % */
+    power_set(&k, WIRE_SAVER_AT_TEN, 1);
+    check(power_next(&k) < 1e17, "on at 10 %: now it looks once a minute");
+    put("battery", "30 0 0"), power_turn(&k, 0);
+    check(!k.power.saver, "at 30 % nothing happens");
+    put("battery", "10 1 1"), power_turn(&k, 61000);
+    check(!k.power.saver, "at 10 % on the charger nothing happens");
+    put("battery", "10 0 0"), power_turn(&k, 61500);
+    check(!k.power.saver, "it looks only once a minute");
+    power_turn(&k, 122000);
+    check(k.power.saver && has("saver"), "at 10 % on the battery it turns itself on");
+    power_set(&k, WIRE_SAVER, 0), put("battery", "9 0 0"), power_turn(&k, 183000);
+    check(!k.power.saver, "when he turns it off he is not asked again at once");
+    power_set(&k, WIRE_SAVER_AT_TEN, 0);
+    check(power_next(&k) > 1e17, "off again: nothing to look at");
+    power_set(&k, WIRE_SAVER_AT_TEN, 1), put("battery", "40 0 0"), power_turn(&k, 400000), put("battery", "8 0 0"), power_turn(&k, 461000);
+    check(k.power.saver, "after a time above 15 % it may turn itself on again");
+    power_set(&k, WIRE_SAVER, 0), power_set(&k, WIRE_SAVER_AT_TEN, 0);
+    power_set(&k, WIRE_SAVER_AT_TEN, 1), put("battery", "30 0 0"), power_turn(&k, 600000), power_set(&k, WIRE_SAVER, 1), put("battery", "9 0 0"), power_set(&k, WIRE_SAVER, 0), power_turn(&k, 700000);
+    check(!k.power.saver, "he turns the saver off at 9 %: it does not come on again by itself");
+    power_set(&k, WIRE_SAVER_AT_TEN, 0);
+
+    /* the limit */
+    put("battery", "70 1 1"), power_set(&k, WIRE_LIMIT, 1), power_turn(&k, 1000000);
+    check(!strcmp(said("charge"), "1") && !strcmp(file(), "saver=0 limit=1 at10=0 can_limit=1"), "limit on at 70 %: it charges");
+    put("battery", "79 1 1"), power_turn(&k, 1061000);
+    check(!strcmp(said("charge"), "1"), "79 %: still charging");
+    put("battery", "80 1 1"), power_turn(&k, 1122000);
+    check(!strcmp(said("charge"), "0"), "80 %: stopped");
+    put("battery", "78 0 1"), power_turn(&k, 1183000);
+    check(!strcmp(said("charge"), "0"), "78 %: stays stopped (between 75 and 80)");
+    put("battery", "74 0 1"), power_turn(&k, 1244000);
+    check(!strcmp(said("charge"), "1"), "74 %: charging again");
+    put("battery", "81 1 1"), power_turn(&k, 1305000), put("battery", "81 0 0"), power_turn(&k, 1366000);
+    check(!strcmp(said("charge"), "1"), "the charger is pulled out: allowed again, so that the next time it charges");
+    put("battery", "85 1 1"), power_turn(&k, 1427000);
+    check(!strcmp(said("charge"), "0"), "stopped once more at 85 %");
+    power_set(&k, WIRE_LIMIT, 0);
+    check(!strcmp(said("charge"), "1") && !strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1"), "the switch is turned off: charging is allowed at once");
+    put("battery", "-1 1 1"), power_set(&k, WIRE_LIMIT, 1), power_turn(&k, 1500000);
+    check(!strcmp(said("charge"), "1"), "no reading of the battery: it charges");
+    put("battery", "90 1 1"), power_turn(&k, 1560000);
+    check(!strcmp(said("charge"), "0"), "stopped at 90 %");
+    power_sleeps(&k);
+    check(!strcmp(said("charge"), "1"), "before sleep it is allowed again: a sleeping Kindle can never be stuck empty");
+    power_set(&k, WIRE_LIMIT, 1), put("battery", "90 1 1"), power_turn(&k, 1700000);
+    check(!strcmp(said("charge"), "0"), "stopped again");
+    power_close(&k);
+    check(!strcmp(said("charge"), "1"), "when Ink ends it is allowed again");
+    open_ink(&k);
+    check(!strcmp(said("charge"), "1") && k.power.limit == 1, "a new Ink starts with charging allowed, and the limit still on");
+    power_set(&k, WIRE_LIMIT, 0);
+
+    /* a Kindle that cannot stop charging */
+    put("no-charge-switch", "");
+    open_ink(&k);
+    check(!k.power.can_limit && !strcmp(file(), "saver=0 limit=0 at10=0 can_limit=0"), "no switch for charging: the file says so, for Settings");
+    power_set(&k, WIRE_LIMIT, 1), put("battery", "99 1 1"), power_turn(&k, 2000000);
+    check(!k.power.limit && power_next(&k) > 1e17, "and the limit cannot be turned on");
+    drop("no-charge-switch");
+    open_ink(&k);
+
+    /* what is due: the alarm that wakes the Kindle */
+    k.apps[0] = (app){.state = OPEN, .name = "clock"}, k.apps[1] = (app){.state = OPEN, .name = "other"};
+    double wall = k.set.hw.wall(k.set.hw.me);
+    check(ring_first(&k) == 0, "nothing is due");
+    ring_hears(&k, 0, 0, 1, (long)wall + 3600, "Alarm");
+    ring_hears(&k, 0, 0, 2, (long)wall + 600, "Timer\tfinished\nalmost");
+    ring_hears(&k, 1, 0, 1, (long)wall + 7200, "Other");
+    check(k.ring.n == 3 && ring_first(&k) == (long)wall + 600, "three are kept; the first one is the one for the alarm");
+    check(!strchr(k.ring.one[1].text, '\t') && !strchr(k.ring.one[1].text, '\n'), "no line break or tab gets into the file");
+    ring_hears(&k, 0, 0, 2, (long)wall + 5000, "Timer finished");
+    check(k.ring.n == 3 && ring_first(&k) == (long)wall + 3600, "the same id again replaces it");
+    ring_hears(&k, 0, 1, 1, 0, "");
+    check(k.ring.n == 2 && ring_first(&k) == (long)wall + 5000, "forgotten, and the same id of another app stays");
+    power_sleeps(&k);
+    char want[32];
+    snprintf(want, sizeof want, "%ld", (long)wall + 5000);
+    check(!strcmp(said("wake"), want), "before sleep the wake-up alarm is the first thing that is due");
+    power_woke(&k);
+    check(!strcmp(said("wake"), "0"), "after it the alarm is cleared");
+    open_ink(&k);
+    check(k.ring.n == 2 && k.ring.one[0].when == (long)wall + 5000 && !strcmp(k.ring.one[0].app, "clock") && !strcmp(k.ring.one[0].text, "Timer finished"), "what is due survives a restart, with its words");
+    for (int i = 0; i < RING_MOST + 3; i++) ring_hears(&k, 1, 0, 100 + i, (long)wall + 100, "x");
+    check(k.ring.n == RING_MOST, "no more than there is room for");
+    put("ring", "garbage\n12\t3\n0\t1\tclock\tnull time\n-5\t1\tclock\tx\n99999\t4\tclock\tfine\n");
+    open_ink(&k);
+    check(k.ring.n == 1 && k.ring.one[0].id == 4, "lines of the file that make no sense are left out");
+
+    snprintf(tmpl, sizeof tmpl, "rm -rf %s", dir);
+    if (system(tmpl)) {}
+    printf("%d checks, %d failed\n", checks, failed);
+    return failed != 0;
+}

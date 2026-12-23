@@ -22,8 +22,11 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | PRESSED | answer to TOUCH 14: the thing under his finger is this box (value 1: y in rows of the paper). id: that of the TOUCH |
 | COPY | he copied. With it: a file, one clip as `clip_write()` in text/ writes it. Ink keeps it, tells the other apps and gives the words to the computer. Only from the app in front |
 | SHARE | put this into the folder on the computer. kind 0: words, with it a clip as above; kind 1: a file, text: its path, a line break, the name it shall have there. more: so many follow at once. Ink says beside his finger what became of it. Only from the app in front |
-| CAN | from now on (value 1), or no longer (0), I can do this. kind 1: be turned with Rotate in the Control Panel. more: 0, or the app itself wants to be shown upright (1) or turned (2) from now on. kind 2: two fingers in this box of the page make it larger or smaller; Ink shows the dots it has, blocky, in the fast mode |
+| CAN | from now on (value 1), or no longer (0), I can do this. kind 1: be turned with Rotate in the Control Panel. more: 0, or the app itself wants to be shown upright (1) or turned (2) from now on. kind 2: two fingers in this box of the page make it larger or smaller; Ink shows the dots it has, blocky, in the fast mode. kind 4: a tap at the top edge is an ordinary TOUCH 1 for me, not the way to the top of the paper |
+| LATER | (20) the rows of WANT `id` are not here yet, FILLED comes when they are. Until then the paper goes only as far as there are rows, and Ink's patience does not run |
 | OVER | this box of the page lies over the paper that scrolls, with the next FRAME; an empty box: nothing does. The paper stands still meanwhile, and a finger in the box has no row |
+| DUE | something is due at a time, also when the app is gone or the Kindle is off. kind 0: id, value: when (seconds since 1970, unsigned), text: what it is called; the same id replaces it. kind 1: id, forget it. 16 at most for all apps. Ink keeps them in a file and wakes the Kindle for them |
+| SET | a setting of the power. kind 1: battery saver, 2: stop charging at 80 %, 3: turn the saver on by itself at 10 %; value 0 or 1. Only from the app in front |
 | SYSTEM | he tapped a button for this. kind 1: restart, 2: power off, 3: the original Kindle screen once, 4: Inkwell once. Ink asks him first, beside what he tapped. Only from the app in front |
 
 | Ink says | |
@@ -33,12 +36,13 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | SHOWN | frame `id` is taken: the other page is yours again |
 | WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344; never goes round its end |
 | MOVED | the paper rests; value: the first row he sees |
-| TOUCH | kind 1 tap, 2 double, 3 hold, 4 back, 5 forward, 6 top edge, 7 to 9 drag, 10 to 12 pinch, 13 cancelled, 14 a finger rests (id: a number for PRESSED); x, y: now; w, h: way since the landing; value: paper row under the landing, -1 none; more: pinch x 1000 |
+| TOUCH | kind 1 tap, 2 double, 3 hold, 4 back, 5 forward, 6 top edge, 7 to 9 drag, 10 to 12 pinch, 13 cancelled, 14 a finger rests (id: a number for PRESSED), 15 the paper stood at its top and he pulled it h dots further, and let go; x, y: now; w, h: way since the landing; value: paper row under the landing, -1 none; more: pinch x 1000 |
 | TYPED | the keyboard: kind, value, x, y, text = what, n, dx, dy, text of `key_out`. The keyboard of his computer comes the same way, with more names for kind 6 (app.h) |
 | QUIT | end within 2 seconds |
 | PING | are you there? |
 | CLIP | there is something else to paste. With it: the clip, a file. After SHOW, or when it changes while he sees you |
 | ARRIVED | a file has come from the computer; text: the folder it lies in. Every open app hears it, also one he does not see |
+| RANG | what DUE asked for is due. Ink has brought this app to the front (once for each start of the app); id, value: when it was due, text: its name. It rings until the app says DUE again (later) or forgets it, at most 10 minutes. While an old app has the screen, or the Kindle goes to sleep, it waits |
 | CANNOT | right after HELLO, before SHOW, if this Ink cannot do something. kind 1: nothing of SYSTEM (a trial inside another system): draw such buttons pale |
 
 **Never half a page.** An app paints only the page that is not shown, says FRAME, and leaves both alone until SHOWN. In the ring it paints only the rows of the WANT that is open; Ink does not look at those until FILLED. There is one WANT at a time.

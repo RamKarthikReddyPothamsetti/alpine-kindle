@@ -15,13 +15,14 @@ enum {
     PIECE_MS = 20000,           /* at rest one piece moves after 20 to 40 s ... */
     STILL_MS = 15 * 60 * 1000,  /* ... until he has not touched it for so long */
     LOOK_MS = 10000,            /* so often it looks at battery, Wi-Fi and computer while he sees it */
+    SAVER_LOOK_MS = 60000,      /* the same with the battery saver on */
 };
 static const box ALL = {0, 0, HOUSE_W, HOUSE_H};
 enum page { THE_HOUSE, MORE, NIGHT };
 typedef struct {
     house house; facts facts; bar_facts bar; more more;
     enum page page;
-    int here, dark;                     /* he sees Home; in which look it was painted */
+    int here, dark, saver;              /* he sees Home; in which look it was painted; the battery saver was on when he came */
     char date[40], list[300];
     unsigned any;                       /* the last random number */
     double next_step, next_piece, next_look, active, looked; /* steady clock */
@@ -54,7 +55,7 @@ static int look_at_clock(home *h) {
 static int look_at_facts(home *h, double now) {
     bar_facts was = h->bar;
     if (now - h->looked < 1000) return 0;
-    facts_read(&h->facts, &h->bar), h->looked = now, h->next_look = now + LOOK_MS;
+    facts_read(&h->facts, &h->bar), h->looked = now, h->next_look = now + (h->saver ? SAVER_LOOK_MS : LOOK_MS);
     return memcmp(&was, &h->bar, sizeof was) != 0;
 }
 /* One alarm for all: the next picture, or the next minute, piece or look at the facts. */
@@ -79,7 +80,11 @@ static void step(ink_app *a, home *h) {
 static void comes(ink_app *a, home *h, int waking) {
     double now = facts_steady(&h->facts);
     h->page = THE_HOUSE, h->active = h->next_step = now;
-    look_at_clock(h), look_at_facts(h, now), settle(a, h, waking), house_come(&h->house, waking), piece_later(h, now), sleep_until_next(a, h, now);
+    int saver = ink_saver(a); /* the battery saver: the house keeps still and the bar is looked at seldom */
+    h->saver = saver;
+    look_at_clock(h), look_at_facts(h, now), settle(a, h, waking && !saver);
+    if (!saver) house_come(&h->house, waking);
+    piece_later(h, now), sleep_until_next(a, h, now);
 }
 
 /* ---- what Ink says ---- */
@@ -114,7 +119,7 @@ static void timer(ink_app *a) {
         if (new) settle(a, h, 0);
         if (now >= h->next_piece) {
             piece_later(h, now);
-            if (now - h->active <= STILL_MS) house_piece(&h->house, any(h)), h->next_step = now;
+            if (now - h->active <= STILL_MS && !ink_saver(a)) house_piece(&h->house, any(h)), h->next_step = now;
         }
     }
     sleep_until_next(a, h, now);
@@ -158,6 +163,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     }
     int i = h->page == THE_HOUSE ? house_room(x, y) : -1;
     if (i >= 0 && i < HOUSE_MORE) ink_open_app(a, app[i]);
+    if (i < 0 && h->page == THE_HOUSE && y >= HOUSE_BAR && y < house_rooms[0].y) ink_open_app(a, "clock"); /* the clock and the sky around it: nothing else lives there */
     if (i != HOUSE_MORE) return;
     h->page = MORE, more_find(&h->more, h->list), settle(a, h, 0), sleep_until_next(a, h, now);
 }

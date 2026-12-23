@@ -4,6 +4,7 @@ cd "$(dirname "$0")" || exit 2
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 sh build.sh mac "$T/bin" || { echo "1 checks, 1 failed"; exit 1; }
 "$T/bin/roll_test" > "$T/roll"
+"$T/bin/power_test" > "$T/power" 2>&1 # the saver, the limit for charging, what is due
 { python3 test/test_ink.py "$T/bin" > "$T/ink"; touch "$T/go"; } &
 N=0
 broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test)
@@ -15,7 +16,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
         cp "$D/new" "$D/ink/$2"
         QUICK=1 sh "$D/ink/core/build.sh" mac "$D/bin" > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
         while [ ! -e "$T/go" ]; do sleep .2; done # one after the other: the tests are about time
-        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
+        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; elif [ "$4" = power ]; then "$D/bin/power_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
         [ $? = 0 ] && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$T/broken$N" 2>&1 &
 }
@@ -43,9 +44,15 @@ broken "a closed app forgets his place" core/ink.c 's/if (k->front == i) apps_ho
 broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards \&\& !k->sheet;/;/' computer_keys
 broken "nobody tells the computer that an old app came" core/typing.c 's/int takes = !k->old;/int takes = 1;/' computer_keys
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
+broken "charging stops too late" core/power.h 's/POWER_STOP_AT = 80/POWER_STOP_AT = 90/' power
+broken "it may stay stopped while the Kindle sleeps" core/power.c 's/^    allow(k, 1);$/    (void)k;/' power
+broken "switching the limit off leaves charging stopped" core/power.c 's/if (!value) allow(k, 1); }/}/' power
+broken "it turns itself on again at once when he turned it off" core/power.c 's/value ? p->again_at_ten : 1/p->again_at_ten/' power
+broken "a ring is lost with the restart" core/ring.c 's/ \&\& e.when > 0) k->ring/ \&\& 0) k->ring/' power
+broken "a ring of the same id is added twice" core/ring.c 's/    int i = find(k, k->apps\[app\].name, id);/    int i = -1; (void)find;/' power
 wait
-cat "$T/roll" "$T/ink" "$T"/broken*
-set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink")
+cat "$T/roll" "$T/power" "$T/ink" "$T"/broken*
+set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power")
 F=$(cat "$T"/broken* | grep -vc '^noticed')
-echo "$(($1 + $5 + N)) checks, $(($3 + $7 + F)) failed"
-[ $(($3 + $7 + F)) = 0 ]
+echo "$(($1 + $5 + $9 + N)) checks, $(($3 + $7 + ${11} + F)) failed"
+[ $(($3 + $7 + ${11} + F)) = 0 ]

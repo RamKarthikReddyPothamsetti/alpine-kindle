@@ -18,6 +18,8 @@ Why so: the keys that are there today are enough, everything is encrypted and bo
 
 *Live* is gone when the line breaks: a key that arrives late would be typed into the wrong place. Their contents belong to the parts that use them.
 
+**News** (channel 2, from the Kindle): type 3 RINGS, the words of a timer or an alarm that rings now (UTF-8). The computer plays a sound and shows the words in a small notice. It never opens a window or takes the focus. Types 1 and 2 are kept for the battery and the open app.
+
 | Type on 0 | Contents |
 | :-- | :-- |
 | 1 HELLO | "CHLK", version (2), oldest version I understand (2), who I am (8), flags (4; 1: take over from another computer), credit for each of 16 channels (4 each), Wi-Fi address (4). The computer says it first and waits for the Kindle's. Versions do not fit: REFUSE 1 |
@@ -25,6 +27,7 @@ Why so: the keys that are there today are enough, everything is encrypted and bo
 | 3 SEEN | bytes read since HELLO (8), after every read that brought more than a SEEN |
 | 4 GIVE | channel (1), how many bytes you may have sent on it since HELLO (8) |
 | 5 PING | when the next one comes, in ms (4) |
+| 6 CALM | from the Kindle: 1 byte, 1 = the Kindle saves its battery, so PING comes every 30 s and not every 2 or 10; 0 = as usual. Said after every HELLO and when it changes |
 
 **The keys** (channel 1). Whatever catches them on the computer (`companion/keys` on a Mac) sends:
 

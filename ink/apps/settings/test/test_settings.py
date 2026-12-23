@@ -19,13 +19,14 @@ def png(path, grey):
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
 
 class Sim:
-    def __init__(self, env=None, panel=False, trial=False):
+    def __init__(self, env=None, panel=False, trial=False, files=()):
         self.dir = tempfile.mkdtemp(prefix='set')
         old = self.dir + '/wifi.sh'
         with open(old, 'w') as f: f.write('#!/bin/sh\ntouch %s/wifi-was-started\nsleep 0.6\nexit 0\n' % self.dir)
         os.chmod(old, 0o755)
         if panel: open(self.dir + '/panel', 'w').close()
         if trial: open(self.dir + '/trial', 'w').close()
+        for name in files: open(self.dir + '/' + name, 'w').close()
         for a in ('start', 'settings'): os.symlink(BIN + '/' + a, self.dir + '/' + a)
         open(self.dir + '/apps.txt', 'w').write('home new %s/start\nsettings new %s/settings\nwifi old %s\n' % (self.dir, self.dir, old))
         e = dict(os.environ, **(env or {}))
@@ -141,14 +142,42 @@ def test_dark():
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kd, 'coming back: the same page, still dark')
     s.end()
 
+SWITCH = [(100, 880), (100, 1030), (100, 1180)]   # the three switches of the Battery page: saver, on at 10 %, stop charging at 80 %
+def test_power():
+    """The switches of the Battery page reach Ink, which keeps them in its file, and the page shows what Ink has."""
+    s = Sim(); s.start(); s.tap(500, ROW[1]); s.front('settings'); off = s.settled(); png(OUT + '/battery-switches-light.png', off)
+    file = lambda: open(s.dir + '/power').read().split()
+    flag = lambda: os.path.exists(s.dir + '/saver')
+    def until_file(want, what):
+        end = time.time() + 3
+        while time.time() < end and file() != want: time.sleep(.05)
+        ok(file() == want, what + ': ' + str(file()))
+    ok(file() == ['saver=0', 'limit=0', 'at10=0', 'can_limit=1'] and not flag(), 'everything is off at first')
+    s.say('down %d %d' % SWITCH[0]); time.sleep(.15); p = s.dump(); ok(p != off and rows(p, 0, 820) == rows(off, 0, 820) and rows(p, 960, H) == rows(off, 960, H), 'the saver switch turns dark under the finger, and only it'); s.say('up'); time.sleep(.6)
+    until_file(['saver=1', 'limit=0', 'at10=0', 'can_limit=1'], 'the saver is on'); ok(flag(), 'and the sign for other programs is there')
+    on = s.settled(); png(OUT + '/battery-switches-saver.png', on); ok(on != off, 'the page shows it')
+    s.tap(*SWITCH[1]); until_file(['saver=1', 'limit=0', 'at10=1', 'can_limit=1'], 'On at 10 % is on')
+    s.tap(*SWITCH[2]); until_file(['saver=1', 'limit=1', 'at10=1', 'can_limit=1'], 'Stop charging at 80 % is on'); ok(open(s.dir + '/charge').read() == '1', 'and charging is still allowed: only the battery says when to stop')
+    all_on = s.settled(); png(OUT + '/battery-switches-all.png', all_on)
+    s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == all_on, 'coming back: the same, read from Ink again')
+    s.tap(*SWITCH[0]); until_file(['saver=0', 'limit=1', 'at10=1', 'can_limit=1'], 'the saver is off'); ok(not flag(), 'and its sign is gone')
+    s.tap(500, 700); time.sleep(.5); ok(file() == ['saver=0', 'limit=1', 'at10=1', 'can_limit=1'], 'a tap beside the switches changes nothing')
+    s.end()
+    s = Sim(files=('no-charge-switch',)); s.start(); s.tap(500, ROW[1]); s.front('settings'); no = s.settled(); png(OUT + '/battery-switches-no-limit.png', no)
+    ok(no != off and rows(no, 0, 1130) == rows(off, 0, 1130), "a Kindle that can't stop charging shows only another last switch and line")
+    s.tap(*SWITCH[2]); time.sleep(.6); ok(file() == ['saver=0', 'limit=0', 'at10=0', 'can_limit=0'] and s.dump() == no, 'its switch is pale: a tap does nothing')
+    s.say('down %d %d' % SWITCH[2]); time.sleep(.15); ok(s.dump() == no, 'and a finger on it turns nothing dark'); s.say('up'); time.sleep(.3)
+    s.end()
+    s = Sim(trial=True); s.start(); s.tap(500, ROW[1]); s.front('settings'); s.tap(*SWITCH[0]); time.sleep(.5); ok(open(s.dir + '/power').read().startswith('saver=1'), 'on trial the switches work as well'); s.end()
+
 def test_world():
     s = Sim(); a = s.start(); s.end()
     s = Sim({'PRETEND_NET': ''}); b = s.start(); ok(b != a and rows(a, 0, 220) == rows(b, 0, 220) and rows(a, 400, 1448) == rows(b, 400, 1448), 'without a network only the Wi-Fi row changes'); png(OUT + '/settings-no-network.png', b); s.end()
     s = Sim(); s.start(); s.tap(500, ROW[1]); s.front('settings'); full = s.settled(); s.end()
-    s = Sim({'PRETEND_LOG': '0'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); empty = s.settled(); png(OUT + '/battery-no-history.png', empty); ok(empty != full and rows(empty, 0, 480) == rows(full, 0, 480), 'without a history the graph is empty and the rest stays'); s.end()
+    s = Sim({'PRETEND_LOG': '0'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); empty = s.settled(); png(OUT + '/battery-no-history.png', empty); ok(empty != full and rows(empty, 0, 440) == rows(full, 0, 440), 'without a history the graph is empty and the rest stays'); s.end()
     s = Sim({'PRETEND_CHARGING': '1'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); chg = s.settled(); ok(chg != full and rows(chg, 600, 1448) == rows(full, 600, 1448), '"charging" is another word'); s.end()
 
-for t in (test_pages, test_system, test_wifi, test_place, test_dark, test_world):
+for t in (test_pages, test_system, test_wifi, test_place, test_dark, test_power, test_world):
     try: t()
     except Exception as e: ok(False, '%s: %r' % (t.__name__, e))
 print('%d checks, %d failed' % (checks, failed))

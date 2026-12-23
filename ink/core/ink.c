@@ -24,6 +24,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     struct sigaction a = {.sa_handler = nothing};
     sigaction(SIGCHLD, &a, 0);
     share_open(k); /* first: the process it starts inherits what is open */
+    power_open(k), ring_open(k);
     if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
     if (h->take(h->me, &k->out)) return -1;
     glass_open(&k->glass, &k->out, s->pulses);
@@ -47,7 +48,7 @@ static void goodbye(ink *k) {
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
 }
 void ink_close(ink *k) {
-    typing_close(k), goodbye(k), share_close(k);
+    typing_close(k), goodbye(k), power_close(k), share_close(k);
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
     for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
     close(k->door), unlink(k->set.socket);
@@ -220,7 +221,9 @@ static void sleeps(ink *k, double now) {
     if (k->night != 2 || ((unsaved || glass_next(&k->glass) < 1e17) && now < k->night_at)) return;
     ink_log(k, "sleeps", "", 0);
     sync(); /* nothing half-written may wait in memory: the battery may run out */
+    power_sleeps(k);
     k->h.sleep(k->h.me);
+    power_woke(k);
     now = ink_now(k);
     ink_log(k, "is awake", "", 0);
     k->warm_at = k->night = 0, k->woke = k->active = now;
@@ -293,11 +296,12 @@ static void finger(ink *k, const gesture *g) {
         apps_settle(k, k->front);
         k->finger.rolls = !k->finger.holds && stands_free(a) && r->rows > r->window.h && box_has(r->window, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
         press_ends(k, now, 0);
+        k->finger.at_top = !r->top;
         if (k->finger.rolls) roll_drag(r, g->y, 1);
         else tell(k, WIRE_DRAG_BEGIN, g);
         return;
     case DRAG: if (k->finger.rolls) roll_drag(r, g->y, 0); else tell(k, WIRE_DRAG, g); return;
-    case DRAG_END: if (k->finger.rolls) roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); else tell(k, WIRE_DRAG_END, g); return;
+    case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
     case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
     case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
     case PINCH_BEGIN: case PINCH: case PINCH_END: zoom_finger(k, g), tell(k, passed[g->what], g); return;
@@ -313,7 +317,7 @@ static void rules(ink *k) {
     if (!glance) r.on &= ~TOUCH_ON(GLANCE);
     if (k->cards || k->sheet) r.drags = DRAG_UP_DOWN | DRAG_SIDEWAYS;
     else if (a) {
-        if (a->paper.top > 0 && stands_free(a)) r.on |= TOUCH_ON(TOP);
+        if (a->paper.top > 0 && stands_free(a) && !(a->can & WIRE_EDGE)) r.on |= TOUCH_ON(TOP);
         if (a->more) r.on |= TOUCH_ON(FORWARD) | TOUCH_ON(PINCH), r.drags = apps_scrolls(a) ? DRAG_UP_DOWN | DRAG_SIDEWAYS : DRAG_FREE;
     }
     r.keys = typing_box(k), r.side = k->turned;
@@ -346,7 +350,7 @@ static void fingers(ink *k) {
 /* ---- the loop ---- */
 
 static double soonest(ink *k) {
-    double t = fmin(apps_next(k), share_next(k));
+    double t = fmin(fmin(apps_next(k), share_next(k)), fmin(ring_next(k), power_next(k)));
     app *a = front(k);
     if (k->old) return fmin(t, ink_now(k) + 1000); /* its end interrupts poll(), except in the moment before poll() begins */
     if (k->due) t = fmin(t, k->due);
@@ -355,7 +359,7 @@ static double soonest(ink *k) {
     if (a && !k->due && !k->cards) t = fmin(t, fmin(roll_next(&a->paper), zoom_next(k)));
     if (k->night) t = fmin(t, k->night_at);
     t = fmin(t, typing_next(k));
-    return fmin(fmin(t, k->active + IDLE_MS), fmin(glass_next(&k->glass), touch_next(&k->touch)));
+    return fmin(fmin(t, k->active + power_idle(k)), fmin(glass_next(&k->glass), touch_next(&k->touch)));
 }
 int ink_turn(ink *k) {
     struct pollfd p[8 + 4 + 1 + GUESTS + APPS];
@@ -371,13 +375,13 @@ int ink_turn(ink *k) {
     apps_hear(k, p + mine, all - mine);
     apps_reap(k);
     double now = ink_now(k);
-    apps_look(k, now), share_turn(k, now);
+    apps_look(k, now), share_turn(k, now), ring_turn(k, now), power_turn(k, now);
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);
     typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), sleeps(k, now);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);
-    if (now - k->active > IDLE_MS) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
+    if (now - k->active > power_idle(k)) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
     glass_turn(&k->glass);
     return k->code;
 }

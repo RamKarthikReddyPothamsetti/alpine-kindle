@@ -80,14 +80,14 @@ globalThis.alpine ??= (() => {
   const place = () => [visualViewport.pageLeft, visualViewport.pageTop, visualViewport.scale];
   // Players measure themselves while the page is still changing (YouTube's film stayed too small or too low after full screen): they are asked again when it is done.
   document.addEventListener('fullscreenchange', () => { for (const t of [60, 300, 900]) setTimeout(() => dispatchEvent(new Event('resize')), t); }, true);
-  const there = () => [...place(), !!document.fullscreenElement, innerWidth, innerHeight];   // the same before and after its photo, or the photo is of something in between
+  const there = () => [...place(), !!document.fullscreenElement, innerWidth, innerHeight, lane ? lane.scrollTop : 0];   // the same before and after its photo, or the photo is of something in between
 
   // ---- read ahead (companion/SPEC.md section 2): the page is scrolled away for one picture and back at once; the page must not notice ----
   // A scroll event comes a frame or two after the scroll itself, so the quiet lasts a little longer than the scrolling (`quiet`: until then, performance.now()).
   // Added at document start, in the world that runs first: no listener of the page comes before it.
-  let quiet = 0;
+  let quiet = 0, lane = null;   // lane: the list that scrolls instead of the window (`scroller`), null: the window does
   for (const kind of ['scroll', 'scrollend'])
-    addEventListener(kind, e => { if (performance.now() < quiet && (e.target === document || e.target === document.documentElement)) e.stopImmediatePropagation(); }, true);
+    addEventListener(kind, e => { if (performance.now() < quiet && (e.target === document || e.target === document.documentElement || e.target === lane)) e.stopImmediatePropagation(); }, true);
 
   // ---- the text field that has the focus ----
   const KINDS = { text: 'text', search: 'search', url: 'url', email: 'email', password: 'password', number: 'number', tel: 'number',
@@ -411,12 +411,111 @@ globalThis.alpine ??= (() => {
     const v = visualViewport, vh = innerHeight;
     if (reading() || v.scale > 1.01) return [0, 0];
     if (globalThis.alpineTube.short()) return [Math.round(vh * z), 0];
+    const e = list();
+    return e ? around(e, z) : scrolls() ? getBars() : [0, 0];
+  };
+  // The big list that scrolls inside the page, where his finger most likely is; and how much of the view lies above and below it.
+  const list = () => {
+    const vh = innerHeight;
     for (let e = under(innerWidth / 2, vh * .75); e && e !== document.body && e !== document.documentElement; e = e.assignedSlot || e.parentElement || e.getRootNode().host) {
       if (e.nodeType !== 1 || e.scrollHeight <= e.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(e).overflowY)) continue;
       const r = e.getBoundingClientRect(), top = Math.max(0, r.top), end = Math.min(vh, r.bottom);
-      if (r.width > .8 * innerWidth && end - top > .25 * vh) return [Math.ceil(top * z), Math.ceil((vh - end) * z)];
+      if (r.width > .8 * innerWidth && end - top > .25 * vh) return e;
     }
-    return scrolls() ? getBars() : [0, 0];
+    return null;
+  };
+  const around = (e, z) => { const r = e.getBoundingClientRect(); return [Math.ceil(Math.max(0, r.top) * z), Math.ceil((innerHeight - Math.min(innerHeight, r.bottom)) * z)]; };
+
+  // ---- the one thing that scrolls up and down here, for a Kindle that said `rows 1`: the window when it has at least half a view to go, else the big list. null: nothing does ----
+  const lanes = new WeakMap(); let laneCount = 0;
+  const scroller = (z, getBars) => {
+    const root = document.scrollingElement || document.documentElement, e = reading() || globalThis.alpineTube.short() || (scrolls() && root.scrollHeight > 1.5 * innerHeight) ? null : list();
+    if (!e) { lane = null; return scrolls() && !globalThis.alpineTube.short() ? { id: 0, y: scrollY, len: root.scrollHeight, bars: getBars() } : null; }
+    lane = e;
+    if (!lanes.has(e)) lanes.set(e, ++laneCount);
+    const bars = around(e, z);
+    return { id: lanes.get(e), y: e.scrollTop, len: e.scrollHeight + (bars[0] + bars[1]) / z, bars };
+  };
+  const laneAt = () => [lane ? lanes.get(lane) : 0, lane ? lane.scrollTop : scrollY, visualViewport.scale];
+  const laneTo = y => { (lane || window).scrollTo({ top: y, behavior: 'instant' }); return laneAt(); };
+
+  // ---- words he chooses: a finger rests on one, and slides on ----
+  // A word ends at a space; where a language has none, Chrome's own list of words decides. x, y and all boxes count from the window's corner.
+  const REACH = 20;   // px beside a word a finger still means it
+  const NO_SPACES = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+  const texts = root => document.createTreeWalker(root, NodeFilter.SHOW_TEXT, n => n.data && n.parentElement && !/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|OPTION)$/.test(n.parentElement.tagName) && n.parentElement.checkVisibility() ? 1 : 2);
+  const blockOf = n => { let e = n.parentElement; while (e?.parentElement && getComputedStyle(e).display.startsWith('inline')) e = e.parentElement; return e; };
+  const range = (a, i, b, j) => { const r = document.createRange(); r.setStart(a, i); r.setEnd(b, j); return r; };
+  const beside = (r, x, y) => { const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom); return dx * dx + dy * dy <= REACH * REACH; };
+  const wordAt = (x, y) => {
+    const e = under(x, y), root = e?.getRootNode(), shadowRoots = root instanceof ShadowRoot ? [root] : [];
+    for (const [dx, dy] of [[0, 0], [0, -10], [0, 10], [-12, 0], [12, 0]]) {
+      const p = document.caretPositionFromPoint(x + dx, y + dy, { shadowRoots }), n = p?.offsetNode;
+      if (n?.nodeType !== 3) continue;
+      const block = blockOf(n), nodes = [], w = texts(block);   // a word may go through several pieces: a bold letter, a link
+      let all = '', at = 0;
+      for (let t; (t = w.nextNode());) { if (blockOf(t) !== block) { all += ' '; continue; } if (t === n) at = all.length + p.offset; nodes.push([t, all.length]); all += t.data; }
+      if (at && !/\S/.test(all[at] ?? ' ')) at--;
+      if (!/\S/.test(all[at] ?? ' ')) continue;
+      let a = at, b = at + 1;
+      while (a > 0 && /\S/.test(all[a - 1])) a--;
+      while (b < all.length && /\S/.test(all[b])) b++;
+      if (NO_SPACES.test(all.slice(a, b))) { const s = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(all.slice(a, b)).containing(at - a); b = a + s.index + s.segment.length; a += s.index; }
+      const put = i => { const [t, from] = nodes.findLast(([, f]) => f <= i); return [t, Math.min(i - from, t.length)]; }, last = put(b - 1);
+      const r = range(...put(a), last[0], last[1] + 1);
+      if ([...r.getClientRects()].some(c => beside(c, x, y))) return r;
+    }
+    return null;
+  };
+  let first = null, chosen = null;
+  const pieces = r => {   // the parts of its text, one for each text node
+    const out = [], w = texts(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer);
+    w.currentNode = r.startContainer;
+    for (let t = r.startContainer; t && out.length < 4000; t = w.nextNode()) { out.push([t, t === r.startContainer ? r.startOffset : 0, t === r.endContainer ? r.endOffset : t.length]); if (t === r.endContainer) break; }
+    return out;
+  };
+  const lines = (r, z) => {   // a box for each line, in Kindle dots
+    const v = visualViewport, k = v.scale * z, out = [];
+    for (const [t, a, b] of pieces(r)) for (const c of range(t, a, t, b).getClientRects()) {
+      const last = out.at(-1), high = Math.min(c.bottom, last?.[3]) - Math.max(c.top, last?.[1]);
+      if (c.width < .5) continue;
+      if (last && high > .5 * Math.min(c.height, last[3] - last[1]) && c.left < last[2] + 24 && c.right > last[0] - 24) { last[0] = Math.min(last[0], c.left); last[1] = Math.min(last[1], c.top); last[2] = Math.max(last[2], c.right); last[3] = Math.max(last[3], c.bottom); }
+      else out.push([c.left, c.top, c.right, c.bottom]);
+    }
+    return out.map(([l, t, a, b]) => [Math.max(0, l - v.offsetLeft), Math.max(0, t - v.offsetTop), Math.min(v.width, a - v.offsetLeft), Math.min(v.height, b - v.offsetTop)].map(n => Math.round(n * k)))
+      .filter(([l, t, a, b]) => a > l && b > t).map(([l, t, a, b]) => [l, t, a - l, b - t]).slice(0, 80);
+  };
+  const say = parts => {   // the words as he reads them: a new line for each block
+    let out = '', was = null;
+    for (const [t, a, b] of parts) { const block = blockOf(t); if (was && block !== was) out = out.trimEnd() + '\n'; was = block; const s = t.data.slice(a, b); out += /pre/.test(getComputedStyle(block).whiteSpace) ? s : s.replace(/\s+/g, ' ').replace(/^ /, /\s$/.test(out) ? '' : ' '); }
+    return out;
+  };
+  const words = {
+    start: (x, y, z) => {
+      const p = press(x, y), a = p && under(...p)?.closest?.('a[href]'), r = [...a?.getClientRects() ?? []].find(c => beside(c, x, y)), v = visualViewport, k = v.scale * z;
+      chosen = first = wordAt(x, y);
+      if (r && /^(https?|mailto):/.test(a.href)) return { link: a.href, box: [r.left - v.offsetLeft, r.top - v.offsetTop, r.width, r.height].map(n => Math.max(0, Math.round(n * k))) };
+      return { boxes: chosen ? lines(chosen, z) : [] };
+    },
+    to: (x, y, z) => {
+      const r = first?.startContainer.isConnected && wordAt(x, y);
+      if (!r) return null;   // between the words: it stays as it was
+      if (r.startContainer.getRootNode() !== first.startContainer.getRootNode()) return null;
+      const up = r.compareBoundaryPoints(Range.START_TO_START, first) < 0, a = up ? r : first, b = r.compareBoundaryPoints(Range.END_TO_END, first) > 0 ? r : first;
+      chosen = range(a.startContainer, a.startOffset, b.endContainer, b.endOffset);
+      return { boxes: lines(chosen, z) };
+    },
+    text: most => {   // with the words before and after it, from the same page
+      if (!chosen?.startContainer.isConnected) return null;
+      const own = pieces(chosen), root = chosen.startContainer.getRootNode(), body = root === document ? document.body : root, side = way => {
+        const w = texts(body), edge = own[way < 0 ? 0 : own.length - 1], out = [way < 0 ? [edge[0], 0, edge[1]] : [edge[0], edge[2], edge[0].length]];
+        w.currentNode = edge[0];
+        for (let t, n = 0; n < most && out.length < 2000 && (t = way < 0 ? w.previousNode() : w.nextNode()); n += t.length) out[way < 0 ? 'unshift' : 'push']([t, 0, t.length]);
+        return say(out);
+      };
+      return { words: say(own).trim().slice(0, 16000), before: side(-1).slice(-most), after: side(1).slice(0, most) };
+    },
+    off: () => { first = chosen = null; },
   };
 
   // ---- the article of a page: the smallest element that holds most of its running text ----
@@ -802,13 +901,14 @@ globalThis.alpine ??= (() => {
     place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
     pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
     press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
-    look: (z, moving, ahead, live) => {
+    look: (z, moving, ahead, live, rows) => {
       keep(); globalThis.alpineTube.keep(); strips(); lighten();
       if (!kind(active()) && ruler) { ruler.remove(); ruler = null; }
       const all = pictures(z);
       let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
       const film = globalThis.alpineLive?.eye();
-      return { still: stands(z, getBars), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      const main = rows ? scroller(z, getBars) : (lane = null);
+      return { main, still: stands(z, getBars), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.
@@ -817,6 +917,12 @@ globalThis.alpine ??= (() => {
       catch (e) { quiet = performance.now() + 150; throw e; } },
     there,
     back: y => { try { scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150; } },
+    lane: laneAt, laneTo,
+    laneAway: (y, z, live) => { quiet = performance.now() + 3000;
+      try { const [, at] = laneTo(y), b = lane ? around(lane, z) : bars(z); return { at, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
+      catch (e) { quiet = performance.now() + 150; throw e; } },
+    laneBack: y => { try { return laneTo(y); } finally { quiet = performance.now() + 150; } },
+    words: { ...words, start: here(words.start), to: here(words.to) },
     to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
     blur: () => active()?.blur?.(),
     // Another letter size moves everything: remember what was on top, and put it there again.
