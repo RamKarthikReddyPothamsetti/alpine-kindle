@@ -149,6 +149,7 @@ int house_piece(house *h, unsigned any) {
     if (h->file) h->last = what, plan(h, what, 0);
     return what;
 }
+void house_wave(house *h) { begin(h); if (h->file) plan(h, HS_WAVE, 0); }
 int house_step(house *h, box *out) {
     static const signed char build[12][4] = {{0, -1, -1, BOTH}, {0, -1, -1, BOTH}, {1, -1, -1, ONLY_PLANKS}, {2, -1, -1, ONLY_PLANKS}, {3, -1, -1, ONLY_PLANKS}, {4, 0, -1, 0}, {5, 1, -1, 0}, {5, 2, -1, 0}, {5, 2, 1, 0}, {5, 2, 3, 0}, {5, 2, 2, 0}, {5, 2, 3, 0}};
     int n = 0, step = h->step++;

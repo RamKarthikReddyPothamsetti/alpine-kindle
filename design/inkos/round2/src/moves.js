@@ -6,6 +6,7 @@ MOVE.sleeper = [{ z: 0, up: .25 }, { z: 0, up: .45 }, { z: 0, up: .2 }, { z: 1 }
 // The lever goes from off (right) to on (left): he takes a run-up, throws his weight on it, it snaps over, and only then do the gears turn. At the end he puts it back.
 MOVE.gears = [[{ a: .62, hip: 95, lean: -.12 }, 0], [{ a: .1, hip: 80, lean: .3 }, 0], [{ a: -.32, hip: 65, lean: .62 }, .3], [{ a: -.75, hip: 70, lean: .4, hold: 0 }, 1], ...[2.2, 3.6, 5, 6.4, 7.8].map((g, i) => [{ a: -.75, hip: 92, lean: i % 2 ? .02 : -.06, hold: 0 }, g]), [{ a: -.32, hip: 65, lean: .62 }, 9], [{ a: .1, hip: 80, lean: .3 }, 9.7], [{ a: .56, hip: 94, lean: -.05 }, 10]].map(([lever, g]) => ({ lever, gear: g / 10 * 2 * Math.PI / 10 }));
 MOVE.robot = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 0], [4, 1], [4, 0], [4, 1]].map(([bubble, wave]) => ({ bubble, wave }));
+MOVE.wave = [[.5], [1], [.7], [0, .35, 1], [0, .9, 1], [0, 1.05, 1], [0, .45, 1], [0, 1.05, 1], [0, .45, 1], [0, 1.05, 1], [0, .45, 1], [0, 1.05, 1], [0, .9, 1], [0, .35, 1], [.6, 0, 1], [.3]].map(([duck, arm = 0, smile = 0]) => ({ hi: { duck, arm, smile } }));
 MOVE.reader = [1, 2, 3].map(page => ({ page }));
 MOVE.drawer = [1, 2, 2, 1].map(drawer => ({ drawer }));
 MOVE.pencil = [1, 2, 3, 1, 2, 3].map(pencil => ({ pencil }));

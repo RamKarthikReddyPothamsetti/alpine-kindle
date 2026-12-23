@@ -167,7 +167,14 @@ static void tapped(ink_app *a, int x, int y, int row) {
     if (i != HOUSE_MORE) return;
     h->page = MORE, more_find(&h->more, h->list), settle(a, h, 0), sleep_until_next(a, h, now);
 }
-static void held(ink_app *a, int x, int y, int row) { (void)x, (void)y, (void)row, ((home *)a->me)->active = facts_steady(&((home *)a->me)->facts); }
+static void held(ink_app *a, int x, int y, int row) {
+    home *h = a->me;
+    double now = facts_steady(&h->facts);
+    (void)row, h->active = now;
+    if (h->page != THE_HOUSE || house_room(x, y) != HOUSE_SONNET) return;
+    if (h->house.until) settle(a, h, 0); /* something else was moving */
+    house_wave(&h->house), h->next_step = now, piece_later(h, now), sleep_until_next(a, h, now);
+}
 
 static const ink_calls calls = {.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .hide = hide, .timer = timer};
 
@@ -177,7 +184,7 @@ static void home_open(home *h, const char *program, const char *root) {
     char file[300];
     facts_open(&h->facts, root), h->looked = -1e9;
     snprintf(h->list, sizeof h->list, "%.*sapps.txt", n, program), snprintf(file, sizeof file, "%.*shouse.bin", n, program);
-    if (house_open(&h->house, file) && house_open(&h->house, "/root/desk/house.bin")) fprintf(stderr, "home: no house in %s: plain rooms\n", file);
+    if (house_open(&h->house, file)) fprintf(stderr, "home: no house in %s: plain rooms\n", file);
     h->any = (unsigned)(long long)facts_clock(&h->facts) | 1;
 }
 #ifndef HOME_TEST /* the tests bring their own main() */

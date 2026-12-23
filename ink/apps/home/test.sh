@@ -1,6 +1,6 @@
 #!/bin/sh
 # Home: its rules on a clock of its own (test/rules.c, every picture beside today's house), Home in the real Ink on a pretend screen (test/test_home.py), then
-# broken copies, to prove that the tests notice. Needs desk/out/house.bin (desk/build.sh). Last line: "N checks, M failed".
+# broken copies, to prove that the tests notice. Needs desk/out/house.bin (desk/build.sh) for the house of before. Last line: "N checks, M failed".
 cd "$(dirname "$0")" || exit 2
 DESK=$(cd ../../../desk && pwd)
 [ -s "$DESK/out/house.bin" ] || { echo "no desk/out/house.bin: run desk/build.sh"; echo "1 checks, 1 failed"; exit 1; }
@@ -8,7 +8,7 @@ T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 F="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../../app -I../../kit -g" # relative: the path has a space
 SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 APP="../../app/app.c ../../app/wire.c $(ls ../../kit/*.c)"
-cp "$DESK/out/house.bin" "$T/"
+sh house.sh && cp build/house.bin "$T/" && mkdir "$T/old" && cp "$DESK/out/house.bin" "$T/old/"
 for a in sketch wifi video illusions inkwell waves rub; do echo "$a old /bin/sh"; done > "$T/apps.txt" && echo "film old /bin/not-there" >> "$T/apps.txt"
 rules() { # folder of the sources, where to, options: the rules with these sources
     cc $F $3 -Dfacts_steady=real_steady -Dfacts_clock=real_clock -Dfacts_read=real_read -Dfacts_open=real_open -c "$1/facts.c" -o "$2.facts.o" &&

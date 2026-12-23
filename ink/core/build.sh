@@ -32,10 +32,13 @@ B=../apps/web; [ ! -f $B/web.c ] || $CC -o "$OUT/web" $B/*.c ../text/text.c $APP
 H=../apps/home
 if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
     $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP
-    [ ! -s ../../desk/out/house.bin ] || cp ../../desk/out/house.bin "$OUT/" # its drawing lies beside it
+    sh $H/house.sh; [ ! -s $H/build/house.bin ] || cp $H/build/house.bin "$OUT/" # its drawing lies beside it
 fi
 [ ! -f ../apps/clock/clock.c ] || $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c $APP # Clock: the rules of alarms and the page
 [ ! -f ../apps/clock/test/home.c ] || $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
+Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client
+[ ! -f $Wi/wifi.c ] || $CC -I../text -o "$OUT/wifi" $Wi/wifi.c $Wi/draw.c $Wi/rules.c $Wi/wpa.c $Wi/join.c $Wi/campus.c $Wi/store.c $Wi/dhcp_$DHCP.c ../text/text.c $APP
+[ ! -f $Wi/test/home.c ] || $CC -o "$OUT/wifi-home" $Wi/test/home.c $APP # a Home for its tests
 S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle
 V=../apps/terminal; VT=$V/third/libvterm
 if [ -f $V/terminal.c ]; then # the Terminal, and the keeper of its shells. libvterm is somebody else's: it is built by itself, without our warnings

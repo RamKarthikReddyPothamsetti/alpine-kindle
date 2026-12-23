@@ -22,7 +22,7 @@ class Sim:
     def __init__(self, program='home', clock=(15, 42), extra=()):
         self.dir = tempfile.mkdtemp(prefix='home'); d = self.dir
         for a in ('list', program): os.symlink(f'{BIN}/{a}', f'{d}/{"home" if a == program else a}')
-        os.symlink(ROOT + '/desk/out/house.bin', d + '/house.bin')
+        os.symlink(ROOT + '/ink/apps/home/build/house.bin', d + '/house.bin')
         open(d + '/old.sh', 'w').write('#!/bin/sh\nexit 14\n'); os.chmod(d + '/old.sh', 0o755)
         open(d + '/apps.txt', 'w').write(f'home new {d}/home\ninkwell old {d}/old.sh\nrub old {d}/not-there\n' + ''.join(f'{a} new {d}/list\n' for a in [*ROOMS, *MORE, *extra]))
         self.root = d + '/kindle'; b = self.root + '/sys/class/power_supply/max77696-battery'

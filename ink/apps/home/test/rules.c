@@ -83,6 +83,20 @@ static void beside(const char *what, int nr) {
     }
     ok(!h.house.until && !old_moves(), "both end together", nr);
 }
+/* He ducks, comes up and waves: only in his room, and in the end everything stands as before. */
+static void waves(void) {
+    static uint8_t rest[HOUSE_W * HOUSE_H];
+    const box r = {house_rooms[HOUSE_SONNET].x, house_rooms[HOUSE_SONNET].y, house_rooms[HOUSE_SONNET].w, house_rooms[HOUSE_SONNET].h};
+    int pictures = 0, moved = 0, beyond = 0;
+    house_out(&h.house, ink_all(&a)), memcpy(rest, h.house.out, sizeof rest);
+    for (; h.house.until; pictures++) {
+        box b[24], told = {0, 0, 0, 0};
+        for (int i = 0, n = house_step(&h.house, b); i < n; i++) told = box_join(told, house_out(&h.house, b[i]));
+        moved += !box_empty(told), beyond += !box_empty(told) && box_cut(told, r).w * box_cut(told, r).h != told.w * told.h;
+    }
+    ok(pictures == 17 && moved == 17 && !beyond, "the wave: 17 pictures, all in his room", pictures * 100 + moved + beyond);
+    ok(!memcmp(rest, h.house.out, sizeof rest), "after the wave all is as before", 0);
+}
 static void same_as_today(void) {
     static const int at[][2] = {{0, 5}, {7, 0}, {10, 25}, {13, 7}, {18, 48}, {21, 41}, {23, 59}, {12, 30}};
     for (int i = 0; i < 8; i++) for (int how = HOUSE_RESTS; how <= HOUSE_NIGHT; how++) {
@@ -97,15 +111,22 @@ static void same_as_today(void) {
         if (waking) old_pieces();
         house_come(&h.house, waking), old_come(waking), ok(h.house.until <= 60, "within ten seconds", h.house.until), beside("he comes Home, picture", waking * 10 + i);
     }
-    for (int i = 0, last = -1; i < 40; i++) { int w = house_piece(&h.house, (unsigned)(i / 2) * 7919u); ok(w != last && w >= 0 && w < HS_PIECES, "never the same twice", w), last = w, old_piece(w), beside("one piece, picture", 100 + i); }
+    int waved = 0;
+    for (int i = 0, last = -1; i < 40; i++) {
+        int w = house_piece(&h.house, (unsigned)(i / 2) * 7919u);
+        ok(w != last && w >= 0 && w < HS_PIECES, "never the same twice", w), last = w;
+        if (w == HS_WAVE) waves(), waved++;
+        else old_piece(w > HS_WAVE ? w - 1 : w), beside("one piece, picture", 100 + i); /* the house of before has no wave */
+    }
+    ok(waved > 0, "now and then he waves by himself", waved);
     h.house.last = -1;
 }
 
 int main(int argc, char **argv) {
-    char list[400], dir[300];
-    snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "../../../desk/out"), snprintf(list, sizeof list, "%s/home", dir);
+    char list[400], dir[300], old[310];
+    snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "."), snprintf(old, sizeof old, "%s/old", dir), snprintf(list, sizeof list, "%s/home", dir);
     home_open(&h, list, "");
-    if (!h.house.file || old_open(dir)) { printf("1 checks, 1 failed: no house.bin in %s\n", dir); return 1; }
+    if (!h.house.file || old_open(old)) { printf("1 checks, 1 failed: no house.bin in %s\n", dir); return 1; }
     setvbuf(stdout, 0, _IOLBF, 0), a.me = &h, memset(seen, 255, sizeof seen);
     same_as_today();
 
@@ -125,6 +146,11 @@ int main(int argc, char **argv) {
     int r = reads;
     pass(60000), ok(reads - r <= 7, "the bar's facts are read seldom", reads - r);
     battery_now = 71, p = paints, pass(11000), ok(paints > p && h.bar.battery == 71 && right(), "the bar follows", h.bar.battery);
+
+    /* he holds the crab: it waves, also in the middle of something else; any other room does nothing when held */
+    p = paints, held(&a, 300, 700, -1), ok(!h.house.until, "Web held: nothing", 0);
+    held(&a, 780, 700, -1), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(3500), ok(!h.house.until && right() && paints - p >= 17, "and then he rests", paints - p);
+    go(), come(WIRE_AGAIN), pass(4000), held(&a, 780, 700, -1), pass(3500), ok(!h.house.until && right(), "held while others move: all in its place", h.house.until);
 
     /* midnight */
     set(0, 23, 59, 40), go(), come(WIRE_AGAIN), pass(15000), ok(h.house.count == 4 && h.house.d[0] == 1 && h.house.d[1] == 1, "before midnight", h.house.d[1]);

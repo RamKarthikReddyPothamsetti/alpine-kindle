@@ -6,8 +6,8 @@
 #include <stdint.h>
 #include "../../box.h"
 #include "places.h"
-enum { HOUSE_W = 1072, HOUSE_H = 1448, HOUSE_MS = 167, HOUSE_BAR = 40, HOUSE_ROOMS = sizeof house_rooms / sizeof *house_rooms, HOUSE_MORE = HOUSE_ROOMS - 1 };
-enum { HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_RUNNER, HS_CLIPS, HS_SLEEPER = HS_CLIPS, HS_PIECES, HS_BUILD = HS_PIECES };
+enum { HOUSE_W = 1072, HOUSE_H = 1448, HOUSE_MS = 167, HOUSE_BAR = 40, HOUSE_ROOMS = sizeof house_rooms / sizeof *house_rooms, HOUSE_SONNET = 1, HOUSE_MORE = HOUSE_ROOMS - 1 };
+enum { HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_RUNNER, HS_WAVE, HS_CLIPS, HS_SLEEPER = HS_CLIPS, HS_PIECES, HS_BUILD = HS_PIECES };
 enum { HOUSE_CLOCKLESS, HOUSE_RESTS, HOUSE_PIECES, HOUSE_NIGHT }; /* how house_draw() leaves it: the clock in pieces is the picture after waking */
 typedef struct {
     const uint8_t *file; long size;           /* house.bin, mapped; 0: there is none */
@@ -25,6 +25,7 @@ int  house_room(int x, int y);                /* which of house_rooms, -1: none 
 box  house_lamp(int room);                    /* what turns dark while he presses it: what the lamp of the room lights */
 void house_come(house *, int waking);         /* he comes Home: everything moves once, within ten seconds */
 int  house_piece(house *, unsigned any);      /* now and then one piece, never the same twice in a row */
+void house_wave(house *);                     /* the crab of the Sonnet room ducks, comes up smiling and waves */
 int  house_step(house *, box changed[24]);    /* the next picture; how many boxes changed. until is 0 after the last one */
 box  house_out(house *, box);                 /* brings this part of `page` to `out`. Returns what of it changed */
 #endif
