@@ -213,11 +213,13 @@ globalThis.alpine ??= (() => {
   const film = e => e.tagName === 'VIDEO' && (e.controls || e.duration >= 60 || (!e.muted && !e.loop) || !!e.closest('#movie_player'));
   // Signs of the page itself: they look like what they lie on (picture.py). Drawn ones, up to a finger's size, and everything tiny.
   const symbol = (e, w, h) => Math.min(w, h) < 64 || (Math.min(w, h) < 170 && Math.max(w, h) < 420 && (e.tagName.toLowerCase() === 'svg' || /^data:image\/svg|\.svg([?#]|$)/i.test(e.currentSrc || '')));
-  // A glow or a pattern behind the page: a drawing nearly as wide as the window with something else on it nearly everywhere. The page's ground, no picture.
+  // Decoration over or under the page (a glow, a pattern, falling snow): a drawing nearly as wide as the window, high or fixed to it, with something else to touch nearly everywhere in it. No picture.
+  const fixed = e => { for (let u = e; u; u = u.parentElement) if (getComputedStyle(u).position === 'fixed') return true; return false; };
   const behind = (e, r) => {
-    if (/^(IMG|VIDEO|IFRAME)$/.test(e.tagName) || r.width < innerWidth * .8 || r.height < innerHeight * .5) return false;
+    if (/^(IMG|VIDEO|IFRAME)$/.test(e.tagName) || r.width < innerWidth * .8 || (r.height < innerHeight * .5 && !fixed(e))) return false;
+    const x = Math.max(0, r.left), y = Math.max(0, r.top), w = Math.min(innerWidth, r.right) - x, h = Math.min(innerHeight, r.bottom) - y;
     let n = 0;
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const t = document.elementFromPoint((i + .5) * innerWidth / 4, (j + .5) * innerHeight / 4); if (t && (t === e || e.contains(t))) n++; }
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const t = document.elementFromPoint(x + (i + .5) * w / 4, y + (j + .5) * h / 4); if (t && (t === e || e.contains(t))) n++; }
     return n < 5;
   };
   const pictures = (z, store = true) => {

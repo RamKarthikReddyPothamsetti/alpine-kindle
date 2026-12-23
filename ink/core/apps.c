@@ -152,7 +152,11 @@ void apps_go(ink *k, int i, int settle) {
     if (a->state == OPEN && (was != i || a->is_new)) apps_show(k, i);
     k->due = a->state == OPEN && a->page >= 0 ? now + SHOW_MS : a->since + NAME_MS > now ? a->since + NAME_MS : now;
 }
-void apps_home(ink *k) { k->back_to = -1, apps_open(k, k->set.home); }
+void apps_home(ink *k) {
+    int there = k->front >= 0 && is_home(k, k->front) && k->apps[k->front].state == OPEN && !k->due;
+    k->back_to = -1, apps_open(k, k->set.home);
+    if (there) apps_show(k, k->front); /* it has more than one page: it is asked for its first */
+}
 
 /* The list of apps: a line for each, "name new|old program". */
 static int listed(ink *k, const char *name, int *old, char program[200]) {

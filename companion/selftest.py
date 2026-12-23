@@ -154,6 +154,8 @@ def story():   # a long article: footnotes (r1, r2 -> fn1, fn2, with their way b
 
 PAGES = {
     "https://story.test/": story(),
+    "https://snow.test/": VIEW + "<title>Snow</title><div style='position:fixed;inset:0;pointer-events:none'><canvas width=536 height=724 style='position:absolute;inset:0'></canvas><canvas width=536 height=140 style='position:absolute;left:0;top:0'></canvas></div>"
+        "<div style='height:100px'>Words under the snow, words under the snow, words under the snow.</div><p style='margin:0;height:100px'>And more of them.</p><canvas width=300 height=200 style='display:block;margin-left:50px'></canvas>" + LONG,
     "https://bar.test/": VIEW + "<title>Bar</title>" + LONG + "<div style='%s;bottom:0'>Cookies? <button id=no style='position:absolute;right:20px;bottom:14px;width:120px;height:30px' onclick=\"document.title='Rejected'\">Reject</button></div>"
         "<div style='%s;top:0'><span id=menu style='position:absolute;left:10px;top:10px;cursor:pointer'>Menu</span></div><script>menu.addEventListener('click', () => document.title = 'Menu open')</script>" % (BAR, BAR),
     "https://barframe.test/": VIEW + "<title>Frame</title>" + LONG + "<iframe src='https://consent.test/' style='%s;bottom:0;width:100%%'></iframe><script>onmessage = e => document.title = e.data</script>" % BAR,
@@ -909,6 +911,8 @@ def edges():   # his first try on the Kindle, 20 Dec 2026: cookie bars at the ed
             before = Y(); act(k, "swipe 500 1300 500 %d" % (1300 - d)); there = Y()
             ok("a swipe of %d moves %d" % (d, want), abs(there - before - want) <= 2, there - before)
             act(k, "swipe 500 50 500 %d" % (50 + d)); ok("and back", abs(Y() - before) <= 2, Y() - before)
+        go(mac, k, "https://snow.test/", "Snow"); names = mac.js("[...document.querySelectorAll('canvas')].map(c => c.id + c.width)"); shown = [p[:4] for p in mac.page.look()["pictures"]]
+        ok("snow that falls over the page is no picture, a drawing in the text is one", shown == [[116, 416, 600, 400]], (names, shown))
     finally: browser.REACH = 0; k.close(); mac.stop()
 
 

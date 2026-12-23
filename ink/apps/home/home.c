@@ -95,7 +95,7 @@ static void show(ink_app *a, const char *place, int kind) {
     int only_look = h->here && kind == WIRE_AGAIN && h->page != NIGHT && a->dark != h->dark;
     h->here = 1, h->dark = a->dark;
     if (only_look) { if (h->page == MORE) settle(a, h, 0); ink_change(a, ink_all(a)); return; } /* he switched the dark look: what moves goes on */
-    if (kind != WIRE_NIGHT) { comes(a, h, h->page == NIGHT); return; }
+    if (kind != WIRE_NIGHT) { comes(a, h, h->page == NIGHT); return; } /* also when he is there already: from "More" the Home gesture leads to the house */
     h->page = NIGHT, look_at_clock(h), settle(a, h, 0), sleep_until_next(a, h, 0);
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {

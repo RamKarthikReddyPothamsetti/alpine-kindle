@@ -106,6 +106,7 @@ def test_more():
     else: print('not compared with today: apps/out/sim-more is missing (apps/build.sh simapp more)')
     for i, name in enumerate(MORE): s.tap(700, 230 + 285 * i); s.there(name, f'more opens {name}'); s.home(); s.there('home'); s.tap(870, 1360); time.sleep(.3)
     s.swipe(5, 700, 500, 700); time.sleep(.6); ok(sum(v == 0 for v in s.picture()[1300 * W:1306 * W]) > 3 * W, 'the swipe from the left edge leads back to the house'); ok(s.state()['front'] == 'home', 'and stays at Home')
+    s.tap(870, 1360); time.sleep(.5); ok(sum(v == 0 for v in s.picture()[188 * W:191 * W]) > 2 * W, 'more again'); s.home(); time.sleep(.6); ok(sum(v == 0 for v in s.picture()[1300 * W:1306 * W]) > 3 * W, 'the Home gesture leads from More to the house')
     s.tap(870, 1360); s.tap(80, 1400); ok(s.p.wait(5) == 14, "Inkwell's own home: Ink ends with 14"); shutil.rmtree(s.dir, ignore_errors=True)
 def fake(d):
     for p in 'root/apps tmp run etc mnt/us usr/local/bin bin'.split(): os.makedirs(f'{d}/more/{p}')

@@ -4,7 +4,7 @@ home       new  /root/chalk/home
 list       new  /root/chalk/list
 notes      new  /root/chalk/notes
 books      new  /root/chalk/books
-web        old  /root/apps/web
+web        new  /root/chalk/web
 ai         old  /root/apps/ai
 files      new  /root/chalk/files
 settings   new  /root/chalk/settings
