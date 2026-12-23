@@ -16,7 +16,7 @@ try:
             while time.time() < end: c.turn(.2)
             for k, y in enumerate((0, 1100)):
                 Y = round(c.call("Runtime.evaluate", {"expression": "scrollTo(0,%d);scrollY" % y}, p)["result"]["value"] * Z); time.sleep(.6)
-                a = time.time(); png = shot(c, p); b = time.time(); letters, pictures = parts(c, p); d = time.time()
+                a = time.time(); png = shot(c, p); b = time.time(); letters, pictures, _ = parts(c, p); d = time.time()
                 open("%s/%s-%d.png" % (out, name, k), "wb").write(png)
                 near = lambda r: r[1] + r[3] > Y and r[1] < Y + H * Z
                 with open("%s/%s-%d.parts" % (out, name, k), "w") as f:
