@@ -35,10 +35,15 @@ static void paint(void) {
     for (int y = dirty.y; y < dirty.y + dirty.h; y++) memset(seen + y * WIRE_STRIDE + dirty.x, 255, (size_t)dirty.w);
     calls.draw(&a, &p, dirty), dirty = (box){0, 0, 0, 0}, paints++;
 }
-static int right(void) { /* he sees what `out` holds, black and white only, turned over in the dark look */
+static int right(void) { /* he sees what `out` holds, turned over in the dark look: the page, with grey only where black and white meet */
     uint8_t turn = a.dark && h.page != NIGHT ? 255 : 0;
     for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) if ((seen[y * WIRE_STRIDE + x] ^ turn) != h.house.out[y * HOUSE_W + x]) return 0;
-    for (int i = 0; i < HOUSE_W * HOUSE_H; i++) if (h.house.out[i] != 0 && h.house.out[i] != 255) return 0;
+    for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) {
+        int v = h.house.out[y * HOUSE_W + x], black = 0, white = 0;
+        if (v == h.house.page[y * HOUSE_W + x]) continue;
+        for (int j = y ? y - 1 : 0; j <= y + 1 && j < HOUSE_H; j++) for (int i = x ? x - 1 : 0; i <= x + 1 && i < HOUSE_W; i++) if (h.house.page[j * HOUSE_W + i]) white = 1; else black = 1;
+        if ((v != 85 && v != 170) || !black || !white) return 0;
+    }
     return 1;
 }
 static void come(int kind) { static int look; a.visible = 1; if (kind == WIRE_NIGHT || look != a.dark) dirty = ink_all(&a); look = a.dark; calls.show(&a, "", kind), paint(); }

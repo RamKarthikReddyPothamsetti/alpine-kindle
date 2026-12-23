@@ -43,7 +43,7 @@ static void edges(void) {
     static const int size[][2] = {{1, 1}, {7, 300}, {300, 7}, {333, 250}, {1072, 90}, {1071, 1447}};
     for (int i = 0; i < 6; i++) for (int look = 0; look < KIT_LOOKS; look++) {
         paper p = sheet(size[i][0], size[i][1]);
-        kit_use(look), noise(&p), scene(&p), kit_soften(&p);
+        kit_use(look), noise(&p), scene(&p);
         kit_text(&p, KIT_BOLD, 60, -30, -20, "Edge", 0), kit_text(&p, KIT_BOLD, 60, p.w - 20, p.h - 30, "Edge", 0), kit_hand(&p, "Edge", -20, 10, 60, KIT_LEFT), kit_hand(&p, "Edge", (float)p.w + 20, (float)p.h, 60, KIT_RIGHT);
         kit_button(&p, (box){-30, -30, 60, 60}, "A long label", KIT_ON), kit_button(&p, (box){p.w - 20, p.h - 20, 60, 60}, "", KIT_NOT), kit_words(&p, "Copied", p.w, 0);
         kit_put(&p, &man, -10, -10), kit_put(&p, &man, p.w, p.h), kit_row_draw(&p, -60, 5000, &scene_rows[2]);
@@ -86,16 +86,15 @@ static void boxes(void) {
     }
     free(p.px), free(was.px);
 }
-/* What is not available is drawn with every second dot, in both looks. */
+/* What is not available is drawn in one even grey, in both looks; and nothing of the page behind the thing shows in it. */
 static void not_available(void) {
     paper a = sheet(1072, 1448);
-    /* not available: every second dot shows the inside of the thing, never the page behind it */
     for (int look = 0; look < 2; look++) {
         kit_use(look), kit_fill(&a, all(&a), 85), kit_symbol(&a, (box){500, 500, 100, 100}, SIGN_ROTATE, KIT_NOT);
-        int behind = 0, ink = 0;
-        for (int y = 503; y < 597; y++) for (int x = 504; x < 596; x++) behind += a.px[y * 1072 + x] == 85, ink += a.px[y * 1072 + x] == kit_now()->line;
-        for (int y = 494; y < 606; y++) for (int x = 494; x < 606; x++) { const uint8_t *q = a.px + y * 1072 + x; behind += *q == 85 && q[-1] == kit_now()->line && q[1] == kit_now()->line; } /* in the line itself too, half of it lies outside */
-        CHECK(behind < 20), CHECK(ink > 200); /* a few lie where the uneven edge has a notch of one dot */
+        int behind = 0, pale = 0, other = 0;
+        const int grey = look == KIT_DAY ? 170 : 85;
+        for (int y = 506; y < 594; y++) for (int x = 507; x < 593; x++) { int q = a.px[y * 1072 + x]; pale += q == grey, behind += q == 85 && grey != 85, other += q != grey && q != kit_now()->inside && q != 85; }
+        CHECK(!behind), CHECK(!other), CHECK(pale > 400);
     }
     free(a.px);
 }
@@ -199,31 +198,38 @@ static void hits(void) {
     }
     free(q.px);
 }
-/* The blur: flat stays flat, a line spreads by 4 dots and keeps its weight, and below the clip nothing changes. */
-static void blur(void) {
-    paper p = sheet(1072, 300), was = sheet(1072, 300);
-    for (int g = 0; g < 4; g++) { kit_fill(&p, all(&p), (uint8_t)(g * 85)), kit_soften(&p); int bad = 0; for (int i = 0; i < 1072 * 300; i++) bad += p.px[i] != g * 85; CHECK(!bad); }
-    noise(&p), kit_fill(&p, (box){0, 0, 1072, 200}, 255), kit_fill(&p, (box){0, 100, 1072, 3}, 0), memcpy(was.px, p.px, 1072 * 300);
-    p.clip.h = 200, kit_soften(&p);
-    CHECK(differ(&p, &was, (box){0, 200, 1072, 100}, nowhere) == 0), CHECK(differ(&p, &was, (box){0, 0, 1072, 96}, nowhere) == 0 && differ(&p, &was, (box){0, 107, 1072, 80}, nowhere) == 0);
-    double sum = 0, wide = 0;
-    for (int y = 95; y < 108; y++) for (int x = 0; x < 1072; x++) { double d = 255 - p.px[y * 1072 + x]; sum += d, wide += d * (y - 101) * (y - 101); }
-    CHECK(fabs(sum / 1072 / 255 - 3) < .25), CHECK(fabs(sqrt(wide / sum - 2 / 3.) - 2) < .2); /* 2 dots of blur, his pick; the line itself has 2/3 */
-    kit_fill(&p, all(&p), 0), kit_fill(&p, (box){500, 100, 60, 60}, 255), p.clip.h = 300, kit_soften(&p), CHECK(p.px[130 * 1072 + 530] == 255 && p.px[130 * 1072 + 490] == 0);
-    for (int look = 0; look < 2; look++) { /* the squares go, wherever the page stands; a letter and what is not available stay */
-        kit_use(look), kit_ground(&p, all(&p), 17), kit_soften(&p);
-        int left = 0;
-        for (int i = 0; i < 1072 * 300; i++) left += p.px[i] != kit_now()->board;
-        CHECK(left == 0), kit_ground(&p, all(&p), 0), kit_symbol(&p, (box){300, 100, 100, 100}, SIGN_ROTATE, KIT_NOT), kit_soften(&p);
-        for (int i = 0; i < 1072 * 300; i++) left += p.px[i] != kit_now()->board;
-        CHECK(left > 2000);
+/* The edge of a line has greys, but only one dot of them on each side; and it does not matter in how many strips it is drawn (strips()). A small drawing has no steps. */
+static void smooth(void) {
+    paper p = sheet(400, 300);
+    for (int look = 0; look < 2; look++) {
+        const kit_look *l = kit_use(look);
+        int grey = 0, wide = 0, full = 0;
+        kit_inside(&p, all(&p));
+        kit_pen k = kit_take(&p, 5);
+        kit_line(&k, KIT_P({20, 40}, {380, 60}), 8, 0, 1);
+        for (int x = 40; x < 360; x++) for (int y = 1; y < 299; y++) {
+            const uint8_t *q = p.px + y * 400 + x;
+            int soft = *q == 85 || *q == 170;
+            grey += soft, full += *q == l->line, wide += soft && q[-400] != l->inside && q[-400] != l->line && q[400] != l->inside && q[400] != l->line; /* three greys on top of each other */
+        }
+        CHECK(grey > 150), CHECK(grey < 2 * 320 * 2), CHECK(!wide), CHECK(full > 320 * 6);
     }
-    free(p.px), free(was.px);
+    kit_use(KIT_DAY);
+    uint8_t row[3][16], to[16];
+    memset(row, 255, sizeof row), memset(row[2], 0, 16), memset(row[1] + 8, 0, 8);
+    kit_smooth(row[0], row[1], row[2], 0, 16, 16, to);
+    CHECK(to[7] == 170 && to[8] == 85), CHECK(to[3] == 255 && to[12] == 0); /* one step: a grey on each side of it, the rest stays */
+    memset(row, 255, sizeof row), row[1][5] = 0, memset(to, 1, 16), kit_smooth(row[0], row[1], row[2], 0, 16, 16, to);
+    CHECK(to[5] == 0 && to[4] == 255 && to[6] == 255); /* a dot of the squared paper stays */
+    for (int i = 0; i < 48; i++) row[i / 16][i % 16] = roll(3) ? 0 : 255;
+    kit_smooth(row[0], row[1], row[2], 0, 16, 16, to);
+    for (int x = 0; x < 16; x++) { uint8_t one[16]; kit_smooth(row[0], row[1], row[2], x, x + 1, 16, one); CHECK(one[x] == to[x]); } /* in parts the same as whole */
+    free(p.px);
 }
 int main(void) {
     CHECK(kit_open("/nowhere") == -1), CHECK(kit_width(0, 40, "a") == 0), CHECK(kit_open(FONTS) == 0), CHECK(kit_open(FONTS) == 0);
     CHECK(kit_now() == kit_use(KIT_DAY)), CHECK(kit_use(77) == kit_now());
-    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), blur();
+    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), smooth();
     kit_close(), CHECK(kit_width(0, 40, "a") == 0);
     printf("kit: %d checks, %d failed\n", checks, failed);
     return failed > 0;

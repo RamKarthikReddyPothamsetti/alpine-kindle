@@ -5,6 +5,12 @@
 box  kit_clip(const paper *);                                  /* its clip, never more than the paper */
 void kit_row_inside(paper *, int y, int x0, int x1);           /* x1 not included, already cut */
 void kit_row_filled(const kit_pen *, int y, int x0, int x1); /* a filled thing */
+static inline uint8_t kit_shade(int s, int v) {                /* s thirds of the way from the ground to the ink; v 0: from the ink to the ground */
+    const kit_look *l = kit_now();
+    int to = v ? l->line : l->inside, from = v ? l->inside : l->line;
+    return (uint8_t)(from + (to - from) * s / 3);
+}
+static inline void kit_nearer(uint8_t *q, int s, int v) { uint8_t g = kit_shade(s, v); if (kit_shade(3, v) ? g > *q : g < *q) *q = g; }
 int  kit_letter(const char **);                                /* the next letter of UTF-8; a broken byte is a '?' */
 static inline uint8_t *kit_at(const paper *p, int y) { return p->px + (ptrdiff_t)y * p->stride; }
 #endif

@@ -120,7 +120,7 @@ void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
     uint8_t ink = not ? look->hint : look->text;
     kit_ground(p, all, from);
     kit_pen k = kit_take(p, seed_of(r->name));
-    k.pale = not, k.from = from;
+    k.pale = not;
     if (r->pic) kit_put(p, r->pic, KIT.picture_x, y + h / 2 - 3);
     else if (r->sign) { kit_bare(p, (box){KIT.picture_x - 42, y + h / 2 - 42, 84, 78}), kit_sign(&k, r->sign, KIT.picture_x, y + h / 2 - 3); }
     if (r->by_hand) kit_hand_fit(r->name, 43, room, fit, sizeof fit), kit_write(&k, fit, x, y + 93, 43, KIT_LEFT, 0, 1);
@@ -128,10 +128,10 @@ void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
     if (rw) words(p, KIT_PLAIN, KIT.time_px, end - rw, y + (r->second ? 66 : r->by_hand ? 87 : 67), r->right, ink);
     if (r->second) kit_fit(KIT_PLAIN, KIT.second_px, r->second, end - x, fit, sizeof fit), words(p, KIT_PLAIN, KIT.second_px, x, y + 124, fit, ink);
     if (r->more) k.seed = 40, kit_sign(&k, SIGN_MORE, KIT.right_x - 12, y + h / 2.f);
-    if (!r->last) k = kit_take(p, seed_of(r->name) + 77), k.from = from, kit_line(&k, KIT_P({(float)KIT.edge, y + h - 6.f}, {p->w / 2.f, y + h - 4.f}, {(float)p->w - KIT.edge, y + h - 7.f}), KIT.pen_part, 1.3f, 1);
+    if (!r->last) k = kit_take(p, seed_of(r->name) + 77), kit_line(&k, KIT_P({(float)KIT.edge, y + h - 6.f}, {p->w / 2.f, y + h - 4.f}, {(float)p->w - KIT.edge, y + h - 7.f}), KIT.pen_part, 1.3f, 1);
     if (r->marked) {
         float X = 34, Y = y + 5, W = p->w - 68, H = h - 18;
-        k = kit_take(p, 630), k.from = from, kit_shape(&k, KIT_P({X, Y + 2}, {X + W, Y}, {X + W - 2, Y + H}, {X + 2, Y + H + 1}), KIT.pen_button, -1);
+        k = kit_take(p, 630), kit_shape(&k, KIT_P({X, Y + 2}, {X + W, Y}, {X + W - 2, Y + H}, {X + 2, Y + H + 1}), KIT.pen_button, -1);
     }
 }
 int kit_row_hit(const paper *p, int y, const kit_row *r, int x, int at_y, box *dark) {

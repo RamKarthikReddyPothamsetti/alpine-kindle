@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "house.h"
+#include "kit.h"
 #include "pen.h"
 
 /* ---- the file ---- */
@@ -174,11 +175,13 @@ int house_step(house *h, box *out) {
 
 box house_out(house *h, box b) {
     box changed = {0, 0, 0, 0};
-    b = box_cut(b, (box){0, 0, HOUSE_W, HOUSE_H});
+    b = box_cut((box){b.x - 1, b.y - 1, b.w + 2, b.h + 2}, (box){0, 0, HOUSE_W, HOUSE_H}); /* the dots around it may look different, too */
     if (box_empty(b)) return changed;
+    uint8_t from[HOUSE_W];
     int l = HOUSE_W, r = -1, t = -1, u = -1, x1 = b.x + b.w;
     for (int y = b.y; y < b.y + b.h; y++) {
-        const uint8_t *from = h->page + y * HOUSE_W;
+        const uint8_t *at = h->page + y * HOUSE_W;
+        kit_smooth(y ? at - HOUSE_W : at, at, y + 1 < HOUSE_H ? at + HOUSE_W : at, b.x, x1, HOUSE_W, from);
         uint8_t *to = h->out + y * HOUSE_W;
         if (!memcmp(from + b.x, to + b.x, (size_t)b.w)) continue;
         int i = b.x, j = x1 - 1;

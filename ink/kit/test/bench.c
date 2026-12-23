@@ -19,7 +19,6 @@ static void ground(paper *p) { kit_ground(p, p->clip, 0); }
 static void header(paper *p) { kit_header(p, &scene_head); }
 static void panel(paper *p) { kit_panel_draw(p, &scene_panel); }
 static void menu(paper *p) { kit_menu m = scene_menu; m.thing.y = 400; kit_menu_draw(p, &m); }
-static void blur(paper *p) { memcpy(px, page, sizeof px), kit_soften(p); }
 static void copy(paper *p) { (void)p, memcpy(px, page, sizeof px); }
 static void take(const char *what, void (*draw)(paper *)) {
     paper p = {px, 1072, H, STRIDE, {0, 0, 1072, H}};
@@ -38,7 +37,7 @@ int main(int argc, char **argv) {
     printf("open                   %6.1f ms\n", now() - a);
     for (int look = 0; look < 2; look++) {
         kit_use(look), printf("--- %s\n", kit_now()->name);
-        take("a page of text", text), take("a full list page", list), memcpy(page, px, sizeof px), take("ground alone", ground), take("header alone", header), take("panel", panel), take("menu", menu), take("copy a page", copy), take("copy and blur", blur);
+        take("a page of text", text), take("a full list page", list), memcpy(page, px, sizeof px), take("ground alone", ground), take("header alone", header), take("panel", panel), take("menu", menu), take("copy a page", copy);
     }
     int n;
     printf("store: %zu bytes, ", kit_kept(&n)), printf("%d letters\n", n);

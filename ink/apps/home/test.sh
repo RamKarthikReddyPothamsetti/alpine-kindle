@@ -12,7 +12,7 @@ cp "$DESK/out/house.bin" "$T/"
 for a in sketch wifi video illusions inkwell waves rub; do echo "$a old /bin/sh"; done > "$T/apps.txt" && echo "film old /bin/not-there" >> "$T/apps.txt"
 rules() { # folder of the sources, where to, options: the rules with these sources
     cc $F $3 -Dfacts_steady=real_steady -Dfacts_clock=real_clock -Dfacts_read=real_read -Dfacts_open=real_open -c "$1/facts.c" -o "$2.facts.o" &&
-    cc $F $3 -o "$2" "$1/test/rules.c" "$1/house.c" "$1/words.c" "$2.facts.o" "$T/old.o" -lm
+    cc $F $3 -o "$2" "$1/test/rules.c" "$1/house.c" "$1/words.c" ../../kit/smooth.c "$2.facts.o" "$T/old.o" -lm
 }
 cc $F -w -O2 -c test/old.c -o "$T/old.o" || { echo "1 checks, 1 failed"; exit 1; }
 rules . "$T/plain" "-O2 $SAFE" && sh ../../core/build.sh mac "$T/bin" > /dev/null &&

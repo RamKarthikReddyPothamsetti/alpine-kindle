@@ -1,5 +1,6 @@
 /* signs.c: the symbols. Those of the Control Panel are the ones he said yes to (design/kit/round4/panel.c); the small drawings are the ones the apps have today. */
 #include <math.h>
+#include <string.h>
 #include "inside.h"
 #include "data_pics.h"
 
@@ -12,19 +13,25 @@ static void arc(kit_pen *k, float x, float y, float r, float from, float to, flo
 static void tip(kit_pen *k, kit_pt p, float deg, float s) { kit_shape(k, KIT_P(round_(p.x, p.y, s, deg + 140), round_(p.x, p.y, s * .75f, deg), round_(p.x, p.y, s, deg - 140)), 3, 1); }
 
 static void put(kit_pen *k, const kit_pic *p, int x, int y, int clear) {
+    enum { ROOM = 512 };
+    static uint8_t row[3][ROOM], grey[ROOM]; /* three rows of the drawing as dots, with one dot more on each side */
     box c = kit_clip(k->on);
-    const kit_look *look = kit_now();
-    for (int j = 0; j < p->h; j++) {
+    const int w = p->w * 8 + 2;
+    if (w > ROOM) return;
+    memset(row, 255, sizeof row);
+    for (int j = -1; j <= p->h; j++) {
         int Y = y + p->y + j;
+        uint8_t *up = row[(j + 1) % 3], *at = row[(j + 2) % 3], *down = row[(j + 3) % 3];
+        for (int i = 0; i < p->w * 8; i++) down[i + 1] = j + 1 < p->h && p->bits[(j + 1) * p->w + (i >> 3)] & 128 >> (i & 7) ? 0 : 255;
         if (Y < c.y || Y >= c.y + c.h) continue;
-        const uint8_t *ink = p->bits + j * p->w, *all = ink + p->w * p->h;
+        kit_smooth(up, at, down, 0, w, w, grey);
+        const uint8_t *all = p->bits + (p->h + j) * p->w; /* what it covers */
         uint8_t *q = kit_at(k->on, Y);
-        for (int i = 0; i < p->w * 8; i++) {
-            int X = x + p->x + i, b = 128 >> (i & 7);
-            if (X < c.x || X >= c.x + c.w || !((ink[i >> 3] | all[i >> 3]) & b)) continue;
-            if (!(ink[i >> 3] & b)) { if (clear) q[X] = look->board; }
-            else if (!(k->pale && ((X + Y + k->from) & 1))) q[X] = k->turned ? look->inside : look->line;
-            else if (clear || k->pale) q[X] = clear ? look->board : look->inside;
+        for (int i = 0; i < w; i++) {
+            int X = x + p->x + i - 1, s = (255 - grey[i]) / 85;
+            if (X < c.x || X >= c.x + c.w) continue;
+            if (clear && j >= 0 && j < p->h && i > 0 && i <= p->w * 8 && all[(i - 1) >> 3] & 128 >> ((i - 1) & 7)) q[X] = kit_now()->board;
+            if (s && k->pale) { if (s > 1) q[X] = kit_shade(1, 1); } else if (s) kit_nearer(q + X, s, !k->turned);
         }
     }
 }

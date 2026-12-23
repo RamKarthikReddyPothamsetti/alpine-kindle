@@ -38,7 +38,7 @@ class Books(Sim):
         if y() > 1380: self.swipe(500, 1300, 500, 300, 300, rest=.3)
         if y() < 230: self.swipe(500, 400, 500, 1300, 300, rest=.3)
         self.tap(400, y()); return self.settled()
-    def settled(self, still=.6):
+    def settled(self, still=.45):
         """The page he wants is there, and what is drawn ahead, too: the picture has not changed and MuPDF rests."""
         a, since, end = None, time.time(), time.time() + 15
         while time.time() < end:
@@ -51,9 +51,16 @@ class Books(Sim):
     def say(self, line):
         """Places are as he holds the Kindle: with a page that lies sideways its top is the right edge of the glass."""
         w = line.split()
-        if w[0] in ('down', 'move') and self.side: line = '%s %d %d' % (w[0], W - 1 - int(w[2]), int(w[1]))
+        if w[0] in ('down', 'move') and self.side: line = ' '.join([w[0], str(W - 1 - int(w[2])), w[1]] + w[3:])
         super().say(line)
     side = False
+    def pinch(self, x, y, times):
+        """Two fingers around this place, until they are so many times as far from each other."""
+        a = 120 if times > 1 else 300
+        put = lambda what, d: (self.say('%s %d %d 0' % (what, x - d, y)), self.say('%s %d %d 1' % (what, x + d, y)))
+        time.sleep(.2); put('down', a)
+        for i in range(1, 13): time.sleep(.02); put('move', int(a + (a * times - a) * i / 12))
+        time.sleep(.05); self.say('up 0'); self.say('up 1'); return self.settled()
     def rotate(self):
         """With Rotate in the Control Panel, which is pulled down from the right end of the upper edge."""
         self.side = self.state()['turned'] == '1'; wide = H if self.side else W

@@ -118,10 +118,9 @@ int files_hit(files *n, int x, int y, int row, box *dark, int *which) {
 
 /* ---- rows ---- */
 
-static void choose_mark(paper *p, int y, long from, int on) {
+static void choose_mark(paper *p, int y, int on) {
     float x = KIT.picture_x;
     kit_pen k = kit_take(p, 77);
-    k.from = from;
     kit_shape(&k, KIT_P({x - 23, y - 22.f}, {x + 24, y - 23.f}, {x + 23, y + 23.f}, {x - 24, y + 22.f}), KIT.pen_hold, on);
     if (on) kit_lines(&k, KIT_P({x - 12, y + 1.f}, {x - 3, y + 11.f}, {x + 13, y - 11.f}), 5.5f, .8f, 0);
 }
@@ -134,7 +133,7 @@ static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int
     if (choosing) row.pic = &no_pic, row.sign = 0;
     if (tools) kit_fit(KIT_BOLD, KIT.name_px, row.name, TOOLS_X - 74, name, sizeof name), kit_fit(KIT_PLAIN, KIT.second_px, row.second, TOOLS_X - 74, second, sizeof second), row.name = name, row.second = second, row.right = 0;
     kit_row_draw(p, y, from, &row);
-    if (choosing) choose_mark(p, y + 86, from, n->chosen[i]);
+    if (choosing) choose_mark(p, y + 86, n->chosen[i]);
     for (int k = 0; k < tools; k++) { box b = row_tool(i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
 }
 static void list_rows(files *n, paper *p, int from, int to) {

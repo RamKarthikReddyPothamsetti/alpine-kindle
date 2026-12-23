@@ -119,13 +119,12 @@ static void press_ends(ink *k, double now, int tapped) {
 static void sheet_away(ink *k) {
     if (!k->sheet) return;
     if (k->sheet->closed) k->sheet->closed(k->sheet->me);
-    k->sheet = 0, k->soft = SOFT_NONE, again(k);
+    k->sheet = 0, again(k);
 }
 /* The look of everything. The app he sees paints itself anew now, the others when he comes to them. */
 void ink_dark(ink *k, int on) {
     k->dark = on, kit_use(on ? KIT_DARK : KIT_DAY), glass_dark(&k->glass, on);
     if (k->set.darken) k->set.darken(k->h.me, on);
-    if (k->sheet) k->soft = SOFT_WAITS;
     if (k->front >= 0 && k->apps[k->front].state == OPEN) k->apps[k->front].fresh = 1, apps_show(k, k->front);
     k->due = ink_now(k) + FIRST_MS;
 }
@@ -146,17 +145,15 @@ static void sheet_says(ink *k, int what, box changed) {
     if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
     if (what >= SHEET_STOCK) k->code = what;
 }
-/* The sheet is there. Now everything beside it is blurred, once, and the sheet itself is shown again as it rests. */
-static void sheet_rests(ink *k) { view_soften(k), view_show(k, WHOLE, VIEW_RESTS); }
 static void sheet_comes(ink *k, sheet *s, double now) {
     sheet_away(k);
     if (k->cards) k->cards = 0, again(k);
     if (k->zoom.is) zoom_off(k), again(k);
     k->sheet_at = box_cut(s->open(s->me, now, front(k) && !k->old ? apps_turns(front(k)) : KIT_NOT), (box){0, 0, WIRE_W, wire_page(k->turned).h});
     if (box_empty(k->sheet_at)) return;
-    k->sheet = s, k->soft = SOFT_WAITS;
+    k->sheet = s;
     if (front(k)) roll_landed(&front(k)->paper, now); /* what lies under it stands still */
-    if (!k->due) sheet_says(k, SHEET_STAYS, k->sheet_at), ink_log(k, "is with the display after ms:", "a sheet", (long)(ink_now(k) - now)); /* the sheet at once, for the blur takes 0.1 s to work out. Not as something that moves: finishing that afterwards flickers */
+    if (!k->due) sheet_says(k, SHEET_STAYS, k->sheet_at), ink_log(k, "is with the display after ms:", "a sheet", (long)(ink_now(k) - now)); /* only its own place changes on the glass, and not as something that moves: finishing that afterwards flickers */
 }
 static int sheet_opens(ink *k, int what, double now) {
     for (int i = 0; i < SHEETS; i++) {
@@ -379,7 +376,6 @@ int ink_turn(ink *k) {
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);
     typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), sleeps(k, now);
-    if (k->sheet && k->soft == SOFT_WAITS && !k->due) sheet_rests(k);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);
     if (now - k->active > IDLE_MS) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
     glass_turn(&k->glass);

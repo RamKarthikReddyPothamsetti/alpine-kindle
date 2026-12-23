@@ -20,14 +20,17 @@ class Pdf:
     def __init__(self): self.obj = []; self.pages = []
     def add(self, body): self.obj.append(body if isinstance(body, bytes) else body.encode('latin-1')); return len(self.obj)
     def stream(self, data, head=''): return self.add(b'<< %s /Length %d /Filter /FlateDecode >>\nstream\n' % (head.encode(), len(zlib.compress(data))) + zlib.compress(data) + b'\nendstream')
-    def page(self, w, h, drawing, images=''): self.pages.append((w, h, self.stream(drawing.encode('latin-1')), images))
+    def page(self, w, h, drawing, images='', links=()): self.pages.append((w, h, self.stream(drawing.encode('latin-1')), images, links))
+    chapters = () # (title, page)
     def grey(self, w, h, dots): return self.stream(dots, '/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8' % (w, h))
     def save(self, path, title=''):
         fonts = '/F1 %d 0 R /F2 %d 0 R' % (self.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'), self.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'))
-        tree = len(self.obj) + len(self.pages) + 1
-        kids = [self.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %g %g] /Contents %d 0 R /Resources << /Font << %s >> /XObject << %s >> >> >>' % (tree, w, h, c, fonts, im)) for w, h, c, im in self.pages]
+        tree = len(self.obj) + len(self.pages) + 1; first = len(self.obj) + 1
+        kids = [self.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %g %g] /Contents %d 0 R /Resources << /Font << %s >> /XObject << %s >> >> /Annots [%s] >>' % (tree, w, h, c, fonts, im, ' '.join('<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [%g %g %g %g] %s >>' % (*l[:4], '/A << /S /URI /URI (%s) >>' % l[4] if isinstance(l[4], str) else '/Dest [%d 0 R /XYZ 0 %g 0]' % (first + l[4], l[5])) for l in links))) for w, h, c, im, links in self.pages]
         self.add('<< /Type /Pages /Count %d /Kids [%s] >>' % (len(kids), ' '.join('%d 0 R' % k for k in kids)))
-        root = self.add('<< /Type /Catalog /Pages %d 0 R >>' % tree); info = self.add('<< /Title (%s) >>' % esc(title))
+        o = len(self.obj) + 1; self.add('<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>' % (o + 1, o + len(self.chapters), len(self.chapters)) if self.chapters else 'null')
+        for i, (t, p) in enumerate(self.chapters): self.add('<< /Title (%s) /Parent %d 0 R /Dest [%d 0 R /Fit]%s%s >>' % (esc(t), o, first + p, ' /Prev %d 0 R' % (o + i) if i else '', ' /Next %d 0 R' % (o + i + 2) if i + 1 < len(self.chapters) else ''))
+        root = self.add('<< /Type /Catalog /Pages %d 0 R%s >>' % (tree, ' /Outlines %d 0 R' % o if self.chapters else '')); info = self.add('<< /Title (%s) >>' % esc(title))
         out, at = b'%PDF-1.5\n', []
         for i, o in enumerate(self.obj): at.append(len(out)); out += b'%d 0 obj\n' % (i + 1) + o + b'\nendobj\n'
         x = len(out); out += b'xref\n0 %d\n0000000000 65535 f \n' % (len(at) + 1) + b''.join(b'%010d 00000 n \n' % a for a in at)
@@ -63,6 +66,17 @@ def paper(path, n=24, left=(90, 60), right=(60, 90), top=80, cols=1, wide_at=(),
         d += text(W / 2 - 5, 50, 9, str(i + 1))
         if i in wide_at: d += '2 w 20 300 555 120 re S '
         p.page(W, H, d)
+    p.save(path, '')
+def linked(path):
+    """Twelve pages with chapters, a link to page 9, one to the web, the sign of a footnote on page 1, and an arrow without a word, as slides have."""
+    p = Pdf(); W, H = 595, 842; p.chapters = [('The first part', 0), ('Of page faults', 4), ('The end', 9)]
+    for i in range(12):
+        d = text(80, 740, 18, 'Chapter page %d' % (i + 1), 'F2') + ''.join(text(80, 690 - 16 * k, 11, l) for k, l in enumerate(lines(LOREM[i * 5:] + LOREM * 6, 435, 11)[:30])); links = ()
+        if i == 0:
+            d = text(80, 740, 18, 'Contents', 'F2') + text(80, 690, 12, 'Go to the zebra page') + text(80, 650, 12, 'The site of nobody') + text(80, 610, 12, 'A claim that needs a proof') + text(222, 614, 7, '1') + text(80, 100, 9, '1. The proof is left to the reader.') + text(80, 160, 11, 'Another paragraph.')
+            links = ((78, 686, 200, 702, 8, 700), (78, 646, 190, 662, 'http://example.org/nobody'), (221, 612, 227, 621, 0, 110), (400, 600, 500, 640, 5, 700))
+        if i == 8: d += text(80, 720, 11, 'Here a zebra lives.')
+        p.page(W, H, d, links=links)
     p.save(path, '')
 def scan(path, n=4):
     """Pages that are nothing but a grey picture of a page."""

@@ -101,7 +101,7 @@ def test_system():
         s.say('down %d %d' % (x, y)); time.sleep(.15); q = s.dump(); ok(q != a and rows(q, 0, y - 60) == rows(a, 0, y - 60) and rows(q, y + 60, H) == rows(a, y + 60, H), name + ': the button turns dark under his finger'); s.say('up')
         s.until(lambda t: t['sheet'] and not t['due'], name + ': Ink asks'); time.sleep(.4); q = s.dump(); png(OUT + '/ask-%s.png' % name, q)
         left = max(24, min(W - 24 - 640, x - 320)); top = y - 72 - 192; no = (left + 504, top + 132); yes = (left + 274, top + 132)
-        ok(set(part(q, 0, top + 200, W, H)) <= {0, 85, 170, 255} and part(q, 0, top + 200, W, H) != part(a, 0, top + 200, W, H), 'the page around it is blurred')
+        ok(part(q, 0, top + 200, W, H) == part(a, 0, top + 200, W, H), 'the page around it stays as it was')
         s.tap(*no); s.until(lambda t: not t['sheet'] and not t['due'], 'No: it is gone'); time.sleep(.4); ok(s.dump() == a and s.p.poll() is None, 'and all is as before')
         s.tap(x, y); s.until(lambda t: t['sheet'] and not t['due'], 'again'); s.tap(x, y); s.until(lambda t: not t['sheet'] and not t['due'], 'a second tap at the same place is no Yes'); ok(s.p.poll() is None, 'nothing ended')
         s.tap(x, y); s.until(lambda t: t['sheet'] and not t['due'], 'once more'); s.tap(*yes); ok(s.p.wait(6) == code, name + ': yes goes to own-init as %d' % code); ok(open(s.dir + '/places/settings').read().split('\n')[1:] == [str(page)], 'and the app has saved its place'); s.gone()

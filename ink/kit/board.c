@@ -16,12 +16,7 @@ void kit_fill(paper *p, box b, uint8_t grey) {
 }
 void kit_inside(paper *p, box b) { kit_fill(p, b, look->inside); }
 void kit_row_inside(paper *p, int y, int x0, int x1) { if (x1 > x0) memset(kit_at(p, y) + x0, look->inside, (size_t)(x1 - x0)); }
-void kit_row_filled(const kit_pen *k, int y, int x0, int x1) {
-    uint8_t *q = kit_at(k->on, y), line = look->line, inside = look->inside;
-    if (x1 <= x0) return;
-    if (k->pale) for (int x = x0; x < x1; x++) q[x] = (x + y + k->from) & 1 ? inside : line;
-    else memset(q + x0, line, (size_t)(x1 - x0));
-}
+void kit_row_filled(const kit_pen *k, int y, int x0, int x1) { if (x1 > x0) memset(kit_at(k->on, y) + x0, k->pale ? kit_shade(1, 1) : look->line, (size_t)(x1 - x0)); }
 void kit_bare(paper *p, box b) { kit_fill(p, b, look->board); }
 /* As in v1.0 (apps/hand.h): a line every 48 dots, a dot every 4, the upright ones from 36 on, none along the very top. */
 void kit_ground(paper *p, box b, long from) {

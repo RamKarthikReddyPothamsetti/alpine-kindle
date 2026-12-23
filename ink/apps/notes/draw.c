@@ -146,10 +146,9 @@ static void when_words(char *out, size_t room, time_t t, time_t now) {
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, "%-d %b", &a);
 }
-static void choose_mark(paper *p, int y, long from, int on) {
+static void choose_mark(paper *p, int y, int on) {
     float x = KIT.picture_x;
     kit_pen k = kit_take(p, 77);
-    k.from = from;
     kit_shape(&k, KIT_P({x - 23, y - 22.f}, {x + 24, y - 23.f}, {x + 23, y + 23.f}, {x - 24, y + 22.f}), KIT.pen_hold, on);
     if (on) kit_lines(&k, KIT_P({x - 12, y + 1.f}, {x - 3, y + 11.f}, {x + 13, y - 11.f}), 5.5f, .8f, 0);
 }
@@ -166,7 +165,7 @@ static void list_rows(const notes *n, paper *p, int from, int to) {
         kit_row r = {.name = t->title[0] ? t->title : "Untitled", .second = t->line, .right = when, .last = i == n->many - 1, .pic = n->choosing ? &no_pic : 0};
         if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, TOOLS_X - 74, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, TOOLS_X - 74, line, sizeof line), r.name = title, r.second = line, r.right = 0;
         kit_row_draw(p, y, from, &r);
-        if (n->choosing) choose_mark(p, y + 86, from, n->chosen[i]);
+        if (n->choosing) choose_mark(p, y + 86, n->chosen[i]);
         for (int k = 0; tools && k < 2; k++) { box b = row_tool(i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
     }
 }

@@ -87,7 +87,7 @@ static void cards(ink *k, paper *p) {
 static int look_at(const ink *k, int y) {
     if (k->cards) return LOOK_PICTURE;
     if (k->zoom.is && (y = zoom_row(k, y)) < 0) return LOOK_TEXT;
-    if (k->front < 0 || (k->sheet && (k->soft == SOFT_THERE || (y >= k->sheet_at.y && y < k->sheet_at.y + k->sheet_at.h)))) return LOOK_TEXT;
+    if (k->front < 0 || (k->sheet && y >= k->sheet_at.y && y < k->sheet_at.y + k->sheet_at.h)) return LOOK_TEXT;
     if (y >= WIRE_KEYS_TOP && typing_there(k)) return LOOK_TEXT;
     const app *a = &k->apps[k->front];
     const roll *r = &a->paper;
@@ -97,17 +97,15 @@ static int look_at(const ink *k, int y) {
 /* Rows y0 .. y1 of the screen, whole. */
 static void together(ink *k, int y0, int y1) {
     paper p = ink_paper(k, k->screen);
-    size_t before = (size_t)y0 * (size_t)p.stride, many = (size_t)(y1 - y0) * (size_t)p.stride;
     p.clip = (box){0, y0, p.w, y1 - y0};
     if (k->cards) { cards(k, &p); return; }
-    if (k->sheet && k->soft == SOFT_THERE) memcpy(k->screen + before, k->soft_page + before, many);
-    else if (k->zoom.is) zoom_rows(k, y0, y1, k->screen);
+    if (k->zoom.is) zoom_rows(k, y0, y1, k->screen);
     else if (k->front >= 0) app_rows(&k->apps[k->front], y0, y1, &p);
     else kit_ground(&p, p.clip, 0);
-    if (k->soft != SOFT_THERE && k->front >= 0 && k->apps[k->front].page < 0) look_starts(&p, k->apps[k->front].name);
+    if (k->front >= 0 && k->apps[k->front].page < 0) look_starts(&p, k->apps[k->front].name);
     if (typing_there(k) && y1 > WIRE_KEYS_TOP) {
         int from = y0 > WIRE_KEYS_TOP ? y0 : WIRE_KEYS_TOP;
-        if (!k->sheet || k->soft != SOFT_THERE) memcpy(k->screen + (long)from * WIRE_STRIDE, k->typing.page + (long)from * WIRE_STRIDE, (size_t)(y1 - from) * WIRE_STRIDE);
+        memcpy(k->screen + (long)from * WIRE_STRIDE, k->typing.page + (long)from * WIRE_STRIDE, (size_t)(y1 - from) * WIRE_STRIDE);
     }
     if (!k->sheet) { share_draw(k, &p); return; }
     int aside = view_aside(k); /* the sheet counts from its own left edge */
@@ -117,20 +115,9 @@ static void together(ink *k, int y0, int y1) {
 int view_aside(const ink *k) { return k->turned ? (WIRE_H - WIRE_W) / 2 : 0; }
 /* The page in front decides which way everything lies. */
 static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? k->apps[k->front].wish : k->apps[k->front].turned); }
-void view_soften(ink *k) {
-    sheet *s = k->sheet;
-    k->sheet = 0, together(k, 0, wire_page(k->turned).h), k->sheet = s;
-    memcpy(k->soft_page, k->screen, sizeof k->soft_page);
-    paper p = ink_paper(k, k->soft_page);
-    kit_soften(&p);
-    k->soft = SOFT_THERE;
-}
 void view_show(ink *k, box b, int how) {
     if (k->cards || k->turned != lies(k)) b = WHOLE;
-    if (k->turned != lies(k)) { /* the blurred page and the pages of cards were those of the other shape */
-        k->turned = !k->turned, k->cards_page = 0;
-        if (k->sheet) k->soft = SOFT_WAITS;
-    }
+    if (k->turned != lies(k)) k->turned = !k->turned, k->cards_page = 0; /* the pages of cards were those of the other shape */
     b = box_cut(b, wire_page(k->turned));
     if (box_empty(b)) return;
     together(k, b.y, b.y + b.h);

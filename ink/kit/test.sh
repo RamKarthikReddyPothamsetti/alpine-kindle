@@ -47,16 +47,16 @@ broken() { # what is broken, the file, the sed command
         "$D/t" > "$D/log" 2>&1 && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$O/broken$B" &
 }
-broken "a line runs over the right edge of the clip" pen.c 's/if (b >= c.x + c.w) b = c.x + c.w - 1;//'
+broken "a line runs over the right edge of the clip" pen.c 's/r >= c.x + c.w ? c.x + c.w - 1 : (int)floorf(r)/(int)floorf(r)/'
 broken "the squares do not move with the page" board.c 's/long row = y + from;/long row = y;/'
-broken "the page behind shows through what is not available" pen.c 's/for (int i = a; i <= b; i++) q\[i\] = (i + j + k->from) \& 1 ? look->inside : look->line;/for (int i = a; i <= b; i++) if (!((i + j + k->from) \& 1)) q[i] = look->line;/'
+broken "what is not available looks like the rest" parts.c 's/k.pale = state == KIT_NOT;/k.pale = 0;/'
 broken "the store grows over its own letters" type.c 's/^    while (it.many .*none begins before.*$//'
 broken "a letter is drawn beyond the clip" type.c 's/y < Y + l->h \&\& y < c.y + c.h/y < Y + l->h/'
 broken "text ends elsewhere than it is measured" type.c 's/        x += by, t = next/        x += p ? 0 : by, t = next/'
 broken "a menu lies over its thing" parts.c 's/int y = below ? thing.y + thing.h + KIT.menu_away/int y = below ? thing.y + thing.h - 20/'
 broken "a finger hits what is not available" parts.c 's/if (n < 0 || (n \&\& h->state\[n - 1\] == KIT_NOT)) return -1;/if (n < 0) return -1;/'
-broken "the blur is too wide" blur.c 's/N = 5, PAD = 4, WHITE = 25/N = 5, PAD = 4, WHITE = 20/'
-broken "the squares stay in the blur" blur.c 's/vbslq_u8(vtstq_u8(near, near), vld1q_u8(me + x), g)/vld1q_u8(me + x)/'
+broken "a line has no smooth edge" pen.c "s/kit_nearer(row + i, 1 + /kit_nearer(row + i, 3 + 0 * /"
+broken "a small drawing keeps its steps" smooth.c "s/all >= 6 ? 0xAA/all >= 9 ? 0xAA/"
 wait
 cat "$O"/broken*
 F=$(cat "$O"/broken* | grep -vc '^noticed')

@@ -6,15 +6,37 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { REACH = 40 };
 static const char *letters(const sheet *s, int i) { return s->letters + s->word[i].at; }
+long finger_off(box b, int x, int y) {
+    long dx = x < b.x ? b.x - x : x >= b.x + b.w ? x - b.x - b.w + 1 : 0, dy = y < b.y ? b.y - y : y >= b.y + b.h ? y - b.y - b.h + 1 : 0;
+    return dx * dx + dy * dy;
+}
 int word_near(const sheet *s, int x, int y) {
     int best = -1;
     long near = (long)REACH * REACH + 1;
     for (int i = 0; i < s->words && near; i++) {
-        box b = book_box(s, s->word[i].a);
-        long dx = x < b.x ? b.x - x : x >= b.x + b.w ? x - b.x - b.w + 1 : 0, dy = y < b.y ? b.y - y : y >= b.y + b.h ? y - b.y - b.h + 1 : 0, d = dx * dx + dy * dy;
+        long d = finger_off(book_box(s, s->word[i].a), x, y);
         if (d < near) near = d, best = i;
+    }
+    return best;
+}
+/* A finger is far wider than the "3" of a footnote. An area without any word in it is a decoration (the arrows some slides have at their foot), and a tap there turns the page. */
+int link_near(const sheet *s, int x, int y, char *says, int room) {
+    enum { MISS = 24 };
+    int best = -1;
+    long near = (long)MISS * MISS + 1;
+    for (int i = 0; i < s->links; i++) {
+        long d = finger_off(book_box(s, s->link[i]), x, y);
+        if (d >= near) continue;
+        run r = {0, -1};
+        for (int w = 0; w < s->words; w++) {
+            area a = s->word[w].a, l = s->link[i];
+            if ((a.y0 + a.y1) / 2 < l.y0 || (a.y0 + a.y1) / 2 > l.y1 || a.x1 <= l.x0 + .5f || a.x0 >= l.x1 - .5f) continue;
+            r = r.b < r.a ? (run){w, w} : (run){r.a, w};
+        }
+        if (r.b < r.a) continue;
+        near = d, best = i, run_text(s, r, says, room);
+        if (r.a == r.b && (s->link[i].x1 - s->link[i].x0) * 2 < s->word[r.a].a.x1 - s->word[r.a].a.x0) snprintf(says, (size_t)room, "%s", "1"); /* the sign of a footnote right behind a word */
     }
     return best;
 }

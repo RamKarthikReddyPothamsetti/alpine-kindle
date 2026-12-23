@@ -82,7 +82,7 @@ def test_menu():
     s = Books(BIN, slides); s.open(); s.book('A slides.pdf'); a = s.page(); s.tap(*MENU); m = s.page(); ok(m[:376 * W] != a[:376 * W] and m[400 * W:] == a[400 * W:], 'a tap in the middle opens the menu at the top'); s.tap(*MENU); ok(s.page() == a, 'and the next one closes it'); s.tap(*MENU)
     s.tap(536, 178); s.settled(); p = s.page(); ok(p[400 * W:] != a[400 * W:], 'the slider goes to another page, the menu stays'); s.swipe(536, 178, 1010, 178, 500, rest=.2); s.settled(); same(s.saved('A slides.pdf')['page'], '15', 'pulled to the end')
     s.tap(*RIBBON); same([m[0] for m in s.kept('A slides.pdf')['marks']], ['r'], 'the ribbon'); s.tap(*RIBBON); same(s.kept('A slides.pdf')['marks'], [], 'and away again')
-    s.tap(890, 70); b = s.page(); s.tap(935, 216); ok(s.page()[500 * W:] != b[500 * W:], 'darker letters'); same(s.saved('A slides.pdf')['look'], '0 1', 'the file keeps that'); s.back(); s.tap(*MENU); s.tap(900, 700); s.tap(900, 700); s.tap(60, 70); time.sleep(.3); same(s.state()['front'], 'books', 'the end of the book is no accident'); over(s)
+    s.tap(890, 70); b = s.page(); s.tap(935, 216); ok(s.page()[500 * W:] != b[500 * W:], 'darker letters'); same(s.saved('A slides.pdf')['look'], '0 1 0 0 0 0 0 0', 'the file keeps that'); s.back(); s.tap(*MENU); s.tap(900, 700); s.tap(900, 700); s.tap(60, 70); time.sleep(.3); same(s.state()['front'], 'books', 'the end of the book is no accident'); over(s)
 
 def more(d): two(d); files.slides(d + '/B slides.pdf', 720, 540)
 def test_turned():
@@ -92,7 +92,7 @@ def test_turned():
 
 def test_remembers():
     s = Books(BIN, more); s.open(); s.book('A slides.pdf'); s.next(); s.rotate(); p = s.page(); s.back(); s.side = False; same(s.state()['turned'], '0', 'the shelf is upright'); s.book('Notes.pdf'); same(s.state()['turned'], '0', 'a file with upright pages, too'); s.back()
-    s.book('A slides.pdf'); s.side = True; same(s.state()['turned'], '1', 'the file remembers it'); ok(s.page() == p, 'the same slide'); s.back(); s.side = False; s.book('B slides.pdf'); same(s.state()['turned'], '1', 'and the next slides begin that way'); s.side = True; s.rotate(); same(s.state()['turned'], '0', 'upright again'); same(s.saved('B slides.pdf')['look'], '0 0', 'kept'); s.back(); s.book('A slides.pdf'); same(s.state()['turned'], '1', 'the other one stays as it was'); over(s)
+    s.book('A slides.pdf'); s.side = True; same(s.state()['turned'], '1', 'the file remembers it'); ok(s.page() == p, 'the same slide'); s.back(); s.side = False; s.book('B slides.pdf'); same(s.state()['turned'], '1', 'and the next slides begin that way'); s.side = True; s.rotate(); same(s.state()['turned'], '0', 'upright again'); same(s.saved('B slides.pdf')['look'], '0 0 0 0 0 0 0 0', 'kept'); s.back(); s.book('A slides.pdf'); same(s.state()['turned'], '1', 'the other one stays as it was'); over(s)
 
 def test_words():
     s = Books(BIN, notes, env={}); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); clip = lambda: open(s.dir + '/clip', 'rb').read().decode() if os.path.exists(s.dir + '/clip') else ''
@@ -107,12 +107,14 @@ def test_words():
     s.hold(200, 107); s.rests(); s.tap(200, 380); s.rests(); ok(s.page()[1300 * W:] != a[1300 * W:] and s.page()[100 * W:110 * W] != a[100 * W:110 * W], 'the dictionary opens in the other half, the word stays marked'); s.back(); ok(s.page() == a, 'back: away')
     s.tap(*MENU); s.tap(790, 70); s.type('pages'); s.rests(); s.key(ENTER); s.rests(); d = s.page(); s.tap(130, 180); s.rests(); s.back(); s.settled(.3); ok(d != a and s.page() == a, 'a word can be typed, too, and nothing stays behind'); over(s)
 
-def marks(s): return s.kept('Notes.pdf')['marks']
+def marks(s, name='Notes.pdf'): return s.kept(name)['marks']
 def highlight(s, x0, y0, x1, y1): s.swipe(x0, y0, x1, y1, 300, hold=.75); s.tap(520, y1 + 275); s.rests()
 def test_marks():
     s = Books(BIN, notes); s.open(); s.book('Notes.pdf'); s.next(); a = s.page()
     highlight(s, 300, 607, 700, 663); b = s.page(); ok(greys(b) > 20000 and len(marks(s)) == 1, 'a highlight stays on the page'); whole(s, 'with a highlight'); s.next(); s.prev(); ok(s.page() == b, 'also when he comes back to the page')
     s.tap(400, 635); m = s.page(); ok(m != b and greys(m) > 15000, 'a tap on it opens its menu'); s.tap(500, 940); s.rests(); same(marks(s), [], 'Remove takes it away'); ok(s.page() == a, 'and the page is clean')
+    highlight(s, 300, 607, 700, 663); s.tap(400, 712); m = s.page(); ok(s.saved('Notes.pdf')['page'] == '1' and greys(m) > 15000 and m != b, 'a thumb that lands under it means it, too'); s.tap(500, 940); s.rests(); same(marks(s), [], 'and Remove takes it away')
+    highlight(s, 300, 607, 700, 663); s.hold(400, 663); s.tap(520, 663 + 365); s.rests(); same(marks(s), [], 'holding a word of it offers Remove in the place of Highlight'); ok(s.page() == a, 'and the page is clean again')
     highlight(s, 300, 607, 700, 663); one = marks(s)[0][3]; highlight(s, 200, 663, 600, 690); same(len(marks(s)), 1, 'one that touches it joins it'); ok(marks(s)[0][3].startswith(one) and len(marks(s)[0][3]) > len(one) + 20, 'with all the words: %r' % marks(s)); over(s)
 
 def test_notes():
@@ -151,13 +153,86 @@ def test_locked():
 def test_dark():
     s = Books(BIN, slides); s.open(); s.book('A slides.pdf'); [s.next() for i in range(3)]; a = s.page(); s.dark(); s.settled(.3); p = s.page(); ok(p[10] == 0 and sum(p) < sum(a) / 2, 'a dark page'); box = lambda q: [q[y * W + 700:y * W + 970] for y in range(800, 960)]; ok(box(p) == box(a), 'a photo stays a photo'); ok(s.page('glass') != b'', 'shown'); s.next(); s.prev(); ok(s.page() == p, 'the same when he comes back'); s.dark(); s.settled(.3); ok(s.page() == a, 'light again: as it was'); over(s)
 
+def columns(d): files.paper(d + '/Two.pdf', n=6, left=(48, 48), right=(48, 48), top=60, cols=2); files.linked(d + '/L.pdf'); files.article(d + '/A.epub')
+SCROLL, FIND, LETTERS, PLACE = (850, 314), (350, 312), (890, 70), (150, 240)
+def look(s, name): return [int(v) for v in s.saved(name)['look'].split()]
+def test_columns():
+    s = Books(BIN, columns); s.open(); s.book('Two.pdf'); s.next(); s.prev(); a = s.page(); s.pinch(300, 500, 1.8); b = s.page(); x = cols(b); ok(b != a and x[1] - x[0] > 900, 'a column fills the width: %s' % (x,)); same(look(s, 'Two.pdf')[3], 1, 'the file keeps that')
+    seen = [b]
+    for i in range(6): s.next(); seen.append(s.page())
+    same(len(set(seen)), 7, 'on and on, each time something new'); same(s.saved('Two.pdf')['page'], '1', 'down one column, down the next, then the next page'); [s.prev() for i in range(6)]; ok(s.page() == b, 'and the same way back')
+    over(s)
+
+def test_columns_back():
+    s = Books(BIN, columns); s.open(); s.book('Two.pdf'); s.next(); s.prev(); a = s.page(); s.pinch(300, 500, 1.8); b = s.page(); s.pinch(800, 700, 1.8); ok(s.page() != b, 'closer still'); s.back(); s.settled(); ok(s.page() == b, 'back: the column'); s.next(); c = s.page(); s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'ended'); s.say('memory 900000'); s.open(); s.settled(); ok(s.page() == c, 'he comes back to the same part of the page')
+    s.pinch(500, 700, .5); ok(s.page() == a, 'pinched together: the whole page'); same(look(s, 'Two.pdf')[3], 0, 'kept, too'); over(s)
+
+def test_zoom():
+    s = Books(BIN, slides); s.open(); s.book('A slides.pdf'); s.next(); a = s.page(); s.pinch(300, 700, 2); b = s.page(); high = lambda p: max(map(len, ''.join('x' if min(p[y * W:y * W + W]) < 100 else ' ' for y in range(H)).split())); ok(b != a and high(b) > 1.6 * high(a), 'larger: %d, %d' % (high(a), high(b))); s.swipe(700, 700, 300, 700, 200); s.settled(); ok(s.page() != b, 'moved with one finger'); s.next(); ok(high(s.page()) < 1.2 * high(a), 'the next page is whole'); s.prev(); ok(s.page() == a, 'and this one again')
+    s.pinch(500, 700, 1.05); ok(s.page() == a, 'a pinch that means nothing changes nothing'); over(s)
+
+def long(d): slides(d); files.paper(d + '/Notes.pdf', wide_at=(9,))
+def paper(s): s.open(); s.book('Notes.pdf'); s.next(); s.tap(*MENU); s.tap(*SCROLL); s.settled(); return s.page()
+def test_scroll():
+    s = Books(BIN, long); a = paper(s); same(look(s, 'Notes.pdf')[2], 1, 'Scroll'); ok(int(s.state()['top']) > 1000, 'he stays on his page'); s.swipe(500, 1200, 500, 500, 300, rest=.3); s.settled(); b = s.page(); ok(a != b, 'it moves'); whole(s, 'the paper')
+    for i in range(4): s.swipe(500, 1300, 500, 300, 90)
+    s.settled(); p = s.page(); ok(max(len(r) for r in ''.join('x' if min(p[y * W:y * W + W]) < 100 else ' ' for y in range(H)).split('x')) < 200, 'after quick swipes nothing is left white'); whole(s, 'far down'); k = s.saved('Notes.pdf'); ok(int(k['page']) >= 3, 'the place: %s' % k['page']); top = s.state()['top']
+    s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'ended'); s.say('memory 900000'); s.open(); s.settled(); ok(abs(int(s.state()['top']) - int(top)) < 3, 'back at the same row: %s, %s' % (top, s.state()['top'])); ok(int(s.state()['top']) == int(top) and s.page() == p or int(s.state()['top']) != int(top), 'with the same rows')
+    over(s)
+
+def test_scroll_words():
+    s = Books(BIN, long); paper(s); s.swipe(500, 1200, 500, 700, 300, rest=.3); s.settled(); k = s.saved('Notes.pdf')
+    p = s.page(); y = next(y for y in range(500, 900) if p[y * W:y * W + W].count(0) > 60) + 8; s.swipe(300, y, 700, y + 60, 300, hold=.75); c = s.page(); ok(greys(c) > 9000, 'words are chosen on the paper: %d' % greys(c)); s.back(); ok(s.page() == p, 'and left again'); s.swipe(300, y, 700, y + 60, 300, hold=.75); g = s.page(); foot = max(r for r in range(H) if g[r * W:r * W + W].count(0xAA) > 300); s.tap(520, foot + 274); s.rests(); same(len(marks(s, 'Notes.pdf')), 1, 'a highlight on the paper'); d = s.page(); ok(greys(d) > 9000, 'which stays'); whole(s, 'with a highlight'); s.tap(420, y + 4); ok(s.page() != d, 'a tap on it: its menu'); s.back()
+    s.tap(*MENU); s.tap(*SCROLL); s.settled(); same(look(s, 'Notes.pdf')[2], 0, 'page by page again'); same(s.saved('Notes.pdf')['page'], k['page'], 'the same page'); over(s)
+
+def test_slides_scroll():
+    s = Books(BIN, two); s.open(); s.book('A slides.pdf'); s.tap(*MENU); s.tap(*SCROLL); s.settled(); p = s.page(); ok(p[60 * W + 500] < 80 and 255 == p[660 * W + 5], 'slides below each other'); s.tap(900, 700); s.settled(); ok(1200 < int(s.state()['top']) < 1448, 'a tap on the right: almost a screen on'); s.tap(100, 700); s.settled(); ok(s.page() == p, 'on the left back'); s.back(); s.book('Notes.pdf'); same(look(s, 'Notes.pdf')[2], 0, 'another kind of file is not changed'); over(s)
+
+def test_scroll_text():
+    s = Books(BIN, columns); s.open(); s.book('A.epub'); s.tap(*MENU); s.tap(*SCROLL); s.settled(); s.swipe(500, 1200, 500, 200, 300, rest=.3); s.settled(); p = s.page(); white = max(map(len, ''.join('x' if min(p[y * W:y * W + W]) < 100 else ' ' for y in range(H)).split('x'))); ok(white < 130, 'an article is one long page, without holes: %d' % white); whole(s, 'an article'); over(s)
+
+def test_letters():
+    s = Books(BIN, columns); s.open(); s.book('A.epub'); s.next(); first = s.page(); s.tap(*MENU); s.tap(*LETTERS); s.rests(); at = lambda row, more: (935 if more else 535, 206 + 110 * row); pages = int(s.saved('A.epub')['pages'])
+    for row, name in enumerate(('larger letters', 'wider lines', 'wide margins', 'another font', 'darker')):
+        a = s.page(); [s.tap(*at(row, 1)) for i in range(1 + (row in (1, 3)))]; s.settled(); ok(s.page()[800 * W:] != a[800 * W:], name)
+    k = s.saved('A.epub'); same(k['look'], '0 1 0 0 1 2 2 2', 'all of it is kept'); ok(int(k['pages']) > pages, 'it needs more pages now')
+    for row in (0, 1, 1, 2, 3, 3, 4): s.tap(*at(row, 0))
+    s.back(); s.settled(); ok(s.page() == first, 'all back: the same page as before'); over(s)
+
+def test_damaged_look():
+    s = Books(BIN, columns); s.open(); s.book('A.epub'); s.next(); s.saved('A.epub'); s.back(); s.rests()
+    for f in os.listdir(s.own):
+        t = open(s.own + '/' + f, encoding='utf-8').read().split('\n'); t = [l for l in t if not l.startswith('look ')]; t.insert(1, 'look 0 99 -7 0 77 -3 -9 1000'); open(s.own + '/' + f, 'w', encoding='utf-8').write('\n'.join(t))
+    s.book('A.epub'); s.next(); same(look(s, 'A.epub'), [0, 2, 0, 0, 4, 0, 0, 2], 'numbers that cannot be are brought into their bounds'); over(s)
+
+def test_letters_kinds():
+    s = Books(BIN, columns); s.open(); s.book('A.epub'); at = lambda row, more: (935 if more else 535, 206 + 110 * row); s.pinch(500, 700, 1.4); same(look(s, 'A.epub')[4], 1, 'a pinch makes the letters larger'); s.back(); s.book('L.pdf'); s.tap(*MENU); s.tap(*LETTERS); a = s.page(); s.tap(*at(1, 1)); s.settled(); same(look(s, 'L.pdf'), [0] * 8, 'a PDF has only what works there'); over(s)
+
+def test_find():
+    s = Books(BIN, columns); s.open(); s.book('L.pdf'); s.next(); s.next(); a = s.page(); s.tap(*MENU); s.tap(*FIND); s.type('ZEBRA'); s.key(ENTER); s.settled(); b = s.page(); s.tap(400, s.row(1)); s.settled(); p = s.page(); ok(greys(p) > 800, 'the word is marked on its page: %d' % greys(p)); same(s.saved('L.pdf')['page'], '8', 'which is page 9'); s.back(); s.rests(); ok(s.page() == b, 'Back: the hits again'); s.back(); s.settled(); ok(s.page() == a, 'Back once more: where he was')
+    s.tap(*MENU); s.tap(*FIND); [s.key(DELETE) for i in range(5)]; s.type('qqq'); s.key(ENTER); s.settled(); c = s.page(); ok(c != b and c[400 * W:] != b[400 * W:] or c != b, 'nothing found'); s.back(); s.settled(); s.tap(*MENU); s.tap(*SCROLL); s.settled(); s.tap(*MENU); s.tap(*FIND); [s.key(DELETE) for i in range(3)]; s.type('zebra'); s.key(ENTER); s.settled(); s.tap(400, s.row(1)); s.settled(); ok(greys(s.page()) > 800, 'on the paper, too'); over(s)
+
+def test_links():
+    s = Books(BIN, columns); s.open(); s.book('L.pdf'); s.next(); s.prev(); a = s.page(); y = [i for i in range(1, H) if min(a[i * W:i * W + W]) < 100 and min(a[i * W - W:i * W]) >= 100]; s.tap(200, y[1] + 8); s.settled(); same(s.saved('L.pdf')['page'], '8', 'a link leads to its page'); s.back(); s.settled(); ok(s.page() == a, 'Back leads back')
+    x = max(i for r in range(y[3], y[3] + 26) for i in range(W) if a[r * W + i] < 100); s.tap(x + 6, y[3] + 4); s.settled(); b = s.page(); ok(b != a and s.kept('L.pdf')['page'] == '0', 'a footnote opens beside it'); s.back(); s.settled(); ok(s.page() == a, 'and goes'); s.tap(200, y[2] + 8); s.settled(); c = s.page(); ok(c not in (a, b), 'an address of the web is shown'); s.tap(150, 1282); until(lambda: os.path.exists(s.dir + '/clip') and b'example.org/nobody' in open(s.dir + '/clip', 'rb').read(), 'and can be copied'); time.sleep(1.8); s.rests()
+    s.tap(1000, 420); s.settled(); same(s.saved('L.pdf')['page'], '1', 'an area without a word is no link: the page turns'); over(s)
+
+def test_chapters():
+    s = Books(BIN, columns); s.open(); s.book('L.pdf'); s.next(); a = s.page(); s.tap(*MENU); s.tap(*PLACE); s.rests(); s.tap(400, 216 + 112 + 50); s.settled(); same(s.saved('L.pdf')['page'], '4', 'the second chapter'); s.back(); s.rests(); s.back(); s.settled(); ok(s.page() == a, 'back in the first one'); over(s)
+
+def test_keys():
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); at = lambda: s.saved('Notes.pdf')['page']
+    for how, page in ((dict(words=' '), '1'), (dict(key='PageDown'), '2'), (dict(key='Right'), '3'), (dict(key='Left'), '2'), (dict(key='PageUp'), '1'), (dict(key='End'), '23')): c.types(**how); s.settled(); same(at(), page, 'on the keyboard of the computer: %s' % how)
+    a = s.page(); c.types(key='Esc'); s.settled(); ok(s.page() != a and s.state()['front'] == 'books', 'Esc: the shelf'); c.end(); over(s)
+
 def kind(name, pages):
     s = Books(BIN); s.open(); s.book(name); a = s.page(); s.hold(500, 500); b = s.page(); s.tap(20, 1440); s.next(); c = s.page(); ok(a != b, 'in %s something happens when a word is held' % name); ok(c not in (a, b), '%s turns' % name); same(s.saved(name).get('pages'), pages, name); over(s)
 def test_kind_epub(): kind('kernel-start.epub', '10')
 def test_kind_text(): kind('plain.txt', '4')
 def test_kind_scan(): kind('Old exam.pdf', '4')
 
-few = threading.Semaphore(20)
+few = threading.Semaphore(40)
 def go(name, test):
     with few:
         t = time.time()
@@ -167,7 +242,7 @@ def go(name, test):
 if not MUTOOL: print('no mutool: set MUTOOL, see test.sh\n1 checks, 1 failed'); sys.exit(1)
 all_of_them = [threading.Thread(target=go, args=(n, t), name=n, daemon=True) for n, t in list(globals().items()) if n.startswith('test_') and ONLY in n]
 for t in all_of_them: t.start()
-end = time.time() + 200
+end = time.time() + 110
 for t in all_of_them:
     t.join(max(0, end - time.time()))
     if t.is_alive(): ok(False, 'it hangs: ' + t.name)

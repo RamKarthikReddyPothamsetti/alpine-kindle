@@ -1,7 +1,7 @@
 /* zoom.c: a pinch that he sees. The app needs a second or more for a sharp page in another size. Until then Ink shows what is on the screen, larger or smaller: what
  * lay under the middle of his two fingers stays under it. Nearest dot, in the fast mode, a step every ROLL_MS as when a paper scrolls. When the fingers have gone
  * the last picture stays until the app's next page.
- * What he saw at the beginning lies in soft_page: with a sheet open nobody can pinch. */
+ * What he saw at the beginning lies in `held`. */
 #include <math.h>
 #include <string.h>
 #include "ink.h"
@@ -14,7 +14,7 @@ void zoom_finger(ink *k, const gesture *g) {
     const app *a = &k->apps[k->front];
     if (g->what == PINCH_BEGIN) {
         if (a->state != OPEN || k->due || !box_has(a->zooms, g->x0, g->y0)) return;
-        memcpy(k->soft_page, k->screen, sizeof k->soft_page);
+        memcpy(k->held, k->screen, sizeof k->held);
         k->zoom.is = ZOOM_MOVES, k->zoom.at = box_cut(a->zooms, wire_page(k->turned)), k->zoom.next = 0;
     }
     if (k->zoom.is != ZOOM_MOVES) return;
@@ -60,13 +60,13 @@ void zoom_rows(const ink *k, int y0, int y1, uint8_t *screen) {
     for (int y = y0; y < y1; y++) {
         const int row = zoom_row(k, y);
         uint8_t *out = screen + y * stride + b.x;
-        if (y < b.y || y >= b.y + b.h) { memcpy(out - b.x, k->soft_page + y * stride, (size_t)stride); continue; }
-        memcpy(out - b.x, k->soft_page + y * stride, (size_t)b.x), memcpy(out + b.w, k->soft_page + y * stride + b.x + b.w, (size_t)(stride - b.x - b.w));
+        if (y < b.y || y >= b.y + b.h) { memcpy(out - b.x, k->held + y * stride, (size_t)stride); continue; }
+        memcpy(out - b.x, k->held + y * stride, (size_t)b.x), memcpy(out + b.w, k->held + y * stride + b.x + b.w, (size_t)(stride - b.x - b.w));
         if (row >= 0 && row == last) { memcpy(out, out - stride, (size_t)b.w); continue; } /* larger: many rows are the same */
         last = row;
         if (row < 0 || lo >= hi) { memset(out, kit_now()->board, (size_t)b.w); continue; }
         memset(out, kit_now()->board, (size_t)lo), memset(out + hi, kit_now()->board, (size_t)(b.w - hi));
-        const uint8_t *in = k->soft_page + row * stride;
+        const uint8_t *in = k->held + row * stride;
         for (int x = lo; x < hi; x++) out[x] = in[from[x]];
     }
 }

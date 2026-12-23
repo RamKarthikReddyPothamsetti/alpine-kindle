@@ -1,6 +1,7 @@
 /* books.c: what he does in Books. */
 #include "books.h"
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,15 @@ static const run no_words = {0, -1};
 
 double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static const char *from_env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
-void look_new(books *n) { ink_change(n->a, ink_all(n->a)); }
+static int on_paper(const books *n) { return n->where == READ && book_scrolls(n); }
+void look_new(books *n) { /* on the paper only what lies over it, and the rows around his marks when those have changed */
+    if (!on_paper(n)) { n->stale = 0, ink_change(n->a, ink_all(n->a)); return; }
+    if (n->stale && n->b.shown && n->b.slot) ink_rows(n->a, n->b.slot[n->b.shown->page], n->b.slot[n->b.shown->page + 1]);
+    n->stale = 0, ink_over(n->a, over_box(n));
+}
+static void part_new(books *n, box b) { if (on_paper(n)) ink_rows(n->a, b.y, b.y + b.h); else ink_change(n->a, b); } /* a part of the book, as run_box() tells it */
+static box part_seen(const books *n, box b) { if (on_paper(n)) b.y -= n->a->place; return box_cut(b, ink_all(n->a)); } /* where he sees it */
+static void unchoose(books *n) { n->stale |= n->chosen.b >= n->chosen.a, n->chosen = no_words; }
 
 /* One alarm for all that waits. */
 static void alarm_set(books *n) {
@@ -41,10 +50,10 @@ static void changed(books *n, int what) { n->unsaved |= what; if (what & 2) save
 
 /* ---- from page to page ---- */
 
-static void nothing_over(books *n) { n->over = OVER_NONE, n->chosen = no_words, n->holds = n->waits = n->asks = n->row_menu = 0, n->slides_to = -1, n->word[0] = 0, n->word_until = 0; }
+static void nothing_over(books *n) { unchoose(n), n->over = OVER_NONE, n->holds = n->waits = n->asks = n->row_menu = 0, n->slides_to = -1, n->word[0] = 0, n->word_until = 0; }
 static void rows_show(books *n, int rows, int place) { /* the shelf or the marks */
     box w = rows_window(n);
-    int all = rows * KIT.row_two, most = all > w.h ? all - w.h : 0;
+    int all = rows * row_high(n), most = all > w.h ? all - w.h : 0;
     if (place == INK_STAY) place = n->a->place;
     ink_over(n->a, (box){0, 0, 0, 0}), ink_paper(n->a, w, all > w.h ? all : w.h, place > most ? most : place), look_new(n);
 }
@@ -57,14 +66,25 @@ static void line_say(books *n, const char *says) {
     if (n->where == SHELF) rows_show(n, n->files, INK_STAY);
     alarm_set(n);
 }
-static void marks_show(books *n) { nothing_over(n), n->where = MARKS, rows_show(n, n->k.marks, 0); }
+static void list_show(books *n, int where, int place) { nothing_over(n), n->where = where, rows_show(n, rows_many(n), place); }
+/* Counts how fast he reads: only pages he turned one by one, and nothing shorter or longer than reading takes. */
+static void pace(books *n) {
+    kept_head *h = &n->k.h;
+    double now = now_ms(), spent = (now - n->since) / 1000;
+    if (n->since && n->b.page == n->since_page) return;
+    if (n->since && n->b.page == n->since_page + 1 && spent >= 5 && spent <= 120) h->pace += (int)(spent + .5), h->paced++;
+    if (h->paced > 60) h->pace /= 2, h->paced /= 2; /* what he read last counts more */
+    n->since = now, n->since_page = n->b.page;
+}
 static void read_show(books *n) {
     nothing_over(n), n->where = READ, n->line[0] = 0, n->line_until = 0;
-    ink_paper(n->a, (box){0, 0, 0, 0}, 0, 0), ink_can_turn(n->a, 1), ink_turn_to(n->a, n->k.h.look.turned), look_new(n);
+    if (book_scrolls(n)) ink_can_turn(n->a, 0), ink_can_pinch(n->a, (box){0, 0, 0, 0}), ink_paper(n->a, wire_page(0), n->b.slot ? n->b.slot[n->b.pages] : WIRE_H, n->b.top);
+    else ink_paper(n->a, (box){0, 0, 0, 0}, 0, 0), ink_can_turn(n->a, 1), ink_turn_to(n->a, n->k.h.look.turned), ink_can_pinch(n->a, ink_all(n->a));
+    look_new(n);
 }
 static int leave_book(books *n) { /* 0: his marks are nowhere safe, so he stays */
     if (!save(n) && n->unsaved & 2) return alarm_set(n), 0;
-    n->save_at = n->slow_at = 0;
+    n->save_at = n->slow_at = n->since = 0, n->wases = n->list = 0, ink_can_pinch(n->a, (box){0, 0, 0, 0});
     shelf_show(n, 0); /* what he just read is the first row */
     return 1;
 }
@@ -83,19 +103,71 @@ void book_there(books *n) {
     n->slow_at = 0;
     if (!n->word_until) n->word[0] = 0;
     if (n->where == SHELF) read_show(n), changed(n, 1);
+    else if (n->where == READ && n->b.laid) read_show(n); /* its paper is a new one */
+    if (n->where != READ) return;
+    pace(n);
+    if (n->sought && n->b.shown->read) {
+        const char *t = n->sought;
+        n->sought = 0;
+        if (passage_find(n->b.shown, t, n->sought_at, n->b.pages, &n->chosen)) {
+            box b = run_box(n->b.shown, n->chosen);
+            n->stale = 1;
+            if (on_paper(n) && (b.y < n->a->place || b.y + b.h > n->a->place + WIRE_H)) ink_go(n->a, b.y - WIRE_H / 3), book_top(n, n->a->place); /* its page is long; what he looks for is further down */
+        } else n->chosen = no_words;
+    }
     look_new(n);
     if (n->waits && n->b.shown->read) { int lifted = n->waits > 1; n->waits = 0, choose(n, n->hold_x, n->hold_y); if (lifted) choice_ends(n); }
 }
-static void go(books *n, int page) {
-    n->chosen = no_words, n->waits = n->holds = 0;
-    book_go(n, page), changed(n, 1);
-    if (!n->b.shown || n->b.shown->page != n->b.page) n->slow_at = now_ms() + SLOW_MS;
-    alarm_set(n);
+void rows_there(books *n, int from, int to) { if (on_paper(n)) ink_rows(n->a, from, to); }
+static void pages_moved(ink_app *a, int place) { /* the paper came to rest */
+    books *n = a->me;
+    if (!on_paper(n)) return;
+    book_top(n, place), pace(n), changed(n, 1);
+}
+static void go(books *n, int page, double part) { /* part: how far down, for the paper */
+    unchoose(n), n->waits = n->holds = 0;
+    if (book_scrolls(n)) {
+        if (!n->b.slot) return;
+        if (page < 0 || page >= n->b.pages) return;
+        ink_go(n->a, n->b.slot[page] + (int)(part * (n->b.slot[page + 1] - n->b.slot[page]))), book_top(n, n->a->place);
+    } else {
+        book_go(n, page, n->k.h.look.columns && part > 0 ? (int)(part * book_parts(n, page) + .01) : 0);
+        if (!n->b.shown || n->b.shown->page != n->b.page) n->slow_at = now_ms() + SLOW_MS;
+    }
+    pace(n), changed(n, 1), alarm_set(n);
 }
 static void turn(books *n, int way) {
-    int page = n->b.page + way;
-    if (page >= n->b.pages) say_there(n, "That's the end.", WORD_MS), alarm_set(n);
-    else if (page >= 0) go(n, page);
+    int page, part;
+    if (book_scrolls(n)) { /* almost a screen */
+        int was = n->a->place;
+        ink_go(n->a, was + way * (WIRE_H - 120));
+        if (n->a->place == was && way > 0) say_there(n, "That's the end.", WORD_MS), alarm_set(n);
+        else pages_moved(n->a, n->a->place);
+        return;
+    }
+    n->list = 0; /* he reads on from here */
+    if (!book_next(n, way, &page, &part)) { if (way > 0) say_there(n, "That's the end.", WORD_MS), alarm_set(n); return; }
+    unchoose(n), n->waits = n->holds = 0, book_go(n, page, part), pace(n), changed(n, 1);
+    if (!n->b.shown || n->b.shown->page != page) n->slow_at = now_ms() + SLOW_MS;
+    alarm_set(n);
+}
+static void home_here(books *n) { n->home.page = n->b.page, n->home.part = book_part(n); }
+static void list_open(books *n, int which) { home_here(n), list_show(n, which, which == CHAPTERS ? chapter_now(n) * KIT.row_one - KIT.row_one : 0); }
+static void list_ends(books *n) { /* without a choice, or after a look: the page he read before */
+    int page = n->home.page;
+    double part = n->home.part;
+    n->list = 0, read_show(n);
+    if (page != n->b.page || fabs(part - book_part(n)) > .01) go(n, page, part);
+}
+static void view_new(books *n) { /* whole or in columns, turned, scrolling, other letters: he sees it when it is ready */
+    kept_kind_save(n->own, n->kind, &n->k.h.look), changed(n, 1);
+    n->list = 0, book_view(n), book_waits(n, TURN_MS);
+}
+static void jump(books *n, int page, double part) { /* along a link; Back leads here again */
+    enum { MOST = sizeof n->was / sizeof *n->was };
+    if (n->wases == MOST) memmove(n->was, n->was + 1, sizeof *n->was * (MOST - 1)), n->wases--;
+    n->was[n->wases].page = n->b.page, n->was[n->wases++].part = book_part(n);
+    nothing_over(n), go(n, page, part), look_new(n);
 }
 
 /* ---- menus beside a thing ---- */
@@ -112,7 +184,8 @@ static void menu_row(books *n, int row) {
     ink_over(n->a, menu_box(n));
 }
 static void row_ends(books *n) { n->row_menu = n->asks = 0, ink_over(n->a, (box){0, 0, 0, 0}); }
-static void ask(books *n, int what, box thing) { n->row_menu = 0, n->asks = what, n->thing = thing; if (n->where == READ) look_new(n); else ink_over(n->a, ask_box(n)); }
+static void ask(books *n, int what, box thing) { /* thing: on the page */
+    n->row_menu = 0, n->asks = what, n->thing = thing; if (n->where == READ) look_new(n); else ink_over(n->a, ask_box(n)); }
 
 /* ---- words ---- */
 
@@ -120,16 +193,16 @@ static void chosen_new(books *n, run r) { /* only the lines that differ are pain
     run old = n->chosen;
     if (r.a == old.a && r.b == old.b) return;
     n->chosen = r;
-    if (old.b < old.a) ink_change(n->a, run_box(n->b.shown, r));
+    if (old.b < old.a) part_new(n, run_box(n->b.shown, r));
     else if (r.a != old.a || r.b != old.b) {
-        if (r.a != old.a) ink_change(n->a, run_box(n->b.shown, r.a < old.a ? (run){r.a, old.a} : (run){old.a, r.a}));
-        if (r.b != old.b) ink_change(n->a, run_box(n->b.shown, r.b < old.b ? (run){r.b, old.b} : (run){old.b, r.b}));
+        if (r.a != old.a) part_new(n, run_box(n->b.shown, r.a < old.a ? (run){r.a, old.a} : (run){old.a, r.a}));
+        if (r.b != old.b) part_new(n, run_box(n->b.shown, r.b < old.b ? (run){r.b, old.b} : (run){old.b, r.b}));
     }
 }
 static void choose(books *n, int x, int y) { /* a finger rests here */
     const sheet *s = n->b.shown;
     int i = word_near(s, x, y);
-    if (!s->words) { say(n, "No words can be chosen on this page.", x, y, WORD_MS), alarm_set(n); return; }
+    if (!s->words) { box at = part_seen(n, (box){x, y, 1, 1}); say(n, "No words can be chosen on this page.", at.x, at.y, WORD_MS), alarm_set(n); return; }
     if (i < 0) return;
     n->first = i, n->holds = 1, chosen_new(n, word_whole(s, i));
 }
@@ -141,16 +214,19 @@ static void choose_to(books *n, int x, int y) { /* it slid on, to here */
     n->hold_x = x, n->hold_y = y, chosen_new(n, (run){a.a < b.a ? a.a : b.a, a.b > b.b ? a.b : b.b});
 }
 static void choice_ends(books *n) {
-    static const int word[] = {DO_COPY, DO_SHARE, DO_DICTIONARY, DO_HIGHLIGHT}, passage[] = {DO_COPY, DO_SHARE, DO_HIGHLIGHT};
     const sheet *s = n->b.shown;
+    int tools[4] = {DO_COPY, DO_SHARE}, many = 2, marked = -1;
     if (!n->holds) return;
     n->holds = 0;
+    for (int i = 0; i < n->k.marks && marked < 0; i++) { run m = mark_run(n, s, i); if (m.a <= n->chosen.a && m.b >= n->chosen.b) marked = i; }
     run one = word_whole(s, n->chosen.a);
     int single = one.b == n->chosen.b;
-    box thing = run_box(s, n->chosen), all = ink_all(n->a);
+    box thing = part_seen(n, run_box(s, n->chosen)), all = ink_all(n->a);
     int need = 4 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
-    if (thing.y < need && thing.y + thing.h + need > all.h) thing = run_box(s, word_whole(s, n->chosen.b)); /* more is chosen than leaves room beside it: at its end */
-    menu_make(n, thing, single ? word : passage, single ? 4 : 3, 400), n->over = OVER_WORDS, look_new(n);
+    if (thing.y < need && thing.y + thing.h + need > all.h) thing = part_seen(n, run_box(s, word_whole(s, n->chosen.b))); /* more is chosen than leaves room beside it: at its end */
+    if (single) tools[many++] = DO_DICTIONARY;
+    tools[many++] = marked < 0 ? DO_HIGHLIGHT : DO_REMOVE, n->mark = marked; /* all of it is a highlight already */
+    menu_make(n, thing, tools, many, 400), n->over = OVER_WORDS, look_new(n);
 }
 static void clip_fill(books *n, run r, const char *text) { /* the passage, where it is from, and what stands around it */
     static const int around = 300; /* words */
@@ -189,7 +265,7 @@ static void highlight(books *n) {
     int new = kept_add(&n->k, MARK_PASSAGE, run_place(n, s, r), time(0), n->passage, note);
     if (new < 0) { say_there(n, "This book can't keep more marks.", 2 * WORD_MS), alarm_set(n); return; }
     while (many-- > 0) kept_drop(&n->k, old[many] + (old[many] >= new));
-    changed(n, 2);
+    n->stale = 1, changed(n, 2);
 }
 static void ribbon_turn(books *n) { /* the bookmark of this page: there or not */
     int had = 0;
@@ -197,18 +273,23 @@ static void ribbon_turn(books *n) { /* the bookmark of this page: there or not *
     if (!had && kept_add(&n->k, MARK_RIBBON, (n->b.page + 1e-3) / n->b.pages, time(0), "", "") < 0) { say_there(n, "This book can't keep more marks.", 2 * WORD_MS), alarm_set(n); return; }
     changed(n, 2), look_new(n);
 }
-static int mark_at(const books *n, int x, int y) { /* the highlight under his finger, or -1 */
+static int mark_at(const books *n, int x, int y) { /* the highlight his finger means, or -1. A line is low, and thumbs land beside it */
     const sheet *s = n->b.shown;
     box b[PIECES];
-    for (int i = 0; s && i < n->k.marks; i++) for (int k = 0, m = run_lines(s, mark_run(n, s, i), b, PIECES); k < m; k++) if (box_has(b[k], x, y)) return i;
-    return -1;
+    int best = -1;
+    long near = (long)REACH * REACH + 1;
+    for (int i = 0; s && i < n->k.marks; i++) for (int k = 0, m = run_lines(s, mark_run(n, s, i), b, PIECES); k < m; k++) {
+        long d = finger_off(b[k], x, y);
+        if (d < near) near = d, best = i;
+    }
+    return best;
 }
 static void mark_menu(books *n, int i) {
     static const int tools[] = {DO_NOTE, DO_SHARE, DO_REMOVE};
     n->mark = i, n->over = OVER_MARK;
-    menu_make(n, run_box(n->b.shown, mark_run(n, n->b.shown, i)), tools, 3, 400), look_new(n);
+    menu_make(n, part_seen(n, run_box(n->b.shown, mark_run(n, n->b.shown, i))), tools, 3, 400), look_new(n);
 }
-static void mark_drop(books *n, int i) { kept_drop(&n->k, i), changed(n, 2); if (n->where == MARKS) rows_show(n, n->k.marks, INK_STAY); else n->over = OVER_NONE, look_new(n); }
+static void mark_drop(books *n, int i) { kept_drop(&n->k, i), changed(n, 2); if (n->where == MARKS) rows_show(n, n->k.marks, INK_STAY); else n->stale = 1, n->over = OVER_NONE, look_new(n); }
 static void mark_remove(books *n, int i, box thing) { /* what he wrote himself cannot be made again with one finger: then it asks */
     n->mark = i;
     if (n->k.room[n->k.mark[i].note]) ask(n, ASK_REMOVE, thing); else mark_drop(n, i);
@@ -221,6 +302,7 @@ static void mark_share(books *n, int i) {
     snprintf(n->passage, sizeof n->passage, "%s%s%s", m->kind == MARK_RIBBON ? "Bookmark" : n->k.room + m->text, *note ? "\n\n" : "", note);
     clip_set(&n->clip, "Books", n->k.h.title, page, time(0), n->passage, (int)strlen(n->passage), "", 0, "", 0), give(n, 0);
 }
+static void copy_words(books *n, const char *t) { clip_set(&n->clip, "Books", n->k.h.title, "", time(0), t, (int)strlen(t), "", 0, "", 0), give(n, 1); }
 static void marks_share(books *n) { /* all of them as Markdown */
     int k = 0;
     for (int i = 0; i < n->k.marks; i++) {
@@ -251,12 +333,38 @@ static void type_ends(books *n, int done) { /* a note is kept however he leaves;
     if (n->typing == FOR_NOTE) keep_note(n);
     ink_keys(n->a, INK_NO_KEYS, "", ""), read_show(n);
     if (n->typing == FOR_WORD && done && t[0]) look_up(n, t, 0);
+    if (n->typing != FOR_FIND || !done || !t[0]) return;
+    search *f = &n->find;
+    snprintf(f->text, sizeof f->text, "%.*s", WORD_LETTERS - 4, t);
+    f->hits = f->used = f->next = f->letters = 0, book_ask(n, ASK_FIND), alarm_set(n), list_show(n, FOUND, 0);
+}
+void list_there(books *n, int job) {
+    if (job == JOB_FIND && n->where == FOUND) {
+        int all = n->find.hits * KIT.row_two, least = rows_window(n).h;
+        ink_grow(n->a, all > least ? all : least), ink_rows(n->a, 0, all > least ? all : least); /* so the last row gets its line */
+    }
+    if (job == JOB_LINK && n->where == READ && n->over == OVER_NONE) {
+        if (n->passage[0]) n->over = OVER_NOTE, n->entry_from = 0, look_new(n);
+        else if (n->note_page >= 0) jump(n, n->note_page, n->note_at);
+    }
+    if (job == JOB_CHAPTERS && n->over == OVER_TOP) look_new(n);
+}
+static int back(ink_app *a);
+static void read_key(books *n, int what, int dx, int dy, const char *s) { /* the keyboard of his computer: arrows, Page Up and Down, Space, Home, End, Esc */
+    int text = what == TYPED_NONE || what == TYPED_TEXT, key = what == TYPED_KEY, way = what == TYPED_MOVE ? dx + dy : text && !strcmp(s, " ") ? 1 : key && !strcmp(s, "PageDown") ? 1 : key && !strcmp(s, "PageUp") ? -1 : 0;
+    if (key && !strcmp(s, "Esc")) { if (!back(n->a)) ink_leave(n->a); return; }
+    if (n->over != OVER_NONE || n->asks || n->holds) return;
+    if (what == TYPED_MOVE && dy && book_scrolls(n)) ink_go(n->a, n->a->place + (dy > 0 ? 200 : -200)), pages_moved(n->a, n->a->place);
+    else if (way) turn(n, way > 0 ? 1 : -1);
+    if (key && !strcmp(s, "Home")) go(n, 0, 0);
+    if (key && !strcmp(s, "End")) go(n, n->b.pages - 1, 0);
 }
 static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s) {
     books *n = a->me;
     text *t = &n->typed;
     double now = now_ms();
     int k = (int)strlen(s);
+    if (n->where == READ) { read_key(n, what, dx, dy, s); return; }
     if (n->where != TYPE) return;
     if (what == TYPED_ENTER) { type_ends(n, 1); return; }
     if (what == TYPED_NONE || what == TYPED_TEXT) text_put(t, now, s, k);
@@ -285,14 +393,15 @@ static void do_words(books *n, int what) { /* with the words he chose, or a high
     int mark = n->over == OVER_MARK, low = n->menu.thing.y < ink_all(n->a).h / 2;
     box thing = n->menu.thing;
     if (!mark) run_text(n->b.shown, r, n->passage, sizeof n->passage);
-    n->over = OVER_NONE, look_new(n);
+    n->over = OVER_NONE;
     if (what == DO_HIGHLIGHT) highlight(n);
     if (what == DO_COPY || (what == DO_SHARE && !mark)) clip_fill(n, r, n->passage), give(n, what == DO_COPY);
     if (what == DO_SHARE && mark) mark_share(n, n->mark);
     if (what == DO_REMOVE) mark_remove(n, n->mark, thing);
     if (what == DO_NOTE) snprintf(n->passage, sizeof n->passage, "%.*s", (int)sizeof n->passage - 4, n->k.room + n->k.mark[n->mark].text), type_show(n, FOR_NOTE, n->k.room + n->k.mark[n->mark].note);
     if (what == DO_DICTIONARY) look_up(n, n->passage, low); /* the word stays marked while the card says what it means */
-    else n->chosen = no_words;
+    else unchoose(n);
+    if (n->where == READ) look_new(n);
 }
 static void answered(books *n) { /* "Remove" */
     int what = n->asks;
@@ -306,37 +415,83 @@ static void answered(books *n) { /* "Remove" */
     shelf_show(n, INK_STAY);
     if (!gone) line_say(n, "The file couldn't be deleted. It's still here.");
 }
-static void tapped_page(books *n, int x, int y) {
+static int touch(books *n, int *y, int row) { /* the sheet under his finger becomes the one that is meant, y its row of the paper. 0: there is none */
+    if (!book_scrolls(n)) return n->b.shown && n->b.shown->page == n->b.page && !n->b.shown->bad;
+    if (row < 0 || !n->b.slot) return 0;
+    int page = page_of_row(n, row);
+    for (int i = book_parts(n, page) - 1; i >= 0; i--) {
+        sheet *s = book_sheet(n, page, i);
+        if (s && !s->bad && row >= s->at.y && row < s->at.y + s->at.h) return n->b.shown = s, *y = row, 1;
+    }
+    return 0;
+}
+static void tapped_page(books *n, int x, int y, int row) {
     box all = ink_all(n->a);
-    int i = mark_at(n, x, y);
+    char says[80] = "";
+    int at = y, there = touch(n, &at, row), i = there ? mark_at(n, x, at) : -1, link = there && i < 0 ? link_near(n->b.shown, x, at, says, sizeof says) : -1;
     if (i >= 0) mark_menu(n, i);
+    else if (link >= 0) n->b.link = link, n->b.link_note = strlen(says) <= 5, n->card_low = y < all.h / 2, book_ask(n, ASK_LINK), alarm_set(n);
     else if (y < 150 || (x >= all.w * 3 / 10 && x < all.w * 7 / 10)) n->over = OVER_TOP, look_new(n);
     else turn(n, x < all.w / 2 ? -1 : 1);
 }
-static void darker(books *n, int by) {
-    n->k.h.look.darker += by, kept_kind_save(n->own, n->kind, &n->k.h.look), changed(n, 1), look_new(n);
+static void letters_step(books *n, int row, int by) {
+    kept_look *l = &n->k.h.look;
+    static const int margins[] = {1, 0, 2}, place[] = {1, 0, 2}; /* narrow, normal, wide */
+    if (row == ROW_DARKER) {
+        l->darker += by, kept_kind_save(n->own, n->kind, l), changed(n, 1);
+        if (on_paper(n)) ink_rows(n->a, 0, n->b.slot[n->b.pages]);
+        look_new(n);
+        return;
+    }
+    if (row == ROW_PAGE) l->columns += by;
+    if (row == ROW_SIZE) l->size += by;
+    if (row == ROW_SPACING) l->spacing += by;
+    if (row == ROW_MARGINS) l->margins = margins[place[l->margins] + by];
+    if (row == ROW_FONT) l->font += by;
+    view_new(n), look_new(n);
 }
-static void tapped_read(books *n, int hit, int which, int x, int y) {
+static void scroll_turn(books *n) { /* from page by page to one long paper, or back */
+    nothing_over(n), n->k.h.look.scroll = !n->k.h.look.scroll;
+    if (!n->k.h.look.scroll) read_show(n);
+    view_new(n), look_new(n), alarm_set(n);
+}
+static void tapped_read(books *n, int hit, int which, int x, int y, int row) {
     int next;
-    if (n->over == OVER_NONE) { tapped_page(n, x, y); return; }
+    if (n->over == OVER_NONE) { tapped_page(n, x, y, row); return; }
     switch (hit) {
     case HIT_MENU: do_words(n, n->doing[which]); break;
     case HIT_BACK: if (n->over == OVER_LETTERS) n->over = OVER_TOP, look_new(n); else leave_book(n); break;
     case HIT_DICTIONARY: type_show(n, FOR_WORD, ""); break;
     case HIT_LETTERS: n->over = OVER_LETTERS, look_new(n); break;
     case HIT_RIBBON: ribbon_turn(n); break;
-    case HIT_MARKS: marks_show(n); break;
-    case HIT_SLIDER: go(n, which), look_new(n); break;
-    case HIT_LESS: darker(n, -1); break;
+    case HIT_MARKS: list_open(n, MARKS); break;
+    case HIT_CHAPTERS: list_open(n, CHAPTERS); break;
+    case HIT_FIND: home_here(n), type_show(n, FOR_FIND, n->find.text); break;
+    case HIT_SCROLL: scroll_turn(n); break;
+    case HIT_GO: if (n->note_out) nothing_over(n), look_new(n), copy_words(n, n->passage); else jump(n, n->note_page, n->note_at); break;
+    case HIT_SLIDER: go(n, which, 0), look_new(n); break;
+    case HIT_LESS: letters_step(n, which, -1); break;
     case HIT_TYPE: type_show(n, FOR_WORD, n->asked); break;
     case HIT_MORE:
-        if (n->over == OVER_LETTERS) { darker(n, 1); break; }
-        if ((next = card_next(n))) n->entry_from = next; else n->entry_now = (n->entry_now + 1) % n->entries, n->entry_from = 0;
+        if (n->over == OVER_LETTERS) { letters_step(n, which, 1); break; }
+        if ((next = card_next(n))) n->entry_from = next; else if (n->entries) n->entry_now = (n->entry_now + 1) % n->entries, n->entry_from = 0;
         look_new(n);
         break;
     case HIT_INSIDE: break;
     default: nothing_over(n), look_new(n); /* beside it: away with it */
     }
+}
+static void row_go(books *n, int i) { /* a mark, a chapter or a hit: to its page. Back leads to the list again */
+    int from = n->where;
+    double at = from == MARKS ? n->k.mark[i].at : from == FOUND ? n->find.hit[i].at : (n->contents.chapter[i].page + 1e-6) / n->b.pages;
+    int page = kept_page(&n->k.h, at);
+    double part = at * n->b.pages - page;
+    n->list_place = n->a->place, read_show(n), n->list = from;
+    go(n, page, book_scrolls(n) ? 0 : part);
+    n->sought = from == FOUND ? n->find.room + n->find.hit[i].words : from == MARKS && n->k.mark[i].kind == MARK_PASSAGE ? n->k.room + n->k.mark[i].text : 0, n->sought_at = at;
+    if (!n->sought) return;
+    if (on_paper(n)) book_rows(n, n->a->place, n->a->place + WIRE_H), touch(n, &(int){0}, n->b.slot[page] + 1);
+    if (n->b.shown && n->b.shown->page == page && n->b.shown->read) book_there(n); else book_ask(n, 0);
 }
 static void tapped(ink_app *a, int x, int y, int row) {
     books *n = a->me;
@@ -344,12 +499,13 @@ static void tapped(ink_app *a, int x, int y, int row) {
     int which, hit = books_hit(n, x, y, row, &dark, &which);
     if (n->word[0] && n->word_until) n->word[0] = 0, n->word_until = 0, look_new(n);
     if (n->asks) { if (hit == HIT_YES) answered(n); else { row_ends(n); if (n->where == READ) look_new(n); } return; }
-    if (n->where == READ) { tapped_read(n, hit, which, x, y); return; }
+    if (n->where == READ) { tapped_read(n, hit, which, x, y, row); return; }
     if (n->row_menu) { if (hit == HIT_MENU) do_row(n, n->doing[which]); else row_ends(n); return; }
     switch (hit) {
-    case HIT_BACK: if (n->where == SHELF) ink_leave(a); else if (n->where == TYPE) type_ends(n, 0); else read_show(n); break;
-    case HIT_ROW: if (n->where == SHELF) begin(n, n->file[which].path); else read_show(n), go(n, kept_page(&n->k.h, n->k.mark[which].at)); break;
+    case HIT_BACK: if (n->where == SHELF) ink_leave(a); else if (n->where == TYPE) type_ends(n, 0); else list_ends(n); break;
+    case HIT_ROW: if (n->where == SHELF) begin(n, n->file[which].path); else row_go(n, which); break;
     case HIT_SHARE_ALL: marks_share(n); break;
+    case HIT_FIND: type_show(n, FOR_FIND, n->find.text); break;
     case HIT_SAVE: type_ends(n, 1); break;
     case HIT_FIELD: text_place(&n->typed, which), keys_tell(n), look_new(n); break;
     default: break;
@@ -361,10 +517,24 @@ static void held(ink_app *a, int x, int y, int row) {
     box dark;
     int which;
     if (n->asks || n->row_menu) return;
-    if (n->where != READ) { if (books_hit(n, x, y, row, &dark, &which) == HIT_ROW) menu_row(n, which); return; }
-    if (n->over != OVER_NONE || !n->b.shown || n->b.shown->page != n->b.page || n->b.shown->bad) return;
+    if (n->where != READ) { if ((n->where == SHELF || n->where == MARKS) && books_hit(n, x, y, row, &dark, &which) == HIT_ROW) menu_row(n, which); return; }
+    if (n->over != OVER_NONE || !touch(n, &y, row)) return;
     n->hold_x = x, n->hold_y = y;
-    if (n->b.shown->read) choose(n, x, y); else n->waits = 1; /* its words come in a moment: book_there() */
+    if (n->b.shown->read) choose(n, x, y); else n->waits = 1, book_ask(n, 0); /* its words come in a moment: book_there() */
+}
+/* The dots he sees are the old ones, larger. The sharp page follows as soon as it is drawn, or now if it stays as it was. */
+static void pinched(books *n, const wire *m) {
+    const sheet *was = n->b.shown;
+    int view = n->b.view;
+    float times = m->more / 1000.f;
+    kept_look *l = &n->k.h.look;
+    nothing_over(n);
+    if (n->b.flows) { /* text: larger or smaller letters */
+        int by = times > 1.6f ? 2 : times > 1.15f ? 1 : times < .6f ? -2 : times < .87f ? -1 : 0, size = l->size + by, least, most = letters_most(n, ROW_SIZE, &least);
+        size = size > most ? most : size < least ? least : size;
+        if (size != l->size) l->size = size, view_new(n);
+    } else book_pinch(n, m->at.x, m->at.y, m->at.w, m->at.h, times), changed(n, 1), alarm_set(n);
+    if (view == n->b.view || n->b.shown != was) look_new(n);
 }
 static void other(ink_app *a, const wire *m) {
     books *n = a->me;
@@ -372,10 +542,12 @@ static void other(ink_app *a, const wire *m) {
     box dark;
     if (n->where != READ) return;
     if (m->kind == WIRE_DOUBLE) { tapped(a, m->at.x, m->at.y, -1); return; } /* quick taps turn page after page */
+    if (m->kind == WIRE_PINCH_END) { if (!book_scrolls(n)) pinched(n, m); return; }
+    int y = m->at.y + (on_paper(n) ? a->place : 0);
     if (n->waits && ends) n->waits = 2;
-    if (n->waits && moves) n->hold_x = m->at.x, n->hold_y = m->at.y;
+    if (n->waits && moves) n->hold_x = m->at.x, n->hold_y = y;
     if (n->holds) {
-        if (moves) choose_to(n, m->at.x, m->at.y);
+        if (moves) choose_to(n, m->at.x, y);
         if (ends) choice_ends(n);
     } else if (n->over == OVER_TOP && moves) {
         kit_slide s = slider(n);
@@ -383,15 +555,19 @@ static void other(ink_app *a, const wire *m) {
         if (n->slides_to < 0) return;
         n->slides_to = kit_slider_level(&s, m->at.x);
         ink_change(a, (box){0, s.at.y - 8, ink_all(a).w, 130});
-        if (ends) { int page = n->slides_to; n->slides_to = -1, go(n, page), look_new(n); }
+        if (ends) { int page = n->slides_to; n->slides_to = -1, go(n, page, 0), look_new(n); }
     } else if (n->slides_to >= 0) n->slides_to = -1, look_new(n);
+    else if (m->kind == WIRE_DRAG_END && n->over == OVER_NONE && book_zoomed(n)) book_drag(n, m->at.w, m->at.h), alarm_set(n);
 }
 static int back(ink_app *a) { /* one thing at a time, the last one first */
     books *n = a->me;
     if (n->asks || n->row_menu) { row_ends(n); if (n->where == READ) look_new(n); }
     else if (n->where == TYPE) type_ends(n, 0);
-    else if (n->where == MARKS) read_show(n);
+    else if (n->where != READ && n->where != SHELF) list_ends(n);
     else if (n->where == READ && n->over != OVER_NONE && n->over != OVER_TOP) nothing_over(n), look_new(n);
+    else if (n->where == READ && book_zoomed(n)) book_pinch(n, 0, 0, 0, 0, .1f), alarm_set(n);
+    else if (n->where == READ && n->list) { int list = n->list; n->list = 0, list_show(n, list, n->list_place); }
+    else if (n->where == READ && n->wases) n->wases--, go(n, n->was[n->wases].page, n->was[n->wases].part), look_new(n);
     else if (n->where == READ) leave_book(n);
     else return 0;
     return 1;
@@ -404,13 +580,12 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     books *n = a->me;
     char name[32];
     if (n->where == TYPE && n->typing == FOR_NOTE) keep_note(n);
-    save(n), alarm_set(n);
+    save(n), n->since = 0, alarm_set(n);
     if (n->where == SHELF) { snprintf(place, WIRE_TEXT, "shelf"); return; }
     kept_name(n->k.h.path, name), snprintf(place, WIRE_TEXT, "read %s", name);
 }
 static void turned(books *n) { /* he turned the page in the Control Panel. The new one is drawn before he sees anything */
-    n->k.h.look.turned = n->a->turned, kept_kind_save(n->own, n->kind, &n->k.h.look), changed(n, 1);
-    nothing_over(n), book_shape(n), book_waits(n, TURN_MS), look_new(n);
+    n->k.h.look.turned = n->a->turned, nothing_over(n), view_new(n), ink_can_pinch(n->a, ink_all(n->a)), look_new(n);
 }
 static void show(ink_app *a, const char *place, int kind) {
     books *n = a->me;
@@ -434,7 +609,8 @@ static void show(ink_app *a, const char *place, int kind) {
     if (n->where != READ) return;
     if (stat(n->k.h.path, &s)) { shelf_show(n, 0), line_say(n, "This file is no longer there."); return; }
     if (s.st_mtime != n->disk_time || s.st_size != n->disk_size) { save(n), nothing_over(n), begin(n, n->k.h.path), book_waits(n, TURN_MS); return; } /* a newer one lies there */
-    if (a->turned != n->k.h.look.turned) turned(n);
+    n->since = now_ms(), n->since_page = n->b.page;
+    if (!book_scrolls(n) && a->turned != n->k.h.look.turned) turned(n);
 }
 static void arrived(ink_app *a, const char *folder) {
     books *n = a->me;
@@ -465,7 +641,7 @@ static int start(books *n, ink_app *a) { /* 0: no memory */
     n->work_room = 2 * MARKS_ROOM + MARKS_MOST * 64 + 2 * CLIP_SIDE + 4096;
     return book_memory(n) && text_open(&n->typed, NOTE_MOST, TEXT_ONE_LINE) && clip_open(&n->clip, MARKS_ROOM + MARKS_MOST * 64) && (n->work = malloc((size_t)n->work_room));
 }
-const ink_calls books_calls = {.show = show, .draw = books_draw, .strip = books_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .readable = readable, .arrived = arrived};
+const ink_calls books_calls = {.show = show, .draw = books_draw, .strip = books_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .readable = readable, .arrived = arrived, .moved = pages_moved};
 int main(void) {
     static ink_app a;
     static books n;

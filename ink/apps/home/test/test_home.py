@@ -64,7 +64,10 @@ class Sim:
         if left: os.kill(left, 9)
         shutil.rmtree(self.dir, ignore_errors=True)
 
-def dots(a, b, y0=0, y1=H): return [(i % W, i // W) for i in range(y0 * W, y1 * W) if a[i] != b[i]] if a[y0 * W:y1 * W] != b[y0 * W:y1 * W] else []
+def dots(a, b, y0=0, y1=H):
+    """Where Home differs from today's page b, which has no greys: Home has them, but only where black and white meet."""
+    edge = lambda i: {b[j] for r in (-W, 0, W) for j in (i + r - 1, i + r, i + r + 1) if 0 <= j < W * H} == {0, 255}
+    return [(i % W, i // W) for i in range(y0 * W, y1 * W) if a[i] != b[i] and not (a[i] in (85, 170) and edge(i))] if a[y0 * W:y1 * W] != b[y0 * W:y1 * W] else []
 
 today = None
 def desk(clock, script):
@@ -110,7 +113,7 @@ def fake(d):
 
 def test_clock():
     s = Sim(clock=(23, 59)); s.clock(23, 59, 38); s.there('home'); time.sleep(12); a = b = s.picture(); end = time.time() + 15 # all has moved, the first piece comes after midnight
-    while a == b and time.time() < end: time.sleep(.1); b = s.picture()
+    while a[40 * W:] == b[40 * W:] and time.time() < end: time.sleep(.1); b = s.picture() # the bar may change at any time
     d = dots(a, b)
     ok(d and any(y < 500 for _, y in d) and any(505 < y < 551 for _, y in d) and all(y < 551 for _, y in d), 'midnight: the clock and the date change, and nothing else: %s' % d[:2])
     s.tap(300, 650); s.there('web'); time.sleep(.5); s.clock(1, 5, day=1); pid = s.pid(); time.sleep(.5); u = usage(pid); time.sleep(4); v = usage(pid)

@@ -16,7 +16,7 @@ int main(int argc, char **argv) {
             {.name = "Reading list", .second = "Three Easy Pieces, chapter 5 to 9", .right = "16 Dec"}, {.name = "Untitled", .second = "fork() returns twice. Once in each.", .right = "14 Dec", .last = 1}};
         kit_ground(&p, p.clip, 0), kit_header(&p, &(kit_head){.title = "Notes", .tool = {"+ New note"}});
         for (int i = 0; i < 5; i++) kit_row_draw(&p, 220 + 184 * i, 0, &r[i]);
-        if (what == 2) kit_soften(&p), kit_panel_draw(&p, &scene_panel);
+        if (what == 2) kit_panel_draw(&p, &scene_panel);
         if (what == 3) kit_ground(&p, (box){0, 220, SCENE_W, h}, 0), kit_empty(&p, (box){0, 220, SCENE_W, 600}, "Nothing written yet", &man);
     }
     FILE *f = fopen(argv[2], "wb");

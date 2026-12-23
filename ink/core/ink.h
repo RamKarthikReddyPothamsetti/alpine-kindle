@@ -98,7 +98,6 @@ typedef struct ink {
     int cards, cards_page;
     ask ask; sheet question;                      /* an app wants the Kindle to restart */
     sheet *sheet; box sheet_at;                   /* its place as it counts it itself: sheet_box() */
-    enum { SOFT_NONE, SOFT_WAITS, SOFT_THERE } soft; /* the page beside the sheet: blurred once, when the sheet has come to rest */
     struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
     struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds; } finger; /* stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
@@ -110,7 +109,7 @@ typedef struct ink {
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
     uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */
-    uint8_t soft_page[WIRE_PAGE];                 /* blurred, beside a sheet, or what he pinches; the app's own page stays sharp in its memory: closing the sheet asks nothing of the app */
+    uint8_t held[WIRE_PAGE];                      /* what he saw when he began to pinch */
     uint8_t work[WIRE_PAGE];                      /* a page before it is made small */
     uint8_t card[APPS][CARD_W * CARD_H];          /* only of apps that are KEPT */
 } ink;
@@ -158,7 +157,6 @@ void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 #define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */
 enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
-void view_soften(ink *);                          /* makes the soft page */
 void view_keep(ink *, int i);                     /* its card, before it ends */
 box  view_card(const ink *, int n);               /* where the n-th card on this page lies */
 int  view_aside(const ink *);                     /* so far to the right a sheet lies on a turned page */

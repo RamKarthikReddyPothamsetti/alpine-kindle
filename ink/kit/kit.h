@@ -27,14 +27,13 @@ void kit_fill(paper *, box, uint8_t grey);           /* flat, as told: a book, a
 void kit_ground(paper *, box, long from);            /* the ground of every page: with today's dotted squares */
 void kit_bare(paper *, box);              /* the same without squares: around text */
 void kit_inside(paper *, box);                       /* the ground of a sheet */
-void kit_soften(paper *);                            /* everything on it slightly blurred, in the four greys: before a sheet is put on it. Works on whole rows */
 
-/* ---- the pen: black and white only ---- */
+/* ---- the pen: ink with a smooth edge ---- */
 typedef struct { float x, y; } kit_pt;
 #define KIT_P(...) (const kit_pt[]){__VA_ARGS__}, (int)(sizeof((kit_pt[]){__VA_ARGS__}) / sizeof(kit_pt))
-typedef struct { paper *on; unsigned seed; int calm, pale, turned; float k, x, y; long from; } kit_pen;
-/* seed: how the hand shakes, one more after each line. calm: it hardly shakes. pale: every second dot shows the inside (not available). turned: 1 and 0 change places (on a filled button).
- * k times as big, with 0,0 at x,y. from: as for the grounds */
+typedef struct { paper *on; unsigned seed; int calm, pale, turned; float k, x, y; } kit_pen;
+/* seed: how the hand shakes, one more after each line. calm: it hardly shakes. pale: grey (not available). turned: 1 and 0 change places (on a filled button).
+ * k times as big, with 0,0 at x,y */
 kit_pen kit_take(paper *, unsigned seed); /* clean, k 1, the rest 0 */
 /* v: 1 what the pen leaves, 0 the inside of a thing, -1 (only for the inside of a shape) as it was. width in dots, shake: how far the hand strays */
 void kit_disc(kit_pen *, float x, float y, float r, int v);
@@ -65,6 +64,7 @@ enum { KIT_STORE = 1 << 20 };
 
 /* ---- small drawings ---- */
 typedef struct { short x, y, w, h; const uint8_t *bits; } kit_pic;                  /* from its middle; w in bytes; h rows of ink, then h rows of what it covers. Same shape as hand_pic */
+void kit_smooth(const uint8_t *up, const uint8_t *at, const uint8_t *down, int x0, int x1, int w, uint8_t *to); /* a row of black (0) and white (255) dots, w long, without its steps; up, down: the rows beside it (or itself again) */
 void kit_put(paper *, const kit_pic *, int x, int y);                               /* on the board; it keeps the squares away from itself */
 enum { SIGN_NONE, SIGN_WIFI, SIGN_NO_WIFI, SIGN_DARK, SIGN_ROTATE, SIGN_SHOT, SIGN_CLEAN, SIGN_SLEEP, SIGN_RESTART, SIGN_POWER, SIGN_SUN, SIGN_LOCK, SIGN_MORE, SIGN_RELOAD, SIGN_PLUS, SIGN_CLOSE,
        SIGN_FOLDER, SIGN_PAGE, SIGN_BOOK, SIGN_FILM, SIGN_PICTURE, SIGN_BIN, SIGN_BACK, SIGN_FORWARD, SIGN_ADDRESS, SIGN_SAVE, SIGN_ZOOM, SIGN_SEND, SIGNS };

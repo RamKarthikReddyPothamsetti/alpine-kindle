@@ -139,7 +139,7 @@ void apps_go(ink *k, int i, int settle) {
     int was = k->front;
     double now = ink_now(k);
     if (a->state == KEPT || a->state == LEAVING) { char name[32]; memcpy(name, a->name, sizeof name), apps_open(k, name); return; }
-    if (k->sheet) { if (k->sheet->closed) k->sheet->closed(k->sheet->me); k->sheet = 0, k->soft = SOFT_NONE; }
+    if (k->sheet) { if (k->sheet->closed) k->sheet->closed(k->sheet->me); k->sheet = 0; }
     if (was == i && k->due) return; /* on its way already */
     k->cards = 0, k->front = i, k->went = now;
     if (settle) apps_settle(k, i);
@@ -174,7 +174,7 @@ void apps_open(ink *k, const char *name) {
     if (old) {
         if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
         if (k->front >= 0) k->apps[k->front].used = ink_now(k), apps_ask(k, k->front, (wire){.what = WIRE_HIDE});
-        k->front = -1, k->sheet = 0, k->soft = SOFT_NONE, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
+        k->front = -1, k->sheet = 0, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
         gesture unused[8];
         touch_drop(&k->touch, 0, ink_now(k), unused);
         ink_log(k, "old app", name, 0);

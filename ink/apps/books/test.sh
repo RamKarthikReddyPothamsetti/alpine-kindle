@@ -25,9 +25,13 @@ broken "a highlight is kept only in memory" books.c 's/if (what \& 2) save(n); e
 broken "a deleted book is gone for good" books.c 's/int gone = trash_put(.*;/int gone = !remove(path);/' delete
 broken "the file does not remember that it lay sideways" books.c 's/n->k.h.look.turned = n->a->turned, //' turned
 broken "what was removed comes back from the old Books" keep.c 's/long long seen = .*;/long long seen = -1;/' before
-broken "no page is drawn ahead" page.c '/if (!want(n, b->page + b->way)) want/d' pages
+broken "no page is drawn ahead" page.c '/for (int i = 0; i < 2; i++) if (book_next(n, i/d' pages
 broken "he leaves although his marks are not safe" books.c 's/if (!save(n) \&\& n->unsaved \& 2) return/if (!save(n) \&\& 0) return/' locked
-broken "the grey does not follow his finger" books.c 's/if (r.b != old.b) ink_change/if (0) ink_change/' words
+broken "the grey does not follow his finger" books.c 's/if (r.b != old.b) part_new/if (0) part_new/' words
+broken "a column is left after its first screen" page.c 's/for (float y = c.y0; many < PARTS; y += on) {/for (float y = c.y0; many < 1; y += on) {/' test_columns
+broken "rows that came later are not painted" page.c 's/if (book_scrolls(n) \&\& !b->laid \&\& s->at.y < b->want_hi/if (0 \&\& s->at.y < b->want_hi/; s/STRIP_MS = 100/STRIP_MS = 0/' _scroll
+broken "other letters lose his place" keep.c 's/if (!same) h->page = kept_page(h, h->share);/if (!same) h->page = 0;/' test_letters
+broken "Back does not know where a link was" books.c 's/else if (n->where == READ \&\& n->wases) .*/else if (0) {}/' links
 wait
 cat "$T/dictionary" "$T/all" "$T"/broken*
 set -- $(tail -1 "$T/all")

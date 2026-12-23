@@ -31,9 +31,11 @@ uint64_t kept_print(const char *path) { /* its first 64 KB and its length */
     return n < 0 ? 0 : h | 1;
 }
 
+const int kept_sizes[SIZES] = {20, 24, 27, 30, 34, 38, 44, 52}; /* as in v1.0 */
+
 /* ---- places ---- */
 static double inside(double v) { return v >= 0 ? v <= 1 ? v : 1 : 0; } /* what is no number becomes 0 */
-void kept_share(kept_head *h, int page, int pages) { h->page = page, h->pages = pages, h->share = pages > 0 ? (double)page / pages : 0; }
+void kept_share(kept_head *h, int page, double part, int pages) { h->page = page, h->pages = pages, h->share = pages > 0 ? (page + part) / pages : 0; }
 int kept_page(const kept_head *h, double at) { int p = (int)floor(at * h->pages + 1e-6); return p >= h->pages ? h->pages - 1 : p < 0 ? 0 : p; }
 void kept_fit(kept_head *h, int pages) {
     int same = h->pages == pages;
@@ -86,6 +88,14 @@ static int mark_line(char *line, double *at, long long *when, char **text, char 
     if (e1 == f[1] || *e1 || e2 == f[2] || *e2 || !(*at >= 0 && *at <= 1)) return 0;
     return f[0][0] == MARK_RIBBON || (f[0][0] == MARK_PASSAGE && **text) ? f[0][0] : 0;
 }
+static int look_read(const char *v, kept_look *l) { /* an older file has two of them, a damaged one anything */
+    static const int least[] = {0, 0, 0, 0, -SIZE_USUAL, 0, 0, 0}, most[] = {1, 2, 1, 1, SIZES - 1 - SIZE_USUAL, 4, 2, 2};
+    int a[8] = {0}, many = sscanf(v, "%d %d %d %d %d %d %d %d", a, a + 1, a + 2, a + 3, a + 4, a + 5, a + 6, a + 7);
+    for (int i = 0; i < 8; i++) a[i] = a[i] < least[i] ? least[i] : a[i] > most[i] ? most[i] : a[i];
+    if (many >= 2) *l = (kept_look){a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]};
+    return many >= 2;
+}
+static void look_write(FILE *f, const kept_look *l) { fprintf(f, "look %d %d %d %d %d %d %d %d\n", l->turned, l->darker, l->scroll, l->columns, l->size, l->spacing, l->margins, l->font); }
 static void head_line(kept_head *h, char *line) {
     char *v = strchr(line, ' ');
     if (!v) return;
@@ -101,7 +111,9 @@ static void head_line(kept_head *h, char *line) {
     else if (!strcmp(line, "page")) h->page = atoi(v) > 0 ? atoi(v) : 0;
     else if (!strcmp(line, "pages")) h->pages = atoi(v) > 0 ? atoi(v) : 0;
     else if (!strcmp(line, "share") || !strcmp(line, "ppos")) h->share = inside(atof(v));
-    else if (!strcmp(line, "look")) h->looked = sscanf(v, "%d %d", &h->look.turned, &h->look.darker) == 2;
+    else if (!strcmp(line, "look")) h->looked = look_read(v, &h->look);
+    else if (!strcmp(line, "em")) { for (int i = 0; i < SIZES; i++) if (kept_sizes[i] == atoi(v) && i != SIZE_USUAL) h->look.size = i - SIZE_USUAL, h->looked = 1; } /* only v1.0 wrote it */
+    else if (!strcmp(line, "pace")) { if (sscanf(v, "%d %d", &h->pace, &h->paced) != 2) h->pace = h->paced = 0; }
     else if (!strcmp(line, "cut") && sscanf(v, "%f %f %f %f %f %f %f %f %f %f", &c.w, &c.h, &c.side[0].x0, &c.side[0].y0, &c.side[0].x1, &c.side[0].y1, &c.side[1].x0, &c.side[1].y0, &c.side[1].x1, &c.side[1].y1) == 10) h->cut = c;
 }
 /* marks: also those; 0: only the head. since: only marks that are newer. */
@@ -161,6 +173,7 @@ int kept_load(kept *k, const char *own, const char *before, const char *path) {
     if (!kept_before(before, path, &old)) return known;
     long long seen = k->h.seen ? k->h.seen : -1; /* v1.0 may have written 0 as a time */
     if (old.opened > seen && old.opened > k->h.opened) k->h.page = old.page, k->h.pages = old.pages, k->h.share = old.share, k->h.opened = old.opened; /* he read there last */
+    if (!known) k->h.look = old.look, k->h.looked = old.looked;
     if (!known) snprintf(k->h.title, sizeof k->h.title, "%s", old.title), ribbons_before(k, before, path);
     if (old.opened > k->h.seen) k->h.seen = old.opened;
     before_path(before, path, ".notes", at), read_file(at, 0, k, seen, &k->h.seen);
@@ -187,8 +200,9 @@ int kept_save(const kept *k, const char *own) {
     FILE *f = begin(own, name, hidden, at);
     if (!f) return errno;
     fprintf(f, "path %s\ntitle %s\nauthor %s\nsize %lld\nprint %llx\nopened %lld\nseen %lld\npage %d\npages %d\nshare %.17g\n", h->path, h->title, h->author, h->size, (unsigned long long)h->print, h->opened, h->seen, h->page, h->pages, h->share);
-    if (h->looked) fprintf(f, "look %d %d\n", h->look.turned, h->look.darker);
-    if (c->w > 0) fprintf(f, "cut %g %g %g %g %g %g %g %g %g %g\n", c->w, c->h, c->side[0].x0, c->side[0].y0, c->side[0].x1, c->side[0].y1, c->side[1].x0, c->side[1].y0, c->side[1].x1, c->side[1].y1);
+    if (h->paced) fprintf(f, "pace %d %d\n", h->pace, h->paced);
+    if (h->looked) look_write(f, &h->look);
+    if (c->w > 0) fprintf(f, "cut %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n", c->w, c->h, c->side[0].x0, c->side[0].y0, c->side[0].x1, c->side[0].y1, c->side[1].x0, c->side[1].y0, c->side[1].x1, c->side[1].y1);
     for (int i = 0; i < k->marks; i++) fprintf(f, "%c\t%.17g\t%lld\t%s\t%s\n", k->mark[i].kind, k->mark[i].at, k->mark[i].when, k->room + k->mark[i].text, k->room + k->mark[i].note);
     return whole(f, hidden, at, own);
 }
@@ -207,13 +221,15 @@ void kept_kind_load(const char *own, const char *kind, kept_look *l) {
     char at[FILE_PATH];
     snprintf(at, sizeof at, "%s/last-%s", own, kind);
     FILE *f = fopen(at, "re");
-    *l = (kept_look){0, 0};
-    if (f && fscanf(f, "look %d %d", &l->turned, &l->darker) != 2) *l = (kept_look){0, 0};
+    char line[200];
+    memset(l, 0, sizeof *l);
+    if (f && fgets(line, sizeof line, f) && (strncmp(line, "look ", 5) || !look_read(line + 5, l))) memset(l, 0, sizeof *l);
+    l->columns = 0; /* that is a matter of the one file */
     if (f) fclose(f);
 }
 void kept_kind_save(const char *own, const char *kind, const kept_look *l) {
     char at[FILE_PATH], hidden[FILE_PATH], name[40];
     snprintf(name, sizeof name, "last-%s", kind);
     FILE *f = begin(own, name, hidden, at);
-    if (f) fprintf(f, "look %d %d\n", l->turned, l->darker), whole(f, hidden, at, own);
+    if (f) look_write(f, l), whole(f, hidden, at, own);
 }

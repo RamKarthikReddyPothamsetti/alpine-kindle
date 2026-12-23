@@ -1,5 +1,5 @@
 /* look.c: how the keys look, and nothing else: straight even keys with letters by hand, every letter always the same (his, 21 Dec 2026: "YES! THIS WORKS!").
- * Only two colours, so that the display's quick modes can draw it; greys are fine even patterns of dots, which look grey at 300 dots an inch.
+ * The keys are of two colours, so that the display's quick modes can draw them: their greys are fine even patterns of dots, which look grey at 300 dots an inch. Letters have the smooth edge of the pen.
  * A pressed key turns dark. The colours come from the look the kit is set to (kit_use): dark mode is the same with the two changed over. */
 #include "keys.h"
 #include <string.h>
