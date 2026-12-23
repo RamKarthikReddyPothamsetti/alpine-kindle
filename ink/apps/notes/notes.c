@@ -385,6 +385,13 @@ static void tapped(ink_app *a, int x, int y, int row) {
     default: break;
     }
 }
+/* The header is free ground, too: every other tap on a note is for the words. */
+static int tap_keys(ink_app *a, box *free) {
+    notes *n = a->me;
+    if (n->page == NOTE && !n->asks && !n->menu_n && !n->holds) *free = (box){0, 0, WIRE_W, TOP};
+    return 0;
+}
+static void keys_asked(ink_app *a, int open) { notes *n = a->me; if (!open && n->keys) keys_set(n, 0), page_new(n, INK_STAY); }
 static box thing(ink_app *a, int x, int y, int row) { box dark; int which; notes_hit(a->me, x, y, row, &dark, &which); return dark; }
 static void held(ink_app *a, int x, int y, int row) {
     notes *n = a->me;
@@ -483,7 +490,7 @@ int notes_start(notes *n, ink_app *a) { /* 0: no memory */
     text_shape(&n->title, WIDE, TITLE_ROW, letter_wide, n), text_shape(&n->body, WIDE, TEXT_ROW, letter_wide, 0);
     return 1;
 }
-const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .clip = clip_in};
+const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .tap_keys = tap_keys, .keys_asked = keys_asked, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .clip = clip_in};
 #ifndef NOTES_NO_MAIN
 int main(void) {
     static ink_app a;

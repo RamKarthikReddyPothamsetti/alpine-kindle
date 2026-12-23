@@ -284,6 +284,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_CAN:
         a->can = m->value ? a->can | m->kind : a->can & ~m->kind;
         if (m->kind == WIRE_ZOOM) a->zooms = m->value ? b : (box){0, 0, 0, 0};
+        if (m->kind == WIRE_KEYS_TAP) a->keys_free = m->value ? b : (box){0, 0, 0, 0}, a->keys_opens = m->value && m->more;
         if (m->kind == WIRE_TWICE) a->twice[m->id & 1] = m->value ? b : (box){0, 0, 0, 0};
         if (m->kind == WIRE_TURN && m->more) a->wish = m->more == 2;
         break;

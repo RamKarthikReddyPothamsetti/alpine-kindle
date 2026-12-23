@@ -83,6 +83,7 @@ typedef struct {
     uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
     roll paper;
     box twice[2];                                 /* here a second tap counts as one double tap (CAN) */
+    box keys_free; int keys_opens;                /* CAN: a tap here closes the keyboard; a tap in the lowest rows opens it (more: that) */
     box zooms;                                    /* the part of its page that two fingers make larger or smaller (CAN) */
     int can, wish;                                /* CAN; he wants it turned, whenever it can be */
     box cover, cover_next;                        /* the box of the page that lies over the paper; the one that comes with the next FRAME */

@@ -8,8 +8,8 @@
  *   keys_touch(), keys_time()       each returns how many key_out it has. Do them in order. Read all waiting fingers first, then the time.
  *   keys_draw(&k, paper)            after any of these: draws what changed since the last time (an empty box: nothing).
  *   keys_hide(&k)                   the keyboard goes away, the page is left, the Kindle sleeps: fingers mean nothing, what was learned is saved.
- * touch_rules.keys is the box keys_box() gives; below it lies the free strip, which is not the keyboard's. A tap above it that shall close the keys is
- * Ink's to see (K_CLOSE is in the contract; nothing here sends it yet).
+ * touch_rules.keys is the box keys_box() gives; below it lies the free strip, which is not the keyboard's. A tap above it that closes the keys, and one in the lowest rows
+ * that opens them, are Ink's rule (core/ink.c keys_wish; app/PROTOCOL.md, "Taps and the keyboard"): K_CLOSE is in the contract and nothing here sends it.
  *
  * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns, and looks at the word before for all of it.
  * ADDRESS   signs in the quick row, slides without spaces.

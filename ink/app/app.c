@@ -50,11 +50,21 @@ static void rows_under(ink_app *a, const paper *page) {
     a->strip_from = -1, a->under = 0;
 }
 
+/* What a tap does to the keyboard is the app's to say, but only here, in one place: Ink gets it when it changes. */
+static void say_keys_tap(ink_app *a) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_KEYS_TAP, .value = a->keys_told, .at = a->keys_free, .more = a->keys_opens}); }
+static void keys_tap(ink_app *a) {
+    box free = {0, 0, 0, 0};
+    int opens = a->on->tap_keys ? a->on->tap_keys(a, &free) : 0, told = !box_empty(free) || opens;
+    free = box_cut(free, (box){0, 0, WIRE_W, WIRE_KEYS_TOP});
+    if (told == a->keys_told && opens == a->keys_opens && !memcmp(&free, &a->keys_free, sizeof free)) return;
+    a->keys_free = free, a->keys_opens = opens, a->keys_told = told, say_keys_tap(a);
+}
 static void say_over(ink_app *a) { say(a, &(wire){.what = WIRE_OVER, .at = a->cover}); }
 static void say_can(ink_app *a, int wish) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TURN, .value = a->can, .more = wish}); }
 
 /* Paints the hidden page and shows it. Only one page is ever on its way: until Ink has taken it, changes are collected. */
 static void paint(ink_app *a) {
+    keys_tap(a);
     if (!a->visible || a->waiting || a->sock < 0) return;
     if (box_empty(a->dirty)) {
         if (a->fresh) a->fresh = 0, say(a, &(wire){.what = WIRE_READY});
@@ -125,6 +135,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
             if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = m->id, .value = m->value >= 0, .at = b});
         } else if (m->kind == WIRE_TAP && on->tapped) on->tapped(a, m->at.x, m->at.y, m->value);
         else if (m->kind == WIRE_HOLD && on->held) on->held(a, m->at.x, m->at.y, m->value);
+        else if (m->kind == WIRE_KEYS_ASK) { if (on->keys_asked) on->keys_asked(a, m->value); }
         else if (m->kind == WIRE_BACK) { if (!on->back || !on->back(a)) ink_leave(a); }
         else if (on->other) on->other(a, m);
         break;
@@ -153,6 +164,7 @@ static int join(ink_app *a) {
     if (a->pen) ink_pen(a, 1);
     if (!box_empty(a->pinch)) say_pinch(a);
     if (!box_empty(a->twice[0]) || !box_empty(a->twice[1])) ink_can_double(a, a->twice[0], a->twice[1]);
+    if (a->keys_told) say_keys_tap(a);
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
     if (a->window.h) say_paper(a, 1, a->place); /* a new Ink: it finds the page as it was, and asks for the paper once more */

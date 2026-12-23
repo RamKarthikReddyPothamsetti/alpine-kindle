@@ -66,7 +66,7 @@ enum { KIT_STORE = 1 << 20 };
 typedef struct { short x, y, w, h; const uint8_t *bits; } kit_pic;                  /* from its middle; w in bytes; h rows of ink, then h rows of what it covers. Same shape as hand_pic */
 void kit_smooth(const uint8_t *up, const uint8_t *at, const uint8_t *down, int x0, int x1, int w, uint8_t *to); /* a row of black (0) and white (255) dots, w long, without its steps; up, down: the rows beside it (or itself again) */
 void kit_put(paper *, const kit_pic *, int x, int y);                               /* on the board; it keeps the squares away from itself */
-enum { SIGN_NONE, SIGN_WIFI, SIGN_NO_WIFI, SIGN_DARK, SIGN_ROTATE, SIGN_SHOT, SIGN_CLEAN, SIGN_SLEEP, SIGN_RESTART, SIGN_POWER, SIGN_SUN, SIGN_LOCK, SIGN_MORE, SIGN_RELOAD, SIGN_PLUS, SIGN_CLOSE,
+enum { SIGN_NONE, SIGN_WIFI, SIGN_NO_WIFI, SIGN_DARK, SIGN_ROTATE, SIGN_SHOT, SIGN_CLEAN, SIGN_SLEEP, SIGN_RESTART, SIGN_POWER, SIGN_SUN, SIGN_LOCK, SIGN_MORE, SIGN_RELOAD, SIGN_PLUS, SIGN_CLOSE, SIGN_WIFI_2, SIGN_WIFI_1, /* the Wi-Fi with one arc less for each step of strength */
        SIGN_FOLDER, SIGN_PAGE, SIGN_BOOK, SIGN_FILM, SIGN_PICTURE, SIGN_BIN, SIGN_BACK, SIGN_FORWARD, SIGN_ADDRESS, SIGN_SAVE, SIGN_ZOOM, SIGN_SEND, SIGNS };
 void kit_sign(kit_pen *, int sign, float x, float y);                               /* x, y: its middle */
 
@@ -136,7 +136,7 @@ void kit_empty(paper *, box, const char *line, int speaker_x); /* a page with no
 void kit_waits(paper *, box, const char *line);                /* one plain line: something is on its way */
 void kit_bar(paper *, box window, long top, long all);         /* where he is in something longer than the window; nothing if all of it shows */
 
-typedef struct { const char *time, *date, *net; int battery, charging, level; int state[8]; } kit_panel; /* net 0: no network. state: Wi-Fi, dark, rotate, picture, clean, sleep, restart, off */
+typedef struct { const char *time, *date, *net; int battery, charging, level; int state[8]; int wifi, computer; } kit_panel; /* net 0: no network. state: Wi-Fi, dark, rotate, picture, clean, sleep, restart, off. wifi: 3 strong, 2, 1 weak (0: as 3); computer: it is linked */
 enum { PANEL_LIGHT = 8, PANEL_SHEET = 9 };
 void kit_panel_draw(paper *, const kit_panel *);
 int  kit_panel_hit(const kit_panel *, int x, int y, box *dark);/* 0 to 7 the symbols, PANEL_LIGHT, PANEL_SHEET on it but on nothing; -1 outside: close */

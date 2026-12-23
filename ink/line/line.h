@@ -30,6 +30,7 @@ typedef struct {
     void (*event)(void *me, const line_event *);
     int port;                          /* 0: LINE_PORT */
     const char *state, *files;         /* folders that exist: our own notes (outbox, clip, answers/), and where files go */
+    const char *link;                  /* a file in the memory-only /run that is touched every 2 s while a computer is there, so that programs which only look know it; 0: "/run/own/mac-link" (nothing happens where /run/own is missing) */
 } line_rules;
 
 typedef struct { int a, b; } line_span;
@@ -44,7 +45,7 @@ typedef struct {
 typedef struct {
     line_rules r;
     int listen, keeper, epoch, here, wait_fd, up_due, rest;
-    double wait_since, heard, keeper_again;
+    double wait_since, heard, keeper_again, linked;
     uint64_t computer, vt[LINE_CHANNELS], vt_now;
     char state[LINE_PATH], files[LINE_PATH];
     line_conn c;

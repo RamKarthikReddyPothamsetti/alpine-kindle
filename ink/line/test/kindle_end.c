@@ -26,7 +26,7 @@ int main(int argc, char **argv) {
     if (argc < 4) return 2;
     M.speed = argc > 4 ? atof(argv[4]) : 1; M.slow = -1;
     setvbuf(stdout, 0, _IOLBF, 0);
-    line_rules r = { 0, got, event, atoi(argv[1]), argv[2], argv[3] };
+    line_rules r = { 0, got, event, atoi(argv[1]), argv[2], argv[3], getenv("LINE_LINK") };
     if (line_open(&M.l, &r, now())) { puts("no line"); return 1; }
     puts("open");
     static char in[70000]; int have = 0;

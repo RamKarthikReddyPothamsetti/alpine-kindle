@@ -184,6 +184,22 @@ static void hits(void) {
     for (int x = 0; x < 1072; x += 4) for (int y = 0; y < 1448; y += 4) { int n = kit_ask_hit(&p, &(kit_ask){.thing = {56, 500, 460, 96}}, x, y, &d); yes += n == 1, no += n == 0; }
     CHECK(yes > 800 && abs(yes - no) < 200);
     for (int i = 0; i < 8; i++) CHECK(kit_panel_hit(&scene_panel, 110 + 122 * i, 290, &d) == (i == 2 ? PANEL_SHEET : i) && (i == 2 || (d.w == 100 && box_has(d, 110 + 122 * i, 290))));
+    { /* the Wi-Fi shows its three steps, off looks different, and the computer's sign and the percent have a place of their own */
+        paper w = sheet(1072, 1448);
+        kit_panel s = scene_panel;
+        int sum[5] = {0}, at = 0;
+        for (int i = 0; i < 5; i++) {
+            kit_fill(&w, (box){0, 0, 1072, 1448}, 255);
+            s.state[0] = i == 4 ? KIT_FREE : KIT_ON, s.wifi = i == 3 ? 0 : 3 - i % 3, s.computer = 0, kit_panel_draw(&w, &s);
+            for (int y = 240; y < 340; y++) for (int x = 60; x < 160; x++) sum[i] += 255 - w.px[y * w.stride + x];
+        }
+        CHECK(sum[0] != sum[1] && sum[1] != sum[2] && sum[0] != sum[2] && sum[3] == sum[0] && sum[4] != sum[0]); /* strong, middle, weak; unknown counts as strong */
+        for (int i = 0; i < 2; i++) {
+            kit_fill(&w, (box){0, 0, 1072, 1448}, 255), s.state[0] = KIT_ON, s.wifi = 3, s.computer = i, kit_panel_draw(&w, &s);
+            for (int y = 90; y < 130; y++) for (int x = 780; x < 900; x++) at += (255 - w.px[y * w.stride + x]) * (i ? 1 : -1);
+        }
+        CHECK(at != 0);
+    }
     CHECK(kit_panel_hit(&scene_panel, 500, 176, 0) == PANEL_LIGHT), CHECK(kit_panel_hit(&scene_panel, 500, 900, 0) == -1), CHECK(kit_panel_hit(&scene_panel, 500, 100, 0) == PANEL_SHEET);
     /* a finger on the cursor's place means the cursor's byte, in every field and at every place that shows */
     static const char *const t[] = {"caf\xC3\xA9 on the hill, and a long way down to the river again", "short", ""};

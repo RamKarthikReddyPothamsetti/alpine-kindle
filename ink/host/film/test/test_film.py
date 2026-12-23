@@ -94,7 +94,7 @@ def test_program():
     env = {**os.environ, "FILM_STATE": FOLDER + "/program", "LINE_STATE": FOLDER + "/noline"}; subprocess.run(["rm", "-rf", FOLDER + "/program"]); run = lambda *a: subprocess.run([os.path.dirname(HERE) + "/film", *a], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     a = run("add", FOLDER + "/films/speed-24.mp4"); ok(a.returncode == 0 and a.stdout == b"Added: speed-24\n", str(a)); l = run("list").stdout.decode(); ok("speed-24" in l and "new" in l, l); ok(run("remove", l.split()[0]).returncode == 0 and not run("list").stdout, "remove")
     for what in ("nowhere.mp4", FOLDER + "/films/words.srt", FOLDER + "/films/damage-empty.mp4"): a = run("add", what); ok(a.returncode and a.stdout.strip().endswith(b".") and b"Trace" not in a.stdout, str(a))
-    p = subprocess.Popen([os.path.dirname(HERE) + "/film", "serve"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.5); ok(b"already" in run("serve").stdout, "only one runs at a time"); p.terminate(); ok(p.wait(5) == 0 and not p.stdout.read(), "without a line it waits, and ends when told to")
+    p = subprocess.Popen([os.path.dirname(HERE) + "/film", "serve"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.5); ok(b"already" in run("serve").stdout, "only one runs at a time"); p.terminate(); code, said = p.wait(20), p.stdout.read(); ok(code == 0 and not said, "without a line it waits, and ends when told to: %s %s" % (code, said[-300:]))
 
 def test_drawn_words():
     """Subtitles that are pictures. ffmpeg cannot make such a track from nothing, so only the command is looked at: no real film of this kind has been tried."""

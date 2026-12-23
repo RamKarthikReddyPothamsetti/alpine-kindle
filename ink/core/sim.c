@@ -120,7 +120,14 @@ static void shot(void *me, const paper *page) { (void)me; picture(page, "shot.pg
 
 /* A made-up world for the real Control Panel. A file "panel" in the folder plugs it in, instead of the sheet for the tests. A file "trial": it cannot restart. */
 typedef struct { int level, wifi; } world;
-static void facts(void *me, panel_facts *f) { world *w = me; *f = (panel_facts){"9:41 AM", "Tue 22 Dec", "", 91, 0, w->wifi}; if (w->wifi) strcpy(f->net, "Attic 5G"); }
+/* The files "dbm" (a number) and "link" in the folder tell the signal and whether the computer is there: the tests write them. */
+static void facts(void *me, panel_facts *f) {
+    world *w = me;
+    FILE *in = fopen("dbm", "r");
+    *f = (panel_facts){"9:41 AM", "Tue 22 Dec", "", 91, 0, w->wifi, 0, !access("link", F_OK)};
+    if (in) { if (fscanf(in, "%d", &f->dbm) != 1) f->dbm = 0; fclose(in); }
+    if (w->wifi) strcpy(f->net, "Attic 5G");
+}
 static int light(void *me, int level) { world *w = me; return level < 0 ? w->level : (w->level = level); }
 static void wifi(void *me, int on) { ((world *)me)->wifi = on; }
 /* A sheet for the tests, half a screen high: a tap makes it darker, one at its left edge restarts the Kindle. */

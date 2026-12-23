@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -21,6 +22,7 @@
 #endif
 
 enum { HELLO = 1, REFUSE, SEEN, GIVE, PING, CALM, MORE = 128, HEAD = 4, HELLO_MIN = 88, OLD = 1, TAKEN = 2 };
+enum { LINK_MS = 2000 };   /* the old helper touched the file at each beat, too; a reader counts it for 15 s */
 enum { FLOOR = 8192, TOP = 1 << 20, FULL_OUT = 16384, PER_TURN = 131072 };
 static const int WEIGHT[8] = { 0, 0, 0, 0, 0, 4, 4, 1 };   /* a page and a film share evenly, a file gets a ninth of the way but never nothing */
 
@@ -312,7 +314,7 @@ static void visitor(line *l, double now) {
 /* ---- for Ink ---- */
 int line_open(line *l, const line_rules *r, double now) {
     memset(l, 0, sizeof *l);
-    l->r = *r; l->listen = l->keeper = l->c.fd = l->wait_fd = -1; l->heard = now;
+    l->r = *r; l->listen = l->keeper = l->c.fd = l->wait_fd = -1; l->heard = now; l->linked = -1e9;
     snprintf(l->state, sizeof l->state, "%s", r->state); snprintf(l->files, sizeof l->files, "%s", r->files);
     if (keeper_start(l)) return -1;
     struct sockaddr_in a; memset(&a, 0, sizeof a);
@@ -361,12 +363,17 @@ for (int i = 0; i < 8 && c->fd >= 0 && fill(l, now); i++) {
     if (l->up_due && to_keeper(l, KEEP_UP, 0, 0, 0)) l->up_due = 0;
     int here = l->computer && now <= (c->fd >= 0 ? silent_from(c) : l->heard + 5000);
     if (here != l->here) l->here = here, tell(l, here ? LINE_HERE : LINE_AWAY);
+    if (l->here && now - l->linked >= LINK_MS) { /* RAM only, so it does not wait for a disk */
+        int fd = open(l->r.link ? l->r.link : "/run/own/mac-link", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+        l->linked = now;
+        if (fd >= 0) futimens(fd, 0), close(fd);
+    }
     if (l->keeper >= 0 && flush(l->keeper, &l->to, l->tob)) keeper_gone(l, now);
 }
 double line_next(const line *l) {
     double t = 1e18, p = l->c.fd >= 0 ? silent_from(&l->c) : l->heard + 5000;
 #define SOONER(x) do { double y = (x); if (y < t) t = y; } while (0)
-    if (l->here) SOONER(p + 1);
+    if (l->here) { SOONER(p + 1); SOONER(l->linked + LINK_MS); }
     if (l->c.fd >= 0) SOONER(p + 7001);
     if (l->wait_fd >= 0) SOONER(l->wait_since + 5001);
     if (l->keeper < 0) SOONER(l->keeper_again);

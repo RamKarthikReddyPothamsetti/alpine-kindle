@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <time.h>
@@ -15,6 +16,8 @@
 #define LIGHT "/sys/class/backlight/max77696-bl/brightness"
 #define LIGHT_KEPT "/mnt/us/linux/light"       /* own-init sets it from here at the next start */
 #define WIFI_OFF "/mnt/us/linux/wifi.off"      /* the same for the Wi-Fi */
+#define LINK "/run/own/mac-link"
+enum { LINK_S = 15 };                   /* the file is kept up to date while the line has a computer, and it counts for so many seconds more */
 #define WPA "PATH=/sbin:/usr/sbin:/bin:/usr/bin wpa_cli -p /run/wpa_supplicant -i wlan0 "
 
 void world_line(const char *path, char *out, int n) {
@@ -27,21 +30,31 @@ static int number(const char *path) { char s[32]; world_line(path, s, sizeof s);
 /* sysfs takes no rename, so this writes straight into the file. */
 static void put(const char *path, int v) { FILE *f = fopen(path, "we"); if (f) fprintf(f, "%d\n", v), fclose(f); }
 
-/* The network's name, from wpa_supplicant itself (1 to 4 ms). Without an answer within 30 ms: none. */
-static void network(char *out, int n) {
+/* The network's name and its strength, from wpa_supplicant itself (1 to 4 ms each; the driver tells its strength nowhere else). Without an answer within 30 ms: none. */
+static int wpa_asks(int fd, const char *what, char *a, size_t n) {
     struct sockaddr_un to = {.sun_family = AF_UNIX, .sun_path = "/run/wpa_supplicant/wlan0"};
+    ssize_t got;
+    if (sendto(fd, what, strlen(what), MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to) < 0 || (got = recv(fd, a, n - 1, 0)) <= 0) return 0;
+    return a[got] = 0, 1;
+}
+static void network(char *out, int n, int *dbm) {
+    struct sockaddr_un own = {.sun_family = AF_UNIX};
     struct timeval most = {0, 30000};
     char a[1024], *at;
-    ssize_t got;
     int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    out[0] = 0;
+    out[0] = 0, *dbm = 0;
     if (fd < 0) return;
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &most, sizeof most);
-    if (!bind(fd, (struct sockaddr *)&to, sizeof(sa_family_t)) && sendto(fd, "STATUS", 6, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to) == 6 && (got = recv(fd, a, sizeof a - 1, 0)) > 0) {
-        a[got] = 0;
-        if ((at = strstr(a, "\nssid="))) snprintf(out, (size_t)n, "%.*s", (int)strcspn(at + 6, "\n"), at + 6);
+    if (!bind(fd, (struct sockaddr *)&own, sizeof(sa_family_t)) && wpa_asks(fd, "STATUS", a, sizeof a) && (at = strstr(a, "\nssid="))) {
+        snprintf(out, (size_t)n, "%.*s", (int)strcspn(at + 6, "\n"), at + 6);
+        if (wpa_asks(fd, "SIGNAL_POLL", a, sizeof a) && !strncmp(a, "RSSI=", 5) && atoi(a + 5) < 0 && atoi(a + 5) > -127) *dbm = atoi(a + 5);
     }
     close(fd);
+}
+/* The helper computer touches this file at each beat of the line (line/line.c); older than that: not linked. */
+static int linked(void) {
+    struct stat st;
+    return !stat(LINK, &st) && time(0) >= st.st_mtime && time(0) - st.st_mtime < LINK_S;
 }
 static void facts(void *me, panel_facts *f) {
     (void)me;
@@ -57,7 +70,8 @@ static void facts(void *me, panel_facts *f) {
     world_line(BATTERY "status", word, sizeof word), f->charging = !strcmp(word, "Charging");
     f->wifi_on = access(WIFI_OFF, F_OK) != 0;
     world_line("/sys/class/net/wlan0/carrier", word, sizeof word);
-    if (f->wifi_on && !strcmp(word, "1")) network(f->net, sizeof f->net);
+    if (f->wifi_on && !strcmp(word, "1")) network(f->net, sizeof f->net, &f->dbm);
+    f->computer = linked();
 }
 /* Even steps for the eye: the light grows with the square of the level, as in v1.0. */
 static int bright(int level) { return (level * level * 4095 + 50) / 100; }

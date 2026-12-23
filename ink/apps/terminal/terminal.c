@@ -298,9 +298,17 @@ static void tapped(ink_app *a, int x, int y, int row) {
     else if (hit == HIT_BACK) ink_leave(a);
     else if (hit == HIT_NEW) t->wants = 1, say(t, &(wire){.what = SAY_NEW}, -1);
     else if (hit == HIT_PAGE && t->sock < 0) keeper_join(t);
-    else if (hit == HIT_PAGE) keys_set(t, 1), t->follow = 1;
+    else if (hit == HIT_PAGE) t->follow = 1; /* a tap on the text brings him to the newest line */
     finger_gone(t), alarm_set(t);
 }
+/* Taps and the keyboard (app.h): the text above it is free ground, and the lowest rows open it, unless something waits for his answer. */
+static int tap_keys(ink_app *a, box *free) {
+    terminal *t = a->me;
+    int plain = t->sock >= 0 && !holds_still(t) && !t->naming;
+    if (plain) *free = (box){0, TOP, WIRE_W, WIRE_KEYS_TOP - TOP};
+    return plain && !t->keys;
+}
+static void keys_asked(ink_app *a, int open) { terminal *t = a->me; keys_set(t, open), t->follow = 1, finger_gone(t), alarm_set(t); } /* as `tapped` ends */
 static void held(ink_app *a, int x, int y, int row) {
     terminal *t = a->me;
     box dark;
@@ -390,6 +398,6 @@ int main(int argc, char **argv) {
     t.work_room = TEXT_MOST + 2 * CLIP_SIDE + 4096;
     if (!text_open(&t.field, SHELL_NAME - 1, TEXT_ONE_LINE) || !clip_open(&t.clip, TEXT_MOST) || !(t.work = malloc((size_t)t.work_room))) return 1;
     text_shape(&t.field, 0, 1, no_width, 0);
-    return ink_run(&a, &(ink_calls){.show = show, .draw = terminal_draw, .strip = terminal_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide,
+    return ink_run(&a, &(ink_calls){.show = show, .draw = terminal_draw, .strip = terminal_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .tap_keys = tap_keys, .keys_asked = keys_asked, .typed = typed, .other = other, .moved = moved, .hide = hide,
         .timer = timer, .readable = readable, .clip = clip}, &t);
 }

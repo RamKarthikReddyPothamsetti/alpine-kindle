@@ -5,10 +5,18 @@
 enum { WIFI, DARK, ROTATE, SHOT_, CLEAN_, SLEEP, RESTART, OFF, LOOK_MS = 2000 }; /* so often the facts are read while it is open */
 static ask asks(int what) { return (ask){what, 60, 198, {500, 146, ASK_YES_W, ASK_YES_H}}; }
 
+/* dBm to 1 .. 3, from what was measured with this driver: the limits lie between a good place and a weak one. A step changes only 3 dB beyond its limit, so that the sign does not flip. */
+static int strength(int was, int dbm) {
+    int n = 1 + (dbm >= -75) + (dbm >= -63);
+    if (was && n > was && dbm < (was == 1 ? -75 : -63) + 3) return was;
+    if (was && n < was && dbm >= (was == 3 ? -63 : -75) - 3) return was;
+    return n;
+}
 static void refresh(panel *p, double now) {
     kit_panel *s = &p->shown;
     p->w.facts(p->w.me, &p->f);
-    *s = (kit_panel){p->f.time, p->f.date, p->f.net[0] ? p->f.net : 0, p->f.battery, p->f.charging, p->w.light(p->w.me, -1), {0}};
+    p->level = !p->f.net[0] ? 0 : p->f.dbm ? strength(p->level, p->f.dbm) : p->level;
+    *s = (kit_panel){p->f.time, p->f.date, p->f.net[0] ? p->f.net : 0, p->f.battery, p->f.charging, p->w.light(p->w.me, -1), {0}, p->level, p->f.computer};
     s->state[WIFI] = p->f.wifi_on ? KIT_ON : KIT_FREE;
     s->state[DARK] = kit_now()->board < 128 ? KIT_ON : KIT_FREE;
     s->state[ROTATE] = p->turn;
@@ -40,6 +48,7 @@ static int touches(void *me, const gesture *g, box *changed) {
         return SHEET_STAYS;
     }
     if (g->what == DRAG_END && g->y0 - g->y > 80) return SHEET_CLOSES; /* pushed up again */
+    if (g->what == HOLD && !p->ask.what && kit_panel_hit(s, g->x, g->y, 0) == WIFI) return SHEET_NETWORKS; /* a tap switches it, holding it shows the networks */
     if (g->what != TAP) return SHEET_STAYS;
     if (p->ask.what && ask_yes(&p->ask, g->x, g->y)) return p->ask.what;
     if (p->ask.what) { p->ask.what = 0, *changed = light.at; return SHEET_STAYS; } /* anywhere else means no */
@@ -62,9 +71,11 @@ static int touches(void *me, const gesture *g, box *changed) {
 static int turns(void *me, double now, box *changed) {
     panel *p = me;
     panel_facts was = p->f;
+    int level = p->level;
     if (now < p->again || p->holds) return SHEET_STAYS;
     refresh(p, now);
-    if (memcmp(&was, &p->f, sizeof was)) *changed = kit_panel_box();
+    was.dbm = p->f.dbm; /* a few dB more or less shows nothing */
+    if (memcmp(&was, &p->f, sizeof was) || level != p->level) *changed = kit_panel_box();
     return SHEET_STAYS;
 }
 static double next(void *me) { return ((panel *)me)->again; }

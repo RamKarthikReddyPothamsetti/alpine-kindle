@@ -6,7 +6,7 @@ def check(what, ok):
     checks += 1; failed += not ok
     if not ok: print("FAILED: " + what)
 s = socket.create_server(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close(); shutil.rmtree(d, ignore_errors=True); os.makedirs(d + "/s"); os.makedirs(d + "/f")
-k = subprocess.Popen([PROGRAM, str(port), d + "/s", d + "/f"], stdin=subprocess.PIPE, stdout=subprocess.PIPE); k.stdout.readline(); os.set_blocking(k.stdout.fileno(), False)
+k = subprocess.Popen([PROGRAM, str(port), d + "/s", d + "/f"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=dict(os.environ, LINE_LINK=d + "/link")); k.stdout.readline(); os.set_blocking(k.stdout.fileno(), False)
 frame = lambda c, t, b=b"": struct.pack("<HBB", len(b), c, t) + b
 hello = lambda me=5, version=1, oldest=1, flags=0, more=b"", magic=b"CHLK": frame(0, 1, struct.pack("<4sHHQI16I4s", magic, version, oldest, me, flags, *[65536] * 16, b"\0" * 4) + more)
 class C:
@@ -24,9 +24,14 @@ class C:
         while True:
             m = self.next()
             if m is None or (m[0] == 1 and m[2] == text): return m is not None
+stamp = lambda: os.stat(d + "/link").st_mtime if os.path.exists(d + "/link") else 0
+age = lambda: time.time() - stamp() if stamp() else 1e9
 said = lambda: (time.sleep(.15), (k.stdout.read() or b"").decode("utf-8", "replace"))[1]
 
 a = C(hello()); m = a.next(); check("it answers a HELLO", m and m[:2] == (0, 1) and m[2][:4] == b"CHLK"); check("a key comes back", a.key(b"x"))
+time.sleep(.3); check("while the computer is there the file for the programs that only look is fresh", age() < 2.5)
+for i in range(3): time.sleep(1.2); a.key(b"beat")
+check("and stays fresh, for as long as it is there (never older than 3 s)", age() < 3)
 a.s.sendall(frame(1, 77, b"type nobody knows") + frame(12, 3, b"channel nobody knows" * 40) + frame(200, 9, b"number too high") + frame(0, 99, b"new control word") + frame(9, 1, bytes(65535)) + frame(5, 2, bytes(60000)))
 check("what it does not know is skipped, long frames too", a.key(b"still here"))
 for i in range(40): a.s.sendall(frame(12, 3, bytes(4000)))
@@ -54,5 +59,6 @@ names = os.listdir(os.fsencode(d) + b"/f"); check("no name on the disk is broken
 said(); k.stdin.write(b"ping\n"); k.stdin.flush(); z.s.settimeout(.2); t = time.monotonic(); out = ""
 while "away" not in out and time.monotonic() - t < 8: out += said()
 check("asked at once, it knows after 3 s that nobody is there", 2.5 < time.monotonic() - t < 4.5)
+mt = stamp(); time.sleep(2.5); check("when nobody is there it is touched no more, so a reader counts it gone after 15 s", stamp() == mt)
 k.stdin.write(b"quit\n"); k.stdin.flush(); check("it ends cleanly", k.wait(5) == 0)
 print("%d checks, %d failed" % (checks, failed))

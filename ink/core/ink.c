@@ -148,6 +148,7 @@ static void sheet_says(ink *k, int what, box changed) {
     if (what == SHEET_SHOT) { sheet_away(k), k->shot_waits = 1; return; } /* the page without the sheet */
     sheet_away(k);
     if (what == SHEET_TURN) page_turns(k);
+    if (what == SHEET_NETWORKS) apps_open(k, "wifi");
     if (what == SHEET_CLEAN) glass_flash(&k->glass);
     if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
     if (what >= SHEET_STOCK) k->code = what;
@@ -260,6 +261,13 @@ static int too_early(const ink *k) {
     int same = abs(k->finger.x - k->finger.tapped_x) <= REPEAT_DOTS && abs(k->finger.y - k->finger.tapped_y) <= REPEAT_DOTS;
     return k->due || after < (same ? REPEAT_MS : GUARD_MS);
 }
+/* What a tap does to the keyboard (CAN WIRE_KEYS_TAP): -1 nothing, it is the app's own tap; 1 open it; 0 close it. Never when it lands on a thing (the app answered PRESSED),
+ * beside a sheet, on a turned page, or less than 24 dots above the keys (a missed key). */
+static int keys_wish(const ink *k, const app *a, const gesture *g) {
+    if (!(a->can & WIRE_KEYS_TAP) || k->sheet || k->cards || a->turned || !box_empty(k->press.at)) return -1;
+    if (!a->typed.kind) return a->keys_opens && g->y0 >= WIRE_H - WIRE_KEYS_ZONE ? 1 : -1;
+    return g->y0 < WIRE_KEYS_TOP - WIRE_KEYS_NEAR && box_has(a->keys_free, g->x0, g->y0) ? 0 : -1;
+}
 static int stands_free(const app *a) { return apps_scrolls(a) && box_empty(a->cover); } /* its paper may move: nothing lies over it */
 static void finger(ink *k, const gesture *g) {
     static const uint8_t passed[] = {[DOUBLE] = WIRE_DOUBLE, [BACK] = WIRE_BACK, [FORWARD] = WIRE_FORWARD, [PINCH_BEGIN] = WIRE_PINCH_BEGIN, [PINCH] = WIRE_PINCH, [PINCH_END] = WIRE_PINCH_END, [CANCEL] = WIRE_CANCEL};
@@ -298,7 +306,11 @@ static void finger(ink *k, const gesture *g) {
     case TAP:
         if (k->finger.stops || too_early(k)) return;
         k->finger.tapped_x = g->x, k->finger.tapped_y = g->y;
-        apps_settle(k, k->front), tell(k, WIRE_TAP, g), press_ends(k, now, 1);
+        apps_settle(k, k->front);
+        int wish = keys_wish(k, a, g);
+        if (wish < 0) tell(k, WIRE_TAP, g);
+        else apps_say(k, k->front, (wire){.what = WIRE_TOUCH, .kind = WIRE_KEYS_ASK, .value = wish, .at = {g->x, g->y, 0, 0}});
+        press_ends(k, now, 1);
         return;
     case TOP: if (stands_free(a) && r->top) roll_to(r, 0); else tell(k, WIRE_TOP, g); return;
     case DRAG_BEGIN:

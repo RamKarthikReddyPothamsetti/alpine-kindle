@@ -400,6 +400,10 @@ static const box panel_at = {24, 64, 1024, 308};
 box kit_panel_box(void) { return kit_shadow_box(panel_at); }
 kit_slide kit_panel_light(const kit_panel *s) { return (kit_slide){{60, 132, 952, 88}, s->level, 10, 1}; }
 static box symbol_box(int i) { return (box){60 + KIT.symbol_step * i, 240, KIT.symbol, KIT.symbol}; }
+static void linked(paper *p, float x, float y) { /* the computer is there: a laptop, as in Home's bar */
+    kit_pen k = kit_take(p, 52);
+    kit_shape(&k, KIT_P({x + 5, y}, {x + 30, y}, {x + 30, y + 16}, {x + 5, y + 16}), 3, 0), kit_lines(&k, KIT_P({x - 1, y + 22}, {x + 35, y + 22}), 3.6f, .6f, 1);
+}
 static void battery(paper *p, float x, float y, int percent, int charging) {
     kit_pen k = kit_take(p, 50);
     float w = 24 * (percent < 0 ? 0 : percent > 100 ? 100 : percent) / 100.f;
@@ -415,10 +419,16 @@ void kit_panel_draw(paper *p, const kit_panel *s) {
     if (x < 160) x = 160;
     if (s->date) x = kit_write(&k, s->date, x, 116, 20.8f, KIT_LEFT, 0, 1);
     battery(p, 974, 92, s->battery, s->charging);
-    if (s->net) kit_hand_fit(s->net, 20.8f, 950 - (int)x - 40, fit, sizeof fit), kit_hand(p, fit, 950, 116, 20.8f, KIT_RIGHT);
+    char percent[8];
+    snprintf(percent, sizeof percent, "%d%%", s->battery < 0 ? 0 : s->battery > 100 ? 100 : s->battery);
+    kit_hand(p, percent, 962, 116, 20.8f, KIT_RIGHT);
+    int end = 962 - (int)ceilf(kit_hand_width(percent, 20.8f)) - 24;
+    if (s->computer) linked(p, (float)end - 34, 94), end -= 34 + 24;
+    if (s->net) kit_hand_fit(s->net, 20.8f, end - (int)x - 40, fit, sizeof fit), kit_hand(p, fit, (float)end, 116, 20.8f, KIT_RIGHT);
     kit_slide l = kit_panel_light(s);
     kit_slider(p, &l);
-    for (int i = 0; i < 8; i++) kit_symbol(p, symbol_box(i), !i && s->state[0] != KIT_ON ? SIGN_NO_WIFI : panel_sign[i], s->state[i]);
+    int wifi = s->state[0] != KIT_ON ? SIGN_NO_WIFI : s->wifi == 1 ? SIGN_WIFI_1 : s->wifi == 2 ? SIGN_WIFI_2 : SIGN_WIFI;
+    for (int i = 0; i < 8; i++) kit_symbol(p, symbol_box(i), i ? panel_sign[i] : wifi, s->state[i]);
 }
 int kit_panel_hit(const kit_panel *s, int x, int y, box *dark) {
     box b[8];

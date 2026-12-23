@@ -30,8 +30,9 @@ def test_shell():
     same(s.file('size'), '21 80\n', 'lines and columns above the keyboard'); e = s.file('env'); ok(e.startswith('xterm-256color /') and '/usr/local/bin' in e and e.strip().endswith('/h'), 'its surroundings: ' + e); ok('/dev/' in s.file('tty'), 'a real terminal')
     s.line('printf "\\033[1;31mbold\\033[0m \\342\\224\\214\\342\\224\\200\\342\\224\\220 \\346\\261\\211 e\\314\\201\\n"'); whole(s, 'letters, frames and wide ones'); a = s.page()
     s.back(); ok(s.state()['front'] == 'terminal', 'back closes the keyboard'); s.quiet(); b = s.page(); ok(ink_in(b, 0, 860, W, 1440) < 2000, 'and it is gone')
-    s.tap(500, 1000); s.quiet(); s.line('stty size > size3'); same(s.file('size3'), '21 80\n', 'a tap opens it again')
-    s.tap(500, 400); ok(ink_in(s.page(), 780, 1230, 1040, 1300) > 9000, 'a tap while it is open leaves it open'); s.back(); s.quiet(); s.back(); same(s.state()['front'], 'home', 'the next one leaves'); over(s)
+    s.tap(500, 1000); s.quiet(); ok(ink_in(s.page(), 0, 860, W, 1440) < 2000, 'a tap on the text does not open it'); s.tap(500, 1300); s.quiet(); s.line('stty size > size3'); same(s.file('size3'), '21 80\n', 'a tap in the lowest rows opens it')
+    s.tap(500, 400); s.quiet(); ok(ink_in(s.page(), 0, 860, W, 1440) < 2000, 'a tap on the text closes it'); s.tap(500, 1300); s.quiet(); ok(ink_in(s.page(), 780, 1230, 1040, 1300) > 9000, 'and the lowest rows open it again')
+    s.tap(500, 835); s.quiet(); ok(ink_in(s.page(), 780, 1230, 1040, 1300) > 9000, 'a tap just above the keys is a missed key, not a closing'); s.back(); s.quiet(); s.back(); same(s.state()['front'], 'home', 'the next one leaves'); over(s)
 
 def test_keys():
     s = Term(BIN); s.open(); s.line('cat -v > keys'); s.key(ESC, TAB, UP); s.typed('a|b'); s.key(ink.DELETE); s.key(ENTER); s.key(CTRL, D); s.line('echo $? > code'); same(s.file('code'), '0\n', 'Ctrl+D ends it')
@@ -39,9 +40,9 @@ def test_keys():
     s.line('sleep 77'); s.key(CTRL, C); s.line('echo free > free'); same(s.file('free'), 'free\n', 'Ctrl+C frees the line'); whole(s, 'after keys'); over(s)
 
 def test_sizes():
-    s = Term(BIN); s.open(); open(s.home_dir + '/watch', 'w').write("trap 'stty size >> sizes' WINCH; while :; do sleep .1; done"); s.line('sh watch'); s.quiet(); s.back(); until(lambda: s.file('sizes', 1).endswith('38 80\n'), 'closing the keyboard gives lines: %r' % s.file('sizes', .1)); s.tap(500, 1200)
+    s = Term(BIN); s.open(); open(s.home_dir + '/watch', 'w').write("trap 'stty size >> sizes' WINCH; while :; do sleep .1; done"); s.line('sh watch'); s.quiet(); s.back(); until(lambda: s.file('sizes', 1).endswith('38 80\n'), 'closing the keyboard gives lines: %r' % s.file('sizes', .1)); s.tap(500, 1300)
     until(lambda: s.file('sizes', 1).endswith('21 80\n'), 'and opening it takes them: %r' % s.file('sizes', .1)); s.key(CTRL, C)
-    s.line('i=0; while [ $i -lt 400 ]; do echo line $i of many; i=$((i+1)); done; echo end > end'); s.back(); s.tap(500, 1200); s.back(); s.file('end', 20); whole(s, 'new sizes in the middle of output'); over(s)
+    s.line('i=0; while [ $i -lt 400 ]; do echo line $i of many; i=$((i+1)); done; echo end > end'); s.back(); s.tap(500, 1300); s.back(); s.file('end', 20); whole(s, 'new sizes in the middle of output'); over(s)
 
 def test_many():
     s = Term(BIN); s.open(); s.line('PS1="one "; echo 1 > w; echo first'); s.file('w'); s.quiet(); one = s.page()
@@ -70,9 +71,9 @@ def test_back_lines():
     s = Term(BIN); s.open(); s.line('PS1=": "; clear; i=1; while [ $i -le 2600 ]; do echo "number $i"; i=$((i+1)); done; echo done > done'); s.file('done', 40); s.quiet(1); end = s.page(); t = top(s); ok(2000 * LINE <= t <= 2410 * LINE, '2,000 lines can be scrolled back: %d' % (t // LINE)); whole(s, 'after many lines')
     s.swipe(500, 300, 500, 700, 300, rest=.4); ok(top(s) < t, 'he scrolls back'); s.quiet(); 
     s.typed('x'); s.quiet(); same(top(s), t, 'a key brings him to the newest line'); s.key(ink.DELETE); s.quiet(); same_page(end, s.page(), 'as it was')
-    s.line('clear; printf first; sleep .6; printf "\\rsecond\\n%s\\n" "$(jot 24)"'); s.quiet(1); s.swipe(500, 300, 500, 460, 300, rest=.4); whole(s, 'a line that changed and left the screen at once'); s.tap(500, 500); s.quiet(); t = top(s)
+    s.line('clear; printf first; sleep .6; printf "\\rsecond\\n%s\\n" "$(jot 24)"'); s.quiet(1); s.swipe(500, 300, 500, 460, 300, rest=.4); whole(s, 'a line that changed and left the screen at once'); s.tap(500, 835); s.quiet(); t = top(s) # just above the keys: a tap that does not close them
     s.line('(sleep 3; for i in 1 2 3 4 5 6 7 8 9; do echo late $i; done; echo x > late) &'); time.sleep(.4); s.swipe(500, 300, 500, 700, 300, rest=.4); s.quiet(); u, p = top(s), s.page(); s.file('late'); s.quiet(1); same(top(s), u, 'new lines do not move him while he reads'); same(sum(a != b for a, b in zip(band(p, TOP, 830)[::W] + band(p, TOP, 830)[100::W], band(s.page(), TOP, 830)[::W] + band(s.page(), TOP, 830)[100::W])), 0, 'nor what he reads')
-    s.tap(500, 500); s.quiet(); ok(top(s) > u, 'a tap brings him down'); whole(s, 'after that'); s.line('clear'); s.quiet(); ok(top(s) < 45 * LINE, 'clear takes the old lines, too: %d' % top(s)); over(s)
+    s.tap(500, 835); s.quiet(); ok(top(s) > u, 'a tap brings him down'); whole(s, 'after that'); s.line('clear'); s.quiet(); ok(top(s) < 45 * LINE, 'clear takes the old lines, too: %d' % top(s)); over(s)
 
 def test_whole_screen():
     s = Term(BIN); s.open(); open(s.home_dir + '/long', 'w').write(''.join('paragraph %d of a long text\n' % i for i in range(300))); s.line('echo before'); s.quiet(); a = s.page(); s.line('less long'); s.quiet(1); p = s.page(); same(top(s), 0, 'a program of the whole screen has no lines before it')

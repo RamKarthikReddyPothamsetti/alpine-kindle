@@ -10,6 +10,7 @@ cc -O2 -std=c11 -Wall -Wextra -Werror -c dots.c -o "$T/dots.o" || { echo "1 chec
 [ "$1" = broken ] && python3 test/films.py "$T/films" > "$T/made"
 [ "$1" = broken ] || python3 test/test_film.py "$T" | tee "$T/1"
 [ "$1" = broken ] || python3 test/parts.py | tee "$T/4"
+[ "$1" = broken ] || python3 test/captions.py | tee "$T/7"
 [ "$1" = broken ] || python3 test/chance.py 120 | tee "$T/5"
 [ "$1" = broken ] || { cc -g -O1 -std=c11 -fsanitize=address,undefined -o "$T/memory" test/memory.c -lm && "$T/memory" || echo "1 checks, 1 failed"; } 2>&1 | tee "$T/6"
 [ "$1" ] || python3 test/contents.py "$T" | tee "$T/2"
@@ -49,10 +50,15 @@ if [ "$1" != quick ]; then
     broken "his pause is forgotten" player.py "def pause(self):" "def pause(self): return
     def never(self):" playing "his hands"
     broken "the end is not noticed" player.py "elif self.is_over(at)" "elif 0 and self.is_over(at)" playing "5 s long"
+    broken "captions are asked for once" source.py "if self.tries >= len(CAPTION_TRIES)" "if 1" captions
+    broken "an error page counts as captions" source.py 'if "-->" in text:' "if text:" captions
+    broken "captions are not kept" source.py "if kept: _keep(key, kept); return done(kept)" "pass" captions
+    broken "kept captions grow without an end" source.py "> CAPTIONS_ROOM: items.pop(0)" "< 0: pass" captions
+    broken "it goes on asking for a film that is gone" source.py "if self.clock: self.clock.cancel()" "pass" captions
     broken "a site that breaks off counts as the end" player.py "if source.is_address(self.stream[\"picture\"]): self.fail(\"The connection" "if 0: self.fail(\"The connection" test_film
 fi
 A=0; F=0
-for f in "$T"/1 "$T"/2 "$T"/3 "$T"/4 "$T"/5 "$T"/6; do [ -f "$f" ] || continue; l=$(tail -1 "$f"); A=$((A + ${l%% *})); F=$((F + $(echo "$l" | sed 's/.*, \([0-9]*\) failed.*/\1/'))); done
-rm -f "$T"/[123456]
+for f in "$T"/1 "$T"/2 "$T"/3 "$T"/4 "$T"/5 "$T"/6 "$T"/7; do [ -f "$f" ] || continue; l=$(tail -1 "$f"); A=$((A + ${l%% *})); F=$((F + $(echo "$l" | sed 's/.*, \([0-9]*\) failed.*/\1/'))); done
+rm -f "$T"/[1234567]
 echo "$((A + N)) checks, $((F + M)) failed"
 [ $((F + M)) = 0 ]

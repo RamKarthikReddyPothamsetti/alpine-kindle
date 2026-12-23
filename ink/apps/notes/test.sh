@@ -18,6 +18,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
 }
 python3 test/test_notes.py "$T/bin" > "$T/all" 2>&1 &
 broken "it saves only when he pauses" notes.c 's/if (!n->unsaved || !n->save_at || n->save_at > at) n->save_at = at;/n->save_at = at;/' kill
+broken "a tap on the empty header leaves the keys open" notes.c 's/\*free = (box){0, 0, WIRE_W, TOP}/*free = (box){0, 0, 0, 0}/' typing
 broken "the row the cursor left is not painted" notes.c 's/from = from < n->cur_from ? from : n->cur_from, to = to > n->cur_to ? to : n->cur_to, //' typing
 broken "deleted for good" files.c 's/gone += !rename(from, to);/gone += !unlink(from);/' list
 broken "no copy when the drive is full" files.c 's/if (note_keep(/if (1 || note_keep(/' disk

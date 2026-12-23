@@ -1,7 +1,7 @@
 """Ink as a whole: real programs, a real socket, a pretend screen (sim.c). Tests the rules, not a picture.
    python3 test_ink.py FOLDER_WITH_THE_BUILT_PROGRAMS [only THIS]      ends with "N checks, M failed"
    On the Mac all at once, each with an Ink of its own; on the Kindle one after the other. """
-import glob, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, traceback
+import glob, os, random, re, shutil, signal, subprocess, sys, tempfile, threading, time, traceback
 
 BIN = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
@@ -22,7 +22,7 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'sonnet', 'home']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'sonnet', 'home', 'wifi']
 ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe']
 
 def processes():
@@ -271,6 +271,10 @@ def test_panel():
     s.home(); s.at_home(); time.sleep(.6); s.before(); s.shown('list'); time.sleep(.5); ok(s.dump() == d, 'coming back: still the same')
     pull(); s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'light again'); time.sleep(.5); s.tap(1000, 700); closed('closed'); ok(s.dump() == a, 'as it was in the beginning, mark and place too')
     pull(); s.tap(482, 330); closed('a picture: the panel goes first'); ok(open(s.dir + '/shot.pgm', 'rb').read()[-W * 1448:] == a, 'and is not in it') # W: a row of the file
+    def hold(x, y): s.say('down %d %d' % (x, y)); time.sleep(.85); s.say('up'); time.sleep(.3)
+    p = pull(); s.tap(110, 290); time.sleep(.3); q = s.dump(); ok(s.state()['sheet'] and q != p, 'a tap on Wi-Fi switches it, and the panel stays'); s.tap(110, 290); time.sleep(2.4); ok(s.dump() == p, 'and again, once the network is read anew')
+    hold(232, 290); ok(s.state()['sheet'] and s.state()['front'] == 'list', 'holding another symbol does nothing'); ok(s.dump() == p, 'it stays as it was')
+    hold(110, 290); s.until(lambda t: t['front'] == 'wifi' and not t['sheet'], 'holding Wi-Fi closes the panel and opens the networks'); s.shown('wifi'); s.home(); s.at_home(); s.open('list'); s.shown('list')
     p = pull(); s.tap(840, 330); time.sleep(.3); ok(s.state()['sheet'] and s.dump() != p, 'restart asks first'); s.tap(820, 184); time.sleep(.3); ok(s.dump() == p, 'no: as before')
     s.tap(840, 330); time.sleep(.3); s.tap(600, 184); ok(s.p.wait(4) == 11, 'yes: it goes to own-init'); s.gone()
 
@@ -433,6 +437,28 @@ def test_computer_keys():
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)
     a = s.state(); time.sleep(2); b = s.state(); ok(b['turns'] - a['turns'] <= 2, 'nothing happens: Ink sleeps, %d turns in 2 s' % (b['turns'] - a['turns'])); s.end()
+
+def test_panel_facts():
+    """The panel shows how strong the Wi-Fi is (three steps, with some tolerance), the percent beside the battery, and whether the computer is linked."""
+    s = Sim(plain=('panel',)); s.at_home(); s.open('list'); s.shown('list')
+    def put(name, text): open(s.dir + '/' + name, 'w').write(text)
+    put('dbm', '-50'); s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3)
+    sign = lambda p: b''.join(p[y * W + 60:y * W + 160] for y in range(240, 340))
+    steps = {}
+    for level, dbm in ((3, -50), (2, -69), (1, -85)):
+        put('dbm', str(dbm)); time.sleep(2.4); steps[level] = sign(s.dump())
+    ok(len(set(steps.values())) == 3, 'three steps look different'); put('dbm', '-50'); time.sleep(2.4); ok(sign(s.dump()) == steps[3], 'and strong is strong again')
+    def want(d): return 1 + (d >= -75) + (d >= -63)
+    now, rng = 3, random.Random()
+    for d in [rng.randint(-95, -40) for _ in range(5)] + [-64, -62, -64, -62, -65]: # the last ones: a signal that trembles round a limit
+        put('dbm', str(d)); time.sleep(2.3); got = [l for l in steps if steps[l] == sign(s.dump())]
+        near = min(abs(d + 63), abs(d + 75)) < 3 # within the tolerance of a limit, where it may stay as it was
+        ok(got and (got[0] == want(d) or (near and got[0] == now)), 'at %d dBm: step %s, it should be %d%s' % (d, got, want(d), ' or stay %d' % now if near else '')); now = got[0] if got else now
+    a = s.dump(); s.file('panel-facts', a); mark = lambda p: sum(p[y * W + x] < 128 for y in range(96, 130) for x in range(900, 962))
+    ok(mark(a) > 60, 'percent stand beside the battery: %d' % mark(a)); put('link', ''); time.sleep(2.4); b = s.dump()
+    s.file('panel-linked', b); ok(b != a and b[150 * W:] == a[150 * W:] and b[:60 * W] == a[:60 * W], 'the computer is linked: its sign appears on the line of the time, and nothing else changes')
+    os.unlink(s.dir + '/link'); time.sleep(2.4); ok(s.dump() == a, 'and goes when it is not')
+    s.end()
 
 def test_starter():
     s = Sim(starter=True); s.at_home(); s.open('plain1'); s.shown('plain1')

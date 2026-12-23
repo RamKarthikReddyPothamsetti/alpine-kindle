@@ -35,6 +35,8 @@ typedef struct { /* leave out what you do not need */
     void (*timer)(ink_app *);
     void (*readable)(ink_app *, int fd);
     void (*asked)(ink_app *, const wire *);                  /* what becomes of a question of ink_ask_this() (ASKED in PROTOCOL.md) */
+    int  (*tap_keys)(ink_app *, box *free);                  /* asked after everything that happens: what taps do to the keyboard (ink_keys). *free: the part of the page where nothing acts, so that a tap there closes the keyboard (an empty box: none; a tap on a thing, see `thing`, never counts). Return 1: a tap in the lowest 160 rows opens it. Both only while it is true that the app takes typing */
+    void (*keys_asked)(ink_app *, int open);                 /* the tap that tap_keys promised: open or close the keyboard now, with ink_keys() */
     void (*rang)(ink_app *, int id, long when, const char *text); /* what ink_ring() asked for is due now: Ink has brought this app to the front. `when` is the time it was due, so a late one can be told */
 } ink_calls;
 
@@ -58,6 +60,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     wire later; int down;          /* the strip that waits for ink_here(); the number of his last touch */
     box cover; int cover_new;      /* what lies over the paper; Ink does not know it yet */
     int strip_from, other_look;    /* while `strip` paints: its first row, else -1; ink_look() was used once */
+    box keys_free; int keys_opens, keys_told; /* tap_keys() as Ink knows it */
     double alarm, seen;            /* 0: none; when he saw the app last */
 };
 int  ink_run(ink_app *, const ink_calls *, void *me);        /* the whole life of the app; give the result to exit */

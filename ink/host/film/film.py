@@ -222,8 +222,9 @@ def main(args):
         lock = open(os.path.join(STATE, "lock"), "w")
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: print("film is already running."); return 1
-        dots.library(); loop = Loop(); service = Service(loop, shelf, LINE, lambda text: print(text, flush=True))      # no titles, no addresses
-        for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: setattr(loop, "ending", True))
+        loop = Loop()
+        for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: setattr(loop, "ending", True))           # first of all: the next step can take seconds
+        dots.library(); service = Service(loop, shelf, LINE, lambda text: print(text, flush=True))      # no titles, no addresses
         loop.run(); service.close(); return 0
     if args[:1] == ["add"] and len(args) == 2: return add(shelf, args[1])
     if args == ["list"]:

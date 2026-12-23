@@ -5,6 +5,7 @@
 A stream says where it comes from now: {"picture": path or address, "sound": the same or None, "head": what a site wants to hear, "until": when the address is too old}."""
 import json, os, re, time
 from loop import Job
+import system
 from system import Trouble, tool
 
 LOOKS, HIGH = 8, 720                # places where bars are looked for; lines of a picture from the net
@@ -159,10 +160,62 @@ def ask_site(loop, address, done):
     return Job(loop, [tool("yt-dlp"), "--ignore-config", "--no-playlist", "--no-warnings", "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "1", "-f", form, "-J", "--", address], ends, 60)
 
 
+# Captions come from a site that may refuse the first request and give them to the next. So they are asked for up to three times, and those that came are kept.
+CAPTION_TRIES = (0, 12, 40)         # seconds from the first look at a film to each try
+CAPTIONS_KEPT, CAPTIONS_ROOM = 40, 8_000_000   # films whose captions are kept, the last ones that he opened; letters in all (a film has about 100,000)
+
+
+def _caption_key(d):
+    """Which film this is for the site, or None."""
+    site, id = d.get("extractor_key") or d.get("extractor"), d.get("id")
+    return "%s:%s" % (site, id) if site and id else None
+
+
+def _kept():
+    """The kept captions, the oldest first: [[key, text], ...]. A file that makes no sense is nothing."""
+    try:
+        with open(os.path.join(system.STATE, "captions.json"), encoding="utf-8") as f: items = json.load(f)
+    except (OSError, ValueError): return []
+    return [i for i in items if isinstance(i, list) and len(i) == 2 and all(isinstance(x, str) for x in i)] if isinstance(items, list) else []
+
+
+def _keep(key, text):
+    """The film is now the newest one; text None: only that."""
+    items = [i for i in _kept() if i[0] != key]
+    if text: items.append([key, text])
+    while items and sum(len(t) for _, t in items) > CAPTIONS_ROOM: items.pop(0)
+    try: system.write(os.path.join(system.STATE, "captions.json"), json.dumps(items[-CAPTIONS_KEPT:], ensure_ascii=False).encode())
+    except OSError: pass                                                             # nothing is kept, and the captions are shown all the same
+
+
+class Captions:
+    """Fetches the captions at `url`, up to len(CAPTION_TRIES) times; done(text), at the end done("") when none came. stop() ends it."""
+    def __init__(self, loop, key, url, done):
+        self.loop, self.key, self.url, self.done, self.job, self.clock, self.tries, self.began = loop, key, url, done, None, None, 0, time.monotonic()
+        self.try_now()
+    def try_now(self):
+        self.clock = None
+        self.job = Job(self.loop, [tool("curl"), "-sfL", "--max-time", "30", "--max-filesize", "8000000", "--proto", "=https,http", "--", self.url], self.came, 40)
+    def came(self, code, out, err):
+        text = out.decode("utf-8", "replace") if not code else ""
+        if "-->" in text:                                                            # captions say when each line is shown; an error page does not
+            if self.key: _keep(self.key, text)
+            return self.done(text)
+        self.tries += 1
+        if self.tries >= len(CAPTION_TRIES): return self.done("")
+        self.clock = self.loop.after(max(0, self.began + CAPTION_TRIES[self.tries] - time.monotonic()), self.try_now)
+    def stop(self):
+        if self.clock: self.clock.cancel()
+        if self.job: self.job.stop()
+
+
 def site_texts(loop, d, done):
-    """The English subtitles that people wrote, else what the site heard: done(text)."""
+    """The English subtitles that people wrote, else what the site heard: done(text). Kept ones come at once. Returns what has to be stopped, or None."""
     written, heard = d.get("subtitles") or {}, d.get("automatic_captions") or {}
     names = [(written, k) for k in written if k.split("-")[0] == "en"] + [(heard, k) for k in ("en-orig", "en") if k in heard]
     found = next((f["url"] for box, k in names for f in box[k] if f.get("ext") == "vtt" and f.get("url") and "m3u8" not in (f.get("protocol") or "")), None)
+    key = _caption_key(d)
+    kept = next((t for k, t in reversed(_kept()) if k == key), None) if key else None
+    if kept: _keep(key, kept); return done(kept)
     if not found: return done("")
-    Job(loop, [tool("curl"), "-sfL", "--max-time", "30", "--max-filesize", "8000000", "--proto", "=https,http", "--", found], lambda code, out, err: done(out.decode("utf-8", "replace") if not code else ""), 40)
+    return Captions(loop, key, found, done)

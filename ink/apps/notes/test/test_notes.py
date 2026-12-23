@@ -33,7 +33,7 @@ def test_typing():
     same(sorted(s.read()), ['a.txt', 'b.txt', 'c.txt'], 'and leaves no other file'); same([f for f in os.listdir(s.notes) if f[0] == '.'], [], 'nor a hidden one')
     s.tap(60, 320); s.type('Q'); s.back(); s.back(); same(s.read('a.txt').split('\n')[1], 'Qfirst line here', 'a tap puts the cursor there, and leaving saves')
     b = s.page(); s.tap(400, ROW(0)); s.back(); ok(s.page() == b, 'without a change nothing changes')
-    s.tap(400, ROW(0)); s.tap(400, 700); keys = s.page(); s.tap(400, 320); ok(dark(s.page(), 780, 1230, 1040, 1300) > 9000, 'a tap into the text leaves the keys open'); whole(s, 'after the cursor went to another row'); s.back(); ok(dark(s.page(), 780, 1230, 1040, 1300) < 3000, 'back closes them')
+    s.tap(400, ROW(0)); s.tap(400, 700); keys = s.page(); s.tap(400, 320); ok(dark(s.page(), 780, 1230, 1040, 1300) > 9000, 'a tap into the text leaves the keys open'); whole(s, 'after the cursor went to another row'); s.back(); ok(dark(s.page(), 780, 1230, 1040, 1300) < 3000, 'back closes them'); s.tap(400, 320); ok(dark(s.page(), 780, 1230, 1040, 1300) > 9000, 'a tap into the text opens them again'); s.tap(560, 60); s.rests(); ok(dark(s.page(), 780, 1230, 1040, 1300) < 3000, 'a tap on the header, where nothing is, closes them'); s.tap(400, 320); s.rests(); ok(dark(s.page(), 780, 1230, 1040, 1300) > 9000, 'and the text opens them'); s.back()
     ok(s.state()['front'] == 'notes' and s.page() != b, 'and only them'); s.back(); ok(s.page() == b, 'the next one leaves the note'); s.back(); same(s.state()['front'], 'home', 'and then Notes'); over(s)
 
 def test_title():
