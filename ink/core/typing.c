@@ -13,7 +13,7 @@ static int writer(const ink *k) {
     return k->front >= 0 && k->apps[k->front].page >= 0 && !k->apps[k->front].turned && k->apps[k->front].typed.kind ? k->front : -1;
 }
 int typing_there(const ink *k) { return writer(k) >= 0; }
-double typing_next(const ink *k) { return k->typing.listens ? keys_next(&k->typing.k) : 1e18; }
+double typing_next(const ink *k) { return k->typing.listens && !mouse_holds(k) ? keys_next(&k->typing.k) : 1e18; }
 box typing_box(const ink *k) { return k->typing.listens ? keys_box(&k->typing.k) : (box){0, 0, 0, 0}; }
 
 static void field(ink *k) { /* what stands around the cursor */
@@ -59,13 +59,17 @@ static void tell(ink *k, const key_out *o, int n) {
 }
 void typing_finger(ink *k, const touch_raw *r, int n) {
     key_out out[8];
-    for (int i = 0; i < n && k->typing.listens; i++) tell(k, out, keys_touch(&k->typing.k, r[i], out));
+    for (int i = 0; i < n && k->typing.listens; i++) {
+        touch_raw one = r[i];
+        if (one.down < 0) fingers_drop(&k->typing.k), one.down = 0; /* it is gone, and its key is not meant */
+        tell(k, out, keys_touch(&k->typing.k, one, out));
+    }
     if (n && k->typing.listens) shows(k);
 }
 void typing_time(ink *k) {
     key_out out[8];
     if (!k->typing.listens) return;
-    tell(k, out, keys_time(&k->typing.k, ink_now(k), out)), shows(k);
+    tell(k, out, keys_time(&k->typing.k, mouse_clock(k, ink_now(k)), out)), shows(k);
 }
 
 /* ---- the keyboard of his computer ---- */
@@ -77,6 +81,12 @@ static void computer_key(ink *k, int to, const char *name) { /* what our own key
     for (size_t i = 0; i < sizeof own / sizeof *own; i++) if (!strcmp(name, own[i].name)) m = own[i].m;
     if (m.kind == K_KEY) snprintf(m.text, sizeof m.text, "%s", name);
     m.what = WIRE_TYPED, gives(k, to, &m);
+}
+/* What a finger does from the edge: Cmd+h is Home, and Esc is Back where no app (app.c makes it Back there) and no sheet that he types in hears it. */
+static int is_ours(ink *k, const char *name) {
+    int what = !strcmp(name, "Cmd+h") ? HOME : !strcmp(name, "Esc") && (k->cards || (k->sheet && !k->sheet->typed)) ? BACK : 0;
+    if (what && !k->old) ink_gesture(k, &(gesture){.what = what, .scale = 1});
+    return what != 0;
 }
 static void says(ink *k, const uint8_t *with, int n) { /* `with`: what it asked with */
     uint8_t out[33] = {(uint8_t)(k->typing.takes == 1)};
@@ -91,8 +101,9 @@ void typing_computer(ink *k, int type, const uint8_t *d, int n, int more) {
     typing *t = &k->typing;
     int to = k->sheet && k->sheet->typed ? SHEET : k->sheet ? -1 : k->front, sees = to >= 0 && k->front >= 0 && k->apps[k->front].state == OPEN && !k->old && !k->night && !k->cards;
     if (type == COMPUTER_ASKS) { typing_told(k), says(k, d, n < 32 ? n : 32); return; }
-    if (type < COMPUTER_TEXT || type > COMPUTER_PASTE) return;
+    if (type < COMPUTER_TEXT || type > COMPUTER_MOUSE || type == COMPUTER_HERE) return;
     k->active = t->typed = ink_now(k), power_touched(k, k->active); /* it does not fall asleep while he writes there */
+    if (type == COMPUTER_MOUSE) { mouse_hears(k, d, n); return; }
     if (type == COMPUTER_PASTE) {
         if (t->pasted + n > PASTE_MOST) n = PASTE_MOST - t->pasted;
         memcpy(t->paste + t->pasted, d, (size_t)n), t->pasted += n;
@@ -102,10 +113,12 @@ void typing_computer(ink *k, int type, const uint8_t *d, int n, int more) {
         if (sees) apps_settle(k, k->front), computer_key(k, to, "Cmd+v");
         return;
     }
-    if (!sees || more) return; /* no key is so long */
+    if (more) return; /* no key is so long */
     wire m = {.what = WIRE_TYPED, .kind = K_TEXT};
     int have = text_clean(m.text, WIRE_TEXT, (const char *)d, n, 0);
     if (have <= 0 || have >= WIRE_TEXT) return;
-    m.text[have] = 0, apps_settle(k, k->front);
+    m.text[have] = 0;
+    if ((type == COMPUTER_KEY && is_ours(k, m.text)) || !sees) return;
+    apps_settle(k, k->front);
     if (type == COMPUTER_TEXT) gives(k, to, &m); else computer_key(k, to, m.text);
 }

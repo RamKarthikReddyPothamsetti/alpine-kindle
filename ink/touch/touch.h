@@ -22,7 +22,7 @@
 #define INK_TOUCH_H
 #include "../box.h"
 
-typedef struct { double ms; int slot, down, x, y; } touch_raw; /* one change of one finger; down 0 = lifted. A new finger in a slot needs a lift before it */
+typedef struct { double ms; int slot, down, x, y; } touch_raw; /* one change of one finger; down 0 = lifted, -1 = it is gone, and nothing it began is meant (CANCEL). A new finger in a slot needs a lift before it */
 typedef struct { int what; double ms; int x0, y0, x, y; float vx, vy, scale; } gesture;
 enum { TOUCH_NONE, DOWN, TAP, DOUBLE, HOLD, DRAG_BEGIN, DRAG, DRAG_END, BACK, FORWARD, HOME, SWITCHER, APP_BEFORE, APP_AFTER,
        PANEL, GLANCE, TOP, SEND, SHOT, CLEAN, PINCH_BEGIN, PINCH, PINCH_END, CANCEL };
@@ -30,6 +30,8 @@ enum { TOUCH_NONE, DOWN, TAP, DOUBLE, HOLD, DRAG_BEGIN, DRAG, DRAG_END, BACK, FO
 #define TOUCH_ON(what) (1u << (what))
 enum { DRAG_UP_DOWN = 1, DRAG_SIDEWAYS = 2, DRAG_FREE = 4 }; /* a page; a page with swipe rows: both; a drawing or a zoomed page: FREE */
 enum { TOUCH_SLOTS = 16, TOUCH_WAY = 24 };
+enum { TOUCH_MOUSE = TOUCH_SLOTS - 1, TOUCH_RIM = 8 }; /* this slot is no finger on the glass but the mouse of his computer: an edge means nothing to it, and it is never two taps that the
+                                                        * panel has joined. What a finger pulls down from the top edge, it opens by a tap in the first rows */
 
 /* Start from touch_usual() and change what the app needs. Dots and ms. The reasons for the numbers stand in touch.c. */
 typedef struct {

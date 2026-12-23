@@ -41,7 +41,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344; never goes round its end |
 | MOVED | the paper rests; value: the first row he sees. kind 1, only for an app that said CAN 64: it is on its way; value: the first row he sees now; more: the one where it will come to rest, as far as Ink knows. Up to 7 times a second |
 | TOUCH | kind 1 tap, 2 double, 3 hold, 4 back, 5 forward, 6 top edge, 7 to 9 drag, 10 to 12 pinch, 13 cancelled, 14 a finger rests (id: a number for PRESSED), 15 the paper stood at its top and he pulled it h dots further, and let go; x, y: now; w, h: way since the landing; value: paper row under the landing, -1 none; more: pinch x 1000 ; 16 a tap that asks for the keyboard (see below): value 1 open it, 0 close it. It comes instead of the tap 1 |
-| TYPED | the keyboard: kind, value, x, y, text = what, n, dx, dy, text of `key_out`. The keyboard of his computer comes the same way, with more names for kind 6 (app.h) |
+| TYPED | the keyboard: kind, value, x, y, text = what, n, dx, dy, text of `key_out`. The keyboard of his computer comes the same way, with more names for kind 6 (app.h). Its Esc is Back, unless the app asked for it (`ink_own_esc`) |
 | QUIT | end within 2 seconds |
 | PING | are you there? |
 | CLIP | there is something else to paste. With it: the clip, a file. After SHOW, or when it changes while he sees you |

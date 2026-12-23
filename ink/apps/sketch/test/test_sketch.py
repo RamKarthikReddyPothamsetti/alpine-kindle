@@ -102,7 +102,7 @@ def test_dark():
     ok(all(ink_near(b, x, y, 6, True) for x, y in path[::6]), 'dark: the line is there, white'); ok(canvas(b) == expected(d, True), 'on black; and the file is the same as in the light: dot for dot')
     ok(d[(575 - BAR) * CW + 500] < 128 or d[(574 - BAR) * CW + 500] < 128 or d[(576 - BAR) * CW + 500] < 128, 'black on white in the file')
     f = s.files()[-1]; h = sha(s.sk + '/' + f); s.dark(); l = s.page(); ok(all(ink_near(l, x, y) for x, y in path[::6]), 'back to light: black again'); ok(canvas(l) == expected(d), 'light, dot for dot')
-    time.sleep(2.4); same(sha(s.sk + '/' + f), h, 'switching the look writes nothing'); s.dark(); ok(s.page('glass') == s.page(), 'and the display has just what is on the page'); over(s)
+    time.sleep(2.4); same(sha(s.sk + '/' + f), h, 'switching the look writes nothing'); s.dark(); ok(s.on_glass(), 'and the display has just what is on the page'); over(s)
 
 def test_squares():
     s = Sim(BIN); s.open(); s.tap(*NEW); s.tap(*TOOLS['more']); s.tap(*MORE_SQUARES); b = canvas(s.page()); ok(b == b'\xff' * len(b), 'the squares can be switched off: plain white')

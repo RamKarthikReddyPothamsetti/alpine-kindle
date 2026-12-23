@@ -125,6 +125,7 @@ void roll_lift(roll *r, double now, double v) {
     r->way = v > 0 ? 1 : -1;
     coast_limit(&r->run, now, v > 0 ? last_top(r) : 0);
 }
+void roll_by(roll *r, int dots) { coast_stop(&r->run), r->anchor = r->at, r->finger = r->hand = 1, roll_drag(r, -dots, 0); }
 void roll_to(roll *r, int place) { coast_stop(&r->run), r->finger = r->hand = 0, r->at = inside(place, 0, last_top(r)); }
 
 /* The place nearest to where it should stand that can be shown with the rows there are; -1: none. */

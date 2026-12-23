@@ -37,9 +37,12 @@ Why so: the keys that are there today are enough, everything is encrypted and bo
 | 2 KEY | to the Kindle | the name of any other key: `Enter Tab Esc Backspace Delete Up Down Left Right Home End PageUp PageDown Insert F1 ... F12` or a small letter, before it what he holds: `Ctrl+ Alt+ Shift+ Cmd+` (`Alt+Left`, `Cmd+Shift+z`) |
 | 3 PASTE | to the Kindle | he pastes these words (60,000 bytes at most, it may go on in further frames): they become the Kindle's clipboard and the app hears `Cmd+v`. Nothing in it: paste what is there |
 | 4 ASKS | to the Kindle | who takes my keys? With up to 32 bytes of any kind |
+| 6 MOUSE | to the Kindle | when (4: ms of the computer's own steady clock), the button (1: 0 up, 1 goes down now, 2 is still down, 3 the mouse has gone), then what came since the last message: to the right (2), down (2), the wheel (2, above 0: what is further down comes up). All three with a sign, in the computer's points. First it moved, then the button, then the wheel |
 | 5 HERE | from the Kindle | 1 (1): Ink does; 0: an old app has the screen and reads them its own way (/run/alpine/keys). Then the bytes of the question. Also by itself, whenever it changes and at the start of a connection |
 
-Ink gives them to the app in front as TYPED (app/PROTOCOL.md). While a sheet or the open apps are there, nobody gets them.
+Ink gives the keys to the app in front as TYPED (app/PROTOCOL.md), or to an open sheet that he types in. While another sheet or the open apps are there, nobody gets them. Cmd+h is Home everywhere, and Esc is Back: it closes such a sheet and the open apps, and in an app it goes back, unless the app wants it for itself (Terminal, Web).
+
+**The mouse** is one message for everything, so nothing can change places: a movement belongs to the button it was made with. The button is a state and not only a change, so a press that Ink has cancelled never comes to life again in the middle. What waits on the computer is added up, but never across a change of the button. While the button is down and the mouse stands still, 2 comes every 50 ms: Ink's time for that finger goes on only with these messages, so a lift that is late on the way is no long press. After 5 s without one, when the line breaks, and with 3, the finger is taken away as if it had never landed. Ink answers nothing.
 
 **Other programs on the computer** use the line through `line serve`: door.py.
 

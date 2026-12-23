@@ -22,12 +22,13 @@ enum {
     /* ms without movement until a dark page is settled: that takes 0.14 s and nothing blinks */
     GLASS_REST_OWN = 200,
     GLASS_REST_A2 = 600,    /* the same for a light page: that takes 0.35 s */
+    GLASS_REST_ARROW = 3500, /* where an arrow went: not while he uses it, for it would have to wait those 0.35 s */
     GLASS_QUIET = 1000,     /* ms without movement before a flash that was asked for */
 };
 
-/* What is on the page: text (four greys), a picture (16 greys), a film (black and white), or something under a
- * finger, which must be fast. */
-enum look { LOOK_TEXT, LOOK_PICTURE, LOOK_FILM, LOOK_PRESS };
+/* What is on the page: text (four greys), a picture (16 greys), a film (black and white), something under a
+ * finger, which must be fast, or the arrow of a mouse, a small thing in black and white that goes over all of these. */
+enum look { LOOK_TEXT, LOOK_PICTURE, LOOK_FILM, LOOK_PRESS, LOOK_ARROW };
 
 /* The way to the display. glass_fb.c has the real one, glass_sim.c a pretend one. */
 typedef struct {
@@ -134,6 +135,7 @@ int glass_open(glass *, const glass_out *, int own_pulses);
 /* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. Text goes
  * out in the fast mode, moving or not, and is finished when it has been still for a moment. */
 void glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);
+double glass_stands(const glass *, box);        /* when all that is under way in this box stands still; 0: it does */
 double glass_next(const glass *);               /* when it wants glass_turn(); 1e18: never */
 void glass_turn(glass *);                       /* finishes what rests, flashes what somebody asked for */
 void glass_hold(glass *, box);                  /* his finger is on the page there: what moved is not finished yet, for it may go on */

@@ -9,7 +9,7 @@ Three kinds; none touches the Mac's keyboard or makes an event tap (that needs A
   stands for the real pointer: MACKEYS_POINTER_LOG; no system call is made) under live; its lines through keys.py under plumbing.
   python3 companion/test_keys.py [logic|live|plumbing ...]    (default: all; they run side by side)
 """
-import bisect, itertools, os, random, select, shutil, signal, subprocess, sys, tempfile, threading, time
+import bisect, itertools, os, random, select, shutil, signal, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -1295,6 +1295,39 @@ sys.exit(p.wait())
         keys.stop_process(mx, timeout=1.5)
 
 
+def mouse_of(records):
+    import door
+    return [struct.unpack("<IBhhh", m) for _, t, m in door.records(bytearray(b"".join(records))) if t == 6]
+
+
+def mouse_messages():
+    """keysway.py: made-up lines of the mouse as messages for InkOS. By chance: every point arrives, a change of the button stands where it was, a held one gives signs."""
+    import keysway
+    rng = random.Random(7)
+    for run in range(300):
+        way, said = keysway.Way([], WORK), []
+        way.ours, way.door = True, type("Door", (), {"sendall": lambda self, b: said.append(b), "close": lambda self: None})()
+        lines, moved, wheel, down, want = [b"on"], [0, 0], 0, False, []
+        for i in range(rng.randint(1, 60)):
+            what = rng.random()
+            if what < .6: a, b = rng.randint(-900, 900), rng.randint(-900, 900); lines.append(b"m %d %d" % (a, b)); moved = [moved[0] + a, moved[1] + b]
+            elif what < .75: a = rng.randint(-200, 200); lines.append(b"w %d" % a); wheel += a
+            elif what < .95: down = not down; lines.append(b"b %d" % down); want.append((1 if down else 0, *moved, wheel))
+            else: lines.append(rng.choice([b"t x", b"m 1", b"m a b", b"b", b"w", b"m 1 2 3", b"."]))
+        data = b"\n".join(lines) + b"\n"
+        while data: n = rng.randint(1, 200); way.from_keys(data[:n]); data = data[n:]
+        got = mouse_of(said)
+        x, y, w, changes, is_down = 0, 0, 0, [], False
+        for ms, b, dx, dy, dw in got:
+            x += dx; y += dy; w += dw
+            if b == 1 or (b == 0 and is_down): changes.append((b, x, y, w))
+            is_down = b in (1, 2)
+        check([x, y, w] == [*moved, wheel] and changes == want, "mouse by chance: all points arrive and the button is where it was (run %d): %r %r" % (run, (x, y, w), (moved, wheel)))
+        n = len(said); time.sleep(.06 if run < 5 else 0)
+        if run < 5: way.mouse_says(way.messages.mouse.beat()); more = mouse_of(said[n:]); check(len(more) == down and all(m[1:] == (2, 0, 0, 0) for m in more), "a button that is held gives a sign: %r" % more)
+        n = len(said); way.from_keys(b"off\n"); more = mouse_of(said[n:]); check([m[1:] for m in more] == ([(3, 0, 0, 0)] if got else []), "the switch ends: the mouse has gone: %r" % more)
+
+
 def two_ways_tests():
     """keysway.py: InkOS over the door of its line, an old app over the pipe, and from one to the other without the Mac getting its keyboard back."""
     sys.path.insert(0, os.path.join(HERE, "..", "ink", "line"))
@@ -1328,8 +1361,10 @@ def two_ways_tests():
         w = open(mlog + ".in", "wb", buffering=0)
         w.write("on\nt h\nt \u00e9\u201c\nk left a\nk c m\nk z sm\nk enter -\nk f5 -\nm 3 4\nb 1\nw 2\n.\nk v m\nt one\nk enter -\nt two\nk v cm\nk v m\nk v cm\nk q c\noff\n".encode())
         want = [(1, "h"), (1, "\u00e9\u201c"), (2, "Alt+Left"), (2, "Cmd+c"), (2, "Cmd+Shift+z"), (2, "Enter"), (2, "F5"), (3, "one\ntwo"), (3, ""), (2, "Ctrl+q")]
-        wait_until(lambda: len(heard) >= len(want)); have = [(t, m.decode()) for _, t, m in heard]
-        check(have == want and all(c == 1 for c, _, _ in heard), "two ways: letters, keys and a paste as messages, the mouse and the signs of life left out: %r" % have)
+        wait_until(lambda: len([1 for h in heard if h[1] != 6]) >= len(want)); have = [(t, m.decode()) for _, t, m in heard if t != 6]
+        check(have == want and all(c == 1 for c, _, _ in heard), "two ways: letters, keys and a paste as messages, the signs of life left out: %r" % have)
+        mouse = [struct.unpack("<IBhhh", m)[1:] for _, t, m in heard if t == 6]; at = next(i for i, h in enumerate(heard) if h[1] == 6)
+        check([m for i, m in enumerate(mouse) if m != (2, 0, 0, 0)] == [(0, 3, 4, 0), (1, 0, 0, 0), (2, 0, 0, 2), (3, 0, 0, 0)] and heard[at - 1][2] == b"F5", "two ways: the mouse as messages, in its place among the keys, and the end of the switch: %r" % mouse)
         goes(0); time.sleep(.1); w.write(b"on\nt lost\n"); time.sleep(.7); app[0] = 1; t = threading.Thread(target=old_app); t.start()          # he opens an old app, which needs a moment
         check(wait_until(lambda: got or w.write(b"t old\n") is None or time.sleep(.2) or got, 3), "two ways: an old app gets them through the pipe, as before")
         w.write(b"k left a\nm 3 4\n"); check(wait_until(lambda: got[-2:] == [b"k left a", b"m 3 4"]) and b"t lost" not in got, "...with the mouse, and nothing that came before it was there: %r" % got[-4:])
@@ -1530,7 +1565,7 @@ def main():
             print("FAIL: could not build mackeys.swift:", e)
             return 1
         check(os.path.isfile(EXE), "mackeys built")
-        todo = {"logic": [logic_tests], "live": [live_tests, pointer_tests, live_paste_tests, wall_jump_test, live_tap_race_tests], "plumbing": [plumbing_tests, joint_with_real_mackeys, remote_script_tests, two_ways_tests]}
+        todo = {"logic": [logic_tests], "live": [live_tests, pointer_tests, live_paste_tests, wall_jump_test, live_tap_race_tests], "plumbing": [plumbing_tests, joint_with_real_mackeys, remote_script_tests, mouse_messages, two_ways_tests]}
         def group(fs):
             try:
                 for f in fs: f()

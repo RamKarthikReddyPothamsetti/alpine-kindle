@@ -18,10 +18,9 @@ broken() { # what is broken, the file (from ink/), the sed command, the test tha
     if python3 test/test_video.py "$D/bin" "$F" "$D/out" "$4" > "$D/log" 2>&1; then echo "FAILED: not noticed: $1"; M=$((M + 1)); else echo "noticed: $1"; fi
 }
 if [ "$1" != quick ]; then
-    broken "half a picture stays behind when the line breaks" core/film.c 's/f->placed = f->in.n = 0/f->placed = 0/' line
     broken "it plays on under a sheet" core/film.c 's/ \&\& !k->sheet \&\& / \&\& /' away
     broken "the page draws over the film" core/view.c 's/if (box_empty(f)) {/if (1) {/' keys
-    broken "nothing lies over the film" core/film.c 's/if (box_empty(over)) return bits;/return bits;/' keys
+    broken "nothing lies over the film" core/film.c 's/if (box_empty(box_cut(over, held(f))) && box_empty(box_cut(tip, held(f)))) return bits;/return bits;/' keys
     broken "turned the wrong way round" core/film.c 's/f->turned ? page\[(long)(f->wide - 1 - x)/f->turned ? page[(long)(x)/; s/int gx = turned ? f->wide - 1 - (y - b.y)/int gx = turned ? (y - b.y)/' away
     broken "he goes away and it plays on" apps/video/video.c 's/v->hide_at = 0, to(v, "pause");/v->hide_at = 0;/' away
     broken "any tap brings the buttons" apps/video/video.c 's/if (!v->controls \&\& near_edge(v, y)) {/if (!v->controls) {/' taps

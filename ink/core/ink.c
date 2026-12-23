@@ -227,6 +227,7 @@ static void neighbour(ink *k, int way) {
 static void sleep_begins(ink *k, double now) {
     if (k->night || k->old || now - k->woke < WOKE_MS) return;
     int was = k->front, home = -1;
+    mouse_gone(k);
     k->night = 1, k->night_at = now + WOKE_MS;
     apps_home(k);
     home = k->front, k->back_to = was == home ? -1 : was;
@@ -279,7 +280,8 @@ static int keys_wish(const ink *k, const app *a, const gesture *g) {
     return g->y0 < WIRE_KEYS_TOP - WIRE_KEYS_NEAR && box_has(a->keys_free, g->x0, g->y0) ? 0 : -1;
 }
 static int stands_free(const app *a) { return apps_scrolls(a) && box_empty(a->cover); } /* its paper may move: nothing lies over it */
-static void finger(ink *k, const gesture *g) {
+int ink_rolls(const app *a, int x, int y) { return stands_free(a) && a->paper.rows > a->paper.window.h && box_has(a->paper.window, x, y); }
+void ink_gesture(ink *k, const gesture *g) {
     static const uint8_t passed[] = {[DOUBLE] = WIRE_DOUBLE, [BACK] = WIRE_BACK, [FORWARD] = WIRE_FORWARD, [PINCH_BEGIN] = WIRE_PINCH_BEGIN, [PINCH] = WIRE_PINCH, [PINCH_END] = WIRE_PINCH_END, [CANCEL] = WIRE_CANCEL};
     double now = ink_now(k);
     app *a = front(k);
@@ -325,13 +327,13 @@ static void finger(ink *k, const gesture *g) {
     case TOP: if (stands_free(a) && r->top) roll_to(r, 0); else tell(k, WIRE_TOP, g); return;
     case DRAG_BEGIN:
         apps_settle(k, k->front);
-        k->finger.rolls = !k->finger.holds && stands_free(a) && r->rows > r->window.h && box_has(r->window, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
+        k->finger.rolls = !k->finger.holds && ink_rolls(a, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
         press_ends(k, now, 0);
         k->finger.at_top = !r->top;
         if (k->finger.rolls) roll_drag(r, g->y, 1);
         else tell(k, WIRE_DRAG_BEGIN, g);
         return;
-    case DRAG: if (k->finger.rolls) roll_drag(r, g->y, 0); else tell(k, WIRE_DRAG, g); return;
+    case DRAG: if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;
     case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
     case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
     case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
@@ -359,28 +361,36 @@ static void rules(ink *k) {
     if (r.side != k->rules.side || r.on != k->rules.on || r.drags != k->rules.drags || r.dead != k->rules.dead || r.together != k->rules.together || memcmp(&r.keys, &k->rules.keys, sizeof r.keys)
         || memcmp(r.twice, k->rules.twice, sizeof r.twice)) k->rules = r, touch_set(&k->touch, &r);
 }
-static void fingers(ink *k) {
-    event e;
+void ink_finger(ink *k, const touch_raw *r, double now) {
     gesture g[8];
     touch_raw raw[8];
     rules(k);
+    int n = r ? touch_feed(&k->touch, *r, g) : touch_time(&k->touch, now, g), keys = touch_keys(&k->touch, raw);
+    if (!k->old) typing_finger(k, raw, keys);
+    for (int i = 0; i < n && !k->old; i++) ink_gesture(k, &g[i]);
+}
+static void fingers(ink *k) {
+    event e;
     while (k->code < 0 && k->h.next(k->h.me, &e)) {
         double now = ink_now(k);
         k->active = now, power_touched(k, now);
         if (e.what == EVENT_OVER) k->code = 0;
-        else if (e.what == EVENT_FINGER || e.what == EVENT_LOST) {
-            int n = e.what == EVENT_LOST ? touch_drop(&k->touch, 1, now, g) : touch_feed(&k->touch, e.finger, g);
-            int keys = touch_keys(&k->touch, raw);
-            if (e.what == EVENT_FINGER && e.finger.down) glass_hold(&k->glass, WHOLE); /* nothing is cleaned up on the glass while he is at it: that would keep his next move waiting */
+        else if (e.what == EVENT_FINGER) {
+            if (e.finger.down) mouse_yields(k), glass_hold(&k->glass, WHOLE); /* nothing is cleaned up on the glass while he is at it: that would keep his next move waiting */
+            ink_finger(k, &e.finger, 0);
+        } else if (e.what == EVENT_LOST) {
+            gesture g[8];
+            touch_raw raw[8];
+            mouse_yields(k);
+            int n = touch_drop(&k->touch, 1, now, g), keys = touch_keys(&k->touch, raw);
             if (!k->old) typing_finger(k, raw, keys);
-            for (int i = 0; i < n && !k->old; i++) finger(k, &g[i]);
+            for (int i = 0; i < n && !k->old; i++) ink_gesture(k, &g[i]);
         } else if (k->old) continue; /* the old app reads the power button, too */
         else if (e.what == EVENT_POWER) sleep_begins(k, now);
         else if (e.what == EVENT_TEXT && k->front >= 0) { wire m = {.what = WIRE_TYPED}; memcpy(m.text, e.text, sizeof e.text); if (k->sheet && k->sheet->typed) ink_sheet_typed(k, &m); else apps_say(k, k->front, m); }
     }
-    int n = touch_time(&k->touch, ink_now(k), g); /* only now: a lift that waits unread would become a hold */
-    if (!k->old) typing_finger(k, raw, touch_keys(&k->touch, raw)), typing_time(k);
-    for (int i = 0; i < n && !k->old; i++) finger(k, &g[i]);
+    ink_finger(k, 0, mouse_clock(k, ink_now(k))); /* only now: a lift that waits unread would become a hold */
+    if (!k->old) typing_time(k);
 }
 
 /* ---- the loop ---- */
@@ -395,7 +405,8 @@ static double soonest(ink *k) {
     if (a && !k->due && !k->cards) t = fmin(t, fmin(roll_next(&a->paper), zoom_next(k)));
     if (k->night) t = fmin(t, k->night_at);
     t = fmin(fmin(t, typing_next(k)), film_next(k, ink_now(k)));
-    return fmin(fmin(t, k->active + power_idle(k)), fmin(glass_next(&k->glass), touch_next(&k->touch)));
+    t = fmin(fmin(t, mouse_next(k)), mouse_holds(k) ? 1e18 : touch_next(&k->touch));
+    return fmin(fmin(t, k->active + power_idle(k)), glass_next(&k->glass));
 }
 int ink_turn(ink *k) {
     struct pollfd p[8 + 4 + 1 + GUESTS + APPS];
@@ -415,7 +426,7 @@ int ink_turn(ink *k) {
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);
-    typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), film_turn(k, now), sleeps(k, now);
+    typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), mouse_turn(k, now), film_turn(k, now), sleeps(k, now);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);
     if (now - k->active > power_idle(k)) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
     glass_turn(&k->glass);

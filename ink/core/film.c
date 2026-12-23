@@ -28,7 +28,7 @@ void film_open(ink *k) { k->film.app = k->film.stream = -1; }
 /* The store is given back when no film is open. */
 static void drop(film *f) {
     if (f->store) munmap(f->store, FILM_STORE), f->store = 0;
-    f->stream = -1, f->runs = f->whole = f->again = f->many = f->primes = 0;
+    f->stream = -1, f->runs = f->whole = f->again = f->later = f->many = f->primes = 0;
 }
 static void say_place(ink *k) {
     film *f = &k->film;
@@ -49,7 +49,7 @@ void film_place(ink *k, int i, const wire *m) {
     if (f->app == i && f->id == m->id && f->fields == m->kind && f->turned == (m->value == 1) && !memcmp(&f->at, &b, sizeof b)) return; /* as before: it goes on */
     if (f->app != i || f->id != m->id) film_gone(k, f->app);
     f->place = at(f, ink_now(k)), f->runs = f->many = f->primes = 0, f->in.skip = 1, f->stream = -1; /* what is in store was made for the place as it was */
-    f->app = i, f->id = m->id, f->at = b, f->fields = m->kind, f->turned = m->value == 1, f->whole = f->again = 0, f->placed = 0;
+    f->app = i, f->id = m->id, f->at = b, f->fields = m->kind, f->turned = m->value == 1, f->whole = f->again = f->later = 0, f->placed = 0;
 }
 void film_gone(ink *k, int i) {
     film *f = &k->film;
@@ -72,7 +72,7 @@ static void begins(ink *k, const uint8_t *d) {
     if (!f->store && (f->store = mmap(0, FILM_STORE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)) == MAP_FAILED) { f->store = 0; return; }
     if (w != f->wide || h != f->high) {
         box old = f->whole ? held(f) : (box){0, 0, 0, 0};
-        f->whole = 0, f->wide = w, f->high = h;
+        f->whole = f->later = 0, f->wide = w, f->high = h;
         if (!box_empty(old) && sees(k)) view_show(k, old, VIEW_RESTS);
     }
     f->stream = d[0], f->size = w * h / 8 / fields, f->slots = FILM_STORE / f->size < FILM_SLOTS ? FILM_STORE / f->size : FILM_SLOTS;
@@ -136,26 +136,35 @@ void film_hears(ink *k, int type, const uint8_t *d, int n, int more) {
 
 /* ---- what goes to the glass ---- */
 
-/* The dots of what lies over the film (OVER) take the place of its own. */
-static const uint8_t *with_cover(ink *k, const uint8_t *bits, int field) {
-    film *f = &k->film;
-    const app *a = &k->apps[f->app];
-    box all = held(f), over = box_cut(a->cover, all);
-    if (box_empty(over)) return bits;
-    memcpy(f->out, bits, (size_t)f->size);
-    int step = f->fields == 4 ? 2 : 1, fx = step == 2 ? FX[field] : 0, fy = step == 2 ? FY[field] : 0, stride = wire_stride(f->turned);
-    over.x -= all.x, over.y -= all.y; /* now as he holds the picture; in dots of the glass: */
+/* In this box of the page the dots of p take the place of the film's own. p begins at at_x, at_y of the page; a dot there that is `clear` leaves the film as it is. */
+static void lay(film *f, int field, box over, const paper *p, int at_x, int at_y, int clear) {
+    box all = held(f);
+    int step = f->fields == 4 ? 2 : 1, fx = step == 2 ? FX[field] : 0, fy = step == 2 ? FY[field] : 0;
+    over = box_cut(over, all), over.x -= all.x, over.y -= all.y; /* now as he holds the picture; in dots of the glass: */
     box g = f->turned ? (box){f->wide - over.y - over.h, over.x, over.h, over.w} : over;
-    const uint8_t *page = k->screen + (long)all.y * stride + all.x;
     for (int y = g.y; y < g.y + g.h; y++) {
         if ((y - fy) % step) continue;
         uint8_t *row = f->out + (y - fy) / step * (f->wide / step / 8);
         for (int x = g.x; x < g.x + g.w; x++) {
             if ((x - fx) % step) continue;
-            int i = (x - fx) / step, dot = f->turned ? page[(long)(f->wide - 1 - x) * stride + y] : page[(long)y * stride + x];
+            int i = (x - fx) / step, px = all.x + (f->turned ? y : x), py = all.y + (f->turned ? f->wide - 1 - x : y), dot = p->px[(long)(py - at_y) * p->stride + px - at_x];
+            if (dot == clear) continue;
             row[i >> 3] = (uint8_t)((row[i >> 3] & ~(128 >> (i & 7))) | (dot < 128 ? 128 >> (i & 7) : 0));
         }
     }
+}
+/* What lies over the film: what the app says (OVER), and the arrow of the mouse. */
+static const uint8_t *with_cover(ink *k, const uint8_t *bits, int field) {
+    enum { CLEAR = 128 };
+    film *f = &k->film;
+    uint8_t dots[KIT_ARROW_W * KIT_ARROW_H];
+    paper page = ink_paper(k, k->screen), arrow = {dots, KIT_ARROW_W, KIT_ARROW_H, KIT_ARROW_W, {0, 0, KIT_ARROW_W, KIT_ARROW_H}};
+    int x, y, seen = mouse_seen(k, &x, &y);
+    box over = k->apps[f->app].cover, tip = {x - KIT_ARROW_TIP, y - KIT_ARROW_TIP, seen ? KIT_ARROW_W : 0, KIT_ARROW_H};
+    if (box_empty(box_cut(over, held(f))) && box_empty(box_cut(tip, held(f)))) return bits;
+    memcpy(f->out, bits, (size_t)f->size);
+    lay(f, field, over, &page, 0, 0, -1);
+    if (seen) memset(dots, CLEAR, sizeof dots), kit_arrow(&arrow, KIT_ARROW_TIP, KIT_ARROW_TIP), lay(f, field, tip, &arrow, tip.x, tip.y, CLEAR);
     return f->out;
 }
 /* 0: it is on its way to the glass, or never will be. Else when to try again. */
@@ -165,12 +174,15 @@ static double to_glass(ink *k, const uint8_t *bits, int field) {
     if (again > 0) return again;
     uint8_t *on = f->on + field * f->size;
     if (on != bits) memcpy(on, bits, (size_t)f->size);
-    f->whole |= 1 << field, f->again &= ~(1 << field);
+    f->whole |= 1 << field, f->again &= ~(1 << field), f->later &= ~(1 << field);
     if (glass_film_owes(&k->glass)) f->again |= 1, f->next = ink_now(k) + glass_film_ms(&k->glass, on_glass(f)) / 2;
     return 0;
 }
+void film_later(ink *k) { k->film.later = k->film.whole; }
+static int comes(const film *f) { return f->runs && f->many; }
 void film_again(ink *k) { film *f = &k->film; if (f->whole) f->again = f->whole, f->next = 0; }
 box film_live(const ink *k) { return sees(k) && k->film.whole == (1 << k->film.fields) - 1 ? held(&k->film) : (box){0, 0, 0, 0}; }
+box film_begins(const ink *k) { return k->film.many && sees(k) && k->film.whole != (1 << k->film.fields) - 1 ? held(&k->film) : (box){0, 0, 0, 0}; }
 void film_draw(const ink *k, int i, paper *p) {
     const film *f = &k->film;
     if (f->app != i || !f->whole || !owner(f, k)) return;
@@ -208,6 +220,7 @@ void film_turn(ink *k, double now) {
     }
     if (!there) return;
     if (f->runs) k->active = now; /* he watches: the Kindle does not fall asleep */
+    if (f->later && !comes(f)) f->again |= f->later, f->later = 0;
     if (now < f->next) return;
     f->next = 0;
     while (due(f, now)) {
@@ -224,7 +237,7 @@ double film_next(const ink *k, double now) {
     double t = f->stream >= 0 && f->expected > 0 ? f->said + 1000 : 1e18;
     if (!sees(k)) return t;
     if (f->next > now) return fmin(t, f->next);
-    if (f->again || (f->primes && f->many)) return fmin(t, now);
+    if (f->again || (f->later && !comes(f)) || (f->primes && f->many)) return fmin(t, now);
     if (f->runs && f->many) t = fmin(t, now + (f->slot[f->first].ms - (double)LEAD - at(f, now)) * 100 / (f->speed > 0 ? f->speed : 100));
     return t;
 }

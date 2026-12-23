@@ -6,6 +6,7 @@
  *   zoom.c   a pinch that he sees                  ring.c  alarms and timers   power.c  battery saver, charging limit
  *   share.c   the clipboard, "Share" and the line to the computer           sonnet.c  "Ask"
  *   sight.c  two fingers up: what he looks at goes to the computer
+ *   mouse.c  the mouse of his computer: a finger with an arrow
  *   half.c  an app and its half on the computer       film.c  a film that plays in a page
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
@@ -20,6 +21,7 @@
 #include "plug.h"
 #include "roll.h"
 #include "typing.h"
+#include "mouse.h"
 #include "share.h"
 #include "sonnet.h"
 #include "power.h"
@@ -118,6 +120,7 @@ typedef struct ink {
     pid_t old;                                    /* an old app has the screen */
     int old_from;                                 /* the app that opened it, -1: none */
     typing typing;
+    mouse mouse;
     share share;
     sonnet sonnet;
     sight sight;
@@ -141,6 +144,9 @@ void ink_dark(ink *, int on);
 void ink_pressed(ink *, const app *, const wire *);
 void ink_sheet(ink *, sheet *);                   /* this sheet comes over the page */
 void ink_sheet_typed(ink *, const wire *);        /* what he typed is for the open sheet */
+void ink_finger(ink *, const touch_raw *, double now); /* a finger did this; 0: only time went on, until now */
+void ink_gesture(ink *, const gesture *);
+int  ink_rolls(const app *, int x, int y);        /* a finger here would move its paper */
 void ink_asks(ink *, int system);                 /* one of WIRE_RESTART ...: he has to say yes */
 static inline paper ink_paper(const ink *k, uint8_t *px) { box all = wire_page(k->turned); return (paper){px, all.w, all.h, wire_stride(k->turned), all}; } /* these dots as a page of the shape he sees now */
 box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
@@ -176,8 +182,10 @@ void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 
 /* view.c */
 #define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */
-enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
+enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS, VIEW_ARROW };
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
+void view_again(ink *, box);                      /* the same once more, because the arrow of the mouse has come or gone */
+double view_stands(const ink *, box);             /* when everything the display does here may be done; 0: it is */
 void view_bare(ink *);                            /* `screen` becomes the page without a sheet over it: only for a copy of Ink that ends soon */
 int  view_write(const ink *, const char *path);   /* `screen` as a PNG file. 0: done */
 void view_keep(ink *, int i);                     /* its card, before it ends */

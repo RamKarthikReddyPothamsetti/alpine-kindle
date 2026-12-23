@@ -84,6 +84,7 @@ breaks "finishing with more pushes than are missing" glass_rules.c "{{27, 2,  4}
 breaks "sending what is there already" glass_dots.c "            if (!changed.to) continue;" \
     "            if (!changed.to) changed.to = n;"
 breaks "a full picture refresh beside other dots that move" glass_jobs.c "(p == GL16 && kinds == 1 && !around)" "p == GL16"
+ARGS="$B 800 quiet"
 breaks "a new temperature under unfinished dots" glass_rules.c \
     " || g->jobs || glass_unfinished(g, SCREEN)) return;" ") return;"
 ARGS="$B 1 quiet 139379"                                              # the one in thousands that shows it
@@ -125,7 +126,7 @@ breaks "a picture that overtakes the page that waits there" glass.c "        if 
 breaks "finishing in boxes that cover what still moves" glass_jobs.c \
     "g->avoid[r][c] = g->open[r][c] && !rests[r][c];" "g->avoid[r][c] = 0;"
 breaks "a page that waits for the greys of the last one" glass.c \
-    "if (has_greys(g, b) && glass_still_at(g, b) > 0) greys_wait = 1;" "if (has_greys(g, b) && glass_still_at(g, b) > 0) return glass_still_at(g, b);"
+    "if (greys && glass_still_at(g, b) > 0) greys_wait = 1;" "if (has_greys(g, b) && glass_still_at(g, b) > 0) return glass_still_at(g, b);"
 TEST=glass_film_test.c ARGS=quiet
 breaks "a field that does not wait for itself" glass_film.c "if (fields == 4 && f->end[k] > now) return f->end[k];" ""
 breaks "a whole picture that turns dots which still move" glass_film.c "turn[i] &= (uint8_t)~m[i];" "(void)0;"

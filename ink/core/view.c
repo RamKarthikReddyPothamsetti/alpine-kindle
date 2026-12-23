@@ -1,4 +1,5 @@
 /* view.c: the screen, from the bottom up: the page of the app in front, its paper, where he is in it, a sheet, the answer to a press. */
+#include <math.h>
 #include <string.h>
 #include <unistd.h>
 #include "../png/png.h"
@@ -129,8 +130,38 @@ static void to_glass(ink *k, box b, int how) {
         for (end = y + 1; end < b.y + b.h && look_at(k, end) == look; end++) {}
         box part = {b.x, y, b.w, end - y};
         if (k->turned) part = turn_page(k->screen, k->on_glass, part);
-        glass_show(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, how == VIEW_PRESS ? LOOK_PRESS : (enum look)look, how != VIEW_RESTS);
+        glass_show(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, how == VIEW_PRESS ? LOOK_PRESS : how == VIEW_ARROW ? LOOK_ARROW : (enum look)look, how != VIEW_RESTS);
     }
+}
+/* A film that plays shows itself, and what lies over it. So of this part of the page there remain at most four others. */
+enum { BEGINS_MS = 50 }; /* so often it looks whether a film has begun */
+static int around_film(const ink *k, box b, box part[4]) {
+    box f = box_cut(film_live(k), b);
+    int n = 0;
+    if (box_empty(f)) { part[0] = b; return !box_empty(b); }
+    const box all[] = {{b.x, b.y, b.w, f.y - b.y}, {b.x, f.y + f.h, b.w, b.y + b.h - f.y - f.h}, {b.x, f.y, f.x - b.x, f.h}, {f.x + f.w, f.y, b.x + b.w - f.x - f.w, f.h}};
+    for (int i = 0; i < 4; i++) if (!box_empty(all[i])) part[n++] = all[i];
+    return n;
+}
+static void out(ink *k, box b, int how) {
+    box part[4];
+    mouse_lay(k, b);
+    for (int i = 0, n = around_film(k, b, part); i < n; i++) to_glass(k, part[i], how);
+    mouse_take(k);
+}
+void view_again(ink *k, box b) {
+    out(k, b, k->mouse.on ? VIEW_ARROW : VIEW_PRESS); /* gone: the page may be finished soon */
+    if (!box_empty(box_cut(film_live(k), b))) film_later(k);
+}
+double view_stands(const ink *k, box b) {
+    box part[4];
+    double t = 0;
+    if (!box_empty(box_cut(film_begins(k), b))) return k->h.now(k->h.me) + BEGINS_MS;
+    for (int i = 0, n = around_film(k, b, part); i < n; i++) {
+        box p = part[i];
+        t = fmax(t, glass_stands(&k->glass, k->turned ? (box){WIRE_W - p.y - p.h, p.x, p.h, p.w} : p));
+    }
+    return t;
 }
 void view_show(ink *k, box b, int how) {
     if (k->cards || k->turned != lies(k)) b = WHOLE;
@@ -141,9 +172,6 @@ void view_show(ink *k, box b, int how) {
     paper p = ink_paper(k, k->screen);
     p.clip = b;
     if (!box_empty(k->press.at) && !k->sheet && !k->cards) look_pressed(&p, k->press.at);
-    box f = box_cut(film_live(k), b); /* there the film shows itself, and what lies over it */
-    if (box_empty(f)) { to_glass(k, b, how); return; }
-    film_again(k);
-    const box around[] = {{b.x, b.y, b.w, f.y - b.y}, {b.x, f.y + f.h, b.w, b.y + b.h - f.y - f.h}, {b.x, f.y, f.x - b.x, f.h}, {f.x + f.w, f.y, b.x + b.w - f.x - f.w, f.h}};
-    for (int i = 0; i < 4; i++) if (!box_empty(around[i])) to_glass(k, around[i], how);
+    out(k, b, how);
+    if (!box_empty(box_cut(film_live(k), b))) film_again(k);
 }

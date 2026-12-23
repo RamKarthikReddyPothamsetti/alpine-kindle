@@ -17,6 +17,11 @@ void apps_give(ink *k, int i, wire m, int fd) { (void)k, (void)i, (void)m, (void
 int typing_there(const ink *k) { (void)k; return 0; }
 void share_draw(const ink *k, paper *p) { (void)k, (void)p; } /* no keyboard here */
 double ink_now(ink *k) { (void)k; return now(); }
+void ink_finger(ink *k, const touch_raw *r, double t) { (void)k, (void)r, (void)t; }
+void ink_gesture(ink *k, const gesture *g) { (void)k, (void)g; }
+int ink_rolls(const app *a, int x, int y) { (void)a, (void)x, (void)y; return 1; }
+void apps_settle(ink *k, int i) { (void)k, (void)i; }
+double glass_stands(const glass *g, box b) { (void)g, (void)b; return 0; }
 void apps_ask(ink *k, int i, wire m) { (void)k, (void)i, (void)m; }
 static int up(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return (d > 0) - (d < 0); }
 #define TIME(what, times, does) do { double t[1000]; for (int i = 0; i < times; i++) { double t0 = now(); does; t[i] = now() - t0; } \
@@ -40,6 +45,11 @@ int main(int argc, char **argv) {
     TIME("header and paper put together", 50, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
     TIME("the paper one step further", 50, a->paper.top = s += 20; view_show(&k, a->paper.window, 1));
     TIME("one row of a list", 100, view_show(&k, (box){0, 400, WIRE_W, 96}, 0));
+    static const uint8_t step[MOUSE_BYTES] = {0, 0, 0, 0, MOUSE_UP, 9, 0, 7, 0, 0, 0}, still[MOUSE_BYTES] = {0}, turn[MOUSE_BYTES] = {[9] = 20};
+    TIME("the mouse moves: message and arrow", 100, mouse_hears(&k, step, MOUSE_BYTES); mouse_turn(&k, now()));
+    TIME("the mouse stands", 100, mouse_hears(&k, still, MOUSE_BYTES); mouse_turn(&k, now()));
+    TIME("the wheel: message and page", 50, mouse_hears(&k, turn, MOUSE_BYTES); roll_step(&a->paper, 1e9 * (i + 1), &from, &to); view_show(&k, a->paper.window, 1));
+    mouse_gone(&k), mouse_turn(&k, now());
     box dark = {0, 600, 1072, 120};
     TIME("a row turns dark", 50, k.press.at = dark; view_show(&k, dark, 2));
     k.press.at = (box){0, 0, 0, 0};

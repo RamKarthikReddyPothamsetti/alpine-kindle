@@ -112,6 +112,9 @@ def test_line():
     r.way.rate = 0; time.sleep(1.6); r.ok(r.movie()['runs'], 'the way stands for 1.6 s: nobody sees it'); r.way.rate = 2e6; r.plays()
     r.way.rate = 0; r.stands('for longer: it stands', 12); r.way.rate = 2e6; r.plays('and goes on', 12)
     at = r.movie()['ms']; r.way.cut(again=True); r.until(lambda f: f['stream'] >= 0 and f['runs'], 'the line broke: it goes on by itself', 15, 'film'); r.ok(r.movie()['ms'] - at < 9000, 'from about the same place')
+    for i in range(3):
+        r.plays(); r.way.inside = True; r.until(lambda f: not r.way.inside, 'the line breaks in the middle of a picture', 10, 'film'); time.sleep(.3)
+        r.until(lambda f: f['stream'] >= 0 and f['shown'] > 0 and f['runs'], 'and the film goes on by itself', 15, 'film')
     r.film.kill(); r.film.wait(); time.sleep(1); r.serve_film(); r.until(lambda f: f['stream'] >= 0 and f['shown'] > 0 and f['whole'] == 15 and f['runs'], 'the program on the computer ended and began again', 15, 'film')
     r.way.cut(); time.sleep(7); r.dump(path=OUT + '/no-computer.png'); r.ok(not r.movie()['runs'], 'no computer: it stands'); r.tap(*BACK); time.sleep(.6); r.ok(r.state()['front'] == 'video', 'he can leave it'); r.way.open = True; time.sleep(4); r.until(lambda s: True, ''); film_opens(r); r.end()
 

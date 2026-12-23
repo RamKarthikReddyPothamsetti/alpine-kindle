@@ -16,7 +16,7 @@
 
 enum { ROLL_MS = 143, ROLL_STRIP = 400, ROLL_CARRY = 300, ROLL_PAINTS = 60, ROLL_WAITS = 1000 }; /* a step every 143 ms: his pick, the whole window 7 times a second. ROLL_CARRY: quick swipes one after the other go faster */
 
-typedef struct {
+typedef struct roll {
     box window;
     int rows;
     double at;                 /* where it should stand: the finger's or the run's place */
@@ -45,6 +45,7 @@ int    roll_landed(roll *, double now);                     /* a finger comes do
 void   roll_drag(roll *, int y, int begins);
 void   roll_lift(roll *, double now, double speed);         /* speed of the paper, dots per ms */
 void   roll_to(roll *, int place);
+void   roll_by(roll *, int dots);                           /* the wheel of a mouse: as a finger that goes so far; roll_lift() when it rests */
 enum { ROLL_STILL, ROLL_ROWS, ROLL_MOVED };
 int    roll_step(roll *, double now, int *from, int *to);   /* ROLL_ROWS: only rows from .. to look different; ROLL_MOVED: the whole window */
 int    roll_rests(const roll *);

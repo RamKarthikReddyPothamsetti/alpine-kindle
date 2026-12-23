@@ -190,6 +190,7 @@ static int turns(void *me, double now, box *changed) {
     return roll_rests(&s->roll) ? SHEET_STAYS : SHEET_MOVES;
 }
 static double next(void *me) { const sonnet *s = &((ink *)me)->sonnet; return fmin(s->due ? s->due : 1e18, s->is == SONNET_ASKS ? 1e18 : roll_next(&s->roll)); }
+static roll *rolls(void *me) { sonnet *s = &((ink *)me)->sonnet; return s->is != SONNET_ASKS && s->roll.rows > s->roll.window.h ? &s->roll : 0; }
 static void closed(void *me) { ink *k = me; k->sonnet.keys = 0, k->sonnet.due = 0; }
 static int writes(void *me, char *before, char *after) {
     sonnet *s = &((ink *)me)->sonnet;
@@ -282,7 +283,7 @@ void sonnet_event(ink *k, const line_event *e) {
 }
 void sonnet_open(ink *k) {
     sonnet *s = &k->sonnet;
-    s->sheet = (sheet){.me = k, .open = opens, .draw = draws, .touch = touches, .turn = turns, .next = next, .closed = closed, .at = covers, .writes = writes, .typed = typed};
+    s->sheet = (sheet){.me = k, .open = opens, .draw = draws, .touch = touches, .turn = turns, .next = next, .closed = closed, .at = covers, .writes = writes, .typed = typed, .rolls = rolls};
     if (!clip_open(&s->clip, SONNET_WORDS) || !text_open(&s->line, SONNET_LINE, TEXT_ONE_LINE) || !talk_open(&s->said, SONNET_ANSWER + SONNET_LINE)) return;
     s->raw = malloc(SONNET_ANSWER);
 }

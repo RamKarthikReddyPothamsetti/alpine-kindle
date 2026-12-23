@@ -58,7 +58,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     int dark;                      /* the look it was painted in */
     int leaves;                    /* ink_leaves() was said, or the page is the picture for the sleep */
     box twice[2], film; int film_id, fields; /* ink_can_double(), ink_film() */
-    int own_edge, under, pen;      /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
+    int own_edge, own_esc, under, pen;      /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
     int can, wish, keys, painted;  /* may be turned; he wants it turned; which keyboard is open; how the page Ink has was painted */
     int part, part_from, part_to;  /* only these rows of the strip are here */
     int down;                      /* the number of his last touch */
@@ -83,6 +83,7 @@ void ink_part(ink_app *, int from, int to);                 /* in `strip`: only 
 void ink_pressed(ink_app *, box part, int in_rows);          /* the answer that `thing` could not give at once. in_rows: y counts in rows of the paper. Too late is no harm */
 void ink_pen(ink_app *, int on);                             /* the page is drawn on with a finger: a line begins as soon as the finger moves (1 mm, not 2 mm, and after 30 ms, not 80), and a finger that comes later while one draws does not end the line (a thumb that rests). Two fingers that land together still say CANCEL; the app takes the line back */
 void ink_own_edge(ink_app *, int own);                       /* a tap at the top edge is an ordinary tap for this app, and does not go to the top of the paper */
+void ink_own_esc(ink_app *, int own);                        /* `typed` hears Esc of the computer's keyboard, too (the right button of its mouse says that as well). Else it is Back, as the swipe */
 void ink_look(ink_app *, int look, box part);                /* in `draw` or `strip`, in their own coordinates: this part is no text */
 void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change. It covers the page from row WIRE_KEYS_TOP on: a paper that scrolls ends there meanwhile (ink_paper) */
 int  ink_copy(ink_app *, const void *clip, int n);           /* a clip, as clip_write() of text/ writes it: every app and the computer may paste it now. 0: it did not work */

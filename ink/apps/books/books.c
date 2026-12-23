@@ -350,10 +350,8 @@ void list_there(books *n, int job) {
     }
     if (job == JOB_CHAPTERS && n->over == OVER_TOP) look_new(n);
 }
-static int back(ink_app *a);
-static void read_key(books *n, int what, int dx, int dy, const char *s) { /* the keyboard of his computer: arrows, Page Up and Down, Space, Home, End, Esc */
+static void read_key(books *n, int what, int dx, int dy, const char *s) { /* the keyboard of his computer: arrows, Page Up and Down, Space, Home, End. Esc is Back */
     int text = what == TYPED_NONE || what == TYPED_TEXT, key = what == TYPED_KEY, way = what == TYPED_MOVE ? dx + dy : text && !strcmp(s, " ") ? 1 : key && !strcmp(s, "PageDown") ? 1 : key && !strcmp(s, "PageUp") ? -1 : 0;
-    if (key && !strcmp(s, "Esc")) { if (!back(n->a)) ink_leave(n->a); return; }
     if (n->over != OVER_NONE || n->asks || n->holds) return;
     if (what == TYPED_MOVE && dy && book_scrolls(n)) ink_go(n->a, n->a->place + (dy > 0 ? 200 : -200)), pages_moved(n->a, n->a->place);
     else if (way) turn(n, way > 0 ? 1 : -1);

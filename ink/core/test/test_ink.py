@@ -1,7 +1,7 @@
 """Ink as a whole: real programs, a real socket, a pretend screen (sim.c). Tests the rules, not a picture.
    python3 test_ink.py FOLDER_WITH_THE_BUILT_PROGRAMS [only THIS]      ends with "N checks, M failed"
    On the Mac all at once, each with an Ink of its own; on the Kindle one after the other. """
-import glob, os, random, re, shutil, signal, subprocess, sys, tempfile, threading, time, traceback
+import glob, os, random, re, shutil, signal, struct, subprocess, sys, tempfile, threading, time, traceback
 
 BIN = os.path.abspath(sys.argv[1])
 ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
@@ -514,6 +514,26 @@ def test_computer_keys():
     time.sleep(.3); s.home(); s.at_home(); time.sleep(.3); ok('closed' in open(s.dir + '/places/typist').read(), 'also when our own keyboard is closed')
     n = len(c.heard); s.open('old'); wait_for(lambda: (1, 5, b'\0') in c.heard[n:], 'an old app has the screen: the computer hears it at once'); c.types('lost'); s.until(lambda t: t['old'] == 0, 'it ends'); wait_for(lambda: c.heard[-1] == (1, 5, b'\1'), 'and that they are for us again'); s.at_home()
     c.end(); s.end()
+
+def test_mouse():
+    """The mouse of his computer over the real line: a click, Back, Home, the Control Panel, the wheel; and how long each takes to the display."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); from computer import Computer, free_port; port = free_port()
+    s = Sim(port=port); s.at_home(); c = Computer(port); wait_for(lambda: c.heard[-1:] == [(1, 5, b'\1')], 'the line')
+    def mouse(button=0, dx=0, dy=0, wheel=0): c.line.say(1, 6, struct.pack('<IBhhh', int(time.monotonic() * 1000) & 0xffffffff, button, dx, dy, wheel))
+    def place(x, y): mouse(0, -3000, -3000); mouse(0, round(x / 1.6), round(y / 1.6)); time.sleep(.3)
+    def click(): mouse(1); time.sleep(.05); mouse(0)
+    s.open('list'); s.shown('list'); place(700, 700); time.sleep(4.5); a = s.dump(); took = []
+    for i in range(5): n = s.state()['shows']; t = time.monotonic(); mouse(0, 9, 9); s.until(lambda q: q['shows'] > n, 'it is drawn'); took.append(time.monotonic() - t); time.sleep(.5)
+    ok(s.dump() == a, 'the page itself never has the arrow')
+    top = s.state()['top']
+    for i in range(20): mouse(0, 0, 0, 20); time.sleep(.01)
+    s.until(lambda q: q['top'] == top + 640, 'the wheel goes as far as it turned'); time.sleep(.3)
+    place(300, 700); click(); s.until(lambda q: s.dump() != a, 'a click is a tap'); mouse(0, -40, 0); time.sleep(.3)
+    place(500, 0); click(); s.until(lambda q: q['sheet'] and not q['due'], 'a click at the very top: the Control Panel'); time.sleep(.3); c.types(key='Esc'); s.until(lambda q: not q['sheet'], 'the right button closes it')
+    mouse(1); time.sleep(.1); front = s.state()['front']; mouse(3); time.sleep(.2); ok(s.state()['front'] == front, 'the switch ends in a press: nothing')
+    c.types(key='Esc'); s.at_home('the right button is Back')
+    s.open('list'); s.shown('list'); c.types(key='Cmd+h'); s.at_home('Cmd+h is Home'); c.end(); s.end()
+    print('mouse: from the message to the display %.0f ms, at worst %.0f, with the questions of this test' % (sum(took) * 200, max(took) * 1000))
 
 def test_idle():
     s = Sim(); s.at_home(); s.open('list'); s.shown('list'); s.home(); s.at_home(); time.sleep(3)

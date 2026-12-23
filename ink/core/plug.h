@@ -21,5 +21,6 @@ typedef struct {
     box    (*at)(void *me);                              /* where it lies now; it may only have grown */
     int    (*writes)(void *me, char *before, char *after); /* the keyboard shall be there, and this stands around the cursor (WIRE_TEXT / 2 bytes each; 0: only asked whether). The sheet ends above WIRE_KEYS_TOP then */
     int    (*typed)(void *me, const wire *, box *changed); /* TYPED, as an app gets it */
+    struct roll *(*rolls)(void *me);                     /* the paper in it that scrolls, 0: none. The wheel of a mouse moves it; the sheet shows it as it does under a finger (turn, next) */
 } sheet;
 #endif

@@ -69,6 +69,8 @@ void kit_put(paper *, const kit_pic *, int x, int y);                           
 enum { SIGN_NONE, SIGN_WIFI, SIGN_NO_WIFI, SIGN_DARK, SIGN_ROTATE, SIGN_SHOT, SIGN_CLEAN, SIGN_SLEEP, SIGN_RESTART, SIGN_POWER, SIGN_SUN, SIGN_LOCK, SIGN_MORE, SIGN_RELOAD, SIGN_PLUS, SIGN_CLOSE, SIGN_WIFI_2, SIGN_WIFI_1, /* the Wi-Fi with one arc less for each step of strength */
        SIGN_FOLDER, SIGN_PAGE, SIGN_BOOK, SIGN_FILM, SIGN_PICTURE, SIGN_BIN, SIGN_BACK, SIGN_FORWARD, SIGN_ADDRESS, SIGN_SAVE, SIGN_ZOOM, SIGN_SEND, SIGNS };
 int  kit_signal(int was, int dbm);                                                  /* signal.c: how strong a Wi-Fi is: 3 strong (both arcs), 2 fair (one arc), 1 weak (the dot). was: the answer before, 0: none */
+enum { KIT_ARROW_W = 28, KIT_ARROW_H = 40, KIT_ARROW_TIP = 3 };
+void kit_arrow(paper *, int x, int y);                                              /* the arrow of the mouse: its tip at x, y, which lies KIT_ARROW_TIP dots inside its box */
 void kit_sign(kit_pen *, int sign, float x, float y);                               /* x, y: its middle */
 
 /* ---- parts: each has its measures (KIT, below), one function that draws, and one that says what was hit (-1: nothing) and, in *dark if that is not 0, which box

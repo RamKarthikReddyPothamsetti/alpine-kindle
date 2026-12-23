@@ -7,7 +7,7 @@
 #include "../app/wire.h"
 #include "../keys/keys.h"
 struct ink;
-enum { COMPUTER_TEXT = 1, COMPUTER_KEY, COMPUTER_PASTE, COMPUTER_ASKS, COMPUTER_HERE, PASTE_MOST = 60000 }; /* on the line's channel LINE_KEYS; line/PROTOCOL.md */
+enum { COMPUTER_TEXT = 1, COMPUTER_KEY, COMPUTER_PASTE, COMPUTER_ASKS, COMPUTER_HERE, COMPUTER_MOUSE, PASTE_MOST = 60000 }; /* on the line's channel LINE_KEYS; line/PROTOCOL.md */
 typedef struct {
     keys k;
     int owner, kind, listens;       /* whose it is, -1: nobody's, APPS: the open sheet's; which one; its keys mean something now (not beside an open sheet) */

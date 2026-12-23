@@ -95,8 +95,9 @@ static void wait_until_read(glass *g, int all) {
         r->unread = 0;
         double now = glass_now(g);
         if (now <= start + 2) continue;
-        /* it is read only now, so it is done later than reckoned */
-        double end = now + r->length * (1 + r->waits);
+        /* it is read only now, so it is done later than reckoned. One that waits for others is read once more after them: that is
+         * in its end already */
+        double end = now + r->length;
         if (r->end < end) r->end = end;
     }
 }

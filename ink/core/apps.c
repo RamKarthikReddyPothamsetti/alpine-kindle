@@ -180,6 +180,7 @@ void apps_open(ink *k, const char *name) {
     if (i >= 0 && k->apps[i].state == LEAVING) lost(k, i, "he wants it again before it has gone"); /* its last words came with HIDE */
     if (!listed(k, name, &old, program)) { ink_log(k, "no such app", name, 0); return; }
     if (old) {
+        mouse_gone(k);
         if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
         if (k->front >= 0) k->apps[k->front].used = ink_now(k), apps_ask(k, k->front, (wire){.what = WIRE_HIDE});
         k->front = -1, k->sheet = 0, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;

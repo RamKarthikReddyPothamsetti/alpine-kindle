@@ -4,10 +4,11 @@ cd "$(dirname "$0")" || exit 2
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 sh build.sh mac "$T/bin" || { echo "1 checks, 1 failed"; exit 1; }
 "$T/bin/roll_test" > "$T/roll"
+"$T/bin/mouse_test" > "$T/mouse" 2>&1 # the mouse as a finger, the arrow, the wheel
 "$T/bin/power_test" > "$T/power" 2>&1 # the saver, the limit for charging, what is due
 { python3 test/test_ink.py "$T/bin" > "$T/ink"; touch "$T/go"; } &
 N=0
-broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test)
+broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test; mouse:PART: that part of mouse_test)
     N=$((N + 1))
     (
         D="$T/$N"; mkdir -p "$D/ink" && mkdir "$D/ink/apps" && cp -R ../apps/start.c ../apps/settings "$D/ink/apps/" && cp -R ../png ../app ../kit ../keys ../line ../text ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh test "$D/ink/core/"
@@ -16,7 +17,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
         cp "$D/new" "$D/ink/$2"
         QUICK=1 sh "$D/ink/core/build.sh" mac "$D/bin" > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
         while [ ! -e "$T/go" ]; do sleep .2; done # one after the other: the tests are about time
-        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; elif [ "$4" = power ]; then "$D/bin/power_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
+        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; elif [ "${4%:*}" = mouse ]; then "$D/bin/mouse_test" 24 20261223 "${4#*:}" > "$D/log" 2>&1; elif [ "$4" = power ]; then "$D/bin/power_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
         [ $? = 0 ] && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$T/broken$N" 2>&1 &
 }
@@ -26,7 +27,7 @@ broken "the run-out leaps to where it should be by now" core/roll.c 's/coast_hol
 broken "a finger that stops the paper is forgotten" core/roll.c 's/    return went;/    return 0;/' roll
 broken "the app paints on without waiting for SHOWN" app/app.c 's/if (!a->visible || a->waiting || a->sock < 0) return;/if (!a->visible || a->sock < 0) return;/' whole
 broken "his place is not kept" core/apps.c 's/ok = n >= 1;/ok = n >= 5;/' memory
-broken "Ink takes the fingers of an old app" core/ink.c 's/i < n \&\& !k->old; i++) finger/i < n; i++) finger/' old
+broken "Ink takes the fingers of an old app" core/ink.c 's/i < n \&\& !k->old; i++) ink_gesture/i < n; i++) ink_gesture/' old
 broken "a tap goes through the sheet" core/ink.c 's/^    if (k->sheet) {$/    if (0) {/' sheet
 broken "the ended app's memory stays open" core/apps.c 's/    if (a->memory >= 0) close(a->memory);//' close
 broken "he copies, but only this app knows" core/share.c 's/^    if (k->front >= 0) share_shows(k, k->front);$//; s/^    if (wire_send(a->sock, &(wire){.what = WIRE_CLIP}, fd)) a->asked = -1e9;$/    if (0) {}/' share
@@ -48,7 +49,7 @@ broken "nobody tells the computer that an old app came" core/typing.c 's/int tak
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
 broken "the processor stays at full speed" core/power.c 's/if (p->quick \&\& now >= p->quick_until) quick(k, 0);//' power
 broken "charging stops too late" core/power.h 's/POWER_STOP_AT = 80/POWER_STOP_AT = 90/' power
-broken "it may stay stopped while the Kindle sleeps" core/power.c 's/^    allow(k, 1);$/    (void)k;/' power
+broken "it may stay stopped while the Kindle sleeps" core/power.c 's/^    allow(k, 1), quick(k, 0);$/    quick(k, 0);/' power
 broken "switching the limit off leaves charging stopped" core/power.c 's/if (!value) allow(k, 1); }/}/' power
 broken "it turns itself on again at once when he turned it off" core/power.c 's/value ? p->again_at_ten : 1/p->again_at_ten/' power
 broken "a ring is lost with the restart" core/ring.c 's/ \&\& e.when > 0) k->ring/ \&\& 0) k->ring/' power
@@ -65,9 +66,27 @@ N=$((N + 1))
 for p in $(sed '/^#/d' apps.txt | awk '{print $3}') $(sed -n 's/.*"\(\/root\/chalk\/[a-z]*\)".*/\1/p' begin 2>/dev/null) /root/chalk/ink /root/chalk/starter /root/chalk/shells; do
     grep -rlF --include='*.c' --include='*.h' "\"$p\"" ../app ../apps ../line ../keys . | sed "s|^|FAILED: something is written over $p: |"
 done > "$T/broken$N"
+broken "what waits of a drag is lost with the lift" core/mouse.c 's/^    if (m->waits) m->waits = 0, ink_gesture(k, &m->step);$/    m->waits = 0;/' mouse:line
+broken "a lift that comes late makes a long press" core/mouse.c 's/fmin(now, k->mouse.heard)/now/' mouse:line
+broken "a broken line lifts the finger instead of cancelling it" core/mouse.c 's/feel(k, -1)/feel(k, 0)/' mouse:line
+broken "a button that says nothing any more stays down" core/mouse.c 's/now - m->last > SILENT/0/' mouse:line
+broken "the mouse does not yield to a finger" core/ink.c 's/mouse_yields(k)/(void)0/g' mouse:line
+broken "it moves on a turned page as on an upright one" core/mouse.c 's/k->turned ? -dy : dx/dx/' mouse:arrow
+broken "a point is one dot" core/mouse.c 's/#define DOTS 1.6/#define DOTS 1.5/' mouse:finger
+broken "a mouse that begins at the edge goes back" touch/touch.c 's/return f == \&t->f\[TOUCH_MOUSE\];/(void)t; return !f;/' mouse:edges
+broken "the old arrow stays" core/mouse.c 's/view_again(k, is), view_again(k, shall)/view_again(k, shall)/' mouse:arrow
+broken "the arrow gets into the page" core/view.c 's/^    mouse_take(k);$//' mouse:arrow
+broken "the page paints the arrow away for a moment" core/mouse.c 's/^    kit_arrow(&p, x, y);$/    if (differs(k)) kit_arrow(\&p, x, y);/' mouse:arrow
+broken "the next picture does not wait for the last" core/mouse.c 's/fmax(view_stands(k, is), view_stands(k, shall))) > 0/0) > 0/; s/one ? view_stands(k, both) : 0/0/' mouse:arrow
+broken "the arrow never goes" core/mouse.c 's/now - m->last >= STAYS) m->on = 0/0) m->on = 0/' mouse:arrow
+broken "half a picture stays behind when the line breaks" core/film.c 's/f->placed = f->in.n = 0/f->placed = 0/' mouse:film
+broken "it stays on a film that stands" core/film.c 's/^    if (f->later .*$//' mouse:film
+broken "the wheel presses the paper" core/mouse.c 's/if (paper) roll_by(paper, dots);/if (paper) roll_by(paper, dots * 9 \/ 10);/' mouse:wheel
+broken "the wheel never lets go of the paper" core/mouse.c 's/now >= m->wheel.until) wheel_ends/0) wheel_ends/' mouse:wheel
+broken "the wheel draws on a canvas" core/mouse.c 's/drags = !(a->can \& WIRE_PEN);/drags = 1;/' mouse:wheel
 wait
-cat "$T/roll" "$T/power" "$T/ink" "$T"/broken*
-set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power")
+cat "$T/roll" "$T/mouse" "$T/power" "$T/ink" "$T"/broken*
+set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power") $(tail -1 "$T/mouse" | sed 's/mouse: //')
 F=$(cat "$T"/broken* | grep -vc '^noticed')
-echo "$(($1 + $5 + $9 + N)) checks, $(($3 + $7 + ${11} + F)) failed"
-[ $(($3 + $7 + ${11} + F)) = 0 ]
+echo "$(($1 + $5 + $9 + ${13} + N)) checks, $(($3 + $7 + ${11} + ${15} + F)) failed"
+[ $(($3 + $7 + ${11} + ${15} + F)) = 0 ]

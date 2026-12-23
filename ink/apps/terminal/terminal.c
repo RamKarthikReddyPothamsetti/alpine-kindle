@@ -376,7 +376,7 @@ static int back(ink_app *a) {
 static void show(ink_app *a, const char *place, int kind) {
     terminal *t = a->me;
     if (kind == WIRE_NEW) sscanf(place, "shell %d %d", &t->id, &t->keys), keys_tell(t);
-    keeper_join(t), update(t), alarm_set(t);
+    ink_own_esc(a, 1), keeper_join(t), update(t), alarm_set(t); /* Esc is for the shell */
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     terminal *t = a->me;

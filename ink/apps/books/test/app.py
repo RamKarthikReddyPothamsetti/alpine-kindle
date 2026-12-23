@@ -33,11 +33,11 @@ class Books(Sim):
         t = {n: (int(self.kept(n).get('opened', 0)), int(os.path.getmtime(self.docs + '/' + n))) for n in os.listdir(self.docs)}
         l = sorted(t, key=lambda n: (-max(t[n]), n.lower())); last = max(t, key=lambda n: t[n][0])
         return [last] + [n for n in l if n != last] if t[last][0] else l
-    def book(self, name):
+    def book(self, name, waits=1):
         y = lambda: self.row(self.order().index(name)) - int(self.state()['top'])
         if y() > 1380: self.swipe(500, 1300, 500, 300, 300, rest=.3)
         if y() < 230: self.swipe(500, 400, 500, 1300, 300, rest=.3)
-        self.tap(400, y()); return self.settled()
+        self.tap(400, y()); return self.settled() if waits else None
     def settled(self, still=.45):
         """The page he wants is there, and what is drawn ahead, too: the picture has not changed and MuPDF rests."""
         a, since, end = None, time.time(), time.time() + 15

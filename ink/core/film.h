@@ -15,7 +15,7 @@ typedef struct {
     struct { uint32_t ms; uint8_t field; } slot[FILM_SLOTS]; int first, many; uint8_t *store;
     int runs, speed, behind_n; double place, since, behind, behind_since; /* the clock. behind: the smallest delay of the words that said it is earlier */
     int total, total_left; double late;     /* for tests: shown and left out in all; the latest one of those shown, ms */
-    int whole, again; double next;          /* bits: which fields are on the glass; which have to go there once more; not before then */
+    int whole, again, later; double next;   /* bits: which fields are on the glass; which have to go there once more, not before then; which need it only if no new picture of them comes */
     uint8_t last[FILM_BITS], on[FILM_BITS], out[FILM_BITS]; /* as they came; as they are shown; with what lies over them */
 } film;
 void   film_open(struct ink *);
@@ -27,5 +27,7 @@ void   film_turn(struct ink *, double now);
 double film_next(const struct ink *, double now);
 void   film_draw(const struct ink *, int app, paper *);   /* as it stands now, into the page of this app */
 box    film_live(const struct ink *);                     /* here the film draws by itself: nobody else shows anything there. As he holds it; empty: nowhere */
+box    film_begins(const struct ink *);                   /* here it is about to: it needs the place in peace, so nothing small may move there now */
 void   film_again(struct ink *);                          /* something that lies over it has changed */
+void   film_later(struct ink *);                          /* the arrow has: while it runs its next pictures bring that */
 #endif

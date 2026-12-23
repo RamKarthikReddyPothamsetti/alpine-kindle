@@ -31,6 +31,16 @@ static int free_greys(glass *g, box b) {
     FOR_CELLS(b, r, c) if (g->greys[r][c]) g->greys[r][c] = glass_greys_in(g, cell_box(r, c));
     return !left;
 }
+/* The soft edges of letters under an arrow stay as they are until it rests: they are few, and to free them takes longer than
+ * two of its pictures. Only where it would be lost in the grey they are freed. Letters have about 60 such dots under it, a
+ * grey ground has all of its 700. */
+static int greys_may_stay(const glass *g, box b) {
+    int stuck = 0;
+    FOR_CELLS(b, r, c) if (g->greys[r][c] & PICTURE_GREYS) return 0;
+    for (int y = b.y; y < b.y + b.h; y++)
+        for (int x = b.x; x < b.x + b.w; x++) stuck += is_soft(g->state[y][x]) && !is_soft(g->want[y][x]);
+    return stuck * 8 <= area(b);
+}
 /* Is all of it on the glass already? */
 static int is_there(const glass *g, box b) {
     for (int y = b.y; y < b.y + b.h; y++)
@@ -49,9 +59,15 @@ static int turns_over(const glass *g, glass_page page, box b) {
 /* One picture in the fast mode. Returns until when it has to wait, or greys of the old one have to; 0: all is sent. */
 static double fast(glass *g, glass_page page, box b, int moving) {
     int greys_wait = 0;
+    int greys = has_greys(g, b);
     g->round++;
-    if (has_greys(g, b) && glass_still_at(g, b) > 0) greys_wait = 1;
-    else if (has_greys(g, b)) {
+    if (greys && page.look == LOOK_ARROW) {
+        if (page.dots) glass_keep(g, page, b);
+        page.dots = 0;
+        greys = !greys_may_stay(g, b);
+    }
+    if (greys && glass_still_at(g, b) > 0) greys_wait = 1;
+    else if (greys) {
         if (page.dots) glass_keep(g, page, b);
         const int all = moving && page.dots && !g->own && !is_there(g, b);
         if (all) glass_loosen(g, b);
@@ -68,6 +84,7 @@ static double fast(glass *g, glass_page page, box b, int moving) {
     }
     glass_fast_rows(g, page, b);
     glass_touch(g, b, 1);
+    if (page.look == LOOK_ARROW) FOR_CELLS(b, r, c) g->touched[r][c] += GLASS_REST_ARROW - glass_rest_time(g);
     box part[8];
     int n = glass_boxes(g, FAST, b, part);
     /* A page that scrolls is one box: each box takes one of the display's places, and when those are full the next
@@ -107,12 +124,13 @@ void glass_show(glass *g, const uint8_t *dots, int stride, box b, enum look look
         g->old = SCREEN;
         g->dark_new = 0;
     }
-    int counted = 0, quick = !overlap(b, g->unknown) && (moving || look == LOOK_FILM || look == LOOK_PRESS || (look == LOOK_TEXT && !g->dark));
-    if (look != LOOK_PRESS && (moving || look == LOOK_FILM)) g->moved = now;
+    const int small = look == LOOK_PRESS || look == LOOK_ARROW;                  /* what he presses, and the arrow: the page itself stands */
+    int counted = 0, quick = !overlap(b, g->unknown) && (moving || look == LOOK_FILM || small || (look == LOOK_TEXT && !g->dark));
+    if (!small && (moving || look == LOOK_FILM)) g->moved = now;
     for (int i = 0; i < g->jobs; i++)
         if (touching(b, g->job[i].b)) {                       /* it goes with the one that waits there */
             glass_keep(g, page, b);
-            glass_add_job(g, (glass_job){.b = b, .due = g->job[i].due, .fast = quick, .counted = moving || look == LOOK_FILM || look == LOOK_PRESS});
+            glass_add_job(g, (glass_job){.b = b, .due = g->job[i].due, .fast = quick, .counted = moving || look == LOOK_FILM || small});
             return;
         }
     if (quick && !moving && look == LOOK_TEXT && (!box_empty(g->old) || turns_over(g, page, b))) {    /* a flash is due with this page */
@@ -136,6 +154,12 @@ void glass_show(glass *g, const uint8_t *dots, int stride, box b, enum look look
 void glass_hold(glass *g, box b) {
     b = box_cut(b, SCREEN);
     if (!box_empty(b)) glass_touch(g, b, 0);
+}
+double glass_stands(const glass *g, box b) {
+    double t = 0;
+    for (int i = 0; i < g->runs; i++)
+        if (touching(b, g->run[i].b) && g->run[i].end > glass_now(g) && g->run[i].end > t) t = g->run[i].end;
+    return t;
 }
 double glass_next(const glass *g) {
     double t = glass_flash_time(g);

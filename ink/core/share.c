@@ -166,7 +166,7 @@ static void happened(void *me, const line_event *e) {
     if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
     sonnet_event(k, e), sight_event(k, e);
     if (e->what == LINE_JOIN) k->typing.takes = -1, k->typing.pasted = 0;
-    if (e->what == LINE_JOIN || e->what == LINE_AWAY) film_line(k);
+    if (e->what == LINE_JOIN || e->what == LINE_AWAY) film_line(k), mouse_gone(k);
     half_line(k, e->what);
     if (e->what == LINE_GOT && e->channel == LINE_CLIP) from_computer(k, e->path);
     if (e->what == LINE_GOT && e->channel == LINE_FILE) arrived(k, e->path);

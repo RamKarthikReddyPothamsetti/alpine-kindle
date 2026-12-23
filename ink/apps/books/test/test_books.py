@@ -37,7 +37,7 @@ def test_new():
     def three(d): two(d); files.broken(d + '/Torn.pdf')
     s = Books(BIN, three); s.open()
     s.home(); files.article(s.docs + '/fresh.epub'); s.open(); s.book('fresh.epub'); same(s.saved('fresh.epub').get('title'), 'How a kernel starts', 'a new file is there when he comes back, and has its own title'); s.back()
-    s.rests(); a = s.page(); s.book('Torn.pdf'); until(lambda: s.page()[216 * W:274 * W] != a[216 * W:274 * W] and s.page()[:190 * W] == a[:190 * W], 'a torn file: a line on the shelf says so'); same(s.saved('Torn.pdf'), {'marks': []}, 'and nothing is written about it')
+    s.rests(); a = s.page(); s.book('Torn.pdf', 0); until(lambda: s.page()[216 * W:274 * W] != a[216 * W:274 * W] and s.page()[:190 * W] == a[:190 * W], 'a torn file: a line on the shelf says so'); same(s.saved('Torn.pdf'), {'marks': []}, 'and nothing is written about it')
     time.sleep(6.5); s.rests(); s.swipe(500, 500, 500, 1300, 300); ok(s.page() == a, 'the line goes by itself'); over(s)
 
 def test_given():

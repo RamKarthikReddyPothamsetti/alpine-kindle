@@ -359,7 +359,7 @@ static int begin(web *w) { /* once. 0: no memory */
     page_forget(w), w->waits = w->act = -1, w->scale = 100, w->work_room = 1 << 18;
     for (int i = 0; i < 3; i++) if (!(w->quote.text[i] = calloc(1, WORDS_MOST))) return 0;
     if (!text_open(&w->line, 2000, TEXT_ONE_LINE) || !clip_open(&w->clip, WORDS_MOST) || !clip_open(&w->out, WORDS_MOST) || !(w->work = malloc((size_t)w->work_room))) return 0;
-    ink_own_edge(w->a, 1), last_load(w), shows(w, w->have && !strcmp(w->url, START) ? FAVS : PAGE);
+    ink_own_edge(w->a, 1), ink_own_esc(w->a, 1), last_load(w), shows(w, w->have && !strcmp(w->url, START) ? FAVS : PAGE);
     return 1;
 }
 static void on_show(ink_app *a, const char *place, int kind) {

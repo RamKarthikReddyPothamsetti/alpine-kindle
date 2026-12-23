@@ -59,6 +59,13 @@ class Sim:
     def dark(self): self.swipe(900, 30, 900, 400); self.tap(232, 330); return self.tap(1000, 700)
     def page(self, what='page'):
         path = self.dir + '/dump.pgm'; self.say('%s %s' % (what, path)); self.p.stdout.readline(); return open(path, 'rb').read()[-W * H:]
+    def on_glass(self, seconds=5):
+        """The display was given just what is on the page. It comes in the fast mode, and is finished when it has been still for 0.6 s."""
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.page('glass') == self.page(): return True
+            time.sleep(.05)
+        return False
     def picture(self, path):
         raw = self.dir + '/show.pgm'; self.say('page ' + raw); self.p.stdout.readline(); subprocess.run(['sips', '-s', 'format', 'png', raw, '--out', path], stdout=subprocess.DEVNULL, check=True)
     def pid(self, name='notes'):

@@ -59,6 +59,8 @@ static touch_finger *lead(touch *t) { return t->lead < 0 ? 0 : &t->f[t->lead]; }
 static int sheet_of(const touch *t, const touch_finger *f) { return f->x0 * 3 >= 2 * wide(t) || !on(t, GLANCE) ? PANEL : GLANCE; } /* without a Glance the whole top edge is the panel's */
 static int box_at(const touch *t, int x, int y) { return box_has(t->r.twice[0], x, y) ? 1 : box_has(t->r.twice[1], x, y) ? 2 : 0; }
 
+static int is_mouse(const touch *t, const touch_finger *f) { return f == &t->f[TOUCH_MOUSE]; }
+
 static void put(touch *t, gesture g) {
     if (t->no < 8) t->out[t->no++] = g;
     else t->missed++;
@@ -198,14 +200,14 @@ static void drag_say(touch *t, touch_finger *f, double ms) {
 static void decide(touch *t, touch_finger *f, double ms) {
     int dx = f->x - f->x0, dy = f->y - f->y0, ax = abs(dx), ay = abs(dy), across = ax >= 2 * ay;
     int keys = !box_empty(t->r.keys), below = keys ? f->y0 >= strip(t) : f->y0 >= high(t) - t->r.bottom;
-    int right = f->x0 >= wide(t) - t->r.edge;
-    if (below && (on(t, HOME) || on(t, SWITCHER) || on(t, APP_BEFORE) || on(t, APP_AFTER)) && !(dy > 0 && ay >= ax)) { claim(t, f, E_BOTTOM, ms); return; }
-    if (f->y0 < t->r.top && dy > -CALM && on(t, sheet_of(t, f))) {
+    int right = f->x0 >= wide(t) - t->r.edge, glass = !is_mouse(t, f);
+    if (glass && below && (on(t, HOME) || on(t, SWITCHER) || on(t, APP_BEFORE) || on(t, APP_AFTER)) && !(dy > 0 && ay >= ax)) { claim(t, f, E_BOTTOM, ms); return; }
+    if (glass && f->y0 < t->r.top && dy > -CALM && on(t, sheet_of(t, f))) {
         if (!across && dy > 0) { claim(t, f, E_TOP, ms); return; }
         if (ax < ARC) return; /* it may still turn down */
     }
     if (f->quiet) { let(t, f); return; }
-    int edge = f->x0 < t->r.edge && dx > 0 && on(t, BACK) ? E_LEFT : right && dx < 0 && on(t, FORWARD) ? E_RIGHT : E_NONE;
+    int edge = !glass ? E_NONE : f->x0 < t->r.edge && dx > 0 && on(t, BACK) ? E_LEFT : right && dx < 0 && on(t, FORWARD) ? E_RIGHT : E_NONE;
     if (edge && across) { claim(t, f, edge, ms); return; }
     if (edge && ax > ay && most(ax, ay) < EDGE_SLACK) return; /* slanting: a little farther will tell */
     int fits = t->r.drags & DRAG_FREE ? 1 : across ? (t->r.drags & DRAG_SIDEWAYS) != 0 /* a row may be swiped from the right edge, where a thumb lies; Forward, if it is on, has taken its swipe above */
@@ -236,12 +238,13 @@ static void end(touch *t, touch_finger *f, double ms, int joined) {
         say(t, f, DRAG_END, ms);
     } else if (f->mode == AGAIN) t->tap.on = t->tap.counted = 1, t->tap.up = ms, t->tap.box = f->twice;
     else if (f->mode == HELD || f->far >= t->r.dead) take(t, f, ms);
+    else if (is_mouse(t, f) && f->y0 < TOUCH_RIM && on(t, PANEL)) take(t, f, ms), say(t, f, PANEL, ms);
     else if (f->quiet) { if (f->quiet == E_TOP) say(t, f, TOP, ms); }
     else {
         tell(t, f, ms);
         if (!f->twice) say(t, f, TAP, ms);
         else {
-            t->tap.on = 1, t->tap.up = ms, t->tap.box = f->twice, t->tap.counted = !joined && ms - f->land >= t->r.joined;
+            t->tap.on = 1, t->tap.up = ms, t->tap.box = f->twice, t->tap.counted = !joined && !is_mouse(t, f) && ms - f->land >= t->r.joined;
             t->tap.g = (gesture){TAP, ms, f->x0, f->y0, f->x, f->y, 0, 0, 1};
             if (t->tap.counted) say(t, f, DOUBLE, ms);
         }
@@ -335,7 +338,7 @@ static int hopped(touch *t, touch_finger *f, touch_raw r) {
     }
     int d = most(abs(x - f->x), abs(y - f->y)), rested = r.ms - f->still >= HOP_REST;
     if (d >= CALM) f->still = r.ms;
-    if (f->mode != WAIT || f->far >= t->r.dead || !rested || d < (f->twice && f->far < HOP_STILL ? HOP_FILM : HOP)) return 0;
+    if (f->mode != WAIT || is_mouse(t, f) || f->far >= t->r.dead || !rested || d < (f->twice && f->far < HOP_STILL ? HOP_FILM : HOP)) return 0;
     t->hop.on = t->hop.n = 1, t->hop.jump = d, t->hop.t = r.ms, t->hop.raw[0] = r;
     return 1;
 }
@@ -405,7 +408,8 @@ int touch_feed(touch *t, touch_raw r, gesture out[8]) {
     if (r.slot < 0 || r.slot >= TOUCH_SLOTS) return 0;
     if (r.ms < t->now) r.ms = t->now;
     catch_up(t, r.ms);
-    if (!r.down) { if (t->f[r.slot].down) lift(t, r, 0); }
+    if (r.down < 0) { if (t->f[r.slot].mode == KEYS) to_keys(t, r), t->f[r.slot].mode = FREE, t->f[r.slot].down = 0; else if (t->f[r.slot].down) lose(t, r.slot, r.ms); }
+    else if (!r.down) { if (t->f[r.slot].down) lift(t, r, 0); }
     else if (t->f[r.slot].down) move(t, r);
     else land(t, r);
     return t->no;

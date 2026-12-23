@@ -119,6 +119,7 @@ static void talked(ink_app *a, const wire *m, int fd) { /* a long one lies in a 
     char *t = mmap(0, (size_t)m->value + 1, PROT_READ, MAP_PRIVATE, fd, 0);
     if (t != MAP_FAILED) a->on->talked(a, m->kind, t, m->value), munmap(t, (size_t)m->value + 1);
 }
+static void goes_back(ink_app *a) { if (!a->on->back || !a->on->back(a)) ink_leave(a); }
 static void hear(ink_app *a, const wire *m, int fd) {
     const ink_calls *on = a->on;
     char place[WIRE_TEXT] = "";
@@ -147,7 +148,9 @@ static void hear(ink_app *a, const wire *m, int fd) {
     case WIRE_MOVED:
         if (m->kind) { if (on->moves) on->moves(a, m->value, m->more); break; }
         a->place = m->value, ink_change(a, a->cover); if (on->moved) on->moved(a, a->place); break;
-    case WIRE_TYPED: if (on->typed) on->typed(a, m->kind, m->value, m->at.x, m->at.y, m->text); break;
+    case WIRE_TYPED:
+        if (m->kind == TYPED_KEY && !strcmp(m->text, "Esc") && !a->own_esc) goes_back(a);
+        else if (on->typed) on->typed(a, m->kind, m->value, m->at.x, m->at.y, m->text); break;
     case WIRE_TOUCH:
         if (m->kind == WIRE_DOWN) {
             a->down = m->id;
@@ -156,7 +159,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
         } else if (m->kind == WIRE_TAP && on->tapped) on->tapped(a, m->at.x, m->at.y, m->value);
         else if (m->kind == WIRE_HOLD && on->held) on->held(a, m->at.x, m->at.y, m->value);
         else if (m->kind == WIRE_KEYS_ASK) { if (on->keys_asked) on->keys_asked(a, m->value); }
-        else if (m->kind == WIRE_BACK) { if (!on->back || !on->back(a)) ink_leave(a); }
+        else if (m->kind == WIRE_BACK) goes_back(a);
         else if (on->other) on->other(a, m);
         break;
     case WIRE_CLIP: if (on->clip && fd >= 0) on->clip(a, fd); break;
@@ -257,6 +260,7 @@ void ink_rows(ink_app *a, int from, int to) { say(a, &(wire){.what = WIRE_STALE,
 void ink_part(ink_app *a, int from, int to) { if (!a->under) a->part = 1, a->part_from = from, a->part_to = to > from ? to : from; }
 void ink_pressed(ink_app *a, box b, int in_rows) { if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = a->down, .value = in_rows, .at = b}); }
 void ink_pen(ink_app *a, int on) { a->pen = !!on, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_PEN, .value = a->pen}); }
+void ink_own_esc(ink_app *a, int own) { a->own_esc = own; }
 void ink_own_edge(ink_app *a, int own) { a->own_edge = own, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_EDGE, .value = own}); }
 void ink_look(ink_app *a, int look, box part) {
     a->other_look = 1;

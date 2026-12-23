@@ -10,10 +10,23 @@ def png(path, grey, w=W, h=H):
     def chunk(n, d): return struct.pack('>I', len(d)) + n + d + struct.pack('>I', zlib.crc32(n + d))
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
 
+class Frames:
+    """Where the line's frames end: length (2 bytes), channel, type, then so many bytes. A type above 127: its message goes on in the next frame."""
+    def __init__(self): self.head, self.left = b'', 0
+    def ends(self, d):
+        at = 0
+        while at < len(d):
+            if len(self.head) < 4:
+                n = min(4 - len(self.head), len(d) - at); self.head += d[at:at + n]; at += n
+                if len(self.head) < 4: return
+                self.left = self.head[0] + 256 * self.head[1]
+            n = min(self.left, len(d) - at); self.left -= n; at += n
+            if not self.left: channel, kind = self.head[2:]; self.head = b''; yield at, channel, kind
+
 class Way:
-    """The way between the two ends: `rate` bytes a second towards the Kindle (0: it stands); `cut()`: broken."""
+    """The way between the two ends: `rate` bytes a second towards the Kindle (0: it stands); `cut()`: broken; `cut_inside()`: broken when only a part of a picture has gone through."""
     def __init__(self, port):
-        self.port, self.rate, self.open, self.pairs, self.bytes = port, 0x7fffffff, True, [], 0
+        self.port, self.rate, self.open, self.pairs, self.bytes, self.inside = port, 0x7fffffff, True, [], 0, False
         self.gate = socket.create_server(('127.0.0.1', 0)); self.at = self.gate.getsockname()[1]; threading.Thread(target=self.lets_in, daemon=True).start()
     def lets_in(self):
         while True:
@@ -26,7 +39,7 @@ class Way:
             self.pairs.append((a, b))
             for x, y, down in ((a, b, True), (b, a, False)): threading.Thread(target=self.carries, args=(x, y, down), daemon=True).start()
     def carries(self, x, y, down):
-        free = 0
+        free, frames = 0, Frames()
         try:
             while True:
                 d = x.recv(8192 if self.rate < 1e8 else 65536)
@@ -35,7 +48,8 @@ class Way:
                     while self.rate < 1: time.sleep(.02)
                     self.bytes += len(d)
                     if self.rate < 1e8: free = max(free, time.monotonic()) + len(d) / self.rate; time.sleep(max(0, free - time.monotonic()))
-
+                    for at, channel, kind in frames.ends(d):
+                        if self.inside and channel == 6 and kind > 127: self.inside = False; y.sendall(d[:at]); self.cut(again=True); return
                 y.sendall(d)
         except OSError: pass
         for s in (x, y):

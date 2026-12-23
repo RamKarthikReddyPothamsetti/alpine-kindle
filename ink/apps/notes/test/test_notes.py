@@ -97,7 +97,7 @@ def test_computer_keys():
     keys('Cmd+z', 'Cmd+z', 'Cmd+z'); until(lambda: now() == first, 'all of it back: %r' % now())
     keys('Cmd+a', 'Cmd+c'); until(lambda: c.board.decode() == body.rstrip('\n') or c.board.decode() == body, 'all of it copied, and on the clipboard there: %r' % c.board); keys('Cmd+Down', 'Enter', 'Cmd+v'); until(lambda: now().count('first') == 2, 'pasted at the end: %r' % now())
     keys('Cmd+a', 'Cmd+x'); until(lambda: now().strip() == 'Alpha', 'cut: %r' % now()); c.types(paste='from there\nand more'); until(lambda: now().endswith('from there\nand more'), 'what he pastes there comes over: %r' % now()); keys('Cmd+z'); until(lambda: now().strip() == 'Alpha', 'as one step'); keys('Cmd+Shift+z')
-    keys('Cmd+Up', 'Backspace'); c.types('!'); keys('Tab', 'Esc', 'F5', 'Alt+x'); until(lambda: now().startswith('Alpha!\nfrom'), 'from the text back into the title: %r' % now()); keys('Shift+Enter'); c.types('>'); until(lambda: now().startswith('Alpha!\n>from'), 'and on: %r' % now())
+    keys('Cmd+Up', 'Backspace'); c.types('!'); keys('Tab', 'F5', 'Alt+x'); until(lambda: now().startswith('Alpha!\nfrom'), 'from the text back into the title: %r' % now()); keys('Shift+Enter'); c.types('>'); until(lambda: now().startswith('Alpha!\n>from'), 'and on: %r' % now())
     c.types(paste='row\n' * 200); until(lambda: now().count('row') == 200, 'a long one'); s.rests(); low = int(s.state()['top']); keys('PageUp'); s.rests(); up = int(s.state()['top']); ok(low - up > 700, 'PageUp: %d %d' % (low, up)); keys('PageDown'); s.rests(); same(int(s.state()['top']), low, 'PageDown')
     s.back(); a = now(); c.types('zz'); keys('Cmd+a', 'Backspace'); time.sleep(.5); ok(now() == a and len(s.read()) == 3, 'in the list the keys do nothing'); c.end(); over(s)
 
@@ -193,7 +193,7 @@ def test_follow():
     s.tap(400, ROW(0)); s.tap(900, 250); s.type('er'); t = s.read(); s.swipe(490, 1266, 490, 1330, 300, hold=.6, rest=.2); s.type('DOWN'); s.back(); s.back(); a = s.read('a.txt'); ok('DOWN' in a and 'DOWN' not in a.split('\n')[0], 'the space bar leads from the title down into the text: %r' % a[:60]); over(s)
 
 def test_dark():
-    s = Sim(BIN, THREE); s.open(); s.tap(400, ROW(0)); s.tap(900, 420); s.swipe(180, 325, 260, 330, 200, hold=.75); a = s.page(); s.dark(); p = s.page(); ok(sum(p) < sum(a) / 3, 'dark'); ok(bytes([85]) * 30 in p[303 * W:306 * W], 'what is marked stays marked'); ok(s.page('glass') == p, 'and the display has just that')
+    s = Sim(BIN, THREE); s.open(); s.tap(400, ROW(0)); s.tap(900, 420); s.swipe(180, 325, 260, 330, 200, hold=.75); a = s.page(); s.dark(); p = s.page(); ok(sum(p) < sum(a) / 3, 'dark'); ok(bytes([85]) * 30 in p[303 * W:306 * W], 'what is marked stays marked'); ok(s.on_glass(), 'and the display has just that')
     s.dark(); time.sleep(.3); ok(s.page() == a, 'light again: as it was'); over(s)
 
 def test_many():

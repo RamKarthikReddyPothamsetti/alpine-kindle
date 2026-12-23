@@ -317,7 +317,6 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *t
     if (what == TYPED_KEY && !strcmp(t, "Cmd+c")) { if (s->menu_n && s->row < 0) words_do(s, DO_COPY); return; }
     menu_away(s);
     if (what == TYPED_ENTER) { if (s->page == RENAME) rename_ends(s, 1); else ask(s); return; }
-    if (what == TYPED_KEY && !strcmp(t, "Esc")) { if (s->page == RENAME) rename_ends(s, 0); else keys_set(s, 0); return; }
     if (what == TYPED_KEY && s->page == TALK && (!strcmp(t, "PageUp") || !strcmp(t, "PageDown"))) { s->follow = -1, ink_go(a, a->place + (t[4] == 'U' ? -1 : 1) * (window_box(s).h - 2 * TALK_ROW)); return; }
     if (what == TYPED_NONE || what == TYPED_TEXT) did = text_put(&s->line, now, t, n);
     else if (what == TYPED_DELETE) text_back(&s->line, now, count > 0 ? count : 1);
