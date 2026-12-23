@@ -9,7 +9,7 @@ The old half grew from single cases. It guessed what a picture is from the page'
 | Part | Knows | Does not know |
 |---|---|---|
 | `chrome` | how to talk to one Chrome: pages, fingers, typing, pictures of the window | the Kindle, dots |
-| `paper` | which rows of this page exist, how old each is, what he needs next | Chrome, how dots are made |
+| `paper` (built) | which rows of this page are painted, which the Kindle holds, what it needs next, where to look for what is missing | Chrome, how dots are made |
 | `dots` (C) | colours in, black and white out, row by row | pages, elements, sites |
 | `talk` | the messages on the line, one at a time, newest wins | what is in them |
 | `web` | ties them together; one loop, no threads that share anything | details of the others |
@@ -17,7 +17,9 @@ What only a Mac or only Linux can do (where Chrome lies, where the profile lies)
 
 ## The paper
 - A row is named by its place in the page and by the **edition** of the page. A new edition begins when the page is another one or was laid out anew. Within one edition a row can only be painted again, never move.
-- One list on the computer: for each block of 64 rows, what was sent last. A look at the page compares, and sends the blocks that differ. That is the only way anything is ever sent: first sight, reading ahead, an advert that changes, a menu that opens.
+- The computer keeps the same shelf of 16384 rows as the Kindle: what stands in each place there. A look at the page compares, and rows that differ are due. That is the only way anything is ever sent: first sight, reading ahead, an advert that changes, a menu that opens.
+- A row behind a bar or a sticker is looked at again from a place where nothing covers it. Only if there is no such place (the first rows under a bar) is it taken as it looks.
+- When more than half of the rows of a look are others than before, the page was laid out anew: a new edition.
 - **The window of Chrome is ours, not his.** The Kindle stands where he is. When he rests, Chrome goes ahead to paint, in the direction he goes, and comes back to his place; there it watches for changes. A tap names the row and column of the page, never a place on the glass, and Chrome goes there first.
   (Tried, 23 Dec: Chrome can paint below its window without scrolling, but it lays the page out at a height of 1 for it. The page sees that, loses its place, and `100vh` jumps. So the window really scrolls.)
 - **What stays on the glass** while the page moves (a bar, a button for a chat, a cookie box) is found by asking Chrome for its boxes at two places: a box that moved along with the window stands. Exact, whatever makes it stand, and no look at names or styles is needed. Only boxes that paint something and are smaller than most of the window count: a layer over everything (falling snow) belongs to the page.

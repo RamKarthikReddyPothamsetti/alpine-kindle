@@ -17,6 +17,7 @@ Who does not know a type skips it. A wrong length ends nothing: the message is t
 | 13 KEY | Enter, Backspace, arrows ..., as ink/line/PROTOCOL.md names them | number (4), text |
 | 14 GRAB | a finger where the page does not scroll as a whole (a map, a list inside, a page he has enlarged) | x (2), row (4), dx (4, signed), dy (4, signed), 1: goes on, 0: lifted (1) |
 | 15 LARGER | two fingers | x (2), row (4), thousandths of now (4) |
+| 16 GOT | after every ROWS he has taken | how many of them on this connection (4) |
 
 **From the computer**
 | Type | | Contents |
@@ -35,5 +36,6 @@ Who does not know a type skips it. A wrong length ends nothing: the message is t
 Rules
 - The computer sends rows in this order: those he waits for (WANT), those he sees, two windows ahead in the way he goes, one behind. A new AT changes the order at once; rows that nobody will see soon are not sent.
 - The same row is never sent twice unless it looks different. After a break the Kindle says which edition it has; the computer sends all of it that he sees and trusts the rest.
-- Nothing is confirmed. How much is on its way is limited by the line's credit.
+- The Kindle confirms ROWS by their number (GOT), and the computer has at most 96 KB unconfirmed under way (paper.py). So what he needs now never waits behind old rows, the line is never full (it would drop what is live), and after a break both know what may be missing.
+- A layer's rows are as wide as the layer: (w + 7) / 8 bytes each.
 - A page that changes its length keeps its edition when the rows he sees are the same as before (at another place: PAGE says where to).
