@@ -1,7 +1,7 @@
 #!/bin/sh
-# All parts of the system, one line each: what must always be green (FOUNDATION.md, step 3). ./test.sh [part ...], such as core or apps/notes
+# All parts of the system, one line each: what must always be green (FOUNDATION.md, step 3). ./test.sh [part ...], such as core, apps/notes or host/web
 cd "$(dirname "$0")" || exit 2
-[ $# -gt 0 ] || set -- $(ls -d */ apps/*/ | sed 's,/$,,')
+[ $# -gt 0 ] || set -- $(ls -d */ apps/*/ host/*/ | sed 's,/$,,')
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 export D # two at a time: many of the tests look at the clock, and a busy computer fails them
 printf '%s\n' "$@" | xargs -n 1 -P 2 sh -c '[ -f "$0/test.sh" ] || exit 0; mkdir -p "$D/$0"; sh "$0/test.sh" > "$D/$0/log" 2>&1; echo $? > "$D/$0/code"'
