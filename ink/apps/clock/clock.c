@@ -184,7 +184,11 @@ static void show(ink_app *a, const char *place, int kind) {
     ink_change(a, ink_all(a));
     tick(a);
 }
-static void hide(ink_app *a, char place[WIRE_TEXT]) { (void)place, ink_timer(a, -1), ((face *)a->me)->menu = -1; }
+static void hide(ink_app *a, char place[WIRE_TEXT]) {
+    face *c = a->me;
+    (void)place, ink_timer(a, -1);
+    if (c->menu >= 0) c->menu = -1, ink_leaves(a);
+}
 static void rang(ink_app *a, int id, long when, const char *text) {
     face *c = a->me;
     int i = (id - 1) % SLOTS;
@@ -282,7 +286,7 @@ int main(void) {
     static face c;
     const char *file = getenv("INK_CLOCK_FILE");
     c.a = &app, c.menu = -1;
-    snprintf(c.file, sizeof c.file, "%s", file ? file : "/root/chalk/clock");
+    snprintf(c.file, sizeof c.file, "%s", file ? file : "/root/chalk/alarms");
     rules_load(&c.s, c.file);
     return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .hide = hide, .timer = tick, .rang = rang}, &c);
 }

@@ -88,6 +88,7 @@ void ring_turn(ink *k, double now) {
         else if (now - e->began > RING_GIVE_UP_MS) { ink_log(k, "was not answered", e->app, e->id), forget(k, i--), save(k); continue; }
         any = 1, brings(k, e);
     }
+    if (!box_empty(k->glass.flash)) r->flash_at = now + RING_FLASH_MS; /* the last one has not come yet: two would be one */
     if (any && r->flashes && now >= r->flash_at) glass_flash(&k->glass), r->flashes--, r->flash_at = now + RING_FLASH_MS;
     if (!any) r->flashes = 0;
     if (r->shine_until && (!any || now >= r->shine_until)) k->set.hw.light(k->set.hw.me, POWER_BACK), r->shine_until = 0;
