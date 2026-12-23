@@ -142,6 +142,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
     case WIRE_CLIP: if (on->clip && fd >= 0) on->clip(a, fd); break;
     case WIRE_ARRIVED: if (on->arrived) on->arrived(a, m->text); break;
     case WIRE_CANNOT: a->no_power |= m->kind == WIRE_POWER; break;
+    case WIRE_SEND: if (on->send) on->send(a, m->id); else ink_send(a, m->id, &(ink_seen){0}); break;
     case WIRE_RANG: if (on->rang) on->rang(a, m->id, (long)(uint32_t)m->value, m->text); break;
     case WIRE_ASKED: if (on->asked) on->asked(a, m); break;
     case WIRE_TALKED: talked(a, m, fd); break;
@@ -264,6 +265,15 @@ int  ink_copy(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){
 int  ink_share(ink_app *a, const void *clip, int n, int more) { return hand_over(a, (wire){.what = WIRE_SHARE, .more = more}, clip, n); }
 int  ink_ask(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){.what = WIRE_ASK}, clip, n); }
 int  ink_ask_this(ink_app *a, const void *parts, int n) { return hand_over(a, (wire){.what = WIRE_ASK, .kind = WIRE_ASK_THIS, .id = 1}, parts, n); }
+void ink_send(ink_app *a, int id, const ink_seen *s) { /* title, from and missing with a 0 behind each, then the two texts */
+    const char *part[] = {s->title ? s->title : "", s->from ? s->from : "", s->missing ? s->missing : "", s->seen, s->text};
+    size_t n[] = {strlen(part[0]) + 1, strlen(part[1]) + 1, strlen(part[2]) + 1, (size_t)s->seen_n, (size_t)s->text_n}, all = 0;
+    char *b = malloc(n[0] + n[1] + n[2] + n[3] + n[4]);
+    for (int i = 0; b && i < 5; all += n[i++]) if (n[i]) memcpy(b + all, part[i], n[i]);
+    wire m = {.what = WIRE_SENDS, .id = id, .at = s->secret, .value = s->seen_n, .more = s->text_n};
+    if (!b || !hand_over(a, m, b, (int)all)) m.value = m.more = 0, say(a, &m); /* no room: the picture goes alone */
+    free(b);
+}
 void ink_share_file(ink_app *a, const char *path, const char *name, int more) {
     wire m = {.what = WIRE_SHARE, .kind = 1, .more = more};
     snprintf(m.text, sizeof m.text, "%s\n%s", path, name), say(a, &m);

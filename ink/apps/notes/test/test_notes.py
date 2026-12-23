@@ -73,6 +73,14 @@ def test_share():
     s.write('long.txt', 'Long\n' + 'words and words\n' * 9000, time.time() + 5); s.home(); s.open(); s.swipe(900, ROW(0), 500, ROW(0)); s.tap(714, ROW(0)); until(lambda: os.path.exists(c.files + '/Long.txt') and os.path.getsize(c.files + '/Long.txt') == 144005, 'a very long one as a file', 8)
     c.end(); over(s)
 
+def test_send():
+    """Two fingers up: the whole note as it stands, and what of it he saw."""
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    rows = ['row %d of \u0c24\u0c46 "it"' % i for i in range(20000)]; s = Sim(BIN, (('long.txt', 'A/long "one"\n' + '\n'.join(rows)), ('empty.txt', '')), env={'INK_LINE_PORT': str(port)}); s.open(); s.tap(400, ROW(0)); s.swipe(500, 1200, 500, 500, 200); s.rests(); a = s.page()
+    note, p = c.sent(s); seen, text = note.split('## On the screen\n\n')[1].split('\n\n## The whole text\n\n'); ok(note.startswith('# A/long "one"\n') and '- source: %s/long.txt\n' % s.notes in note, 'title and path: %r' % note[:200]); ok(text == '\n'.join(rows) + '\n', 'half a megabyte, whole'); ok(p[2] == a, 'the picture')
+    seen = seen.split('\n'); first = rows.index(seen[1]); ok(5 < first < 60 and 12 < len(seen) < 32 and seen[1:-1] == rows[first:first + len(seen) - 2], 'what he saw: %r' % seen); s.tap(400, 700); s.type('not saved yet '); note, p = c.sent(s); ok('not saved yet' in note, 'also what he typed just now')
+    s.back(); s.back(); s.rests(); note, p = c.sent(s); ok('# Notes\n' in note and 'only the picture' in note, 'the list: its picture: %r' % note[:200]); s.tap(400, ROW(1)); note, p = c.sent(s); ok('- app: Notes' in note and 'only the picture' in note, 'an empty note: %r' % note); c.end(); over(s)
+
 def test_ask():
     sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port, claude=True)
     s = Sim(BIN, THREE, env={'INK_LINE_PORT': str(port)}); s.open(); s.tap(400, ROW(0)); a = s.page(); s.swipe(180, 325, 260, 330, 200, hold=.75); s.tap(360, 440); s.rests(); ok(s.state()['sheet'] == '1', 'Ask in the menu opens the sheet'); s.tap(210, 290)

@@ -1,5 +1,5 @@
 /* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short;
- * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe. */
+ * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows. "dumb" never says what he looks at. */
 #include "app.h"
 #include <signal.h>
 #include <stdio.h>
@@ -31,6 +31,7 @@ static void pinch_draw(paper *p) {
     for (int y = HEAD; y < p->h; y += 60) for (int x = 0; x < p->w; x += 60) kit_fill(p, (box){x, y, 60, 60}, (uint8_t)(told[0] == 2 ? (x / 60 + y / 60) % 2 * 255 : 40 + (x / 60 * 7 + y / 60 * 31) % 200));
 }
 /* "over": a list where a tap on a row puts something over it, half over the header; a tap in the header goes to row 300. Its place: how many rows it had to paint for that. */
+static const box SECRET = {300, 700, 200, 100}; /* of "shows" and "dumb" */
 static const box OVER = {200, 60, 500, 340};
 static int painted, over_row = -2;
 static char pasted[300];
@@ -47,6 +48,7 @@ static void draw(ink_app *a, paper *p, box part) {
     if (is(a, "two")) { /* top and bottom always carry the same grey: a page shown half would have two */
         kit_fill(p, (box){0, 200, 500, 8}, (uint8_t)(*n % 200)), pause_ms(8), kit_fill(p, (box){0, 1400, 500, 8}, (uint8_t)(*n % 200));
     }
+    if (is(a, "shows") || is(a, "dumb")) kit_fill(p, SECRET, 170);
     if (is(a, "home")) ink_look(a, INK_PICTURE, (box){0, 256, WIRE_W, 640}), kit_fill(p, (box){100, 256, 872, 640}, 120);
 }
 static void strip(ink_app *a, paper *p, int from, int to) {
@@ -92,6 +94,26 @@ static void clip(ink_app *a, int fd) {
     char *many = strstr(b, "\ntext ");
     if (text && many) snprintf(pasted, sizeof pasted, "%.*s", atoi(many + 6), text + 2);
 }
+/* "shows": what he looks at is what lies in the files shows.title, .from, .missing, .seen, .text beside Ink's socket; a tap opens the keyboard for passwords, and then a part of the
+ * page is a password in plain letters. */
+static char *shows_file(const char *name, int *n) {
+    char path[400];
+    snprintf(path, sizeof path, "%s", getenv("INK_SOCKET")), snprintf(strrchr(path, '/'), 40, "/shows.%s", name);
+    FILE *f = fopen(path, "r");
+    char *b = calloc(1, 5 << 20);
+    *n = f && b ? (int)fread(b, 1, (5 << 20) - 1, f) : 0;
+    if (f) fclose(f);
+    return b;
+}
+static void sends(ink_app *a, int id) {
+    ink_seen s = {.secret = keys_open ? SECRET : (box){0, 0, 0, 0}};
+    int n;
+    char *t[] = {shows_file("title", &n), shows_file("from", &n), shows_file("missing", &n), shows_file("seen", &s.seen_n), shows_file("text", &s.text_n)};
+    s.title = t[0], s.from = t[1], s.missing = t[2], s.seen = t[3], s.text = t[4];
+    ink_send(a, id, &s);
+    for (int i = 0; i < 5; i++) free(t[i]);
+}
+static void dumb(ink_app *a, int id) { (void)a, (void)id; }
 static void other(ink_app *a, const wire *m) {
     if (!is(a, "pinch") || m->kind < WIRE_PINCH_BEGIN || m->kind > WIRE_PINCH_END) return;
     told[1]++, told[2] = m->at.x, told[3] = m->at.y, told[4] = m->at.x - m->at.w, told[5] = m->more;
@@ -130,14 +152,15 @@ static void tapped(ink_app *a, int x, int y, int row) {
         return;
     }
     if (is(a, "typist")) { static int off; asks(a, off), off = !off; return; }
+    if (is(a, "shows") || is(a, "dumb")) { keys_open = !keys_open, ink_keys(a, keys_open ? INK_PASSWORD : INK_NO_KEYS, "", ""); return; }
     if (is(a, "hang")) for (;;) pause_ms(1000);
     if (is(a, "short")) { int fd = a->memory_file; if (ftruncate(fd, 4096)) {} }
     if (is(a, "flood")) for (;;) if (wire_send(a->sock, &(wire){.what = WIRE_FRAME, .kind = 7, .id = 1}, -1) < 0) exit(1);
     if (is(a, "nonsense")) {
         srand((unsigned)x);
         for (int i = 0; i < 400; i++) { /* the right shape, wild numbers: Ink must bear it */
-            wire m = {.what = (uint16_t)(rand() % 20), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
-            if (m.what == WIRE_OPEN || m.what == WIRE_LEAVE || m.what == WIRE_SAVED || m.what == WIRE_SYSTEM) continue;
+            wire m = {.what = (uint16_t)(rand() % (WIRE_SENDS + 2)), .id = rand() % 9 - 2, .kind = rand() % 5 - 1, .at = {rand() - rand(), rand() - rand(), rand() - rand(), rand() - rand()}, .value = rand() - rand(), .more = rand() - rand()};
+            if (m.what == WIRE_OPEN || m.what == WIRE_LEAVE || m.what == WIRE_SAVED || m.what == WIRE_SYSTEM || m.what == WIRE_DUE) continue; /* what is due would open it again */
             memset(m.text, rand() % 256, sizeof m.text);
             if (wire_send(a->sock, &m, -1) < 0) break;
             if (i % 50 == 49) pause_ms(60);
@@ -172,5 +195,7 @@ int main(void) {
     static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed, .clip = clip, .thing = thing, .arrived = arrived};
     static ink_calls more;
     more = all, more.other = other;
-    return ink_run(&app, name && !strcmp(name, "pinch") ? &more : &all, &n);
+    if (name && !strcmp(name, "shows")) more.other = 0, more.send = sends;
+    if (name && !strcmp(name, "dumb")) more.other = 0, more.send = dumb;
+    return ink_run(&app, name && (!strcmp(name, "pinch") || more.send) ? &more : &all, &n);
 }

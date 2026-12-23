@@ -238,19 +238,38 @@ static int add(char *to, int at, int room, const char *before, const char *t, in
     memcpy(to + at, before, (size_t)k), memcpy(to + at + k, t, (size_t)n), at += k + n, to[at++] = '\n', to[at++] = '\n';
     return at;
 }
-static void share_talk(sonnet *s, const char *id) { /* all of it, as a note */
+static int talk_words(sonnet *s, const char *doc, int n, int *left) { /* into `spare`: who says what. left: so many turns before it are only with the computer */
     const char *data;
-    char name[16], title[TITLE] = "A talk with Sonnet";
-    int n = keep_load(&s->k, id, s->work, DOC), out = 0, row = keep_find(&s->k, id);
-    s->share[0] = 0;
-    if (!n && s->computer) { snprintf(s->share, sizeof s->share, "%s", id), tell(s, SAY_TALK, id); return; }
-    if (!n) { say(s, "This talk is on your computer. It isn't connected.", ""); return; }
-    if (row >= 0) memcpy(title, s->k.item[row].title, TITLE);
-    for (int at = 0, k; keep_part(s->work, n, &at, name, &data, &k);) {
+    char name[16];
+    int out = 0;
+    for (int at = 0, k; keep_part(doc, n, &at, name, &data, &k);) {
+        if (!strcmp(name, "left")) *left = atoi(data);
         if (!strcmp(name, "passage")) out = add(s->spare, out, s->room, "> ", data, k);
         if (!strcmp(name, "me")) out = add(s->spare, out, s->room, "Me: ", data, k);
         if (!strcmp(name, "ai")) out = add(s->spare, out, s->room, "Sonnet: ", data, k);
     }
+    return out;
+}
+static void send_page(ink_app *a, int id) { /* two fingers up: the open talk, with what is being said now */
+    sonnet *s = a->me;
+    const text *t = &s->said.t;
+    int row = keep_find(&s->k, s->id), left = 0, first = (a->place - PAD) / TALK_ROW, last = (a->place + window_box(s).h - PAD) / TALK_ROW, rows = talk_rows(&s->said), from, to, x;
+    if (s->page != TALK || !t->len) { ink_send(a, id, &(ink_seen){0}); return; }
+    last = last < rows ? last : rows - 1, first = first < 0 ? 0 : first < last ? first : last;
+    text_row(t, first, &from, &x), text_row(t, last, &x, &to);
+    int seen = text_read(t, from, to, s->work, s->room), n = talk_words(s, s->doc, s->doc_n, &left);
+    if (s->live && s->now_n) n = add(s->spare, n, s->room, "Sonnet: ", s->now, s->now_n);
+    if (!n) n = text_read(t, 0, t->len, s->spare, s->room); /* a talk the computer has not told us yet: as it stands here */
+    ink_send(a, id, &(ink_seen){.title = row >= 0 ? s->k.item[row].title : "A talk with Sonnet", .seen = s->work, .seen_n = seen, .text = s->spare, .text_n = n, .missing = left ? "The talk began earlier; all of it is in Sonnet on the computer." : ""});
+}
+static void share_talk(sonnet *s, const char *id) { /* all of it, as a note */
+    char title[TITLE] = "A talk with Sonnet";
+    int n = keep_load(&s->k, id, s->work, DOC), left = 0, row = keep_find(&s->k, id);
+    s->share[0] = 0;
+    if (!n && s->computer) { snprintf(s->share, sizeof s->share, "%s", id), tell(s, SAY_TALK, id); return; }
+    if (!n) { say(s, "This talk is on your computer. It isn't connected.", ""); return; }
+    if (row >= 0) memcpy(title, s->k.item[row].title, TITLE);
+    int out = talk_words(s, s->work, n, &left);
     if (out && clip_set(&s->out, "Sonnet", title, "", time(0), s->spare, out - 2, "", 0, "", 0) && (n = clip_write(&s->out, s->work, s->room)) <= s->room) ink_share(s->a, s->work, n, 0);
 }
 static int marked_clip(sonnet *s) { /* the marked words, and what stands around them */
@@ -500,5 +519,5 @@ int main(void) {
     if (!keep_open(&s.k, from_env("INK_SONNET_OWN", "/root/chalk/sonnet-own")) || !talk_open(&s.said, TEXT_MOST) || !text_open(&s.line, ASK_MOST, TEXT_ONE_LINE) || !clip_open(&s.clip, TEXT_MOST) || !clip_open(&s.out, TEXT_MOST)) return 1;
     if (!(s.doc = malloc(DOC)) || !(s.now = malloc(ANSWER)) || !(s.work = malloc((size_t)s.room)) || !(s.spare = malloc((size_t)s.room))) return 1;
     return ink_run(&a, &(ink_calls){.show = show, .draw = sonnet_draw, .strip = sonnet_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide, .quit = quit,
-        .timer = timer, .clip = clip, .asked = asked_is, .talked = talked}, &s);
+        .timer = timer, .clip = clip, .asked = asked_is, .talked = talked, .send = send_page}, &s);
 }

@@ -20,6 +20,7 @@ python3 test/program.py "$T/k" "$T/p" > "$T/program" 2>&1 & A=$!
 python3 test/wire.py "$T/k" "$T/i" > "$T/wire" 2>&1; count "$T/wire" "the Kindle's end against strangers"
 python3 test/run.py "$T/k" "$T/r" random $R > "$T/random" 2>&1; count "$T/random" "random breaks"
 python3 test/run.py "$T/k" "$T/c" crash $E > "$T/crash" 2>&1; count "$T/crash" "an end at any step"
+python3 test/pages.py "$T/pages" > "$T/page" 2>&1; count "$T/page" "a page he sent"
 python3 test/run.py "$T/k" "$T/o" odd > "$T/odd" 2>&1; count "$T/odd" "a half file that somebody touched"
 wait $A; count "$T/program" "the real program, as a Mac and as Linux"
 python3 test/run.py "$T/quick" "$T/f" flow $S > "$T/flow" 2>&1; count "$T/flow" "a key beside a film"
@@ -29,7 +30,7 @@ if [ "$1" = all ]; then
         rm -rf "$T/m"; mkdir "$T/m"; cp -R ./*.c ./*.h ./*.py line test "$T/m/"; for f in $2; do sed "$3" "$f" > "$T/m/$f"; done; N=$((N + 1))
         if for f in $2; do cmp -s "$f" "$T/m/$f" && break; done; then echo "FAILED: nothing was broken: $1"; F=$((F + 1)); return; fi
         clang -std=c11 -w -O1 -g -DLINE_TEST -o "$T/m/k" "$T/m/test/kindle_end.c" "$T/m/line.c" "$T/m/keep.c"
-        python3 "$T/m/test/run.py" "$T/m/k" "$T/m/w" $4 > "$T/m/log" 2>&1
+        if [ "$4" = pages ]; then python3 "$T/m/test/pages.py" "$T/m/w"; else python3 "$T/m/test/run.py" "$T/m/k" "$T/m/w" $4; fi > "$T/m/log" 2>&1
         case "$(tail -1 "$T/m/log")" in *" 0 failed") echo "FAILED: not noticed: $1"; F=$((F + 1)) ;; *) echo "noticed: $1" ;; esac
     }
     echo "-- broken copies"
@@ -39,6 +40,10 @@ if [ "$1" = all ]; then
     broken "nobody looks whether the beginning is the same" "keep.py keep.c" 's/ or o.crc != o.want: o.at/: o.at/; s/ || o->crc != o->want//; s/ and struct.unpack_from("<I", d, 8).0. == t.crc//; s/ \&\& get32(d + 8) == c->crc//' "odd"
     broken "the computer forgets what is done" keep.py 's/if t.id in self.done:/if 0:/' "crash 1"
     broken "no limit for what is under way" line.py 's/way + n > self.window if/False if/' "flow short"
+    broken "a page is there twice after a crash" keep.py 's/^            if named in self.half.*/            continue/' pages
+    broken "an old picture takes the clipboard" keep.py 's/self.into\[FILE\].age > OLD_CLIP or //' pages
+    broken "half a file stays when the disk is full" keep.py 's/if os.path.lexists(new): os.unlink(new)/pass/' pages
+    broken "words that come later are overtaken by a picture" keep.py 's/t.f.seek(0); self.shown(); /t.f.seek(0); /' pages
 fi
 echo "$N checks, $F failed"
 [ "$F" = 0 ]

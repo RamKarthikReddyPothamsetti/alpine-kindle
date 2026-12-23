@@ -1,6 +1,7 @@
 /* view.c: the screen, from the bottom up: the page of the app in front, its paper, where he is in it, a sheet, the answer to a press. */
 #include <string.h>
 #include <unistd.h>
+#include "../png/png.h"
 #include "ink.h"
 
 /* Ink never maps an app's memory, it reads it like a file: an app that cuts its memory short can then hurt nobody but itself. */
@@ -117,6 +118,7 @@ static void together(ink *k, int y0, int y1) {
     share_draw(k, &p);
 }
 void view_bare(ink *k) { k->sheet = 0, k->share.word.says[0] = 0, together(k, 0, wire_page(k->turned).h); }
+int view_write(const ink *k, const char *path) { box all = wire_page(k->turned); return png_write(path, k->screen, all.w, all.h, wire_stride(k->turned)); }
 int view_aside(const ink *k) { return k->turned ? (WIRE_H - WIRE_W) / 2 : 0; }
 /* The page in front decides which way everything lies. */
 static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? k->apps[k->front].wish : k->apps[k->front].turned); }

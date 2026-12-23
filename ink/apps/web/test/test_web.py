@@ -178,6 +178,10 @@ def test_ask():
     until(lambda: any(t[0] == 'sent' for t in k.told), 'Explain is answered'); t = k.asked()[0]; ok('Two words' in t['text'].split('<passage>')[1] and 'https://www.example.com/' in t['text'] and len(t['pictures']) == 1, 'the words, the address and a picture go along: %r' % t['text'][:300])
     s.settled(); s.tap(500, 1300); s.settled(); ok(s.page() == a, 'beside it: the same page'); k.end(); over(s)
 
+def test_send():
+    sys.path.insert(0, ROOT + '/ink/line/test'); import computer; port = computer.free_port(); k = computer.Computer(port); c = Computer(); s = web(c, env={'INK_LINE_PORT': str(port)}); s.swipe(500, 1100, 500, 700); s.settled(); a = s.page(); note, p = k.sent(s)
+    ok(note.startswith('# Example page %d\n' % c.page.number) and '- source: https://www.example.com/page/%d?q=1\n' % c.page.number in note and 'The text of the page is not here' in note, 'title, address, and that the text is not there: %r' % note); ok(p[2] == a, 'and what he saw'); k.end(); over(s)
+
 def menu(s, before, i): # the middle of its row i
     p = s.page(); r = [y for y in range(H - 200) if (y < 470 or y > 545) and p[y * W + 330:y * W + 740] != before[y * W + 330:y * W + 740]]; return r[0] + 14 + 44 + 88 * i if r else 700
 def clip(s): # what Ink holds as the copied text

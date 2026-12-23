@@ -63,6 +63,12 @@ def one(system):
         check(system + ": and a word about it pops up", until(lambda: b"notes.epub" in (read("popups") or b"")))
         tell("ring Timer finished"); check(system + ": a ring on the Kindle plays a sound and shows its words", until(lambda: read("sounds") and b"Timer finished" in (read("popups") or b"")))
         tell("rest 1"); tell("ring Alarm 7:00 AM"); check(system + ": and the line goes on after the Kindle says that it saves power", until(lambda: b"Alarm 7:00 AM" in (read("popups") or b"")))
+        # a page he sent: longer than any part of the line is, with its picture
+        q = lambda n, t: b"%s %d\n%s" % (n, len(t), t); pic, body = b"\x89PNG" + os.urandom(90_000), "తె a long page\n".encode() * 90_000; head = b"# A \"title\"\n\n- kind: page\n- app: Books\n- source: /a/b's.pdf\n- time: 2026-01-02 03:04\n"
+        open(P("src", "p"), "wb").write(q(b"name", b"2026-01-02 03.04 A title") + q(b"head", head) + q(b"body", body) + b"picture *\n" + pic); tell("put 7 page.parts %s -" % P("src", "p")); until(lambda: read("cf", "LATEST.md") and b"kind: page" in read("cf", "LATEST.md"))
+        note = head + b"- picture: 2026-01-02 03.04 A title.png\n\n---\n\n" + body; check(system + ": a page he sent is a note and a picture, whole, and LATEST.md is the same", read("cf", "2026-01-02 03.04 A title.md") == note == read("cf", "LATEST.md") and read("cf", "2026-01-02 03.04 A title.png") == pic)
+        if system == "mac": check(system + ": the picture goes to the clipboard with its words", until(lambda: "A title.png|A \"title\"\n/a/b's.pdf||".encode() in (read("popups") or b"")))
+        else: check(system + ": the picture goes to the clipboard", until(lambda: read("clipboard") == pic))
         # another program uses the line through the door
         s, b = door.enter(P("cs")), bytearray(); s.settimeout(5)
         def comes(n):

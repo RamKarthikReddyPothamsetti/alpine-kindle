@@ -6,7 +6,6 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-#include "../png/png.h"
 #include "ink.h"
 enum { EDGE_T = 64, SMALL = 412, LARGE = 1010, LEFT = 60, WIDE = 952, PASSAGE_Y = 94, PASSAGE_ROW = 46, SOURCE_Y = 194, TOOLS_Y = 252, FIELD_Y = 356, ANSWER_Y = 356, BUTTON_W = 304, BUTTON_STEP = 324, FIELD_H = 84,
        SHOWS_MS = 300 }; /* the display follows no quicker */
@@ -82,8 +81,7 @@ static void paints(ink *k) {
     picture_path(k, path), fflush(0);
     if (!(k->sonnet.painter = fork())) {
         view_bare(k);
-        paper p = ink_paper(k, k->screen);
-        _exit(png_write(path, p.px, p.w, p.h, p.stride) != 0);
+        _exit(view_write(k, path) != 0);
     }
     if (k->sonnet.painter < 0) k->sonnet.painter = 0, sends(k, 0);
 }

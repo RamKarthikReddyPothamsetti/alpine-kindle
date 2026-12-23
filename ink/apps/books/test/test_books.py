@@ -1,6 +1,6 @@
 """Books as a whole: the real program and the real MuPDF in the real Ink, on a pretend screen (app.py). Tests what he can rely on, not how it looks today.
    python3 test_books.py FOLDER_WITH_THE_PROGRAMS [only THIS]      ends with "N checks, M failed" """
-import threading
+import re, threading
 from app import *
 BIN = os.path.abspath(sys.argv[1]); ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
 checks = failed = 0
@@ -112,6 +112,26 @@ def test_ask():
     s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); s.swipe(300, 607, 700, 663, 300, hold=.75); s.tap(500, 850); s.rests(); ok(s.page() != a and s.state()['sheet'] == '1', 'Ask in the menu opens the sheet'); s.tap(210, 290)
     until(lambda: any(t[0] == 'sent' for t in c.told), 'Explain is answered', 12); t = c.asked()[0]; ok('sure that it is asked' in t['text'].split('<passage>')[1] and 'Notes, page 2' in t['text'] and len(t['text'].split('<page>')[1].split('</page>')[0]) > 200 and len(t['pictures']) == 1, 'the words, the book, the page, what is around them and a picture go along: %r' % t['text'][:400])
     s.rests(); s.tap(500, 1300); s.rests(); ok(s.page() == a, 'beside it: the same page, nothing is marked'); c.end(); over(s)
+
+def flat(t): return ' '.join(t.split())
+def test_send():
+    """Two fingers up: the page he sees, and all of its chapter."""
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    def make(d): files.linked(d + '/Linked.pdf'); files.chapters(d + '/Long.pdf'); files.paper(d + '/Plain.pdf', n=150)
+    s = Books(BIN, make, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Linked.pdf'); s.next(); a = s.page(); note, p = c.sent(s); seen, text = note.split('## On the screen\n\n')[1].split('## The whole text\n\n')
+    ok(note.startswith('# Linked\n') and re.search(r'- source: \S*/Linked.pdf, page 2 of 12\n', note), 'which book, which page: %r' % note[:250]); ok(p[2] == a, 'the picture is the page'); ok('Chapter page 2' in seen and 'Chapter page 3' not in seen, 'what he saw: %r' % seen[:200]); same([int(x) for x in re.findall(r'\[Page (\d+)\]\n', text)], list(range(1, 13)), 'a short book goes whole'); ok(flat(seen) in flat(text) and 'Here a zebra lives.' in text, 'every page with its words')
+    s.back(); s.book('Long.pdf'); s.next(); t0 = time.time(); note, p = c.sent(s); same([int(x) for x in re.findall(r'\[Page (\d+)\]\n', note)], list(range(1, 41)), 'of a long book his chapter with its sections'); ok('are missing' not in note, 'nothing is missing')
+    s.next(); ok(s.saved('Long.pdf')['page'] in ('1', '2'), 'he can go on reading'); s.back(); s.book('Plain.pdf'); note, p = c.sent(s); same([int(x) for x in re.findall(r'\[Page (\d+)\]\n', note)], list(range(1, 61)), 'without chapters: the pages around him')
+    s.back(); s.rests(); note, p = c.sent(s); ok('only the picture' in note and '- app: Books' in note, 'the shelf: its picture: %r' % note[:200]); c.end(); over(s)
+def test_send_and_close():
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    slow = os.path.join(tempfile.mkdtemp(prefix='books'), 'books.js'); js = open(BIN + '/books.js').read(); ok('began < 160' in js, 'it reads for so long at a time'); open(slow, 'w').write(js.replace('began < 160', 'began < 0'))
+    s = Books(BIN, lambda d: files.paper(d + '/Plain.pdf', n=150), env={'INK_LINE_PORT': str(port), 'INK_BOOKS_SCRIPT': slow}); s.open(); s.book('Plain.pdf')
+    note, p = c.sent(s); same([int(x) for x in re.findall(r'\[Page (\d+)\]\n', note)], list(range(1, 61)), 'read page by page, as on a slow machine: all are there, once'); was = set(c.notes()); time.sleep(1.8); s.rests()
+    for i in range(7):
+        for f, x in enumerate((400, 620)): s.say('%s %d %d %d' % ('move' if i else 'down', x, 640 - 50 * i, f))
+        time.sleep(.02)
+    s.say('up 0'); s.say('up 1'); s.say('down 5 700'); time.sleep(.03); [(s.say('move %d 700' % (5 + 60 * i)), time.sleep(.015)) for i in range(1, 8)]; s.say('up'); until(lambda: len(c.notes()) == 2, 'the book is closed at once: it still goes', 18); note = c.notes().get(next((n for n in c.notes() if n not in was), ''), '## On the screen'); ok('Section 1' in note.split('## On the screen')[1], 'with what he saw: %r' % note[:300]); ok('[Page 60]' in note or ' missing: there was no time' in note, 'and it says if something is missing'); shutil.rmtree(os.path.dirname(slow)); c.end(); over(s)
 
 def marks(s, name='Notes.pdf'): return s.kept(name)['marks']
 def highlight(s, x0, y0, x1, y1): s.swipe(x0, y0, x1, y1, 300, hold=.75); s.tap(520, y1 + 365); s.rests()

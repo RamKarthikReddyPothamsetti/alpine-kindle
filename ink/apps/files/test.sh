@@ -68,6 +68,7 @@ broken_app "the list moves while he chooses" files.c 's/if (n->over || n->choosi
 broken_app "a folder is shared without a word" files.c 's/if (folders) tell(n, "Only files can be shared, not folders.");/if (0) tell(n, "");/' share
 broken_app "a swiped system folder shows Delete" draw.c 's/(it->locked ? 1 : 2)/2/' protected
 broken_app "a picture is not fitted" picture.c 's/wide ? (int)((long long)h \* on->w \/ w) : on->h;/wide ? h : on->h;/' picture
+broken_app "only what fits on the page is sent" files.c 's/.text_n = (int)got/.text_n = got < READ_MOST ? (int)got : READ_MOST/' send
 wait
 cat "$T"/broken*
 cat "$T/1" "$T/2" | grep -v '^[0-9]* checks, ' | head -30

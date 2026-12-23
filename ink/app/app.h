@@ -37,6 +37,7 @@ typedef struct { /* leave out what you do not need */
     void (*asked)(ink_app *, const wire *);                  /* what becomes of a question of ink_ask_this() (ASKED in PROTOCOL.md) */
     int  (*tap_keys)(ink_app *, box *free);                  /* asked after everything that happens: what taps do to the keyboard (ink_keys). *free: the part of the page where nothing acts, so that a tap there closes the keyboard (an empty box: none; a tap on a thing, see `thing`, never counts). Return 1: a tap in the lowest 160 rows opens it. Both only while it is true that the app takes typing */
     void (*keys_asked)(ink_app *, int open);                 /* the tap that tap_keys promised: open or close the keyboard now, with ink_keys() */
+    void (*send)(ink_app *, int id);                         /* two fingers up: what he looks at goes to his computer. Say it with ink_send(), at once or within 15 s. Without this function the picture of the page goes alone */
     void (*rang)(ink_app *, int id, long when, const char *text); /* what ink_ring() asked for is due now: Ink has brought this app to the front. `when` is the time it was due, so a late one can be told */
 } ink_calls;
 
@@ -84,6 +85,14 @@ void ink_keys(ink_app *, int kind, const char *before, const char *after); /* th
 int  ink_copy(ink_app *, const void *clip, int n);           /* a clip, as clip_write() of text/ writes it: every app and the computer may paste it now. 0: it did not work */
 int  ink_share(ink_app *, const void *clip, int n, int more);/* the same, as a note into the folder on the computer. more: so many follow at once. Ink itself says beside his finger what became of it */
 void ink_share_file(ink_app *, const char *path, const char *name, int more); /* a file as it is, under this name */
+typedef struct {                 /* what he looks at, for ink_send(). Leave out what there is not. All text is UTF-8 */
+    const char *title, *from;    /* from: an address, or a path and the place in it */
+    const char *seen; int seen_n;/* the text on the screen now; bytes */
+    const char *text; int text_n;/* all of it: the chapter, the note, the web page. However long it is */
+    const char *missing;         /* a sentence for whoever reads it, when `text` is not all */
+    box secret;                  /* this part of the page shows a password in plain letters: it is blackened in the picture. Never put one into the texts */
+} ink_seen;
+void ink_send(ink_app *, int id, const ink_seen *);          /* the answer to `send`, with its id. Ink makes the picture itself, and says beside his fingers what became of it */
 int  ink_ask(ink_app *, const void *clip, int n);            /* "Ask": the sheet for a question to Sonnet comes over the page, about the words of this clip. What stands around them, where they are from and a picture of the page go along */
 void ink_ring(ink_app *, int id, long when, const char *text); /* Ink keeps it, also while this app is gone or the Kindle is off: at `when` (seconds since 1970) the app is brought to the front and `rang` is called. The same id again replaces it; when 0 takes it away. Up to 16 for all apps */
 void ink_set(ink_app *, int what, int value);                /* a setting of the power: WIRE_SAVER, WIRE_LIMIT, WIRE_SAVER_AT_TEN. Only from the app in front */

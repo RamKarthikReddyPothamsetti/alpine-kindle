@@ -259,7 +259,7 @@ static void show_picture(files *n, const char *name) {
     snprintf(path, sizeof path, "%s/%s", n->dir, name);
     int why = picture_load(&n->pic, path);
     if (why) { tell(n, why == PIC_BIG ? "This picture is too big to show." : why == PIC_BAD ? "This picture can't be shown." : "This picture can't be opened."); return; }
-    n->list_place = n->a->place, n->page = PICTURE, line_set(n, "", 0, 0);
+    n->list_place = n->a->place, n->page = PICTURE, snprintf(n->name, sizeof n->name, "%s", name), line_set(n, "", 0, 0);
     page_new(n, 0);
 }
 static void open_row(files *n, int i) {
@@ -468,7 +468,29 @@ int files_start(files *n, ink_app *a) { /* 0: no memory */
     snprintf(n->dir, sizeof n->dir, "%s", n->fs.root);
     return text_open(&n->edit, FS_NAME - 1, TEXT_ONE_LINE) && picture_open(&n->pic);
 }
-const ink_calls files_calls = {.show = show, .draw = files_draw, .strip = files_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide, .timer = timer};
+static void send_page(ink_app *a, int id) { /* the file he reads, all of it; the picture he looks at; or which folder it is */
+    files *n = a->me;
+    char path[FS_PATH + FS_NAME], *all = 0, *seen = 0;
+    int file = n->page == READ || n->page == PICTURE, first = a->place / READ_ROW, last = (a->place + files_window(n).h) / READ_ROW, seen_n = 0;
+    ssize_t got = 0;
+    struct stat st;
+    if (n->page != LIST && !file) { ink_send(a, id, &(ink_seen){0}); return; }
+    snprintf(path, sizeof path, file ? "%s/%s" : "%s", n->dir, n->name);
+    if (n->page == READ && n->body_rows) {
+        last = last < n->body_rows ? last : n->body_rows - 1, first = first < last ? first : last;
+        int from = n->row_at[first];
+        seen_n = n->row_at[last] + n->row_len[last] - from;
+        if ((seen = malloc((size_t)seen_n + 1))) memcpy(seen, n->body + from, (size_t)seen_n); else seen_n = 0;
+        for (int i = 0; i < seen_n; i++) if (!seen[i]) seen[i] = '\n'; /* where its rows were cut */
+        int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC); /* here lies only as much of it as can be shown */
+        if (fd >= 0 && !fstat(fd, &st) && st.st_size < INT32_MAX && (all = malloc((size_t)st.st_size + 1))) for (ssize_t r; got < st.st_size && (r = read(fd, all + got, (size_t)(st.st_size - got))) > 0;) got += r;
+        if (fd >= 0) close(fd);
+    }
+    int short_of = n->page == READ && n->body_rows && (!all || got < st.st_size);
+    ink_send(a, id, &(ink_seen){.title = file ? n->name : strrchr(n->dir, '/') ? strrchr(n->dir, '/') + 1 : n->dir, .from = path, .seen = seen, .seen_n = seen_n, .text = all, .text_n = (int)got, .missing = short_of ? "The file couldn't be read to its end." : ""});
+    free(all), free(seen);
+}
+const ink_calls files_calls = {.show = show, .draw = files_draw, .strip = files_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide, .timer = timer, .send = send_page};
 #ifndef FILES_NO_MAIN
 int main(void) {
     static ink_app a;

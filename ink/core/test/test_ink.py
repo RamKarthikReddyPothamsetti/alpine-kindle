@@ -22,7 +22,7 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'sonnet', 'home', 'wifi']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi']
 ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe']
 
 def processes():
@@ -381,6 +381,69 @@ def test_share():
     s.before(); s.shown('plain1'); s.home(); s.at_home(); time.sleep(.2); got = open(s.dir + '/places/plain1').read(); ok(got.split()[-1] == '1', 'an app he does not see hears the name of its folder, once: %r' % got); c.end(); ok(s.log().count('the computer is here') == 1, 'one line, once'); s.end()
     s = Sim(); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.3); s.say('text Alone'); time.sleep(.3); s.tap(700, 60); time.sleep(.3); s.tap(100, 60); time.sleep(.3)
     ok(b'Alone' in open(s.dir + '/clip', 'rb').read(), 'without any line he can still copy'); s.end()
+
+class Sends:
+    """For the tests of "two fingers up": the fingers, what the app "shows" reads, and the notes on the computer."""
+    def __init__(self, **how):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); import computer
+        self.picture, self.Computer, self.port, self.n = computer.picture, computer.Computer, computer.free_port(), 0; self.s = Sim(port=self.port, **how); self.s.at_home()
+    def begin(self, app): self.s.say('open ' + app); self.s.shown(app); time.sleep(.5); return self.s.dump()
+    def fingers(self, at=((400, 640), (620, 660)), way=(0, -300)): # as two fingers go, each a little behind the other
+        for i in range(7):
+            for f, (x, y) in enumerate(at): self.s.say('%s %d %d %d' % ('move' if i else 'down', x + way[0] * i // 6, y + way[1] * i // 6, f))
+            time.sleep(.02)
+        self.s.say('up 0'); self.s.say('up 1'); time.sleep(.12)
+    def gives(self, **w): # the files the app "shows" reads
+        for n in ('title', 'from', 'missing', 'seen', 'text'): t = w.get(n, b''); open(self.s.dir + '/shows.' + n, 'wb').write(t if isinstance(t, bytes) else t.encode())
+    def here(self, what, more=1, seconds=9): # so many more notes have come
+        self.n += more; n = self.n; wait_for(lambda: len(self.c.notes()) >= n, what + ', there are %d of %d' % (len(self.c.notes()), n), seconds); time.sleep(.1); ok(len(self.c.notes()) == n, what + ', and only that')
+        name = max((f for f in os.listdir(self.c.files) if f.endswith('.md')), key=lambda f: os.stat(self.c.files + '/' + f).st_mtime_ns); return name[:-3], open(self.c.files + '/' + name, encoding='utf-8').read()
+    def form(self, name, note, title, app, source, body): return re.fullmatch(re.escape('# %s\n\n- kind: page\n- app: %s\n%s- time: ' % (title, app, '- source: %s\n' % source if source else '')) + r'\d{4}-\d\d-\d\d \d\d:\d\d\n' + re.escape('- picture: %s.png\n\n---\n\n%s' % (name, body)), note) is not None
+    def shot(self, name): return self.picture(open(self.c.files + '/' + name + '.png', 'rb').read())
+    def left(self): return glob.glob(self.s.dir + '/line/sight-*')
+
+def test_send():
+    """Two fingers up: what he looks at goes to the computer, from every app, whatever its texts are."""
+    t = Sends(); s = t.s
+    # without a computer: it waits. The word goes beside his fingers, and stands in no picture
+    t.gives(title='The ferry', **{'from': 'https://example.org/a?b=c'}, seen='Every spring', text='Winter.\nEvery spring\nthe ferry came.'); a = t.begin('shows'); t.fingers(); time.sleep(1); ok(s.dump() != a, 'a word beside his fingers')
+    t.fingers(); wait_for(lambda: s.dump() == a, 'it goes by itself'); ok(len(glob.glob(s.dir + '/line/sight-*.parts')) == 2, 'two wait: %s' % t.left())
+    c = t.c = t.Computer(t.port); name, note = t.here('both come when the computer is there', 2); ok(re.fullmatch(r'\d{4}-\d\d-\d\d \d\d\.\d\d The ferry( 2)?', name) is not None, 'under names of their own: %s' % os.listdir(c.files))
+    ok(t.form(name, note, 'The ferry', 'Shows', 'https://example.org/a?b=c', '## On the screen\n\nEvery spring\n\n## The whole text\n\nWinter.\nEvery spring\nthe ferry came.\n'), 'the form of the note: %r' % note)
+    ok(all(t.shot(n[:-3]) == (W, H, a) for n in c.notes()), 'the pictures are the page, dot for dot, without the word'); wait_for(lambda: c.pictures and c.pictures[-1] == (name + '.png', 'The ferry\nhttps://example.org/a?b=c'), 'and on the clipboard, with title and address: %s' % c.pictures)
+    wait_for(lambda: not t.left(), 'nothing of it stays on the Kindle: %s' % t.left())
+    # chance: names and texts nobody has seen before
+    import random; r = random.Random(); seed = r.randrange(1 << 30); r.seed(seed)
+    signs = ['a', 'Z', ' ', ' ', '/', '\\', '"', "'", ':', '*', '?', '<', '|', '.', '#', '-', '\n', '\t', '%s', '\u0c24\u0c46', '\u0c32\u0c41\u0c17\u0c41', '\U0001f642', '\U0001f468\u200d\U0001f469\u200d\U0001f467', '\u00e9', 'e\u0301', '\u4e2d', '\r\n', '\x07', '- source: ', '\n---\n']
+    some = lambda most: ''.join(r.choice(signs) for _ in range(r.randrange(most)))
+    flat = lambda x: re.sub(r'[\x00-\x1f]', ' ', x.replace('\r\n', '\n')); long = lambda x: re.sub(r'[\x00-\x08\x0b-\x1f]', ' ', x.replace('\r\n', '\n'))
+    for i in range(16):
+        w = dict(title=some(60), seen=some(200), text=some(3000), missing=some(9), **{'from': some(40)}); t.gives(**w); t.fingers(); name, note = t.here('chance %d of seed %d' % (i, seed)); x = {k: (long if k in ('seen', 'text') else flat)(v) for k, v in w.items()}
+        body = ('## On the screen\n\n%s\n' % x['seen'] if x['seen'] else '') + ('%s## The whole text\n\n%s\n' % ('\n' if x['seen'] else '', x['text']) if x['text'] else '')
+        body += ('\n' if body else '') + '(%s)\n' % x['missing'] if x['missing'] else '' if body else '(There is no text, only the picture.)\n'
+        ok(t.form(name, note, x['title'] or 'Shows', 'Shows', x['from'], body), 'chance %d of seed %d: %r became %r %r' % (i, seed, w, name, note)); ok(t.shot(name)[2] == a, 'with its picture')
+    t.gives(title=b'broken \xff\xc3', text=b'\xf0\x9f and \xff'); t.fingers(); name, note = t.here('letters that are broken'); ok('broken \ufffd' in note and ' and \ufffd' in note, 'show as such: %r' % note)
+    big = ''.join('%d. Every spring the ferry came \u0c24\u0c46\n' % i for i in range(70000)); t.gives(title='Long', text=big); t.fingers(); name, note = t.here('a text of 3 MB', 1, 20); ok(big in note, 'is whole')
+    t.gives(title='Same', text='x', seen='x'); t.fingers(); t.fingers(); t.here('one right after the other', 2); ok(sum('# Same\n' in x and x.endswith('---\n\n## On the screen\n\nx\n') for x in c.notes().values()) == 2, 'what is all on the screen is there once'); c.end(); s.end()
+
+def test_send_pages():
+    """The same from pages of every kind, and from those that send nothing."""
+    t = Sends(plain=('panel',)); s = t.s; c = t.c = t.Computer(t.port); t.gives(title='Kinds', text='all of it'); a = t.begin('shows'); s.until(lambda x: 'the computer is here' in s.log(), 'the computer')
+    s.tap(500, 300); time.sleep(.8); b = s.dump(); t.fingers(); name, note = t.here('with the keyboard open'); d = t.shot(name)[2]; ok(all(d[y * W + 300:y * W + 500] == bytes(200) for y in range(700, 800)) and d[:700 * W] == b[:700 * W] and d[800 * W:] == b[800 * W:], 'the password is black, all else is as he saw it'); s.tap(500, 300); time.sleep(.5)
+    s.swipe(900, 30, 900, 400); s.until(lambda x: x['sheet'] and not x['due'], 'the panel'); t.fingers(); s.tap(1000, 1300); s.until(lambda x: not x['sheet'], 'closed'); s.cards(); t.fingers(); time.sleep(.8); s.tap(1060, 1300, .4); s.shown('shows'); ok(len(c.notes()) == t.n, 'over a sheet or the open apps nothing is sent')
+    s.swipe(900, 30, 900, 400); s.until(lambda x: x['sheet'] and not x['due'], 'the panel'); time.sleep(.3); s.tap(232, 330); time.sleep(.8); s.tap(1000, 1300); s.until(lambda x: not x['sheet'], 'closed'); time.sleep(.5); b = s.dump(); t.fingers(); name, note = t.here('in the dark'); ok(b != a and t.shot(name)[2] == b, 'as he sees it')
+    s.until(lambda x: s.dump() != b, 'a word is on the page'); t.fingers(); name, note = t.here('while it is there'); ok(t.shot(name)[2] == b, 'the word is not in the next picture')
+    s.say('open turner'); s.shown('turner'); time.sleep(.4); rotate(s, 'the panel'); s.until(lambda x: x['turned'] and not x['due'] and not x['sheet'], 'turned'); time.sleep(.5); b = s.dump(); t.fingers(((700, 700), (700, 900)), (300, 0)); name, note = t.here('turned, up as he holds it'); ok(t.shot(name) == (H, W, b), 'the picture lies as he holds it'); ok(t.form(name, note, 'Turner', 'Turner', '', '(There is no text, only the picture.)\n'), 'an app that says nothing: its name %r' % note)
+    c.end(); s.end()
+
+def test_send_ends():
+    """He goes on at once, or something does not answer: it arrives all the same."""
+    t = Sends(); s = t.s; c = t.c = t.Computer(t.port); s.until(lambda x: 'the computer is here' in s.log(), 'the computer')
+    t.gives(title='Closed', text='all of it'); t.begin('shows'); t.fingers(); s.cards(); s.swipe(280, 500, 285, 150); s.until(lambda x: 'shows' not in x['open'], 'closed at once'); name, note = t.here('it still comes'); ok('all of it' in note, 'with its text'); s.home(); s.at_home()
+    b = t.begin('dumb'); t.fingers(); time.sleep(.2); s.home(); s.at_home('he goes on meanwhile'); t.begin('hang'); s.tap(500, 500); time.sleep(.2); t.fingers(); t0 = time.time(); name, note = t.here('one that hangs', 1, 14); ok('# Hang\n' in note and time.time() - t0 < 13, 'has gone after 10 s: its name and the picture')
+    name, note = t.here('one that never answers', 1, 12); ok('# Dumb\n' in note and t.shot(name)[2] == b, 'the page as it was when the fingers moved')
+    t.begin('dumb'); s.tap(500, 300); time.sleep(.6); t.fingers(); s.say('end'); s.p.wait(9); time.sleep(.2); s = t.s = Sim(again=True, folder=s.dir, port=t.port); name, note = t.here('Ink ends in the middle of it, and the next one brings it', 1, 15); ok('because a password was being typed' in note and '- picture' not in note, 'without a picture, for nobody said where the password is')
+    wait_for(lambda: not t.left(), 'nothing stays: %s' % t.left()); odd = [f for f in os.listdir(c.files) if not re.search('[.](md|png)$', f)]; ok(not odd and sum(f.endswith('.png') for f in os.listdir(c.files)) == t.n - 1, 'and no other files there: %s' % odd); c.end(); s.end()
 
 def test_ask():
     """The sheet "Ask": over the page, with an answer of the computer, which here is a stand-in."""

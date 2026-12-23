@@ -6,4 +6,5 @@ void clip_out(notes *);                                        /* he copied: eve
 void clip_in(ink_app *, int fd);                               /* what another app or the computer copied */
 void give_marked(notes *, const char *title, int asks);        /* the marked words: a note for the computer, or the sheet "Ask" */
 void share_note(notes *, const char *file, const char *title, int more); /* a whole note. more: so many follow */
+void send_page(ink_app *, int id);                             /* two fingers up: the note he looks at */
 #endif

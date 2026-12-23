@@ -16,8 +16,8 @@ class Books(Sim):
         self.docs, self.own, self.before, self.trash = d + ('/files' if 'INK_LINE_PORT' in env else '/docs'), d + '/own', d + '/reader', d + '/trash'
         os.makedirs(self.docs); os.mkdir(self.before); make(self.docs); files.dictionary(d + '/dictionaries/small')
         for i, n in enumerate(sorted(os.listdir(self.docs))): os.utime(self.docs + '/' + n, (time.time() - 1000 - 60 * i,) * 2)
-        self.env = dict(os.environ, INK_BOOKS=self.docs, INK_BOOKS_OWN=self.own, INK_BOOKS_BEFORE=self.before, INK_TRASH=self.trash, INK_BOOKS_WORK=d + '/work', INK_BOOKS_SCRIPT=bin + '/books.js', INK_MUTOOL=MUTOOL,
-                        INK_DICTIONARIES=d + '/dictionaries', INK_WORDS=d + '/words', INK_FONTS=os.environ.get('INK_FONTS', ROOT + '/third_party/inkwell-1.2.0/fonts'), **env)
+        self.env = dict(dict(os.environ, INK_BOOKS=self.docs, INK_BOOKS_OWN=self.own, INK_BOOKS_BEFORE=self.before, INK_TRASH=self.trash, INK_BOOKS_WORK=d + '/work', INK_BOOKS_SCRIPT=bin + '/books.js', INK_MUTOOL=MUTOOL,
+                        INK_DICTIONARIES=d + '/dictionaries', INK_WORDS=d + '/words', INK_FONTS=os.environ.get('INK_FONTS', ROOT + '/third_party/inkwell-1.2.0/fonts')), **env)
         self.start()
         if dark: self.dark()
     def start(self, *again):

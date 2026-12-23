@@ -27,16 +27,18 @@ static void word_turn(ink *k, double now) {
     if (k->share.up && k->share.line.here) word_say(k, "Sending", now + SENDING_MS);
     else k->share.word.id = 0, word_say(k, "Waiting for your computer", now + WAITS_MS);
 }
-static void word_begins(ink *k, int app, uint64_t id) {
+static void cannot(ink *k) { k->share.word.id = 0, word_say(k, "Couldn't be sent", ink_now(k) + WAITS_MS); }
+void share_goes(ink *k, int app, uint64_t id, int x, int y) {
     word_say(k, "", 0);
-    k->share.word.id = id, k->share.word.app = app, k->share.word.since = ink_now(k);
-    k->share.word.x = k->finger.tapped_x, k->share.word.y = k->finger.tapped_y;
-    if (!id) word_say(k, "Couldn't be sent", ink_now(k) + WAITS_MS);
+    k->share.word.id = id, k->share.word.app = app, k->share.word.since = ink_now(k), k->share.word.x = x, k->share.word.y = y;
+    if (!id) cannot(k);
 }
+static void word_begins(ink *k, int app, uint64_t id) { share_goes(k, app, id, k->finger.tapped_x, k->finger.tapped_y); }
+void share_went(ink *k, uint64_t was, uint64_t id) { if (!id) cannot(k); else if (k->share.word.id == was) k->share.word.id = id; }
 
 /* ---- the clipboard ---- */
 
-static char *all_of(int fd, int most, int *n) { /* a file whole, from its beginning; 0: too long, or not to be read. Yours to free */
+char *share_whole(int fd, int most, int *n) { /* a file whole, from its beginning; 0: too long, or not to be read. Yours to free */
     struct stat s;
     char *b = 0;
     if (fd < 0 || fstat(fd, &s) || !S_ISREG(s.st_mode) || s.st_size > most || !(b = malloc((size_t)s.st_size + 1))) return 0;
@@ -80,7 +82,7 @@ static void given_out(ink *k, int app, const char *b, int n) { /* share.clip, an
 }
 static void from_app(ink *k, int i, int fd) {
     int n;
-    char *b = k->set.clip ? all_of(fd, CLIP_ROOM, &n) : 0;
+    char *b = k->set.clip ? share_whole(fd, CLIP_ROOM, &n) : 0;
     if (b && clip_read(&k->share.clip, b, n)) given_out(k, i, b, n); else ink_log(k, "copied nonsense", k->apps[i].name, 0);
     free(b);
 }
@@ -90,7 +92,7 @@ void share_copy(ink *k, const char *app, const char *title, const char *from, co
     if (good) given_out(k, -1, b, n);
     free(b), share_word(k, good ? "Copied" : "Couldn't be copied");
 }
-int share_reads(text_clip *c, int fd) { int n; char *b = all_of(fd, CLIP_ROOM, &n); int good = b && clip_read(c, b, n); free(b); return good; }
+int share_reads(text_clip *c, int fd) { int n; char *b = share_whole(fd, CLIP_ROOM, &n); int good = b && clip_read(c, b, n); free(b); return good; }
 int share_pasted(ink *k, const char *text, int n) {
     char *b = k->set.clip ? malloc(CLIP_ROOM) : 0;
     int good = b && clip_set(&k->share.clip, "", "", "From your computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM && copied(k, -1, b, n);
@@ -99,7 +101,7 @@ int share_pasted(ink *k, const char *text, int n) {
 }
 static void from_computer(ink *k, const char *path) {
     int fd = open(path, O_RDONLY | O_CLOEXEC), n;
-    char *text = all_of(fd, TEXT_MOST, &n);
+    char *text = share_whole(fd, TEXT_MOST, &n);
     if (text) share_pasted(k, text, n);
     if (fd >= 0) close(fd);
     free(text);
@@ -107,7 +109,7 @@ static void from_computer(ink *k, const char *path) {
 
 /* ---- share ---- */
 
-static void one_line(char *out, size_t room, const char *s) { /* cut between two letters */
+void share_line(char *out, size_t room, const char *s) { /* cut between two letters */
     size_t n = strlen(s);
     if (n >= room) for (n = room - 1; n && (s[n] & 0xC0) == 0x80; n--) {}
     for (size_t i = 0; i < n; i++) out[i] = (unsigned char)s[i] < ' ' ? ' ' : s[i];
@@ -118,7 +120,7 @@ static uint64_t note_of(ink *k, const text_clip *c) {
     int h;
     char title[NAME_MOST], name[LINE_NAME], when[24], *out = k->share.note;
     time_t t = time(0);
-    one_line(title, sizeof title, c->title[0] ? c->title : "Text");
+    share_line(title, sizeof title, c->title[0] ? c->title : "Text");
     strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&t));
     h = snprintf(out, sizeof k->share.note, "# %s\n\n- kind: text\n- app: %s\n%s%s%s- time: %s\n\n---\n\n", title, c->app, c->from[0] ? "- source: " : "", c->from, c->from[0] ? "\n" : "", when);
     if (h + c->n + 1 > (int)sizeof k->share.note) return 0;
@@ -131,7 +133,7 @@ static uint64_t share_file(ink *k, const char *text) { /* "path\nname" */
     char path[WIRE_TEXT], name[LINE_NAME], *end;
     snprintf(path, sizeof path, "%s", text);
     if ((end = strchr(path, '\n'))) *end = 0;
-    one_line(name, sizeof name, end && end[1] ? end + 1 : strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
+    share_line(name, sizeof name, end && end[1] ? end + 1 : strrchr(path, '/') ? strrchr(path, '/') + 1 : path);
     return path[0] == '/' && !access(path, R_OK) ? line_put(&k->share.line, LINE_FILE, name, 0, 0, path) : 0;
 }
 void share_hears(ink *k, int i, const wire *m, int fd) {
@@ -162,7 +164,7 @@ static void happened(void *me, const line_event *e) {
     ink *k = me;
     double now = ink_now(k);
     if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
-    sonnet_event(k, e);
+    sonnet_event(k, e), sight_event(k, e);
     if (e->what == LINE_JOIN) k->typing.takes = -1, k->typing.pasted = 0;
     if (e->what == LINE_JOIN || e->what == LINE_AWAY) film_line(k);
     half_line(k, e->what);

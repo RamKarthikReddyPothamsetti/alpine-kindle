@@ -90,6 +90,11 @@ def test_copy():
     s.line('cat > pasted'); s.hold(*at(60, 6)); s.tap(800, 410); s.key(ENTER); until(lambda: s.file('pasted', .1) == 'and more words\nbelow\n', 'pasted: %r' % s.file('pasted')); s.key(CTRL, C)
     s.line('printf "\\033[?2004h"; cat -v > told'); s.hold(*at(60, 10)); s.tap(800, 545); s.key(ENTER); s.key(CTRL, D); until(lambda: '^[[200~and more words' in s.file('told', .1) and 'below^[[201~' in s.file('told', .1), 'a program that asked is told what is pasted: %r' % s.file('told')); c.end(); over(s)
 
+def test_send():
+    sys.path.insert(0, ink.INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
+    s = Term(BIN, env={'INK_LINE_PORT': str(port)}); s.open(); s.line('PS1=": "; clear; for i in $(jot 900); do echo "number $i"; done; echo done > done'); s.file('done', 30); s.quiet(1); note, p = c.sent(s); seen, text = note.split('## On the screen\n\n')[1].split('## The whole text\n\n')
+    rows = ['number %d' % i for i in range(1, 901)]; ok('\n'.join(rows) in text, 'every line it still has: %r' % text[:100]); got = [l for l in seen.split('\n') if l.startswith('number')]; ok(8 < len(got) < 41 and got == rows[-len(got):], 'the last ones are what he saw: %r' % got); ok('- app: Terminal' in note, 'its name'); c.end(); over(s)
+
 def test_ask():
     sys.path.insert(0, ink.INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port, claude=True)
     s = Term(BIN, env={'INK_LINE_PORT': str(port)}); s.open(); s.line('PS1=": "; clear; echo the line above; echo no such-file; echo the line below'); s.quiet(1); a = s.page(); s.hold(*at(5, 1)); s.tap(330, at(0, 1)[1] + 210); s.quiet(1); s.tap(210, 290)

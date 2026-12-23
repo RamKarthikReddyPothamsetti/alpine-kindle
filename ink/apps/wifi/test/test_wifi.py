@@ -288,11 +288,16 @@ def test_campus():
     ok(open(conf).read() == good, 'when the write fails (a power cut in the middle), the old file stays'); os.rmdir(conf + '.tmp')
     s.end()
 
+def test_send():
+    """Two fingers up while a password can be read on the page: the picture has a black box there."""
+    sys.path.insert(0, HERE + '/../../../line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port); s, a = hold_sim(None, env=dict(INK_LINE_PORT=str(port))); s.tap(500, row_y('hnhnnnnn', 5)); time.sleep(.8); type_into_form(s, 'neighbour-pass')
+    note, p = c.sent(s); ok('- app: Wifi' in note and 'neighbour-pass' not in note, 'the plain way: %r' % note); s.tap(120, 250 + 190 + 70 + 24); time.sleep(.6); b = s.settled(); note, p = c.sent(s); d = p[2]; ok(any(b[300 * W + 60:400 * W]) and not any(part(d, 56, 294, 1016, 414)), 'black'); ok(d[:294 * W] == b[:294 * W], 'the rest is there'); ok('neighbour-pass' not in note, 'and no password in the note'); c.end(); s.end()
+
 def test_settings():
     s = Sim(via_settings=True); s.front('home'); time.sleep(.5); s.tap(500, 980); s.front('settings'); time.sleep(.6); s.tap(500, 295); s.front('wifi', 'the Wi-Fi row of Settings opens the new Wi-Fi'); s.settled()
     s.tap(*BACK); s.front('settings', 'its arrow leads back to Settings'); s.end()
 
-GROUPS = dict(settings=test_settings, pages=test_pages, join=test_join, odd=test_odd, fail=test_fail, forget=test_forget, campus=test_campus)
+GROUPS = dict(settings=test_settings, pages=test_pages, join=test_join, odd=test_odd, fail=test_fail, forget=test_forget, campus=test_campus, send=test_send)
 GROUPS[GROUP]()
 print('%d checks, %d failed' % (checks, failed))
 sys.exit(1 if failed else 0)

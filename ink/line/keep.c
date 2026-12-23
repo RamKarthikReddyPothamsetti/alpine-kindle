@@ -41,7 +41,7 @@ typedef struct {
 } leaving;
 typedef struct { int state, fd; uint32_t crc; uint64_t id, size, have, synced; double told; char name[LINE_NAME]; } coming;
 typedef struct {
-    int fd, up, epoch, log, lines, fresh, look; char state[LINE_PATH], files[LINE_PATH];
+    int fd, alone, up, epoch, log, lines, fresh, look; char state[LINE_PATH], files[LINE_PATH];
     uint64_t done[REMEMBER]; int done_at;
     struct { uint64_t id; char name[LINE_NAME]; } half[8]; int half_at;
     leaving out[LAST]; coming in[LAST]; uint32_t table[256];
@@ -56,10 +56,10 @@ static void out(keeper *k, int op, int ch, int type, int last, const void *a, in
     uint8_t m[8 + 4096 + 1024]; int n = 8 + an + bn, at = 0;
     put32(m, (uint32_t)(an + bn)); m[4] = (uint8_t)op; m[5] = (uint8_t)ch; m[6] = (uint8_t)type; m[7] = (uint8_t)last;
     memcpy(m + 8, a, (size_t)an); if (bn) memcpy(m + 8 + an, b, (size_t)bn);
-    while (at < n) {
+    while (at < n && !k->alone) {
         ssize_t w = send(k->fd, m + at, (size_t)(n - at), MSG_NOSIGNAL);
         if (w > 0) at += (int)w;
-        else if (errno != EINTR) _exit(0);                       /* Ink is gone */
+        else if (errno != EINTR) k->alone = 1;                   /* Ink is gone. What it gave us before still has to be read and kept; then keeper_run() ends */
     }
 }
 static void frame(keeper *k, int i, int type, const void *a, int an, const void *b, int bn) { step(); k->out[i].room -= 4 + an + bn; out(k, KEEP_FRAME, CH[i], type, k->epoch, a, an, b, bn); }

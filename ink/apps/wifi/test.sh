@@ -15,7 +15,7 @@ run() { # bin folder, out folder, group, result file
     python3 test/test_wifi.py "$1" "$2" "$3" > "$4" 2>&1
 }
 "$T/rules" > "$T/rules.out" 2>&1
-for g in pages join odd; do run "$T/bin" out "$g" "$T/g-$g" & done
+for g in pages join odd send; do run "$T/bin" out "$g" "$T/g-$g" & done
 wait
 for g in fail forget campus settings; do run "$T/bin" out "$g" "$T/g-$g" & done
 sh login/test.sh > "$T/g-login" 2>&1 & # the login service (Python), with its own tests and broken copies
@@ -55,6 +55,7 @@ broken "the hash is wrong" rules.c 's/0x5a827999u/0x5a827998/' rules
 broken "he can forget what is not saved" wifi.c 's/if (saved_id(n, \&s->name) < 0) return;//' forget
 broken "the settings of the login are not private" campus.c 's/n, 0600);/n, 0644);/' rules
 broken "saving the settings does not wake the service" campus.c 's/if (good) poke(p);//' rules
+broken "a password he has made visible goes along" wifi.c 's/\.secret = n->page == P_FORM/.secret = 0/' send
 wait
 cat "$T"/broken*
 cat "$T/rules.out" "$T"/g-* | grep -v '^[0-9]* checks, ' | head -30

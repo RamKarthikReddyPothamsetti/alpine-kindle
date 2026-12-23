@@ -490,7 +490,7 @@ int notes_start(notes *n, ink_app *a) { /* 0: no memory */
     text_shape(&n->title, WIDE, TITLE_ROW, letter_wide, n), text_shape(&n->body, WIDE, TEXT_ROW, letter_wide, 0);
     return 1;
 }
-const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .tap_keys = tap_keys, .keys_asked = keys_asked, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .clip = clip_in};
+const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .tap_keys = tap_keys, .keys_asked = keys_asked, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .clip = clip_in, .send = send_page};
 #ifndef NOTES_NO_MAIN
 int main(void) {
     static ink_app a;

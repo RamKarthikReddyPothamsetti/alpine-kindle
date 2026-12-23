@@ -375,7 +375,11 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) { /* what he typed is not ke
 }
 static void quit(ink_app *a) { char p[WIRE_TEXT]; hide(a, p); }
 
-const ink_calls wifi_calls = {.show = show, .draw = wifi_draw, .strip = wifi_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .hide = hide, .quit = quit, .timer = tick};
+static void send_page(ink_app *a, int id) { /* the picture alone; a password that he has made visible is black in it */
+    const wifi *n = a->me;
+    ink_send(a, id, &(ink_seen){.secret = n->page == P_FORM && n->show && n->slot[n->nf - 1] ? wifi_field(n->nf - 1) : (box){0, 0, 0, 0}});
+}
+const ink_calls wifi_calls = {.show = show, .draw = wifi_draw, .strip = wifi_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .hide = hide, .quit = quit, .timer = tick, .send = send_page};
 void wifi_start(wifi *n, ink_app *a) {
     n->a = a, n->probe_fd = -1, n->online = -1, n->patience = atof(from_env("INK_WIFI_PATIENCE", "0"));
     snprintf(n->socket, sizeof n->socket, "%s", from_env("INK_WIFI_SOCKET", "/run/wpa_supplicant/wlan0"));

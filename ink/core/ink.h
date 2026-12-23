@@ -5,6 +5,7 @@
  *   ask.c   "Restart now?"                             panel.c  the Control Panel
  *   zoom.c   a pinch that he sees                  ring.c  alarms and timers   power.c  battery saver, charging limit
  *   share.c   the clipboard, "Share" and the line to the computer           sonnet.c  "Ask"
+ *   sight.c  two fingers up: what he looks at goes to the computer
  *   half.c  an app and its half on the computer       film.c  a film that plays in a page
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
@@ -25,6 +26,7 @@
 #include "ring.h"
 #include "film.h"
 #include "half.h"
+#include "sight.h"
 
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
 enum {
@@ -118,6 +120,7 @@ typedef struct ink {
     typing typing;
     share share;
     sonnet sonnet;
+    sight sight;
     power power; ring ring;
     film film;
     struct { int fd, lost; } half[LINE_CHANNELS]; /* a long message for an app, of which more is to come */
@@ -176,6 +179,7 @@ void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
 void view_bare(ink *);                            /* `screen` becomes the page without a sheet over it: only for a copy of Ink that ends soon */
+int  view_write(const ink *, const char *path);   /* `screen` as a PNG file. 0: done */
 void view_keep(ink *, int i);                     /* its card, before it ends */
 box  view_card(const ink *, int n);               /* where the n-th card on this page lies */
 int  view_aside(const ink *);                     /* so far to the right a sheet lies on a turned page */

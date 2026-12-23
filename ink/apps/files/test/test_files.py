@@ -190,6 +190,15 @@ def test_share():
     ok(told(s), 'and he is told that only files can be shared'); same(s.names(), ['Dir', 'a.txt', 'b.txt', 'c.txt'], 'nothing is taken from the drive')
     quiet(s); s.hold_menu(0, SHARE); s.rests(); ok(told(s), 'a folder alone: the same word'); same(got(), ['a.txt', 'b.txt', 'c.txt'], 'and nothing is sent'); c.end(); over(s)
 
+def test_send():
+    """Two fingers up: the whole file, though the page holds only a part; a picture; the folder."""
+    from computer import Computer, free_port
+    port = free_port(); c = Computer(port); body = ''.join('line %d\n' % i for i in range(40000))
+    s = FSim({'Dir/a "b".md': body, 'odd.txt': b'\xff one\x00two', 'pic.png': ''}, env={'INK_LINE_PORT': str(port)}); png(s.us + '/pic.png', 300, 200, lambda x, y: x % 256); s.open(); note, p = c.sent(s); ok('only the picture' in note, 'the drive: %r' % note[:200])
+    s.tap(400, ROW(0)); s.tap(400, ROW(0)); s.rests(); s.swipe(536, 1200, 536, 300, 150); s.rests(); a = s.page(); note, p = c.sent(s); ok(note.startswith('# a "b".md\n') and '- source: %s/Dir/a "b".md\n' % s.us in note and note.endswith('## The whole text\n\n' + body + '\n') and ' missing' not in note, 'the whole file: %r %r' % (note[:200], note[-80:])); ok(p[2] == a, 'and the picture')
+    seen = note.split('## On the screen\n\n')[1].split('\n\n## The')[0].split('\n'); ok(8 < len(seen) < 60 and seen[0] != 'line 0' and all(x == 'line %d' % (int(seen[0][5:]) + i) for i, x in enumerate(seen)), 'what he saw: %r' % seen)
+    s.back(); s.back(); s.rests(); s.tap(400, ROW(1)); s.rests(); note, p = c.sent(s); ok('\ufffd one two' in note, 'signs that are none: %r' % note[-200:]); s.back(); s.rests(); s.tap(400, ROW(2)); s.rests(); note, p = c.sent(s); ok(note.startswith('# pic.png\n') and '/pic.png\n' in note, 'a picture he looks at: %r' % note[:200]); c.end(); over(s)
+
 def test_protected():
     s = FSim({'system/boot.log': 'x', 'linux/conf/wifi.conf': 'key', 'wifi.conf': 'key', 'Docs/wifi.conf': 'k', 'Docs/a.txt': 'a', 'plain.txt': 'p', 'other.txt': 'o', '.active-content-sandbox/x': 'x'}); s.open()
     keep = lambda: sorted(os.path.join(d, f)[len(s.us):] for d, _, fs in os.walk(s.us) for f in fs if '.trash' not in d)

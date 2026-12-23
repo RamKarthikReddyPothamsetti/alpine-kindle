@@ -54,6 +54,9 @@ broken "the sheet stands in the picture that goes along" core/view.c 's/void vie
 broken "the answer is seen only when it is whole" core/sonnet.c 's/s->raw_n = at + n, s->is = SONNET_WRITES, later(k);/s->raw_n = at + n;/' _ask
 broken "Stop does nothing" core/sonnet.c 's/{ if (s->ask) stops(k); }/{ if (0) stops(k); }/' _ask
 broken "what he types into the sheet is lost" core/typing.c 's/^    ink_sheet_typed(k, m);$/    (void)m;/' _ask
+broken "a password goes along in the picture" core/sight.c 's/box_cut(w.secret, p.clip)/(box){0, 0, 0, 0}/' send_pages
+broken "nobody notices that the app asked has gone" core/apps.c 's/sight_gone(k, [a-z]*)/(void)0/' send_ends
+broken "Ink ends, and what it had just put on its way is lost" line/line.c 's/if (l->keeper >= 0) keeper_ends/if (0) keeper_ends/' send_ends
 wait
 cat "$T/roll" "$T/power" "$T/ink" "$T"/broken*
 set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power")

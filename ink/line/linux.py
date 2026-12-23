@@ -10,6 +10,11 @@ def copy(data):      # both programs stay behind to serve the clipboard: their o
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def picture(path, type, words):      # these two clipboards take one kind of thing at a time, so the words stay in the note
+    with open(path, "rb") as f:
+        return subprocess.Popen(["wl-copy", "--type", type] if WAYLAND else ["xclip", "-selection", "clipboard", "-t", type, "-i"], stdin=f, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def paste(): return subprocess.run(["wl-paste", "--no-newline"] if WAYLAND else ["xclip", "-selection", "clipboard", "-o"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=10).stdout
 
 

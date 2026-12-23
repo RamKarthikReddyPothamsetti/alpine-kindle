@@ -428,8 +428,13 @@ static void on_readable(ink_app *a, int fd) {
 static void on_timer(ink_app *a) { web *w = a->me; clock_turn(w), alarm_set(w); }
 static void on_strip(ink_app *a, paper *p, int from, int to) { web_strip(a, p, from, to), alarm_set(a->me); }
 
+static void on_send(ink_app *a, int id) { /* The computer draws the page, so only it has the words. When it can tell them (the new half), ask it here, keep `id`, and call ink_send() with `text` when they come */
+    const web *w = a->me;
+    if (w->shows != PAGE || !w->have) { ink_send(a, id, &(ink_seen){0}); return; }
+    ink_send(a, id, &(ink_seen){.title = w->title, .from = w->url, .missing = "The text of the page is not here. The address leads to it."});
+}
 const ink_calls web_calls = {.show = on_show, .draw = web_draw, .strip = on_strip, .thing = on_thing, .tapped = on_tapped, .held = on_held, .back = on_back, .typed = on_typed, .other = on_other, .moved = on_moved,
-                             .hide = on_hide, .clip = on_clip, .timer = on_timer, .readable = on_readable};
+                             .hide = on_hide, .clip = on_clip, .timer = on_timer, .readable = on_readable, .send = on_send};
 int main(void) {
     static ink_app a;
     static web w;

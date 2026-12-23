@@ -1,12 +1,13 @@
 """The computer's keeper: everything that must not get lost. The same rules and the same files as keep.c, where they are explained; here without a second
 process, because this disk is quick. `system` is mac.py or linux.py."""
-import os, re, secrets, shutil, struct, subprocess, time, zlib
+import mimetypes, os, re, secrets, shutil, struct, subprocess, time, zlib
 
 CLIP, ASK, FILE = 3, 4, 7
 OFFER, HAVE, START, DATA, END, DONE, GONE = range(1, 8)
 SAFE, NOBODY, FULL, AGAIN = range(4)
 CHUNK, READ, SYNC_EVERY, REMEMBER, ROOM = 4096 - 16, 1 << 18, 4 << 20, 512, 1 << 16
-OLD_CLIP = 600                                  # s: a text copied longer ago may not take the place of what he copied here since: it becomes a file
+OLD_CLIP = 600                                  # s: a text or a picture that waited longer may not take the place of what he copied here since: it only becomes a file
+PAGE = ".parts"                                 # a file with this end is a page he sent: a note and its picture (PROTOCOL.md)
 ENTRY = re.compile(r"([0-9a-f]{16})-(\d+)\.thing")
 PART = re.compile(r"\.line-[0-9a-f]{16}\.part")
 
@@ -23,10 +24,14 @@ def folder_sync(path):
     finally: os.close(fd)
 
 
-def write(path, data):
+def write(path, data, mode=0o600):
     """Whole or not at all, and through to the disk."""
     new = path + ".new"
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: f.write(data); f.flush(); os.fsync(f.fileno())
+    try:
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "wb") as f: f.write(data); f.flush(); os.fsync(f.fileno())
+    except OSError:                             # a full disk: no half file stays
+        if os.path.lexists(new): os.unlink(new)
+        raise
     step(); os.replace(new, path); step(); folder_sync(os.path.dirname(path))
 
 
@@ -45,7 +50,7 @@ def clean(name):
 
 
 def parts(data):
-    """The parts of an ask: `NAME LENGTH\\n` and the bytes, again and again; LENGTH * is the rest."""
+    """The parts of an ask or a page: `NAME LENGTH\\n` and the bytes, again and again; LENGTH * is the rest."""
     out, at = {}, 0
     while at < len(data):
         end = data.index(b"\n", at); name, _, n = data[at:end].decode().rpartition(" "); at = end + 1
@@ -83,7 +88,7 @@ class Keeper:
         self.failed = os.path.join(state, "failed")
         for d in (self.asks, self.outbox, self.failed): os.makedirs(d, mode=0o700, exist_ok=True)
         os.makedirs(files, exist_ok=True)
-        self.is_up, self.looked = False, {}
+        self.is_up, self.looked, self.showing = False, {}, None
         self.out, self.into = {c: Leaving() for c in (CLIP, ASK, FILE)}, {c: Coming() for c in (CLIP, ASK, FILE)}
         for d in (self.asks, files):
             for e in os.scandir(d):
@@ -196,8 +201,10 @@ class Keeper:
 
     def offered(self, c, d):
         t = self.into[c]; t.drop(); t.id, t.size, age = struct.unpack_from("<QQI", d); t.name = clean(d[20:].decode("utf-8", "replace")); t.crc = t.have = 0; t.age = age
-        if t.id in self.done: self.reply(c, SAFE); return
         p = self.part(c, t.id)
+        if t.id in self.done:                   # we may have ended just before a page's bundle was thrown away
+            if os.path.lexists(p): os.unlink(p)
+            self.reply(c, SAFE); return
         if not os.path.lexists(p):
             for n in self.half.get(t.id, ()):
                 f = os.path.join(self.files, n)
@@ -215,13 +222,46 @@ class Keeper:
         if self.lines > 8 * REMEMBER: self.notes_open()
         self.event("got", c, id=t.id, name=t.name, path=path)
 
+    def shows(self, path, words):
+        """A fresh picture goes on the clipboard, too. The file is safe already: without a clipboard it is only a file."""
+        type = mimetypes.guess_type(path)[0] or ""
+        if self.into[FILE].age > OLD_CLIP or not type.startswith("image/"): return
+        try: self.shown(); self.showing = self.system.picture(path, type, words)
+        except (OSError, subprocess.SubprocessError): pass
+    def shown(self):                            # what was copied last must win: the one before is finished first. It takes a fifth of a second
+        p, self.showing = self.showing, None
+        if p:
+            try: p.wait(5)
+            except subprocess.TimeoutExpired: p.kill(); p.wait()
+
+    def page(self, p):
+        """A page he sent, its bundle at `p`: the picture and the note get their names together, and the note says that of the picture. After a crash in the middle the same names are
+        found again, so it is there once."""
+        with open(p, "rb") as f: part = parts(f.read())
+        t = self.into[FILE]; name, picture = clean(part["name"].decode("utf-8", "replace")), part.get("picture"); n = 0
+        while True:
+            n += 1; stem = os.path.join(self.files, name if n == 1 else "%s %d" % (name, n)); named = os.path.basename(stem)
+            note = part["head"] + (b"- picture: %s.png\n" % named.encode() if picture else b"") + b"\n---\n\n" + part["body"]
+            two = [(stem + ".png", picture)] * (picture is not None) + [(stem + ".md", note)]
+            if not any(os.path.lexists(f) for f, _ in two): break
+            if named in self.half.get(t.id, ()) and all(not os.path.lexists(f) or open(f, "rb").read() == d for f, d in two): break
+        if named not in self.half.get(t.id, ()): self.note("I", t.id, named); self.half.setdefault(t.id, []).append(named)
+        for f, d in two:
+            if not os.path.lexists(f): write(f, d, 0o644)
+        words = b"\n".join([part["head"].split(b"\n")[0][2:]] + [l[10:] for l in part["head"].split(b"\n") if l.startswith(b"- source: ")]).decode("utf-8", "replace")
+        self.landed(FILE, stem + ".md"); os.unlink(p); self.half.pop(t.id, None)
+        if picture: self.shows(stem + ".png", words)
+
     def land(self, c):
         t, p = self.into[c], self.part(c, self.into[c].id)
         try:
             t.f.flush(); os.fsync(t.f.fileno()); step()
             if c == CLIP and t.age <= OLD_CLIP:
-                t.f.seek(0); self.system.copy(t.f.read()); step()                # twice the same text is the same clipboard
+                t.f.seek(0); self.shown(); self.system.copy(t.f.read()); step()                # twice the same text is the same clipboard
                 os.unlink(p); self.landed(c, ""); return
+            if c == FILE and t.name.endswith(PAGE):
+                try: self.page(p); return
+                except (ValueError, KeyError): pass                              # not one of ours: a file like any other
             if c == ASK: f = os.path.join(self.asks, "%016x.ask" % t.id)
             else:
                 if c == CLIP: t.name = time.strftime("Copied %Y-%m-%d %H.%M.txt", time.localtime(time.time() - t.age))
@@ -229,6 +269,7 @@ class Keeper:
                 while os.path.lexists(f): n += 1; f = os.path.join(self.files, "%s %d%s" % (stem, n, dot))
                 self.note("I", t.id, os.path.basename(f)); self.half.setdefault(t.id, []).append(os.path.basename(f))
             os.chmod(p, 0o600 if c == ASK else 0o644); os.rename(p, f); step(); folder_sync(os.path.dirname(f)); self.landed(c, f); self.half.pop(t.id, None)
+            if c == FILE: self.shows(f, os.path.basename(f))
         except (OSError, subprocess.SubprocessError): self.reply(c, FULL); t.drop()      # also: no clipboard to put it in. Not safe, so not "Copied"
 
     def hear(self, c, type, d):

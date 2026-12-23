@@ -26,8 +26,8 @@ static void unchoose(books *n) { n->stale |= n->chosen.b >= n->chosen.a, n->chos
 
 /* One alarm for all that waits. */
 static void alarm_set(books *n) {
-    double t = 0, all[] = {n->save_at, n->word_until, n->line_until, n->slow_at, n->e.asked ? n->e.since + LOST_MS : 0}, now = now_ms();
-    for (int i = 0; i < 5; i++) if (all[i] && (!t || all[i] < t)) t = all[i];
+    double t = 0, all[] = {n->save_at, n->word_until, n->line_until, n->slow_at, n->e.asked ? n->e.since + LOST_MS : 0, n->sends.until}, now = now_ms();
+    for (int i = 0; i < 6; i++) if (all[i] && (!t || all[i] < t)) t = all[i];
     ink_timer(n->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
 }
 void say(books *n, const char *word, int x, int y, double ms) { /* a short word on the page of a book; it goes by itself. ms 0: when somebody takes it away */
@@ -619,6 +619,7 @@ static void arrived(ink_app *a, const char *folder) {
     if (n->where == SHELF && !n->asks && !n->row_menu) shelf_show(n, INK_STAY);
 }
 static void readable(ink_app *a, int fd) { (void)fd, book_answers(a->me), alarm_set(a->me); }
+static void send_page(ink_app *a, int id) { sends_begin(a, id), alarm_set(a->me); }
 static void timer(ink_app *a) {
     books *n = a->me;
     double now = now_ms();
@@ -627,9 +628,10 @@ static void timer(ink_app *a) {
     if (n->slow_at && now >= n->slow_at) { char t[40]; n->slow_at = 0, snprintf(t, sizeof t, "Page %d", n->b.page + 1), say_there(n, t, 0); }
     if (n->save_at && now >= n->save_at) save(n);
     if (n->e.asked && now >= n->e.since + LOST_MS) engine_stop(&n->e), book_answers(n);
+    if (n->sends.id && now >= n->sends.until) sends_end(n);
     alarm_set(n);
 }
-static void quit(ink_app *a) { books *n = a->me; if (n->where == TYPE && n->typing == FOR_NOTE) keep_note(n); save(n), engine_stop(&n->e), dict_close(&n->d); }
+static void quit(ink_app *a) { books *n = a->me; if (n->where == TYPE && n->typing == FOR_NOTE) keep_note(n); sends_end(n), save(n), engine_stop(&n->e), dict_close(&n->d); }
 
 static int start(books *n, ink_app *a) { /* 0: no memory */
     n->a = a, n->watched = n->e.to = n->e.from = -1, n->slides_to = -1, n->chosen = no_words;
@@ -642,7 +644,7 @@ static int start(books *n, ink_app *a) { /* 0: no memory */
     n->work_room = 2 * MARKS_ROOM + MARKS_MOST * 64 + 2 * CLIP_SIDE + 4096;
     return book_memory(n) && text_open(&n->typed, NOTE_MOST, TEXT_ONE_LINE) && clip_open(&n->clip, MARKS_ROOM + MARKS_MOST * 64) && (n->work = malloc((size_t)n->work_room));
 }
-const ink_calls books_calls = {.show = show, .draw = books_draw, .strip = books_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .readable = readable, .arrived = arrived, .moved = pages_moved};
+const ink_calls books_calls = {.show = show, .draw = books_draw, .strip = books_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .readable = readable, .arrived = arrived, .moved = pages_moved, .send = send_page};
 int main(void) {
     static ink_app a;
     static books n;

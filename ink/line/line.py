@@ -319,10 +319,10 @@ class Line:
 
 
 def latest(files, path):
-    """LATEST.md is always the newest note from the Kindle: an agent that knows nothing else finds it. The form of a note: `Box.note` in companion/share.py."""
+    """LATEST.md is always the newest note from the Kindle: an agent that knows nothing else finds it. The form of a note: PROTOCOL.md, "Notes"."""
     if not path.endswith(".md") or os.path.basename(path) == "LATEST.md": return
-    with open(path, "rb") as f: note = f.read(1 << 20)
-    if note.startswith(b"# ") and b"\n- kind: " in note[:2000]: keep.write(os.path.join(files, "LATEST.md"), note)
+    with open(path, "rb") as f: note = f.read()
+    if note.startswith(b"# ") and b"\n- kind: " in note[:2000]: keep.write(os.path.join(files, "LATEST.md"), note, 0o644)
 
 
 def main(args):

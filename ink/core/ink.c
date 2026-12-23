@@ -24,7 +24,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     struct sigaction a = {.sa_handler = nothing};
     sigaction(SIGCHLD, &a, 0);
     film_open(k), half_open(k);
-    share_open(k); /* first: the process it starts inherits what is open */
+    sight_open(k), share_open(k); /* first: the process it starts inherits what is open */
     power_open(k), ring_open(k);
     if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
     if (h->take(h->me, &k->out)) return -1;
@@ -49,7 +49,7 @@ static void goodbye(ink *k) {
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
 }
 void ink_close(ink *k) {
-    typing_close(k), goodbye(k), power_close(k), sonnet_close(k), half_close(k), share_close(k);
+    typing_close(k), goodbye(k), power_close(k), sonnet_close(k), sight_close(k), half_close(k), share_close(k);
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
     for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
     close(k->door), unlink(k->set.socket);
@@ -288,7 +288,7 @@ static void finger(ink *k, const gesture *g) {
     case APP_AFTER: neighbour(k, -1); return;
     case CLEAN: glass_flash(&k->glass); return;
     case SHOT: shot(k); return;
-    case PANEL: case GLANCE: case SEND: if (sheet_opens(k, g->what, now)) return; break;
+    case PANEL: case GLANCE: if (sheet_opens(k, g->what, now)) return; break;
     default: break;
     }
     if (k->cards) { cards_touch(k, g); return; }
@@ -325,6 +325,7 @@ static void finger(ink *k, const gesture *g) {
     case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
     case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
     case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
+    case SEND: sight_begins(k, g->x, g->y); return;
     case PINCH_BEGIN: case PINCH: case PINCH_END: zoom_finger(k, g), tell(k, passed[g->what], g); return;
     default: if (g->what < (int)sizeof passed && passed[g->what]) tell(k, passed[g->what], g);
     }
@@ -374,7 +375,7 @@ static void fingers(ink *k) {
 /* ---- the loop ---- */
 
 static double soonest(ink *k) {
-    double t = fmin(fmin(apps_next(k), share_next(k)), fmin(ring_next(k), power_next(k)));
+    double t = fmin(fmin(apps_next(k), fmin(sight_next(k), share_next(k))), fmin(ring_next(k), power_next(k)));
     app *a = front(k);
     if (k->old) return fmin(t, ink_now(k) + 1000); /* its end interrupts poll(), except in the moment before poll() begins */
     if (k->due) t = fmin(t, k->due);
@@ -399,7 +400,7 @@ int ink_turn(ink *k) {
     apps_hear(k, p + mine, all - mine);
     apps_reap(k);
     double now = ink_now(k);
-    apps_look(k, now), share_turn(k, now), ring_turn(k, now), power_turn(k, now);
+    apps_look(k, now), sight_turn(k, now), share_turn(k, now), ring_turn(k, now), power_turn(k, now);
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
     if (k->press.until && now >= k->press.until) press_off(k);

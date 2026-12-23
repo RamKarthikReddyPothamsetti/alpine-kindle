@@ -33,6 +33,8 @@ broken "rows that came later are not painted" page.c 's/if (book_scrolls(n) \&\&
 broken "Ask only shares" books.c 's/if (what == DO_ASK) ink_ask(n->a, n->work, k);/if (what == DO_ASK) ink_share(n->a, n->work, k, 0);/' test_ask
 broken "other letters lose his place" keep.c 's/if (!same) h->page = kept_page(h, h->share);/if (!same) h->page = 0;/' test_letters
 broken "Back does not know where a link was" books.c 's/else if (n->where == READ \&\& n->wases) .*/else if (0) {}/' links
+broken "of a long chapter only the beginning is sent" sends.c 's/n->sends.next = next;/n->sends.next = n->sends.to;/' test_send
+broken "sections in a chapter are taken for chapters" sends.c 's/while (j < c->chapters \&\& .*) j++;/;/' test_send
 wait
 cat "$T/dictionary" "$T/all" "$T"/broken*
 set -- $(tail -1 "$T/all")

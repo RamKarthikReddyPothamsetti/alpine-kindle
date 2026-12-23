@@ -20,6 +20,7 @@ class Pretend:                                   # a computer with a clipboard t
         out, d = [], open(self.path, "rb").read() if os.path.exists(self.path) else b""
         while len(d) >= 4: n = struct.unpack_from("<I", d)[0]; out.append(d[4:4 + n]); d = d[4 + n:]
         return out
+    def picture(self, path, type, words): self.copy(b"picture " + os.path.basename(path).encode() + b"\n" + words.encode())
     def notify(self, *a): pass
 
 

@@ -29,6 +29,7 @@ broken "Cmd+X only copies" notes.c 's/{"Cmd+x", CUT}/{"Cmd+x", COPY}/' computer_
 broken "his place in the note is not kept" notes.c 's/n->on == \&n->body, n->body.cur, n->title.cur, n->keys/1, 0, 0, 0/' place
 broken "he leaves although nothing is safe" notes.c 's/    return kept;/    return 1;/' nowhere
 broken "somebody else changed it: not looked at" notes.c 's/(time == n->disk_time \&\& size == n->disk_size)) return;/1) return;/' other
+broken "the note is sent without what he has not seen" outside.c 's/text_read(t, 0, t->len, b, t->len + 1) + 1/text_read(t, 0, to, b, t->len + 1) + 1/' send
 wait
 cat "$T/all" "$T"/broken*
 set -- $(tail -1 "$T/all")

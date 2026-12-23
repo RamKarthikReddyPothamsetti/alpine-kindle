@@ -197,6 +197,11 @@ sheet *book_sheet(books *n, int page, int part) {
     for (int i = 0; i < SHEETS_KEPT; i++) if (here(&n->b, &n->b.sheet[i], page, part)) return &n->b.sheet[i];
     return 0;
 }
+sheet *book_at(books *n, int row) {
+    if (!n->b.slot || row < 0 || row >= n->b.slot[n->b.pages]) return 0;
+    int page = page_of_row(n, row), part = (row - n->b.slot[page]) / PIECE;
+    return part < book_parts(n, page) ? book_sheet(n, page, part) : 0;
+}
 static int distance(const books *n, const sheet *s) { /* from what he sees. What lies ahead of him is nearer */
     const open_book *b = &n->b;
     int d = book_scrolls(n) ? (s->at.y + s->at.h / 2 - (b->from + b->to) / 2) / 64 : 64 * (s->page - b->page) + s->part - b->part;
@@ -383,6 +388,8 @@ static int want_lists(books *n) {
     char q[250];
     if (b->todo & ASK_LINK && b->shown) return snprintf(q, sizeof q, "link\t%d\t%d\t%d", b->shown->page, b->link, b->link_note), job(n, JOB_LINK, b->shown->page, 0, q), 1;
     if (b->todo & ASK_FIND) return snprintf(q, sizeof q, "find\t%d\t%s", n->find.next, n->find.text), job(n, JOB_FIND, n->find.next, 0, q), 1;
+    if (b->todo & ASK_TEXT && !n->sends.to && !(b->todo & ASK_CHAPTERS)) sends_range(n);
+    if (b->todo & ASK_TEXT && n->sends.to) return snprintf(q, sizeof q, "text\t%d\t%d", n->sends.next, n->sends.to), job(n, JOB_TEXT, n->sends.next, 0, q), 1;
     return 0;
 }
 static void next(books *n) {
@@ -529,6 +536,7 @@ static void answered(books *n, char *line) {
         if (book_scrolls(n) && !b->laid && marked_page(n, page)) rows_there(n, s->at.y, s->at.y + s->at.h);
     }
     if (what == JOB_SIZES) { b->todo &= ~ASK_SIZES; if (good && sizes_read(n)) slots_make(n); else n->k.h.look.scroll = 0, b->view++; } /* then page by page */
+    if (what == JOB_TEXT) sends_come(n, line);
     if (what == JOB_CHAPTERS || what == JOB_FIND || what == JOB_LINK) list_come(n, what, line, good);
     if (b->open == 2 && !n->kind && (b->flows || b->box[b->page].known)) looks(n);
 }
@@ -536,6 +544,7 @@ static void gone(books *n) { /* MuPDF broke, or was stopped because it took too 
     open_book *b = &n->b;
     int what = b->job, page = b->job_page;
     b->job = JOB_NONE;
+    if (what == JOB_TEXT) { sends_end(n), ask_open(n); return; }
     b->fails = b->fail_page == page ? b->fails + 1 : 1, b->fail_page = page;
     if (what == JOB_OPEN && b->fails > 1) { b->open = 0, book_fails(n, "This file can't be opened. It may be damaged."); return; }
     ask_open(n);
@@ -574,6 +583,7 @@ void book_answers(books *n) {
 /* ---- what the app asks for ---- */
 
 void book_close(books *n) {
+    sends_end(n);
     open_book *b = &n->b;
     if (n->e.asked) engine_stop(&n->e), watch(n);
     free(b->box), free(b->slot);
@@ -604,7 +614,7 @@ void book_view(books *n) {
     screen_shape(n), b->zoom = (area){0, 0, 0, 0}, b->view++, b->part = 0, b->laid = 0;
     if (was != b->w || book_scrolls(n)) b->shown = 0;
     if (!book_scrolls(n)) free(b->slot), b->slot = 0;
-    if (b->flows) { if (b->job) engine_stop(&n->e); b->job = JOB_NONE; if (b->open == 2) ask_open(n), watch(n); return; }
+    if (b->flows) { sends_end(n); /* its pages are others now */ if (b->job) engine_stop(&n->e); b->job = JOB_NONE; if (b->open == 2) ask_open(n), watch(n); return; }
     b->todo |= ASK_SIZES;
     if (book_scrolls(n) && b->slot) slots_make(n);
     next(n), watch(n);

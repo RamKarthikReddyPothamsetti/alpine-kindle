@@ -10,6 +10,7 @@
 //   sizes                ok                            sizes.txt: "W H" of every page
 //   chapters             ok                            chapters.txt: "LEVEL PAGE TITLE"
 //   find PAGE TEXT       ok NEXT LETTERS               looks for a sixth of a second from PAGE on. find.txt: "PAGE PLACE WORDS AROUND" for each hit. NEXT -1: that was the end. LETTERS 1: there were some
+//   text FROM TO         ok NEXT                       text.txt: all the text of pages FROM to TO, TO not; reads for a sixth of a second, and says where it goes on
 //   link PAGE NUMBER NOTE  ok go PAGE PLACE | ok note PAGE PLACE | ok out    NOTE 1: it looks like the sign of a footnote. link.txt: the note, or the address outside
 var doc = null, edge = 0, kept = [], KEPT = 4, SMALL = 240;
 
@@ -120,6 +121,16 @@ var doing = {
     },
     chapters: function () { var out = []; chapters(doc.loadOutline(), 0, out); save(out, "chapters.txt"); return []; },
     find: function (f) { var out = [], r = find(+f[1], f[2], out); save(out, "find.txt"); return r; },
+    text: function (f) {
+        var out = new Buffer(), began = Date.now(), n = +f[1];
+        do {
+            out.writeLine("[Page " + (n + 1) + "]");
+            try { out.write(doc.loadPage(n).toStructuredText().asText().replace(/[\u00ad\u2010-]\n/g, "")); } catch (e) { out.writeLine("(This page can't be read.)"); }
+            out.writeLine("");
+        } while (++n < +f[2] && Date.now() - began < 160);
+        out.save("text.txt");
+        return [n];
+    },
     link: function (f) {
         var l = doc.loadPage(+f[1]).getLinks()[+f[2]], uri = l.getURI();
         if (l.isExternal()) { save([clean(uri)], "link.txt"); return ["out"]; }

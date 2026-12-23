@@ -327,7 +327,24 @@ int line_open(line *l, const line_rules *r, double now) {
     if (bind(l->listen, (struct sockaddr *)&a, sizeof a) || listen(l->listen, 4)) { line_close(l); return -1; }
     return 0;
 }
+/* What was put on its way a moment ago still reaches the disk: the keeper takes it all, then it ends. */
+static void keeper_ends(line *l) {
+    enum { MOST = 1000 };
+    struct timeval t = { 0, 100000 };
+    setsockopt(l->keeper, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t), setsockopt(l->keeper, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+    fcntl(l->keeper, F_SETFL, fcntl(l->keeper, F_GETFL) & ~O_NONBLOCK);
+    struct timeval now, first; gettimeofday(&first, 0);
+    for (int told = 0; ; ) {
+        gettimeofday(&now, 0);
+        if ((now.tv_sec - first.tv_sec) * 1000 + (now.tv_usec - first.tv_usec) / 1000 > MOST) return;
+        if (!told && flush(l->keeper, &l->to, l->tob)) return;
+        if (!told && l->to.a == l->to.b) told = 1, shutdown(l->keeper, SHUT_WR);
+        ssize_t n = recv(l->keeper, l->fromb, sizeof l->fromb, 0);
+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) return;
+    }
+}
 void line_close(line *l) {
+    if (l->keeper >= 0) keeper_ends(l);
     int *f[4] = { &l->listen, &l->keeper, &l->c.fd, &l->wait_fd };
     for (int i = 0; i < 4; i++) if (*f[i] >= 0) close(*f[i]), *f[i] = -1;
 }

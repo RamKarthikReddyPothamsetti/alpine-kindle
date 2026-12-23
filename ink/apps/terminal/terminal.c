@@ -238,6 +238,18 @@ static int marked_clip(terminal *t) { /* the marked words, and some lines before
     return after - text > 1 && clip_set(&t->clip, "Terminal", t->name, "", time(0), text, (int)(after - text) - 1, before, (int)(text - before) - 1, after, after_n);
 }
 
+static void send_page(ink_app *a, int id) { /* what is on the screen, and all that was said before */
+    terminal *t = a->me;
+    if (!shell_now(t) || !t->seen) { ink_send(a, id, &(ink_seen){0}); return; }
+    int64_t first = t->base * COLS, last = line_end(t) * COLS, from = (t->base + a->place / LINE_H) * COLS, to = from + (int64_t)(window_box(t).h / LINE_H) * COLS;
+    if (to > last) to = last;
+    enum { LETTER = 8, ROOM = COLS * LETTER + 1 }; /* bytes of a letter with its accent; of a line */
+    char *b = malloc((size_t)((last - first + to - from) / COLS) * ROOM + 2), *seen = b;
+    int all_n = b ? cells_text(t, first, last, b) : 0, seen_n = b ? cells_text(t, from, to, seen = b + all_n + 1) : 0;
+    ink_send(a, id, &(ink_seen){.title = t->name[0] ? t->name : "Terminal", .seen = seen, .seen_n = seen_n, .text = b, .text_n = all_n});
+    free(b);
+}
+
 /* ---- the menus ---- */
 
 static void menu_open(terminal *t, box thing, const int *items, int n) { t->thing = thing, t->menu_n = n, memcpy(t->menu, items, (size_t)n * sizeof *items), ink_over(t->a, over_box(t)); }
@@ -399,5 +411,5 @@ int main(int argc, char **argv) {
     if (!text_open(&t.field, SHELL_NAME - 1, TEXT_ONE_LINE) || !clip_open(&t.clip, TEXT_MOST) || !(t.work = malloc((size_t)t.work_room))) return 1;
     text_shape(&t.field, 0, 1, no_width, 0);
     return ink_run(&a, &(ink_calls){.show = show, .draw = terminal_draw, .strip = terminal_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .tap_keys = tap_keys, .keys_asked = keys_asked, .typed = typed, .other = other, .moved = moved, .hide = hide,
-        .timer = timer, .readable = readable, .clip = clip}, &t);
+        .timer = timer, .readable = readable, .clip = clip, .send = send_page}, &t);
 }

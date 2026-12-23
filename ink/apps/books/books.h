@@ -1,6 +1,7 @@
 /* books.h: the Books app. The shelf, one book that is open, and what lies over its page.
  *   books.c  what he does: fingers, coming back, leaving, saving     draw.c  what he sees, and where it is
  *   page.c   the open book: which page is asked of MuPDF next, how it lies on the screen      words.c  the words of a page: choosing, finding a passage again
+ *   sends.c  two fingers up: the page and its chapter for his computer
  *   shelf.c  the files      keep.c  what is remembered of each      dict.c  the dictionaries      engine.c + render.js  MuPDF, a program of its own */
 #ifndef BOOKS_H
 #define BOOKS_H
@@ -34,8 +35,8 @@ typedef struct {                                    /* one page, ready to be sho
     int links; area link[LINKS_MOST];
 } sheet;
 typedef struct { int known; float w, h; area a, gap; float foot; } printed; /* of each page: its size, and what is printed on it. a empty: nothing. gap: the white between two columns; empty: there are none. foot: where reading ends below them */
-enum { JOB_NONE, JOB_OPEN, JOB_BOX, JOB_DRAW, JOB_WORDS, JOB_SIZES, JOB_LINK, JOB_FIND, JOB_CHAPTERS };
-enum { ASK_SIZES = 1, ASK_CHAPTERS = 2, ASK_FIND = 4, ASK_LINK = 8 }; /* what is still to be asked, when nothing is missing that he sees */
+enum { JOB_NONE, JOB_OPEN, JOB_BOX, JOB_DRAW, JOB_WORDS, JOB_SIZES, JOB_LINK, JOB_FIND, JOB_CHAPTERS, JOB_TEXT };
+enum { ASK_SIZES = 1, ASK_CHAPTERS = 2, ASK_FIND = 4, ASK_LINK = 8, ASK_TEXT = 16 }; /* what is still to be asked, when nothing is missing that he sees */
 /* A page is shown whole, or in parts: the screens of its columns, or, when it scrolls, its pieces of one screen each. */
 enum { LAST_PART = -1, KEPT_PART = -2 };            /* KEPT_PART: where he was, as `share` says. Both become a number when the page is known */
 typedef struct {
@@ -93,6 +94,7 @@ typedef struct {
     dict d; char asked[WORD_LETTERS]; dict_entry entry[DICT_MOST]; int entries, entry_now, entry_from, card_low, note_page, note_out; double note_at; /* from: where the piece of the text begins that shows; card_low: it stands in the lower half */
     int typing; text typed; char passage[PASSAGE_MOST];
 
+    struct { int id, page, pages, next, to, n, seen_n; char *seen, *text; double until; } sends; /* what goes to his computer; id 0: nothing. next, to: pages still to be read */
     char word[80]; int word_x, word_y; double word_until;       /* "Copied" */
     double save_at, slow_at;
     text_clip clip; char *work; int work_room;
@@ -126,12 +128,19 @@ void   book_ask(books *, int what);                 /* ASK_... */
 void   book_rows(books *, int from, int to);        /* the paper: Ink wants these rows. Waits a moment for them */
 void   book_top(books *, int row);                  /* the paper rests there */
 sheet *book_sheet(books *, int page, int part);     /* ready to be shown, or 0 */
+sheet *book_at(books *, int row);                   /* the one at this row of the paper, or 0 */
 int    book_parts(const books *, int page);
 double book_part(const books *);                    /* how far down its page he is, 0 to 1 */
 static inline int book_scrolls(const books *n) { return n->k.h.look.scroll; }
 static inline int book_zoomed(const books *n) { return n->b.zoom.x1 > n->b.zoom.x0; }
 int    page_of_row(const books *, int row);
 box    book_box(const sheet *, area);               /* where a part of the page lies on the screen */
+
+/* sends.c */
+void   sends_begin(ink_app *, int id);
+void   sends_come(books *, const char *line);        /* MuPDF has read some of it */
+void   sends_range(books *);                       /* which pages go along: when the chapters are known */
+void   sends_end(books *);                         /* it goes now, with what is there */
 
 /* words.c */
 enum { REACH = 40 };                                  /* so far beside a word or a highlight his finger still means it */

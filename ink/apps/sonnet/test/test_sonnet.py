@@ -164,6 +164,11 @@ def test_removed_while_waiting():
 def test_share():
     s, c, w = started(ONE, ('q', 'With a passage', 'x', 'y')); s.hold(400, s.row(0)); s.tap(500, s.row(0) + 240); until(lambda: any(t.startswith('# The first talk') and 'Me: Hello there\n\nSonnet: Good day to you.' in t for t in c.notes().values()), 'a talk he never opened is fetched and shared: %r' % c.notes()); over(s, c)
 
+def test_send():
+    """Two fingers up in a talk: who said what, all of it, and the rows he saw."""
+    long = '\n\n'.join('Part %d of a long answer.' % i for i in range(400)); s, c, w = started(('one', 'A "long" talk', 'Tell me', long), TWO); note, p = c.sent(s); ok('only the picture' in note, 'the list'); s.tap(400, s.row(0)); s.rests(still=.6); s.swipe(500, 1200, 500, 500, 200); s.rests(still=.5); a = s.page(); note, p = c.sent(s)
+    ok(note.startswith('# A "long" talk\n') and 'Me: Tell me\n\nSonnet: ' + long in note, 'the whole talk: %r' % note[:300]); seen = re.findall(r'Part (\d+)', note.split('## The whole text')[0]); ok(3 < len(seen) < 30 and seen == [str(int(seen[0]) + i) for i in range(len(seen))], 'what he saw: %s' % seen); alike(p[2], a, 'the picture'); over(s, c)
+
 def test_gone_there():
     s, c, w = started(ONE, TWO); s.tap(400, s.row(0)); c.talks.move('one', False); s.home(); w.cut(); until(lambda: 'no computer' in s.log(), 'the line is cut', 15); w.mend(); until(lambda: s.log().count('the computer is here') == 2, 'and back', 25); s.open(); until(lambda: 'one\t' not in own(s, 'list') and not os.path.exists(s.own + '/one.talk'), 'a talk that was removed elsewhere is gone here'); s.rests(still=.6); s.tap(400, s.row(0)); ok(ink_in(s.page(), 280, 900) > 500, 'he stands in the list, and the other one opens'); over(s, c)
 

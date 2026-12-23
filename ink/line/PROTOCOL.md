@@ -59,6 +59,12 @@ Ink gives them to the app in front as TYPED (app/PROTOCOL.md). While a sheet or 
 
 **DONE 0 means:** written through to the disk under its own name and noted in `done`; a text is in the clipboard. **Only then "Sent" or "Copied" is shown.** If DONE gets lost, the thing is offered again, the receiver finds it in `done` and answers DONE without taking it twice.
 
+**Notes** (channel 7). Words he shares and pages he sends become Markdown in `~/Kindle/From the Kindle`: `# TITLE`, lines `- kind: text` or `page`, `- app:`, `- source:` (an address, or a path and the place in it), `- picture:` (the name of the file beside it), `- time:`, then `---` and the text. `LATEST.md` there is always a copy of the newest one.
+
+**A page he sends** (two fingers up) comes as one file whose name ends in `.parts`, made of parts as an ask: `name` (day, time, title), `head` (the note up to its lines), `body` (the text: what was on the screen, then all of it, then what is missing), `picture` (LENGTH `*`; without it: there is none). The computer finds one free name for both, writes the picture, then the note with the picture's name in it. So the two always belong together, whatever lies there already. A file with such a name that is not made of these parts is kept as it is.
+
+**A picture** that arrives as a file or with a page goes on the computer's clipboard too, if it is at most 10 minutes old: long enough to walk to the computer and wake it, short enough that it does not replace what he copied there since. The same limit as for texts. On a Mac title and address lie beside it as words. A computer without a clipboard keeps the file only.
+
 **An ask** is a thing on channel 4 made of parts: `NAME LENGTH\n` and the bytes: `question`, `passage`, `around`, `source` (address and title, or book, chapter, page), `picture` (LENGTH `*`: all the rest), and `talk`: the talk it belongs to, letters and digits the Kindle has chosen; a new one begins with it. The answer is a thing on channel 4 whose name is the ask's number in hex. While it is being written the computer sends live pieces (type 16: number of the ask (8), place (4), text) to be watched; whoever misses some gets the whole answer in the end. A byte 0x15 in an answer ends it: what follows is not Sonnet's, it says why there is no more ("Stopped.").
 
 **The talks** stay on the computer. Live messages on channel 4:

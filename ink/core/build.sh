@@ -9,7 +9,7 @@ mkdir -p "$OUT"
 KIT=$(ls ../kit/*.c)
 GLASS="../glass/glass.c ../glass/glass_rules.c ../glass/glass_send.c ../glass/glass_dots.c ../glass/glass_jobs.c ../glass/glass_film.c"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../app -I../kit"
-CORE="ink.c apps.c ring.c film.c half.c power.c zoom.c view.c turn.c look.c roll.c ask.c panel.c typing.c share.c sonnet.c ../png/png.c ../line/line.c ../line/keep.c ../text/text.c ../text/draw.c ../text/talk.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
+CORE="ink.c apps.c ring.c film.c half.c power.c zoom.c view.c turn.c look.c roll.c ask.c panel.c typing.c share.c sonnet.c sight.c ../png/png.c ../line/line.c ../line/keep.c ../text/text.c ../text/draw.c ../text/talk.c $(ls ../keys/*.c) ../app/wire.c $GLASS ../touch/touch.c $KIT"
 APP="../app/app.c ../app/wire.c $KIT -lm"
 case "$1" in
 mac) CC="cc $W -g -O1"; [ "$QUICK" ] || CC="$CC -fsanitize=address,undefined -fno-sanitize-recover=all" ;; # QUICK: for test.sh
@@ -56,5 +56,5 @@ fi
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/power_test" test/power_test.c power_pretend.c $CORE -lm
-$CC -o "$OUT/bench" test/bench.c film.c half.c ${GLASS#* } zoom.c view.c turn.c look.c roll.c ../app/wire.c $KIT -lm
+$CC -o "$OUT/bench" test/bench.c film.c half.c ${GLASS#* } zoom.c view.c turn.c look.c roll.c ../png/png.c ../app/wire.c $KIT -lm
 [ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c power_kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

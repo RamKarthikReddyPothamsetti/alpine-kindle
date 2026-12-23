@@ -53,7 +53,14 @@ int main(int argc, char **argv) {
     k.zoom.scale = 2.5; TIME("a pinched page, 2.5 times as large", 50, view_show(&k, WHOLE, 1));
     a->turned = 1, k.zoom.is = ZOOM_NO, view_show(&k, WHOLE, 0), k.zoom.at = (box){0, 0, WIRE_H, WIRE_W}, k.zoom.is = ZOOM_MOVES, k.zoom.scale = 1.1;
     TIME("a pinched page that lies sideways", 50, view_show(&k, WHOLE, 1));
-    k.zoom.is = ZOOM_NO, k.cards = 1, a->turned = 0;
+    k.zoom.is = ZOOM_NO, a->turned = 0, view_show(&k, WHOLE, 0);
+    TIME("two fingers up: the copy that holds the page", 30, pid_t c = fork(); if (!c) _exit(0); waitpid(c, 0, 0));
+    uint32_t dot = 1; /* a page full of text costs more than an empty one: a third of the rows are noise */
+    for (int y = 0; y < WIRE_H; y += 3) for (int x = 0; x < WIRE_W; x++) dot = dot * 1664525 + 1013904223, k.screen[y * WIRE_STRIDE + x] = (uint8_t)(dot >> 24);
+    snprintf(path, sizeof path, "/tmp/ink-bench-%d.png", (int)getpid());
+    TIME("its picture", 5, view_write(&k, path));
+    unlink(path);
+    k.cards = 1;
     for (k.many = 1; k.many < 4; k.many++) {}
     TIME("the open apps, four of them", 20, view_show(&k, (box){0, 0, WIRE_W, WIRE_H}, 0));
 

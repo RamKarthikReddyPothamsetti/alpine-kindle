@@ -22,14 +22,18 @@ class Pdf:
     def stream(self, data, head=''): return self.add(b'<< %s /Length %d /Filter /FlateDecode >>\nstream\n' % (head.encode(), len(zlib.compress(data))) + zlib.compress(data) + b'\nendstream')
     def page(self, w, h, drawing, images='', links=()): self.pages.append((w, h, self.stream(drawing.encode('latin-1')), images, links))
     chapters = () # (title, page)
+    levels = ()   # 0 a chapter, 1 a section in it
     def grey(self, w, h, dots): return self.stream(dots, '/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8' % (w, h))
     def save(self, path, title=''):
         fonts = '/F1 %d 0 R /F2 %d 0 R' % (self.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'), self.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'))
         tree = len(self.obj) + len(self.pages) + 1; first = len(self.obj) + 1
         kids = [self.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %g %g] /Contents %d 0 R /Resources << /Font << %s >> /XObject << %s >> >> /Annots [%s] >>' % (tree, w, h, c, fonts, im, ' '.join('<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [%g %g %g %g] %s >>' % (*l[:4], '/A << /S /URI /URI (%s) >>' % l[4] if isinstance(l[4], str) else '/Dest [%d 0 R /XYZ 0 %g 0]' % (first + l[4], l[5])) for l in links))) for w, h, c, im, links in self.pages]
         self.add('<< /Type /Pages /Count %d /Kids [%s] >>' % (len(kids), ' '.join('%d 0 R' % k for k in kids)))
-        o = len(self.obj) + 1; self.add('<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>' % (o + 1, o + len(self.chapters), len(self.chapters)) if self.chapters else 'null')
-        for i, (t, p) in enumerate(self.chapters): self.add('<< /Title (%s) /Parent %d 0 R /Dest [%d 0 R /Fit]%s%s >>' % (esc(t), o, first + p, ' /Prev %d 0 R' % (o + i) if i else '', ' /Next %d 0 R' % (o + i + 2) if i + 1 < len(self.chapters) else ''))
+        o, c = len(self.obj) + 1, self.chapters; level = self.levels or [0] * len(c); at = lambda i: '%d 0 R' % (o if i is None else o + 1 + i)
+        near = lambda i, way: next((j for j in range(i + way, len(c) if way > 0 else -1, way) if level[j] <= level[i]), None); beside = lambda i, way: (j := near(i, way)) is not None and level[j] == level[i] and j
+        over = lambda i: next((j for j in range(i - 1, -1, -1) if level[j] < level[i]), None); under = lambda i: [j for j in range(len(c)) if over(j) == i]
+        self.add('<< /Type /Outlines /First %s /Last %s /Count %d >>' % (at(under(None)[0]), at(under(None)[-1]), len(c)) if c else 'null')
+        for i, (t, p) in enumerate(c): self.add('<< /Title (%s) /Parent %s /Dest [%d 0 R /Fit]%s >>' % (esc(t), at(over(i)), first + p, ''.join(' /%s %s' % (n, at(j)) for n, j in (('Prev', beside(i, -1)), ('Next', beside(i, 1))) if j is not False) + (' /First %s /Last %s /Count %d' % (at(under(i)[0]), at(under(i)[-1]), len(under(i))) if under(i) else '')))
         root = self.add('<< /Type /Catalog /Pages %d 0 R%s >>' % (tree, ' /Outlines %d 0 R' % o if self.chapters else '')); info = self.add('<< /Title (%s) >>' % esc(title))
         out, at = b'%PDF-1.5\n', []
         for i, o in enumerate(self.obj): at.append(len(out)); out += b'%d 0 obj\n' % (i + 1) + o + b'\nendobj\n'
@@ -77,6 +81,11 @@ def linked(path):
             links = ((78, 686, 200, 702, 8, 700), (78, 646, 190, 662, 'http://example.org/nobody'), (221, 612, 227, 621, 0, 110), (400, 600, 500, 640, 5, 700))
         if i == 8: d += text(80, 720, 11, 'Here a zebra lives.')
         p.page(W, H, d, links=links)
+    p.save(path, '')
+def chapters(path):
+    """200 pages: four chapters, each with sections in it."""
+    p = Pdf(); p.chapters = [('Chapter %d' % (i // 40 + 1) if i % 40 == 0 else 'Section %d' % i, i) for i in range(0, 200, 10)]; p.levels = [0 if i % 40 == 0 else 1 for i in range(0, 200, 10)]
+    for i in range(200): p.page(595, 842, text(80, 740, 18, 'Page number %d' % (i + 1), 'F2') + text(80, 700, 11, 'A few words of it.'))
     p.save(path, '')
 def scan(path, n=4):
     """Pages that are nothing but a grey picture of a page."""
