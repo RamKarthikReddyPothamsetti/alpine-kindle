@@ -250,10 +250,41 @@ static void smooth(void) {
     for (int x = 0; x < 16; x++) { uint8_t one[16]; kit_smooth(row[0], row[1], row[2], x, x + 1, 16, one); CHECK(one[x] == to[x]); } /* in parts the same as whole */
     free(p.px);
 }
+/* A thing is the same dots at the top of a page and far down on it, and at the left and the right. By chance: every tool of the pen, places in tenths of a dot. */
+static void a_thing(paper *p, float x, float y, int what) {
+    static const char *const word[] = {"Notes", "Talk 27", "Wi-Fi", "gjpq (y)"};
+    kit_pen k = kit_take(p, (unsigned)roll(900));
+    float a = x + roll(900) / 10.f, b = y + roll(900) / 10.f, c = x + 100 + roll(1500) / 10.f, d = y + roll(1200) / 10.f, w = 1 + roll(80) / 10.f, size = 14 + roll(400) / 10.f;
+    int v = roll(4) > 0, sign = roll(SIGNS), t = roll(4);
+    if (what == 0) kit_line(&k, KIT_P({a, b}, {(a + c) / 2, d}, {c, b}), w, 1.3f, v);
+    else if (what == 1) kit_shape(&k, KIT_P({a, b}, {c, b}, {c, d}, {a, d + 30}), w, v);
+    else if (what == 2) kit_oval(&k, c, b + 40, w * 5, w * 3, 2.4f, v);
+    else if (what == 3) kit_disc(&k, a, b, w, v);
+    else if (what == 4) kit_hand(p, word[t], a, d + 40, size, roll(3));
+    else if (what == 5) kit_sign(&k, sign, a + 40, b + 40);
+    else if (what == 6) kit_rule(p, (int)a, (int)c, (int)b, w, k.seed);
+    else k.k = size / 30, k.x = a + 40, k.y = b + 40, kit_sign(&k, sign, 0, 0);
+}
+static void anywhere(void) {
+    enum { W = 700, H = 300 };
+    uint8_t *near = malloc(W * H), *far = malloc(W * H);
+    long off[8] = {0};
+    kit_use(KIT_DAY);
+    for (int i = 0; i < 4000; i++) {
+        int x0 = roll(300), y0 = roll(4000), what = i % 8;
+        unsigned at = dice;
+        paper a = {near, W, H, W, {0, 0, 400, H}}, b = {far - (ptrdiff_t)y0 * W, W, y0 + H, W, {x0, y0, 400, H}};
+        memset(near, 170, W * H), memset(far, 170, W * H);
+        a_thing(&a, 0, 0, what), dice = at, a_thing(&b, (float)x0, (float)y0, what);
+        for (int y = 0; y < H; y++) for (int x = 0; x < 400; x++) off[what] += near[y * W + x] != far[y * W + x + x0];
+    }
+    for (int i = 0; i < 8; i++) { if (off[i]) printf("anywhere: tool %d: %ld dots\n", i, off[i]); CHECK(!off[i]); }
+    free(near), free(far);
+}
 int main(void) {
     CHECK(kit_open("/nowhere") == -1), CHECK(kit_width(0, 40, "a") == 0), CHECK(kit_open(FONTS) == 0), CHECK(kit_open(FONTS) == 0);
     CHECK(kit_now() == kit_use(KIT_DAY)), CHECK(kit_use(77) == kit_now());
-    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), smooth();
+    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), smooth(), anywhere();
     kit_close(), CHECK(kit_width(0, 40, "a") == 0);
     printf("kit: %d checks, %d failed\n", checks, failed);
     return failed > 0;

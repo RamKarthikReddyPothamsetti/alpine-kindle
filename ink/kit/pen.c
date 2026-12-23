@@ -8,7 +8,7 @@
 #define PI 3.14159265f
 enum { PLACES = 3000, CORNERS = 128, /* of one line; a frame around the whole screen has 1260 */
        STEP = 4 };                      /* dots from one place of a line to the next */
-typedef struct { int n; kit_pt p[PLACES]; } path;
+typedef struct { int n, x, y; float px, py; kit_pt p[PLACES]; } path; /* x, y: whole dots, for every place of it; px, py: what is left of the pen's own place */
 
 kit_pen kit_take(paper *p, unsigned seed) { return (kit_pen){.on = p, .seed = seed, .k = 1}; }
 
@@ -25,7 +25,17 @@ static float stray(float x, unsigned s) {
     return (number(i, (int)s) * (1 - u) + number(i + 1, (int)s) * u) * 2 - 1;
 }
 
-/* One round dot, in dots of the paper. */
+/* A thing is the same dots wherever it lies. A number far down on a long page has fewer places after the point than one at the top, and a dot at the edge of a line then
+ * was grey here and black there: the page seemed to have changed. So the whole dots are kept apart, and the sums are done near 0, in steps of 1/64 of a dot. */
+static float even(float v) { return roundf(v * 64) / 64; }
+kit_pen kit_near(const kit_pen *k, float *x, float *y) { /* the same pen, nearer: x and y become small */
+    kit_pen near = *k;
+    if (k->k == 1) near.x += floorf(*x), near.y += floorf(*y), *x = even(*x - floorf(*x)), *y = even(*y - floorf(*y));
+    return near;
+}
+static void whole(const kit_pen *k, path *l) { l->x = (int)floorf(k->x), l->y = (int)floorf(k->y), l->px = even(k->x - l->x), l->py = even(k->y - l->y); }
+static box seen(const kit_pen *k, const path *l) { box c = kit_clip(k->on); return (box){c.x - l->x, c.y - l->y, c.w, c.h}; }
+
 /* From one round dot to the next, as one piece. It has a smooth edge: where it covers a third of a dot of the paper, or two, that dot becomes a grey between ground
  * and ink. A dot only ever gets nearer to the ink, so many pieces in a row are one even line. A pale one is plain grey. */
 typedef struct { float x, y, r; } end;
@@ -33,7 +43,7 @@ static void across(end e, float more, int j, float *a, float *b) { /* the part o
     float r = e.r + more, d = r * r - (j - e.y) * (j - e.y);
     if (r > 0 && d >= 0) d = sqrtf(d), *a = fminf(*a, e.x - d), *b = fmaxf(*b, e.x + d);
 }
-static void piece(const kit_pen *k, box c, end p, end q, int v) {
+static void piece(const kit_pen *k, const path *l, box c, end p, end q, int v) {
     enum { EDGE = 3 };
     static const float more[EDGE] = {1 / 3.f, 0, -1 / 3.f};
     const uint8_t pale = kit_shade(1, 1), full = kit_shade(3, v);
@@ -43,18 +53,18 @@ static void piece(const kit_pen *k, box c, end p, end q, int v) {
     if (y0 < c.y) y0 = c.y;
     if (y1 >= c.y + c.h) y1 = c.y + c.h - 1;
     for (int j = y0; j <= y1; j++) {
-        uint8_t *row = kit_at(k->on, j);
+        uint8_t *row = kit_at(k->on, j + l->y) + l->x;
         int a[EDGE], b[EDGE]; /* from here to there it covers at least so much. Nothing: a after b */
         for (int s = 0; s < EDGE; s++) {
-            float l = 1e9f, r = -1e9f;
-            across(p, more[s], j, &l, &r), across(q, more[s], j, &l, &r);
+            float lo = 1e9f, hi = -1e9f;
+            across(p, more[s], j, &lo, &hi), across(q, more[s], j, &lo, &hi);
             for (int side = -1; side <= 1 && length > 0; side += 2) { /* its two long edges */
                 float P = p.r + more[s], Q = q.r + more[s], ya = p.y + side * P * ny, yb = q.y + side * Q * ny, xa = p.x + side * P * nx, xb = q.x + side * Q * nx;
                 if (P <= 0 || Q <= 0 || (ya > j) == (yb > j)) continue;
                 float x = xa + (j - ya) / (yb - ya) * (xb - xa);
-                l = fminf(l, x), r = fmaxf(r, x);
+                lo = fminf(lo, x), hi = fmaxf(hi, x);
             }
-            a[s] = l > r ? c.x + c.w : l < c.x ? c.x : (int)ceilf(l), b[s] = l > r ? c.x - 1 : r >= c.x + c.w ? c.x + c.w - 1 : (int)floorf(r);
+            a[s] = lo > hi ? c.x + c.w : lo < c.x ? c.x : (int)ceilf(lo), b[s] = lo > hi ? c.x - 1 : hi >= c.x + c.w ? c.x + c.w - 1 : (int)floorf(hi);
         }
         if (k->pale && v) { if (b[1] >= a[1]) memset(row + a[1], pale, (size_t)(b[1] - a[1] + 1)); continue; } /* never what lies behind the thing */
         for (int i = a[0]; i <= b[0]; i++) {
@@ -63,16 +73,23 @@ static void piece(const kit_pen *k, box c, end p, end q, int v) {
         }
     }
 }
-static end placed(const kit_pen *k, float x, float y, float r) { /* lines grow by the root */
-    return k->k == 1 ? (end){k->x + x, k->y + y, r} : (end){k->x + k->k * x, k->y + k->k * y, r * (r > 9 ? k->k : sqrtf(k->k))};
+static end placed(const kit_pen *k, const path *l, float x, float y, float r) { /* lines grow by the root */
+    return k->k == 1 ? (end){l->px + x, l->py + y, r} : (end){l->px + k->k * x, l->py + k->k * y, r * (r > 9 ? k->k : sqrtf(k->k))};
 }
-static void disc(const kit_pen *k, box c, float x, float y, float r, int v) { end e = placed(k, x, y, r); piece(k, c, e, e, v); }
-void kit_disc(kit_pen *k, float x, float y, float r, int v) { disc(k, kit_clip(k->on), x, y, r, v ^ k->turned); }
+void kit_disc(kit_pen *k, float x, float y, float r, int v) {
+    path l;
+    kit_pen near = kit_near(k, &x, &y);
+    whole(&near, &l);
+    end e = placed(k, &l, x, y, r);
+    piece(k, &l, seen(k, &l), e, e, v ^ k->turned);
+}
 
+static kit_pt beside(kit_pt p, float x, float y) { return (kit_pt){even(p.x - x), even(p.y - y)}; }
 /* A soft line through the places; a place given twice is a corner. */
 static void curve(const kit_pen *k, const kit_pt *p, int n, path *to) {
-    int c = 0, a = 0;
-    float step = (float)STEP / (k->k > 1 ? k->k : 1);
+    int c = 0, a = 0, near = k->k == 1 && n > 0;
+    float step = (float)STEP / (k->k > 1 ? k->k : 1), x = near ? floorf(p[0].x) : 0, y = near ? floorf(p[0].y) : 0;
+    whole(k, to), to->x += (int)x, to->y += (int)y;
     for (int i = 1; i <= n; i++) {
         if (i < n && (p[i].x != p[i - 1].x || p[i].y != p[i - 1].y)) continue;
         const kit_pt *q = p + a;
@@ -81,6 +98,7 @@ static void curve(const kit_pen *k, const kit_pt *p, int n, path *to) {
         if (m < 2) continue;
         for (int s = 0; s < m - 1; s++) {
             kit_pt A = q[s ? s - 1 : 0], B = q[s], C = q[s + 1], D = q[s + 2 < m ? s + 2 : s + 1];
+            if (near) A = beside(A, x, y), B = beside(B, x, y), C = beside(C, x, y), D = beside(D, x, y);
             int many = (int)ceilf(hypotf(C.x - B.x, C.y - B.y) / step);
             if (many < 1) many = 1;
             for (int j = 0; j < many && c < PLACES - 1; j++) {
@@ -89,24 +107,24 @@ static void curve(const kit_pen *k, const kit_pt *p, int n, path *to) {
                 to->p[c++].y = .5f * (2 * B.y + (C.y - A.y) * t + (2 * A.y - 5 * B.y + 4 * C.y - D.y) * t2 + (3 * B.y - A.y - 3 * C.y + D.y) * t3);
             }
         }
-        if (c < PLACES - 1) to->p[c++] = q[m - 1];
+        if (c < PLACES - 1) to->p[c++] = near ? beside(q[m - 1], x, y) : q[m - 1];
     }
     to->n = c;
 }
 static void ink(kit_pen *k, const path *l, float w, float shake, int v) {
     unsigned s = ++k->seed;
-    box c = kit_clip(k->on);
+    box c = seen(k, l);
     float d = 0, far = (w + shake + 4) * (k->k > 1 ? k->k : 1);
     end last = {0, 0, 0};
     int near = 0; /* `last` is the place before this one */
     v ^= k->turned;
     for (int i = 0; i < l->n; i++) {
         if (i) d += hypotf(l->p[i].x - l->p[i - 1].x, l->p[i].y - l->p[i - 1].y);
-        float X = k->x + k->k * l->p[i].x, Y = k->y + k->k * l->p[i].y;
+        float X = l->px + k->k * l->p[i].x, Y = l->py + k->k * l->p[i].y;
         if (X < c.x - far || X > c.x + c.w + far || Y < c.y - far || Y > c.y + c.h + far) { near = 0; continue; } /* most of a line when one row is drawn anew */
         float r = w / 2 * (1 + .2f * stray(d / 34, s + 7000));
-        end now = placed(k, l->p[i].x + shake * stray(d / 46, s), l->p[i].y + shake * stray(d / 46, s + 3000), r < .6f ? .6f : r);
-        piece(k, c, near ? last : now, now, v), last = now, near = 1;
+        end now = placed(k, l, l->p[i].x + shake * stray(d / 46, s), l->p[i].y + shake * stray(d / 46, s + 3000), r < .6f ? .6f : r);
+        piece(k, l, c, near ? last : now, now, v), last = now, near = 1;
     }
 }
 /* The same places with a corner at each. */
@@ -126,17 +144,17 @@ void kit_lines(kit_pen *k, const kit_pt *p, int n, float w, float shake, int v) 
 static void fill(const kit_pen *k, const path *l, int v) {
     float lo = 1e9f, hi = -1e9f;
     v ^= k->turned;
-    box c = kit_clip(k->on);
-    for (int i = 0; i < l->n; i++) lo = fminf(lo, k->y + k->k * l->p[i].y), hi = fmaxf(hi, k->y + k->k * l->p[i].y);
+    box c = seen(k, l);
+    for (int i = 0; i < l->n; i++) lo = fminf(lo, l->py + k->k * l->p[i].y), hi = fmaxf(hi, l->py + k->k * l->p[i].y);
     if (!(hi >= c.y && lo < c.y + c.h)) return;
     int y0 = lo < c.y ? c.y : (int)ceilf(lo), y1 = hi > c.y + c.h - 1 ? c.y + c.h - 1 : (int)floorf(hi);
     for (int y = y0; y <= y1; y++) {
         float xs[64], Y = y + .01f;
         int m = 0;
         for (int i = 0, j = l->n - 1; i < l->n; j = i++) {
-            float ay = k->y + k->k * l->p[i].y, by = k->y + k->k * l->p[j].y;
+            float ay = l->py + k->k * l->p[i].y, by = l->py + k->k * l->p[j].y;
             if ((ay > Y) == (by > Y) || m >= 64) continue;
-            float ax = k->x + k->k * l->p[i].x, bx = k->x + k->k * l->p[j].x, x = ax + (Y - ay) / (by - ay) * (bx - ax);
+            float ax = l->px + k->k * l->p[i].x, bx = l->px + k->k * l->p[j].x, x = ax + (Y - ay) / (by - ay) * (bx - ax);
             int at = m++;
             while (at && xs[at - 1] > x) xs[at] = xs[at - 1], at--;
             xs[at] = x;
@@ -144,7 +162,7 @@ static void fill(const kit_pen *k, const path *l, int v) {
         for (int i = 0; i + 1 < m; i += 2) {
             int a = xs[i] < c.x ? c.x : (int)ceilf(xs[i]), b = xs[i + 1] >= c.x + c.w ? c.x + c.w : (int)floorf(xs[i + 1]) + 1;
             if (b <= a) continue;
-            if (v) kit_row_filled(k, y, a, b); else kit_row_inside(k->on, y, a, b);
+            if (v) kit_row_filled(k, y + l->y, a + l->x, b + l->x); else kit_row_inside(k->on, y + l->y, a + l->x, b + l->x);
         }
     }
 }
@@ -156,8 +174,9 @@ void kit_shape(kit_pen *k, const kit_pt *p, int n, float w, int inside) {
 }
 void kit_oval(kit_pen *k, float x, float y, float rx, float ry, float w, int inside) {
     kit_pt p[13]; path l;
+    kit_pen near = kit_near(k, &x, &y);
     for (int i = 0; i < 13; i++) { float a = (i - 1) * 2 * PI / 10; p[i] = (kit_pt){x + rx * cosf(a), y + ry * sinf(a)}; }
-    curve(k, p, 13, &l); /* one round more than needed at both ends, then cut: no corner where it closes */
+    curve(&near, p, 13, &l); /* one round more than needed at both ends, then cut: no corner where it closes */
     int cut = (int)ceilf(hypotf(p[1].x - p[0].x, p[1].y - p[0].y) * (k->k > 1 ? k->k : 1) / STEP);
     if (cut * 2 < l.n) l.n -= cut * 2 - 1, memmove(l.p, l.p + cut, (size_t)l.n * sizeof *l.p);
     if (inside >= 0) fill(k, &l, inside);
@@ -208,19 +227,22 @@ float kit_write(kit_pen *pen, const char *t, float x, float y, float size, int a
     if (align) x -= kit_hand_width(t, size) / (align == KIT_MIDDLE ? 2 : 1);
     if (!kit_can(t)) return (float)kit_text(pen->on, KIT_BOLD, type_px(size), (int)x, (int)y - kit_above(KIT_BOLD, type_px(size)), t, v ^ pen->turned ? pen->pale ? kit_now()->hint : kit_now()->line : kit_now()->inside);
     if (w <= 0) w = 1.15f + k * 1.05f;
+    float left = pen->k == 1 ? floorf(x) : 0;
+    kit_pen near = kit_near(pen, &x, &y);
     while (*t) {
         const short *g = strokes(kit_letter(&t)), *q = g + 2;
-        unsigned s = ++pen->seed;
+        unsigned s = ++near.seed;
         float dy = pen->calm ? 0 : stray(s * .37f, 5) * .5f * k;
         for (int i = 0; i < g[1]; i++) {
             kit_pt p[32];
             int n = *q++;
             for (int j = 0; j < n; j++, q += 2) p[j] = (kit_pt){x + (q[0] / 10.f - q[1] / 10.f * .06f) * k, y + q[1] / 10.f * k + dy};
-            kit_line(pen, p, n, w, (pen->calm ? .1f : .28f) * k, v);
+            kit_line(&near, p, n, w, (pen->calm ? .1f : .28f) * k, v);
         }
         x += (g[0] / 10.f + 2.6f) * k;
     }
-    return x;
+    pen->seed = near.seed;
+    return left + x;
 }
 /* The words decide how the hand shakes, not the place: the same words look the same wherever they are, also while they move. */
 void kit_hand(paper *p, const char *t, float x, float y, float size, int align) {

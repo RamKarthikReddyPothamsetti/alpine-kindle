@@ -47,7 +47,7 @@ broken() { # what is broken, the file, the sed command
         "$D/t" > "$D/log" 2>&1 && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$O/broken$B" &
 }
-broken "a line runs over the right edge of the clip" pen.c 's/r >= c.x + c.w ? c.x + c.w - 1 : (int)floorf(r)/(int)floorf(r)/'
+broken "a line runs over the right edge of the clip" pen.c 's/hi >= c.x + c.w ? c.x + c.w - 1 : (int)floorf(hi)/(int)floorf(hi)/'
 broken "the squares do not move with the page" board.c 's/long row = y + from;/long row = y;/'
 broken "what is not available looks like the rest" parts.c 's/k.pale = state == KIT_NOT;/k.pale = 0;/'
 broken "the store grows over its own letters" type.c 's/^    while (it.many .*none begins before.*$//'
@@ -56,6 +56,7 @@ broken "text ends elsewhere than it is measured" type.c 's/        x += by, t = 
 broken "a menu lies over its thing" parts.c 's/int y = below ? thing.y + thing.h + KIT.menu_away/int y = below ? thing.y + thing.h - 20/'
 broken "a finger hits what is not available" parts.c 's/if (n < 0 || (n \&\& h->state\[n - 1\] == KIT_NOT)) return -1;/if (n < 0) return -1;/'
 broken "a line has no smooth edge" pen.c "s/kit_nearer(row + i, 1 + /kit_nearer(row + i, 3 + 0 * /"
+broken "a line has other dots further down on a page" pen.c "s/^    whole(k, to), to->x += (int)x, to->y += (int)y;/    x = y = 0, whole(k, to);/"
 broken "the Wi-Fi sign flips at a limit" signal.c "s/HOLD_DB = 3/HOLD_DB = 0/"
 broken "a small drawing keeps its steps" smooth.c "s/all >= 6 ? 0xAA/all >= 9 ? 0xAA/"
 wait

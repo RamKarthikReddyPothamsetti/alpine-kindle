@@ -39,7 +39,8 @@ static void put(kit_pen *k, const kit_pic *p, int x, int y, int clear) {
 }
 void kit_put(paper *p, const kit_pic *pic, int x, int y) { kit_pen k = kit_take(p, 1); put(&k, pic, x, y, 1); }
 
-void kit_sign(kit_pen *k, int what, float x, float y) {
+void kit_sign(kit_pen *pen, int what, float x, float y) {
+    kit_pen near = kit_near(pen, &x, &y), *k = &near;
     switch (what) {
     case SIGN_WIFI: case SIGN_WIFI_2: case SIGN_WIFI_1: case SIGN_NO_WIFI:
         kit_disc(k, x, y + 18, 6, 1); /* the dot, and an arc more for each step (kit_signal) */
@@ -82,6 +83,7 @@ void kit_sign(kit_pen *k, int what, float x, float y) {
     case SIGN_RELOAD: arc(k, x, y, 13, -34, 240, 4.2f), kit_lines(k, KIT_P({x - 15, y - 15}, {x - 6.5f, y - 11}, {x - 9, y - 1}), 4.2f, .6f, 1); break;
     case SIGN_PLUS: kit_lines(k, KIT_P({x - 20, y}, {x + 20, y}), 6, .8f, 1), kit_lines(k, KIT_P({x, y - 20}, {x, y + 20}), 6, .8f, 1); break;
     case SIGN_CLOSE: kit_lines(k, KIT_P({x - 17, y - 17}, {x + 17, y + 17}), 5.5f, .8f, 1), kit_lines(k, KIT_P({x + 17, y - 17}, {x - 17, y + 17}), 5.5f, .8f, 1); break;
-    default: if (what >= SIGN_FOLDER && what < SIGNS) put(k, &pics[what - SIGN_FOLDER], (int)x, (int)y, 0);
+    default: if (what >= SIGN_FOLDER && what < SIGNS) put(k, &pics[what - SIGN_FOLDER], (int)floorf(k->x + k->k * x), (int)floorf(k->y + k->k * y), 0);
     }
+    pen->seed = near.seed;
 }
