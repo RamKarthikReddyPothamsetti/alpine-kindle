@@ -13,10 +13,13 @@
  *   5. The display holds 16 refreshes at once. When it is full, a page waits here and not in the driver, and only the
  *      newest is sent.
  *   6. A flash comes when nothing is unfinished and nothing moved for a while. */
+#include <string.h>
 #include "glass_inside.h"
 #define FRAME 11.77             /* ms */
 
 static int is_wave(const glass_run *r, glass_wave wave) { return r->mode == wave.mode && r->told == wave.told; }
+
+static box extent(const glass_cell *cell) { return (box){cell->x0, cell->y0, cell->x1 - cell->x0, cell->y1 - cell->y0}; }
 
 int glass_boxes(glass *g, int pass, box b, box out[8]) {
     int n = 0;
@@ -24,7 +27,7 @@ int glass_boxes(glass *g, int pass, box b, box out[8]) {
         glass_cell *cell = &g->cell[pass][r][c];
         if (!cell->n) continue;
         cell->n = 0;
-        box q = {cell->x0, cell->y0, cell->x1 - cell->x0, cell->y1 - cell->y0};
+        const box q = extent(cell);
         int best = -1;
         for (int i = 0; i < n; i++)
             if (best < 0 || growth(out[i], q) < growth(out[best], q)) best = i;
@@ -42,15 +45,52 @@ int glass_boxes(glass *g, int pass, box b, box out[8]) {
         }
     return n;
 }
+/* The rectangle of cells with the most to do, among those that hold no cell that is shut. In cells; w is 0 if there is none. */
+static box fullest(const glass *g, int pass, uint8_t shut[GLASS_ROWS][GLASS_COLS]) {
+    box best = {0, 0, 0, 0};
+    for (int top = 0, most = 0; top < GLASS_ROWS; top++) {
+        int sum[GLASS_COLS] = {0}, closed[GLASS_COLS] = {0};
+        for (int low = top; low < GLASS_ROWS; low++)
+            for (int c = 0, from = 0, all = 0; c < GLASS_COLS; c++) {
+                sum[c] += g->cell[pass][low][c].n > 0;
+                closed[c] |= shut[low][c];
+                if (closed[c]) from = c + 1, all = 0;
+                else if ((all += sum[c]) > most) most = all, best = (box){from, top, c + 1 - from, low + 1 - top};
+            }
+    }
+    return best;
+}
+/* One cell lies between two of them: the driver would make one box of two that touch, and that could cover what moves. */
+int glass_boxes_around(glass *g, int pass, box out[8], int *left) {
+    uint8_t shut[GLASS_ROWS][GLASS_COLS];
+    memcpy(shut, g->avoid, sizeof shut);
+    int n = 0;
+    while (n < 8) {
+        const box in = fullest(g, pass, shut);
+        if (box_empty(in)) break;
+        box b = {0, 0, 0, 0};
+        for (int r = in.y; r < in.y + in.h; r++)
+            for (int c = in.x; c < in.x + in.w; c++) {
+                if (g->cell[pass][r][c].n) b = box_join(b, extent(&g->cell[pass][r][c]));
+                g->cell[pass][r][c].n = 0;
+            }
+        out[n++] = b;
+        const box near = box_cut((box){b.x - GLASS_CELL_W, b.y - GLASS_CELL_H, b.w + 2 * GLASS_CELL_W, b.h + 2 * GLASS_CELL_H}, SCREEN);
+        FOR_CELLS(near, r, c) shut[r][c] = 1;
+    }
+    FOR_CELLS(SCREEN, r, c) if (g->cell[pass][r][c].n) *left = 1, g->cell[pass][r][c].n = 0;
+    return n;
+}
 
 /* ---- rule 2 ---- */
 /* Asks for all of them, not only the last: the last may have been joined with an early one and be read before those
  * between. */
-static void wait_until_read(glass *g) {
+static void wait_until_read(glass *g, int all) {
     double start = glass_now(g);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!r->unread) continue;
+        /* not all: those that must have been read by now. Else they would count for ever as some that may wait */
+        if (!r->unread || (!all && start < r->sent + glass_reading(r->b) + 20)) continue;
         g->out.taken(g->out.me, r->marker);
         r->unread = 0;
         double now = glass_now(g);
@@ -61,7 +101,7 @@ static void wait_until_read(glass *g) {
     }
 }
 void glass_driver_ready(glass *g, glass_wave wave) {
-    if (g->last_mode != wave.mode || g->last_told != wave.told) wait_until_read(g);
+    wait_until_read(g, g->last_mode != wave.mode || g->last_told != wave.told);
 }
 
 /* ---- rules 3 to 5 ---- */
@@ -85,10 +125,15 @@ static box as_joined(const glass *g, box b, glass_wave wave) {
     }
     return b;
 }
+double glass_still_at(const glass *g, box b) {
+    double t = 0;
+    for (int i = 0; i < g->runs; i++)
+        if (touching(b, g->run[i].b) && g->run[i].end > glass_now(g) && g->run[i].end > t) t = g->run[i].end;
+    return t;
+}
 int glass_held(const glass *g) {
-    int n = g->runs;
-    /* one that waits for some of its dots can take two places */
-    for (int i = 0; i < g->runs; i++) n += g->run[i].waits;
+    int n = 0;
+    for (int i = 0; i < g->runs; i++) n += g->run[i].places;
     return n;
 }
 double glass_blocked(glass *g, box b, glass_wave wave, int may_follow) {
@@ -105,7 +150,7 @@ double glass_blocked(glass *g, box b, glass_wave wave, int may_follow) {
         if (may_follow && (!r->waits || (is_wave(r, wave) && !r->full))) continue;
         if (r->end > until) until = r->end;
     }
-    while (glass_held(g) > GLASS_RUNS - 3) {                  /* finishing needs three places */
+    while (glass_held(g) > GLASS_PLACES - 3 || g->runs > GLASS_RUNS - 3) {
         int first = 0;
         for (int i = 1; i < g->runs; i++)
             if (g->run[i].end < g->run[first].end) first = i;
@@ -117,16 +162,23 @@ double glass_blocked(glass *g, box b, glass_wave wave, int may_follow) {
 }
 
 int glass_send(glass *g, box b, glass_wave wave, int full, unsigned behind) {
+    /* What should be done by now is asked, so that this one certainly does not wait for it. (Since the reckoning is right no chance
+     * sequence needs it any more; the real driver is up to 30 ms late when the processor has much to do.) */
+    const double before = glass_now(g);
+    for (int i = 0; i < g->runs; i++)
+        if (g->run[i].end <= before && touching(b, g->run[i].b)) wait_and_forget(g, i--);
     unsigned marker = g->out.send(g->out.me, b, wave.mode, full, wave.told);
     if (!marker) return 0;
     const double now = glass_now(g);
-    const double reading = 5 + 27.0 * area(b) / area(SCREEN), length = glass_frames(g, wave) * FRAME;
+    const double reading = glass_reading(b), length = glass_frames(g, wave) * FRAME;
     double start = now;
     int waits = 0;
-    /* It begins when the dots under it stand still. */
+    /* It begins when the dots under it stand still: under all of the box that the driver makes of it and others. */
+    b = as_joined(g, b, wave);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!touching(b, r->b) || (r->round == g->round && r->marker != behind) || r->end <= now) continue;
+        if (!touching(b, r->b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
+        if (r->unread && is_wave(r, wave) && inside(r->b, b) && r->round == g->round) continue;
         waits = 1;
         double end = r->end;
         /* Of one kind there is one that moves and one that waits; all further ones are joined with that. */
@@ -135,31 +187,36 @@ int glass_send(glass *g, box b, glass_wave wave, int full, unsigned behind) {
     }
     /* What the driver joins has one box and one end, and all of it waits if a part of it does. Twice, because a later
      * one can move the start. */
-    b = as_joined(g, b, wave);
     for (int again = 0; again < 2; again++)
         for (int i = 0; i < g->runs; i++) {
             glass_run *r = &g->run[i];
             if (!r->unread || !is_wave(r, wave) || !inside(r->b, b)) continue;
             waits |= r->waits;
             r->waits = waits;
+            if (r->places) r->places = 1 + waits;
             if (r->end > start + reading + length) start = r->end - reading - length;
             r->end = start + reading + length;
             r->b = b;
         }
     const double end = start + reading + length;
-    /* One that waits takes the newest dots, so it may have to wait for these, too. */
+    /* One that still waits takes the newest dots, so it may have to wait for these, too. */
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (r->waits && is_wave(r, wave) && touching(b, r->b) && r->end < end) r->end = end;
+        if (r->waits && now < r->start + 15 && is_wave(r, wave) && touching(b, r->b) && r->end < end) r->end = end;
     }
+    /* One that waits for some of its dots can take two places. One that is sent behind another has the same dots, so all of them
+     * wait: the two take one place, one after the other. */
+    for (int i = 0; behind && i < g->runs; i++)
+        if (g->run[i].marker == behind) g->run[i].places = 0;
     g->run[g->runs++] = (glass_run){
-        .b = b, .mode = wave.mode, .full = full, .told = wave.told, .round = g->round,
+        .b = b, .places = behind ? 1 : 1 + waits, .mode = wave.mode, .full = full, .told = wave.told, .round = g->round,
         .waits = waits, .unread = 1, .marker = marker, .end = end, .length = length,
+        .sent = now, .start = start,
     };
     g->last = marker;
     g->last_mode = wave.mode;
     g->last_told = wave.told;
     /* joined with another, it would flash what lies between, too */
-    if (full) wait_until_read(g);
+    if (full) wait_until_read(g, 1);
     return 1;
 }

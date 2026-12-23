@@ -13,6 +13,7 @@
 #define ALLOW "/sys/devices/system/wario_charger/wario_charger0/allow_charging" /* 1 charges, 0 does not: the same switch the original software uses */
 #define LIGHT "/sys/class/backlight/max77696-bl/brightness"
 #define LIGHT_KEPT "/mnt/us/linux/light"
+#define SPEED "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
 #define HALF 1024 /* level 5 of 10 in world.c */
 
 static int put(const char *path, const char *text) {
@@ -58,7 +59,8 @@ static void light(void *me, int what) {
         if (s->was >= 0) s->was = HALF; else put(LIGHT, "1024");
     }
 }
+static void quick(void *me, int on) { (void)me, put(SPEED, on ? "performance" : "ondemand"); }
 power_world power_world_kindle(void) {
     static shine up = {-1};
-    return (power_world){&up, wall, battery, charge, wake, light};
+    return (power_world){&up, wall, battery, charge, wake, light, quick};
 }

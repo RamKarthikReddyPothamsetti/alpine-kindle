@@ -89,6 +89,27 @@ void glass_keep(glass *g, glass_page page, box b) {
     for (int y = b.y; y < b.y + b.h; y++) keep_row(g, page, b, y);
 }
 
+/* Is there a grey in this box that the fast mode cannot move? The compiler makes both loops fast enough by itself. */
+int glass_greys_in(const glass *g, box b) {
+    uint8_t soft = 0, other = 0;
+    for (int y = b.y; y < b.y + b.h; y++) {
+        const uint8_t *s = g->state[y];
+        for (int x = b.x; x < b.x + b.w; x++) {
+            soft |= (s[x] == DARK) | (s[x] == LIGHT);
+            other |= !(s[x] & 1) & (s[x] != BLACK) & (s[x] != WHITE) & (s[x] != DARK) & (s[x] != LIGHT);
+        }
+    }
+    return (soft ? SOFT_GREYS : 0) | (other ? PICTURE_GREYS : 0);
+}
+/* A soft grey that a moving page wants as it is: the next picture will not. So it is to go with the others. */
+void glass_loosen(glass *g, box b) {
+    for (int y = b.y; y < b.y + b.h; y++) {
+        const uint8_t *s = g->state[y];
+        uint8_t *w = g->want[y];
+        for (int x = b.x; x < b.x + b.w; x++) w[x] = s[x] == w[x] && s[x] == DARK ? BLACK : s[x] == w[x] && s[x] == LIGHT ? WHITE : w[x];
+    }
+}
+
 /* ---- cells ---- */
 /* A row is looked at in stretches that end where a cell ends: how long is the one from x on? */
 static inline int stretch(int x, box b) {

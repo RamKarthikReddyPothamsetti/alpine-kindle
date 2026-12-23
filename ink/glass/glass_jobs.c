@@ -1,8 +1,8 @@
-/* glass_jobs.c: what is not finished yet, and what is worn out.
+/* glass_jobs.c: what waits, what is not finished yet, and what is worn out.
  *
- * A job is a part of the screen that some later round has to go on with: a page that needs more than one refresh, or
- * a part that moved in the fast mode and has to be finished when it rests. A round looks at every dot of the part
- * anew, so it does not matter what came in between. */
+ * A job is a part of the screen whose newest picture could not be sent at once, or a page that needs more than one
+ * refresh. What the fast mode has drawn is finished later, cell by cell: each when it has been still for a moment, whatever
+ * goes on beside it. A round looks at every dot anew, so it does not matter what came in between. */
 #include <string.h>
 #include "glass_inside.h"
 
@@ -11,39 +11,27 @@ glass_job glass_take_job(glass *g, int i) {
     g->job[i] = g->job[--g->jobs];
     return job;
 }
-/* What moves in one place is one job. A page that rests takes over what is unfinished inside it, and other resting
- * parts that it touches. */
-void glass_add_job(glass *g, box b, int moved, double due) {
-    const box part = b;
-    int fast = 0;
+/* Jobs that touch become one: it goes when the last of them may, and clean if one of them wants that. */
+void glass_add_job(glass *g, glass_job new) {
     for (int i = 0; i < g->jobs; i++) {
-        const glass_job *j = &g->job[i];
-        int same = moved ? j->moved && touching(b, j->b) : inside(j->b, b) || (!j->moved && touching(b, j->b));
-        if (!same) continue;
-        /* the picture that waits is not covered by the new one */
-        fast |= moved && j->fast && !inside(j->b, part);
-        b = box_join(b, j->b);
-        glass_take_job(g, i);
+        /* without a free place: the one that grows least */
+        int other = touching(new.b, g->job[i].b) ? i : -1;
+        if (other < 0 && g->jobs == GLASS_JOBS && i == g->jobs - 1) {
+            other = 0;
+            for (int k = 1; k < g->jobs; k++)
+                if (growth(new.b, g->job[k].b) < growth(new.b, g->job[other].b)) other = k;
+        }
+        if (other < 0) continue;
+        const glass_job j = glass_take_job(g, other);
+        new = (glass_job){box_join(new.b, j.b), new.due > j.due ? new.due : j.due, new.fast && j.fast, new.counted || j.counted};
         i = -1;                                               /* it is larger now: begin again */
     }
-    if (g->jobs == GLASS_JOBS) {                              /* no place: join it with the one that grows least */
-        int best = 0;
-        for (int i = 1; i < g->jobs; i++)
-            if (growth(b, g->job[i].b) < growth(b, g->job[best].b)) best = i;
-        glass_job other = glass_take_job(g, best);
-        b = box_join(b, other.b);
-        moved = moved && other.moved;
-    }
-    g->job[g->jobs++] = (glass_job){.b = b, .due = due, .fast = fast && moved, .moved = moved};
-}
-void glass_put_back(glass *g, glass_job job) {
-    if (g->jobs < GLASS_JOBS) g->job[g->jobs++] = job;
-    else glass_add_job(g, job.b, job.moved, job.due);
+    g->job[g->jobs++] = new;
 }
 void glass_lost(glass *g, box b) {
     for (int y = b.y; y < b.y + b.h; y++) memset(g->state[y] + b.x, UNKNOWN, b.w);
     g->unknown = box_join(g->unknown, b);
-    glass_add_job(g, b, 0, glass_now(g) + 500);
+    glass_add_job(g, (glass_job){.b = b, .due = glass_now(g) + 500});
 }
 
 /* ---- wear: every change without a flash leaves a little of the old picture ---- */
@@ -53,23 +41,60 @@ static int limit(const glass *g, int r, int c) {
     return (g->dark ? GLASS_CHANGES_DARK : GLASS_CHANGES) * one_change(r, c);
 }
 /* A page of letters counts as one change, a single letter as much as it has dots. Pictures do not count: GL16 cleans
- * up after itself. Call it after glass_scan(), which has marked the cells. */
-static void count_wear(glass *g, box b, int turned) {
-    int full = 0;
-    FOR_PLACES(b, pr, pc) {
-        int n = 0;
-        box part = box_cut(b, place_box(pr, pc));
-        FOR_CELLS(part, r, c) n += g->cell[DU4][r][c].n + g->cell[SETTLE][r][c].n + g->cell[FINISH][r][c].n;
-        g->worn[pr][pc] += n < one_change(pr, pc) ? n : one_change(pr, pc);
-        full |= g->worn[pr][pc] >= limit(g, pr, pc);
-    }
-    if (full) FOR_PLACES(SCREEN, r, c)                        /* those that are half worn are flashed with it */
-        if (g->worn[r][c] * 2 >= limit(g, r, c)) g->flash = box_join(g->flash, place_box(r, c));
-    if (turned * 2 >= area(SCREEN)) g->flash = SCREEN;        /* light and dark changed places */
+ * up after itself. */
+static int new_dots(const glass *g, box b) {
+    int n = 0;
+    FOR_CELLS(b, r, c)
+        n += g->cell[DU4][r][c].n + g->cell[SETTLE][r][c].n + g->cell[FINISH][r][c].n;
+    return n;
 }
-/* Rule 6: a flash goes when nothing is unfinished and all stands still. */
+static void count_wear(glass *g, box b) {
+    int full = 0;                                             /* more than one change at once is none */
+    FOR_PLACES(b, r, c) {
+        const int n = new_dots(g, box_cut(b, place_box(r, c)));
+        g->worn[r][c] += n < one_change(r, c) ? n : one_change(r, c);
+        full |= g->worn[r][c] >= limit(g, r, c);
+    }
+    if (full) FOR_PLACES(SCREEN, r, c)                        /* those that are half worn go with it */
+        if (g->worn[r][c] * 2 >= limit(g, r, c)) g->old = box_join(g->old, place_box(r, c));
+}
+/* Another page: something new in most places of the screen. */
+static int another_page(const glass *g, box b) {
+    int all = 0, new = 0;
+    FOR_PLACES(SCREEN, r, c) all++;
+    FOR_PLACES(b, r, c) {
+        int n = 0;
+        const box part = box_cut(b, place_box(r, c));
+        FOR_CELLS(part, y, x) for (int p = 0; p < GLASS_PASSES; p++) n += g->cell[p][y][x].n;
+        new += n * 4 >= one_change(r, c);
+    }
+    return new * 2 >= all;
+}
+void glass_forget_marks(glass *g, box b) {
+    FOR_CELLS(b, r, c) for (int p = 0; p < GLASS_PASSES; p++) g->cell[p][r][c].n = 0;
+}
+/* The flash that is due comes as this new page, in one refresh: he sees something else anyway. Never by itself, while he
+ * reads. For the rules it is as if nobody knew what is there. But GC16 counts wrong from the soft greys, and from dots that
+ * still lack pushes (the thing he has just pressed). Those blink with the others, stay what they are, and go their usual way
+ * right after, together with the soft greys of the new page. */
+int glass_page_flashes(glass *g, box b, int turned, int count) {
+    if (count) count_wear(g, b);
+    if (turned * 2 >= area(SCREEN)) g->old = SCREEN;          /* light and dark changed places */
+    const int flashes = !box_empty(g->old) && another_page(g, b);
+    if (!flashes) return 0;
+    glass_forget_marks(g, b);
+    for (int y = b.y; y < b.y + b.h; y++)
+        for (int x = b.x; x < b.x + b.w; x++)
+            if (!is_unfinished(g->state[y][x]) && !is_soft(g->state[y][x])) g->state[y][x] = UNKNOWN;
+    g->unknown = box_join(g->unknown, b);
+    if (inside(g->old, b)) g->old = (box){0, 0, 0, 0};
+    FOR_PLACES(b, r, c)
+        if (inside(place_box(r, c), b)) g->worn[r][c] = 0;
+    return 1;
+}
+/* Rule 6: a flash that was asked for goes when nothing is unfinished and all stands still. */
 double glass_flash_time(const glass *g) {
-    if (g->jobs || box_empty(g->flash)) return 1e18;
+    if (g->jobs || box_empty(g->flash) || glass_unfinished(g, SCREEN)) return 1e18;
     if (overlap(g->flash, g->unknown)) return 1e18;           /* the first page there brings a flash with it */
     double t = g->moved + GLASS_QUIET;
     for (int i = 0; i < g->runs; i++)
@@ -96,51 +121,119 @@ int glass_paint(glass *g, box b, int why, int pass, int full) {
     glass_lost(g, b);
     return 0;
 }
-double glass_settle(glass *g, glass_job *job) {
-    const int why = job->moved ? AFTER_MOVING : AT_REST;
-    const box b = job->b;
+/* The passes that glass_scan() found, each in a few boxes. around: in boxes that go around what moves. Returns until when the next round has
+ * to wait, 0: there is nothing more to do. */
+typedef struct { double until; int sent; } round_done;            /* sent: all of it, and nothing failed */
+static round_done passes(glass *g, box b, int why, const glass_tally *found, int around) {
     const double now = glass_now(g);
-    g->round++;
-    const glass_tally found = glass_scan(g, b, why);
-    int kinds = 0, more = found.more, blocked = 0, failed = 0, second_step = 0;
-    double until = 0;
-    if (!job->counted && !found.count[INIT]) {
-        job->counted = 1;
-        count_wear(g, b, found.turned);
-    }
-    for (int p = 0; p < GLASS_PASSES; p++) kinds += found.count[p] > 0;
+    int kinds = 0, more = found->more, failed = 0, second_step = 0;
+    round_done done = {0, 1};
+    for (int p = 0; p < GLASS_PASSES; p++) kinds += found->count[p] > 0;
+    /* Beside films the display's places are few: first black and white, in as large boxes as there are, and the greys after it. */
+    const int only = !around ? -1 : found->count[FINISH2] ? FINISH2 : found->count[FINISH] ? FINISH : -1;
     for (int p = 0; p < GLASS_PASSES; p++) {
-        if (!found.count[p]) continue;
-        box part[8];
-        int n = glass_boxes(g, p, b, part);
-        /* First know what is there. And a first step of finishing must not run into a second one of other dots. */
-        if ((found.count[INIT] && p != INIT) || (p == FINISH && second_step)) {
+        if (!found->count[p]) continue;
+        if (only >= 0 && p != only) {
+            FOR_CELLS(SCREEN, r, c) g->cell[p][r][c].n = 0;
             more = 1;
             continue;
         }
+        box part[8];
+        int left = 0;
+        const int n = around ? glass_boxes_around(g, p, part, &left) : glass_boxes(g, p, b, part);
+        /* First know what is there. And a first step of finishing must not run into a second one of other dots. */
+        if ((found->count[INIT] && p != INIT) || (p == FINISH && second_step) || left) more = 1;
+        if ((found->count[INIT] && p != INIT) || (p == FINISH && second_step)) continue;
         const glass_wave wave = glass_wave_of(g, p);
         /* it moves all dots of its box, so they must all stand still */
-        const int full = p == INIT || (p == GL16 && kinds == 1);
+        const int full = p == INIT || (p == GL16 && kinds == 1 && !around);
         for (int i = 0; i < n; i++) {
             /* before the question, because it may show that something is late */
             glass_driver_ready(g, wave);
-            double t = glass_blocked(g, part[i], wave, p == DU4 || p == FAST);
+            const double t = glass_blocked(g, part[i], wave, p == DU4 || p == FAST);
             if (t > 0) {
-                blocked = 1;
-                if (t > until) until = t;
+                done.sent = 0;
+                if (t > done.until) done.until = t;
                 continue;
             }
-            failed |= !glass_paint(g, part[i], why, p, full);
+            if (!glass_paint(g, part[i], why, p, full)) failed = 1;
             second_step |= p == FINISH2;
         }
     }
-    if (blocked) return until;
-    if (found.count[INIT] && !failed) {                                  /* that was a flash, and now all is known */
+    if (!done.sent || !more) return (round_done){done.until, done.sent && !failed};
+    done.sent = !failed;
+    for (int i = 0; i < g->runs; i++)                         /* the next round goes on when this one is done */
+        if (g->run[i].round == g->round && g->run[i].end > done.until) done.until = g->run[i].end;
+    if (done.until <= now) done.until = now + 50;
+    return done;
+}
+double glass_settle(glass *g, glass_job *job) {
+    const box b = job->b;
+    g->round++;
+    glass_tally found = glass_scan(g, b, AT_REST);
+    if (!job->counted && !found.count[INIT]) {
+        job->counted = 1;
+        if (glass_page_flashes(g, b, found.turned, 1)) found = glass_scan(g, b, AT_REST);
+    }
+    const round_done done = passes(g, b, AT_REST, &found, 0);
+    if (found.count[INIT] && done.sent) {      /* that was a flash, and now all is known */
         if (inside(g->unknown, b)) g->unknown = (box){0, 0, 0, 0};
         if (inside(g->flash, b)) g->flash = (box){0, 0, 0, 0};
+        if (inside(g->old, b)) g->old = (box){0, 0, 0, 0};
     }
-    if (!more) return 0;
-    for (int i = 0; i < g->runs; i++)                         /* the next round goes on when this one is done */
-        if (g->run[i].round == g->round && g->run[i].end > until) until = g->run[i].end;
-    return until > now ? until : now + 50;
+    return done.until;
+}
+
+/* ---- finishing what the fast mode has drawn (rule 7) ---- */
+double glass_rest_time(const glass *g) { return g->own ? GLASS_REST_OWN : GLASS_REST_A2; }
+void glass_touch(glass *g, box b, int drawn) {
+    const double now = glass_now(g);
+    FOR_CELLS(b, r, c) {
+        if (drawn) g->open[r][c] = OPEN;
+        g->touched[r][c] = now;
+    }
+}
+int glass_unfinished(const glass *g, box b) {
+    FOR_CELLS(b, r, c) if (g->open[r][c]) return 1;
+    return 0;
+}
+/* A cell whose newest picture still waits is not finished: it will move. */
+static int waits(const glass *g, box b) {
+    for (int i = 0; i < g->jobs; i++)
+        if (overlap(b, g->job[i].b)) return 1;
+    return 0;
+}
+double glass_finish_time(const glass *g) {
+    double t = 1e18;
+    FOR_CELLS(SCREEN, r, c)
+        if (g->open[r][c] && g->touched[r][c] < t && !waits(g, cell_box(r, c))) t = g->touched[r][c];
+    if (t >= 1e18) return t;
+    t += glass_rest_time(g);
+    return t > g->finish_at ? t : g->finish_at;
+}
+/* A cell that has to stay as it is for now counts as one that moves: no box may cover it. */
+void glass_finish_round(glass *g) {
+    const double now = glass_now(g);
+    const double still = now - glass_rest_time(g);
+    glass_tally all = {{0}, 0, 0};
+    uint8_t rests[GLASS_ROWS][GLASS_COLS];
+    g->round++;
+    FOR_CELLS(SCREEN, r, c) {
+        if (g->open[r][c] && waits(g, cell_box(r, c))) g->touched[r][c] = now;
+        rests[r][c] = g->open[r][c] && g->touched[r][c] <= still ? g->open[r][c] : 0;
+        g->avoid[r][c] = g->open[r][c] && !rests[r][c];
+    }
+    for (int kind = OPEN; kind <= COUNTED; kind++) {
+        FOR_CELLS(SCREEN, r, c) {
+            if (rests[r][c] != kind) continue;
+            const glass_tally found = glass_scan(g, cell_box(r, c), AFTER_MOVING);
+            for (int p = 0; p < GLASS_PASSES; p++) all.count[p] += found.count[p];
+            all.more |= found.more;
+            g->open[r][c] = COUNTED;
+        }
+        if (kind == OPEN) count_wear(g, SCREEN);
+    }
+    g->finish_at = passes(g, SCREEN, AFTER_MOVING, &all, 1).until;
+    if (g->finish_at > 0) return;
+    FOR_CELLS(SCREEN, r, c) if (rests[r][c]) g->open[r][c] = FINISHED;
 }

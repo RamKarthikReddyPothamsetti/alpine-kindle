@@ -92,7 +92,7 @@ void typing_computer(ink *k, int type, const uint8_t *d, int n, int more) {
     int to = k->sheet && k->sheet->typed ? SHEET : k->sheet ? -1 : k->front, sees = to >= 0 && k->front >= 0 && k->apps[k->front].state == OPEN && !k->old && !k->night && !k->cards;
     if (type == COMPUTER_ASKS) { typing_told(k), says(k, d, n < 32 ? n : 32); return; }
     if (type < COMPUTER_TEXT || type > COMPUTER_PASTE) return;
-    k->active = t->typed = ink_now(k); /* it does not fall asleep while he writes there */
+    k->active = t->typed = ink_now(k), power_touched(k, k->active); /* it does not fall asleep while he writes there */
     if (type == COMPUTER_PASTE) {
         if (t->pasted + n > PASTE_MOST) n = PASTE_MOST - t->pasted;
         memcpy(t->paste + t->pasted, d, (size_t)n), t->pasted += n;

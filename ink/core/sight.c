@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -113,7 +114,7 @@ void sight_begins(ink *k, int x, int y) {
     share_goes(k, k->front, (uint64_t)id, x, y); /* a number of ours is never one of the line's: those are times */
     fflush(0);
     pid_t pid = fork();
-    if (!pid) signal(SIGCHLD, SIG_DFL), _exit(copy_runs(k, id, two[1]));
+    if (!pid) setpriority(PRIO_PROCESS, 0, 5), signal(SIGCHLD, SIG_DFL), _exit(copy_runs(k, id, two[1]));
     close(two[1]);
     if (pid < 0) { close(two[0]), share_went(k, (uint64_t)id, 0); return; }
     fcntl(two[0], F_SETFD, FD_CLOEXEC);

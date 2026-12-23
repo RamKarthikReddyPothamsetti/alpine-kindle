@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -116,6 +117,7 @@ void apps_settle(ink *k, int i) {
 void apps_show(ink *k, int i) {
     app *a = &k->apps[i];
     wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .more = k->dark};
+    a->goal = -1;
     if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a, &m), a->paper.at = a->told = m.value;
     m.at = wire_page(a->wish);
     a->fresh = 1, apps_ask(k, i, m), share_shows(k, i);
@@ -128,7 +130,7 @@ static void start(ink *k, const char *name, const char *program, int i) {
     if (is_home(k, i)) k->home_at = a->since;
     fflush(0);
     if ((a->pid = fork())) return; /* also -1: it never answers, and is ended like that */
-    setsid();
+    setsid(), setpriority(PRIO_PROCESS, 0, 0);
     signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL);
     int fd = open("/proc/self/oom_score_adj", O_WRONLY); /* if memory runs out all the same, the kernel takes an app and not Ink */
     if (fd >= 0) { if (write(fd, "500", 3) < 0) {} close(fd); }
@@ -152,7 +154,7 @@ void apps_go(ink *k, int i, int settle) {
         if (k->apps[was].state == OPEN) apps_ask(k, was, (wire){.what = WIRE_HIDE});
     }
     if (a->state == OPEN && (was != i || a->is_new)) apps_show(k, i);
-    k->due = a->state == OPEN && a->page >= 0 ? now + SHOW_MS : a->since + NAME_MS > now ? a->since + NAME_MS : now;
+    k->due = a->state == OPEN && a->page >= 0 ? now + (a->leaves ? NAME_MS : SHOW_MS) : a->since + NAME_MS > now ? a->since + NAME_MS : now;
 }
 void apps_home(ink *k) {
     int there = k->front >= 0 && is_home(k, k->front) && k->apps[k->front].state == OPEN && !k->due;
@@ -186,7 +188,7 @@ void apps_open(ink *k, const char *name) {
         ink_log(k, "old app", name, 0);
         k->h.let_go(k->h.me);
         fflush(0);
-        if ((k->old = fork()) == 0) { signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
+        if ((k->old = fork()) == 0) { setpriority(PRIO_PROCESS, 0, 0), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
         return;
     }
     if ((i = find(k, name)) < 0) for (i = 0; i < APPS && k->apps[i].state != FREE; i++) {}
@@ -271,6 +273,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_STALE: roll_stale(&a->paper, b.y, b.y + b.h); break;
     case WIRE_FILLED: roll_filled(&a->paper, m->id); break;
+    case WIRE_LATER: roll_part(&a->paper, m->id, b.y, b.y + b.h); break;
     case WIRE_LOOK:
         if (m->kind < LOOK_TEXT || m->kind > LOOK_FILM || !b.h || b.h > WIRE_RING) break;
         for (int y = b.y; y < b.y + b.h; y++)
@@ -295,7 +298,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_DUE: ring_hears(k, i, m->kind, m->id, (long)(uint32_t)m->value, m->text); break;
     case WIRE_SET: if (front) power_set(k, m->kind, m->value); break;
     case WIRE_PRESSED: ink_pressed(k, a, m); break;
-    case WIRE_SAVED: a->saved = 1, k->memory_at = 0, place_put(k, a, m->value, m->text); break;
+    case WIRE_SAVED: a->saved = 1, a->leaves = m->kind == 1, k->memory_at = 0, place_put(k, a, m->value, m->text); break;
     case WIRE_KEYS:
         if (m->kind < 0 || m->kind > 4) break;
         memcpy(a->typed.text, m->text, sizeof a->typed.text), a->typed.text[WIRE_TEXT - 1] = 0;

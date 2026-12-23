@@ -327,9 +327,6 @@ static void alarm_set(web *w) {
         if (w->l.state == LINK_CONNECTING || (w->l.state && w->l.out_n)) t = sooner(t, now + 20);
         if (w->owes) t = sooner(t, w->shown_at + SHOWN);
         if (w->waits >= 0) t = sooner(t, w->waits_since + FETCH);
-        if (w->down_at && !w->moving) t = sooner(t, w->down_at + MOVES);
-        else if (w->moving && !w->want_to) t = sooner(t, w->down_at + MOVES_MOST);
-        if (w->enough) t = sooner(t, now);
     }
     ink_timer(w->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
 }
@@ -344,16 +341,13 @@ static void clock_turn(web *w) {
     else if (w->l.state == LINK_ON && w->asked && !w->looked && now >= w->asked + DOUBT) link_send(&w->l, "look\n"), w->looked = now;
     if (w->owes && now >= w->shown_at + SHOWN) link_send(&w->l, "shown %d\n", w->owes), w->owes = 0, w->shown_at = now;
     if (w->waits >= 0 && now >= w->waits_since + FETCH) w->waits = -1, w->told = w->at.p, page_settle(w), page_fetch(w);
-    if (w->down_at && !w->moving && now >= w->down_at + MOVES) w->moving = scrolls(w), w->down_at = w->moving ? w->down_at : 0, page_fetch(w);
-    else if (w->moving && !w->want_to && now >= w->down_at + MOVES_MOST) w->moving = 0, page_lay(w, INK_STAY, 0), page_settle(w);
 }
 
 /* ---- what Ink calls ---- */
 
-static void finger_gone(web *w) { w->down_at = w->moving = 0; }
 void shows(web *w, int what) {
     if (w->laid.h) w->laid = (box){0, 0, 0, 0}, ink_paper(w->a, w->laid, 0, 0);
-    w->shows = what, w->lift = w->want_to = 0, sel_off(w), pinch_new(w), over_new(w), page_new(w);
+    w->shows = what, w->lift = w->moving = 0, sel_off(w), pinch_new(w), over_new(w), page_new(w);
 }
 void offline(web *w) {
     if (w->shows == OFFLINE) { ink_change(w->a, (box){0, 0, WIRE_W, SHELF_TOP}); return; }
@@ -379,7 +373,7 @@ static void on_show(ink_app *a, const char *place, int kind) {
 static void on_hide(ink_app *a, char out[WIRE_TEXT]) { /* no line while he does not see it: Chrome rests, and the Kindle may sleep */
     web *w = a->me;
     (void)out;
-    last_save(w), sel_off(w), note_off(w), keys_away(w), finger_gone(w);
+    last_save(w), sel_off(w), note_off(w), keys_away(w), w->down_at = w->moving = 0;
     if (w->l.state) ink_watch(a, w->l.fd, 0);
     link_close(&w->l), w->next_try = w->looked = w->asked = w->owes = w->focus = w->drag.on = w->pinch = 0;
     alarm_set(w);
@@ -389,16 +383,16 @@ static box on_thing(ink_app *a, int x, int y, int row) {
     box dark = {0, 0, 0, 0};
     int which, hit = web_hit(w, x, y, row, &dark, &which);
     if (hit == HIT_PAGE && !w->sel.is) {
-        w->down_at = now_ms(), w->moving = 0;
-        if (w->l.state == LINK_ON && !w->keys && page_place(w) == w->told && w->waits < 0) link_send(&w->l, "touch %d %d\n", x, page_y(w, y)); /* what lies there comes with `mark` */
+        w->down_at = now_ms();
+        if (w->l.state == LINK_ON && !w->keys && !w->moving && page_place(w) == w->told && w->waits < 0) link_send(&w->l, "touch %d %d\n", x, page_y(w, y)); /* what lies there comes with `mark` */
     }
     note_off(w), alarm_set(w);
     return dark;
 }
-static void on_tapped(ink_app *a, int x, int y, int row) { web *w = a->me; finger_gone(w), tapped(w, x, y, row), alarm_set(w); }
-static void on_held(ink_app *a, int x, int y, int row) { web *w = a->me; finger_gone(w), held(w, x, y, row), alarm_set(w); }
-static void on_other(ink_app *a, const wire *m) { web *w = a->me; other(w, m), finger_gone(w), alarm_set(w); }
-static int on_back(ink_app *a) { web *w = a->me; finger_gone(w); int did = go_back(w); alarm_set(w); return did; }
+static void on_tapped(ink_app *a, int x, int y, int row) { web *w = a->me; w->down_at = 0, tapped(w, x, y, row), alarm_set(w); }
+static void on_held(ink_app *a, int x, int y, int row) { web *w = a->me; w->down_at = 0, held(w, x, y, row), alarm_set(w); }
+static void on_other(ink_app *a, const wire *m) { web *w = a->me; other(w, m), w->down_at = 0, alarm_set(w); }
+static int on_back(ink_app *a) { web *w = a->me; w->down_at = 0; int did = go_back(w); alarm_set(w); return did; }
 static void on_typed(ink_app *a, int what, int n, int dx, int dy, const char *s) {
     web *w = a->me;
     if (w->keys == KEYS_ADDRESS) address_typed(w, what, n, dx, s);
@@ -408,9 +402,17 @@ static void on_typed(ink_app *a, int what, int n, int dx, int dy, const char *s)
 }
 static void on_moved(ink_app *a, int place) {
     web *w = a->me;
-    (void)place, finger_gone(w);
+    w->sees = place, w->down_at = w->moving = 0;
     if (w->lay_later) page_lay(w, INK_STAY, 0);
     page_settle(w), alarm_set(w);
+}
+static void on_moves(ink_app *a, int place, int end) {
+    web *w = a->me;
+    if (!scrolls(w)) return;
+    const int by = end != place ? end - place : place - w->sees; /* a slow finger: the way it went since the last step */
+    if (by) w->way = by > 0 ? 1 : -1;
+    w->moving = 1, w->sees = place, w->goal = end;
+    page_fetch(w), alarm_set(w);
 }
 static void on_clip(ink_app *a, int fd) {
     web *w = a->me;
@@ -433,7 +435,7 @@ static void on_send(ink_app *a, int id) { /* The computer draws the page, so onl
     if (w->shows != PAGE || !w->have) { ink_send(a, id, &(ink_seen){0}); return; }
     ink_send(a, id, &(ink_seen){.title = w->title, .from = w->url, .missing = "The text of the page is not here. The address leads to it."});
 }
-const ink_calls web_calls = {.show = on_show, .draw = web_draw, .strip = on_strip, .thing = on_thing, .tapped = on_tapped, .held = on_held, .back = on_back, .typed = on_typed, .other = on_other, .moved = on_moved,
+const ink_calls web_calls = {.show = on_show, .draw = web_draw, .strip = on_strip, .thing = on_thing, .tapped = on_tapped, .held = on_held, .back = on_back, .typed = on_typed, .other = on_other, .moved = on_moved, .moves = on_moves,
                              .hide = on_hide, .clip = on_clip, .timer = on_timer, .readable = on_readable, .send = on_send};
 int main(void) {
     static ink_app a;

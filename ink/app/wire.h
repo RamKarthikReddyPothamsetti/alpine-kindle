@@ -25,7 +25,7 @@ enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH,
 enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: (more 1: the dark look) here you are again; you were just started; you are the picture for the sleep */
 enum { WIRE_TAP = 1, WIRE_DOUBLE, WIRE_HOLD, WIRE_BACK, WIRE_FORWARD, WIRE_TOP, WIRE_DRAG_BEGIN, WIRE_DRAG, WIRE_DRAG_END, WIRE_PINCH_BEGIN, WIRE_PINCH, WIRE_PINCH_END, WIRE_CANCEL, WIRE_DOWN, WIRE_PULL, WIRE_KEYS_ASK }; /* TOUCH */
 
-enum { WIRE_TURN = 1, WIRE_ZOOM = 2, WIRE_EDGE = 4, WIRE_PEN = 8, WIRE_TWICE = 16, WIRE_KEYS_TAP = 32 }; /* CAN */
+enum { WIRE_TURN = 1, WIRE_ZOOM = 2, WIRE_EDGE = 4, WIRE_PEN = 8, WIRE_TWICE = 16, WIRE_KEYS_TAP = 32, WIRE_FAR = 64 }; /* CAN */
 enum { WIRE_KEYS_ZONE = 160, WIRE_KEYS_NEAR = 24 };    /* a tap in the lowest rows opens the keyboard; one less than this far above it never closes it */
 enum { WIRE_RESTART = 1, WIRE_OFF, WIRE_STOCK, WIRE_INKWELL }; /* SYSTEM */
 enum { WIRE_POWER = 1 }; /* CANNOT */

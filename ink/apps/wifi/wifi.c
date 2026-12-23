@@ -371,6 +371,7 @@ static void show(ink_app *a, const char *place, int kind) {
 static void hide(ink_app *a, char place[WIRE_TEXT]) { /* what he typed is not kept; a join that is not finished is taken back, and he stays where he was */
     wifi *n = a->me;
     (void)place;
+    if (n->page != P_LIST || n->over) ink_leaves(a); /* he comes back to the list, and nobody sees a password */
     join_cancel(&n->j, n->off), probe_end(n), texts_clear(n), wpa_close(&n->w), n->up = 0, n->page = P_LIST, ink_timer(a, -1);
 }
 static void quit(ink_app *a) { char p[WIRE_TEXT]; hide(a, p); }

@@ -141,6 +141,11 @@ class Web(Sim):
         while 1:
             t = int(self.state()['top']); seen = self.page()
             if int(self.state()['top']) == t: return self.shows(page, t, seen=seen)
+    def strange(self, page):
+        """The same, but a row that is not here yet may be empty: the page goes with his finger and does not wait for the computer."""
+        while 1:
+            t = int(self.state()['top']); seen = self.page()
+            if int(self.state()['top']) == t: return [y for y in self.shows(page, t, seen=seen) if any(self.bits(y, y + 1, seen)[:130])]
     def bar(self): self.tap(536, 30); return self.settled()
     def still(self):
         """What he sees, without Ink's mark at the right edge, which goes by itself."""

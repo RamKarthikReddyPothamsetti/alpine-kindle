@@ -1,7 +1,9 @@
 /* glass_test: the rules of glass on the pretend display, with the pushes of the real table.
  *   glass_test TABLE OWN_DIR SEQUENCES [quiet [FIRST]]     FIRST: begin with this sequence, without the single rules
- *   glass_test TABLE OWN_DIR 0 faults                      only the faults that are known and still there
+ *   glass_test TABLE OWN_DIR PAGES pages                  only new pages with little films on them
+ *   glass_test TABLE OWN_DIR 0 faults                      faults that there were once
  * Built with a small display (test.sh), so that thousands of sequences fit into seconds. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -292,24 +294,34 @@ static void single(int own, int degrees) {
     page[2][2] ^= 255;
     page[60][90] ^= 255;
     show(ALL, LOOK_TEXT, 0);
-    rest();
     OK(s.sends == n + 2, "far apart: two boxes", s.sends - n, 2);
+    rest();
+    wait_ms(200);
     n = s.sends;
     page[2][2] ^= 255;
     page[4][10] ^= 255;
     show(ALL, LOOK_TEXT, 0);
-    rest();
     OK(s.sends == n + 1, "close together: one box", s.sends - n, 1);
+    rest();
+    /* many small things at once: more than the display holds */
+    for (int y = 4; y < H; y += 12)
+        for (int x = 4; x < W; x += 12) {
+            const box b = {x, y, 2, 2};
+            turn_over(b);
+            show(b, LOOK_PRESS, 0);
+        }
+    rest();
+    at_rest(-9);
     /* while it moves every dot looks light or dark as it should */
     dots(ALL);
     for (int i = 0; i < 4; i++) {
         slide(ALL, 5);
         show(ALL, LOOK_TEXT, 1);
-        sim_until(&s, s.clock + 50);
+        wait_ms(50);
     }
     long f = s.flashes;
     int p = own && degrees >= 26 ? own : s.maker[6][s.range].net[0][30], wrong = 0;
-    while (!sim_idle(&s)) sim_until(&s, s.clock + 20);
+    for (int i = 0; i < 400 && (g.jobs || !sim_idle(&s)); i++) glass_hold(&g, ALL), wait_ms(20);
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
             int v = page[y][x], q = s.pos[y][x], white = sim_number(&s, 30);
@@ -337,10 +349,23 @@ static void single(int own, int degrees) {
         wait_ms(1500);
     }
     OK(s.flashes == f, "no flash before its number of changes", s.flashes - f, 0);
+    for (int i = 0; i < 40; i++) {
+        letters(here, 0);
+        show(here, LOOK_TEXT, 0);
+        wait_ms(700);
+        slide(ALL, 1);
+        show(ALL, LOOK_TEXT, 1);
+        wait_ms(i % 4 ? 200 : 2500);
+    }
+    rest();
+    OK(s.flashes == f, "never by itself, whatever moves or changes on the page", s.flashes - f, 0);
+    n = s.sends;
     letters(ALL, 0);
     show(ALL, LOOK_TEXT, 0);
+    OK(s.flashes == f + 1 && s.sends == n + 1, "but with the next new page, in one refresh", s.flashes - f, 1);
     rest();
-    OK(s.flashes == f + 1, "and then one", s.flashes - f, 1);
+    at_rest(-5);
+    OK(s.flashes == f + 1, "and then no other", s.flashes - f, 1);
     f = s.flashes;
     turn_over(ALL);
     show(ALL, LOOK_TEXT, 0);
@@ -350,14 +375,14 @@ static void single(int own, int degrees) {
     glass_dark(&g, !g.dark);
     wait_ms(2000);
     OK(s.flashes == f, "dark mode: not before its first page", s.flashes - f, 0);
-    page[5][5] ^= 255;
+    turn_over(ALL);
     show(ALL, LOOK_TEXT, 0);
     rest();
     OK(s.flashes == f + 1, "then one", s.flashes - f, 1);
     f = s.flashes;
     dots(here);
     for (int i = 0; i < 40; i++) {
-        if (i == 10) glass_dark(&g, !g.dark);
+        if (i == 10) glass_flash(&g);
         slide(here, 3);
         show(here, LOOK_TEXT, 1);
         wait_ms(60);
@@ -367,6 +392,17 @@ static void single(int own, int degrees) {
     rest();
     OK(s.flashes == f + 1, "but after it", s.flashes - f, 1);
     at_rest(-4);
+    /* his finger is on it: nothing is finished under it, so the next picture can go at once */
+    slide(here, 3);
+    show(here, LOOK_TEXT, 1);
+    for (int i = 0; i < 80; i++) {
+        if (i == 40) n = s.sends;                             /* the picture itself takes so long in the cold */
+        glass_hold(&g, here);
+        wait_ms(50);
+    }
+    OK(s.sends == n && glass_unfinished(&g, here), "a finger holds the finishing", s.sends - n, 0);
+    rest();
+    at_rest(-6);
     /* many small places at once */
     for (int i = 0; i < 300; i++) {
         box b = {rnd(W - 2), rnd(H - 2), 2, 2};
@@ -430,6 +466,7 @@ static void one_sequence(int nr) {
                 if (b.h > 4) slide(b, 1 + rnd(3));
                 else dots(b);
                 show(b, rnd(9) ? LOOK_TEXT : LOOK_PICTURE, 1);
+                if (rnd(3) == 0) glass_hold(&g, b);
                 wait_ms(rnd(rnd(6) ? 60 : 500));
             }
             if (rnd(2)) show(b, LOOK_TEXT, 0);
@@ -487,7 +524,102 @@ static void one_sequence(int nr) {
     at_rest(nr);
 }
 
-/* ---- faults that are known and still there; each check says what must hold ---- */
+/* ---- a new page, and little films that play on it ----
+ * How many ms does it take until the page is whole beside them, black where it is dark and white where it is light? So long an
+ * old page can be seen in it. greys: the same for the old grey edges, which go a little later. */
+/* The page; its old grey edges; the longest that one little film stood still; and how much
+ * of the rest (percent) is not finished 1.3 s after it, in the cells that no film touches. */
+typedef struct { double whole, greys, stands, pale; } lateness;
+static lateness page_is_whole(int nr) {
+    seed = nr * 7001 + 3;
+    start(0, nr % 4 ? 28 + rnd(6) : 14 + rnd(14), nr + 100);
+    letters(ALL, 0);
+    show(ALL, LOOK_TEXT, 0);
+    if (rnd(4)) rest(); else wait_ms(rnd(700));
+    if (rnd(2)) {                                             /* the tap that opens it */
+        box b = somewhere();
+        turn_over(b);
+        show(b, LOOK_PRESS, 0);
+        wait_ms(rnd(120));
+    }
+    letters(ALL, 0);
+    show(ALL, LOOK_TEXT, 0);
+    struct { box b; double next, every, drawn; } play[4];
+    const int many = 1 + rnd(4), moving = rnd(2);
+    const double begin = s.clock;
+    long flashes = s.flashes;
+    for (int i = 0; i < g.runs; i++) flashes -= g.run[i].full;
+    lateness late = {0, 0, 0, 0};
+    for (int i = 0; i < many; i++) {
+        int w = 6 + rnd(30), h = 6 + rnd(20);
+        play[i].b = (box){rnd(W - w + 1), rnd(H - h + 1), w, h};
+        play[i].every = 90 + rnd(90);
+        play[i].next = begin + rnd(200);
+        play[i].drawn = begin;
+    }
+    int counted = 0;
+    while (s.clock < begin + 4000) {
+        int pale = 0, rest_of_it = 0;
+        for (int i = 0; i < many; i++)
+            if (s.clock >= play[i].next) {
+                dots(play[i].b);
+                show(play[i].b, LOOK_TEXT, moving);
+                play[i].next = fmax(play[i].next + play[i].every, s.clock);
+            }
+        wait_ms(10);
+        for (int i = 0; i < many; i++) {
+            const box b = play[i].b;
+            int waits = 0;
+            for (int y = b.y; y < b.y + b.h; y++)
+                for (int x = b.x; x < b.x + b.w; x++) waits += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
+            if (!waits) play[i].drawn = s.clock;
+            late.stands = fmax(late.stands, s.clock - play[i].drawn);
+        }
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int plays = 0;
+                for (int i = 0; i < many; i++) plays |= box_has(play[i].b, x, y);
+                if (!plays && !counted && s.clock >= begin + 1300) {
+                    int beside = 0;
+                    const box cell = {x / GLASS_CELL_W * GLASS_CELL_W, y / GLASS_CELL_H * GLASS_CELL_H, GLASS_CELL_W, GLASS_CELL_H};
+                    for (int i = 0; i < many; i++) beside |= overlap(cell, play[i].b);
+                    if (!beside) rest_of_it++, pale += g.state[y][x] != g.want[y][x];
+                }
+                if (plays || (s.fb[y][x] >= 128) == (page[y][x] >= 128)) continue;
+                if (is_soft(g.state[y][x])) late.greys = s.clock - begin;
+                else late.whole = s.clock - begin;
+            }
+        if (rest_of_it) late.pale = 100. * pale / rest_of_it, counted = 1;
+    }
+    rest();
+    at_rest(nr);
+    if (s.flashes != flashes) late = (lateness){0, 0, 0, 0};      /* it came as a flash, or during one: that takes its time */
+    return late;
+}
+static void pages_with_films(int many) {
+    double sum[2][4] = {{0}}, worst[2][4] = {{0}};
+    int which[2][4] = {{0}}, n[2] = {0};
+    for (int i = 1; i <= many; i++) {
+        const lateness ms = page_is_whole(i);
+        const int cold = g.told < 24;
+        const double all[4] = {ms.whole, ms.greys, ms.stands, ms.pale};
+        n[cold]++;
+        for (int k = 0; k < 4; k++) {
+            sum[cold][k] += all[k];
+            if (all[k] > worst[cold][k]) worst[cold][k] = all[k], which[cold][k] = i;
+        }
+        OK(ms.whole <= (cold ? 700 : 400), "a new page is whole at once, whatever plays on it", i, (long)ms.whole);
+        OK(ms.greys <= (cold ? 900 : 550), "and the old grey edges are gone soon", i, (long)ms.greys);
+    }
+    if (n[0]) OK(sum[0][3] / n[0] <= 20, "what no film touches is finished meanwhile", n[0], (long)(sum[0][3] / n[0]));
+    if (!quiet)
+        for (int c = 0; c < 2; c++)
+            printf("%d new pages with little films on them, %s: whole after %.0f ms, at worst %.0f (page %d); old greys gone after %.0f, at worst %.0f (page %d); a film stood %.0f, at worst %.0f (page %d); not finished after 1.3 s: %.0f %%, at worst %.0f (page %d)\n",
+                   n[c], c ? "14 to 27 degrees" : "warm", sum[c][0] / n[c], worst[c][0], which[c][0], sum[c][1] / n[c], worst[c][1], which[c][1],
+                   sum[c][2] / n[c], worst[c][2], which[c][2], sum[c][3] / n[c], worst[c][3], which[c][3]);
+}
+
+/* ---- faults that there were once; each check says what must hold ---- */
 static int faults;
 static void must(long wrong, const char *what) {
     printf("%s: %s", wrong ? "FAULT" : "good", what);
@@ -496,7 +628,7 @@ static void must(long wrong, const char *what) {
     faults += wrong > 0;
 }
 
-static void known_faults(void) {
+static void old_faults(void) {
     /* 1: the very first refresh fails, as a full one that cleans */
     start(0, 28, 3);
     letters(ALL, 0);
@@ -554,10 +686,15 @@ int main(int c, char **v) {
     own_dir = v[2];
     quiet = c > 4 && *v[4] == 'q';
     if (c > 4 && *v[4] == 'f') {
-        known_faults();
+        old_faults();
         return faults > 0;
     }
     int many = atoi(v[3]);
+    if (c > 4 && *v[4] == 'p') {
+        pages_with_films(many);
+        printf("%d checks, %d failed\n", checks, failed);
+        return failed > 0;
+    }
     long sends = 0, mode[16] = {0};
     double longest = 0;
     int first = c > 5 ? atoi(v[5]) : 0; /* to look at one sequence alone */

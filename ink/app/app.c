@@ -89,12 +89,29 @@ static void strip(ink_app *a, const wire *m) {
     paper p = {a->memory + 2L * WIRE_PAGE + (long)(from % WIRE_RING) * WIRE_STRIDE, WIRE_W, to - from, WIRE_STRIDE, {0, 0, WIRE_W, to - from}};
     kit_ground(&p, p.clip, from);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .value = 1, .at = m->at});
-    a->strip_from = from, a->later.what = 0;
+    a->strip_from = from, a->part = 0;
     a->on->strip(a, &p, from, to);
     a->strip_from = -1;
-    if (a->later.what) { a->later = *m, say(a, &(wire){.what = WIRE_LATER, .id = m->id}); return; }
+    if (a->part) { say(a, &(wire){.what = WIRE_LATER, .id = m->id, .at = {0, a->part_from, WIRE_W, a->part_to - a->part_from}}); return; }
     say(a, &(wire){.what = WIRE_FILLED, .id = m->id, .at = m->at});
 }
+
+/* The path lies as open/NAME beside Ink's socket until the app NAME takes it: a path may be longer than a message, and the app may not even run yet. */
+static void given_at(const ink_app *a, const char *name, char dir[128], char at[192]) {
+    const char *end = strrchr(a->socket, '/');
+    snprintf(dir, 128, "%.*s/open", end ? (int)(end - a->socket) : 1, end ? a->socket : "."), snprintf(at, 192, "%s/%s", dir, name);
+}
+/* He is back: may he see the page as he left it, until the app has painted what is new? Yes, unless he will find another page than this one. That is so
+ * after the picture for the sleep, in the other look or shape, when a file waits for the app, when most of it has changed, and when the app says so. */
+static int stays(ink_app *a, const wire *m) {
+    char dir[128], at[192];
+    given_at(a, a->name, dir, at);
+    box all = ink_all(a);
+    int ok = m->kind == WIRE_AGAIN && a->frame && !a->leaves && m->more == a->dark && a->turned == a->painted && 2L * a->dirty.w * a->dirty.h < (long)all.w * all.h && access(at, F_OK);
+    a->leaves = m->kind == WIRE_NIGHT;
+    return ok;
+}
+void ink_leaves(ink_app *a) { a->leaves = 1; }
 
 static void talked(ink_app *a, const wire *m, int fd) { /* a long one lies in a file */
     if (!a->on->talked) return;
@@ -110,6 +127,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
         a->visible = a->fresh = 1;
         if (m->kind == WIRE_NEW) a->place = m->value;
         a->wish = m->at.w > m->at.h, shape(a);
+        if (stays(a, m)) a->fresh = 0, say(a, &(wire){.what = WIRE_READY});
         if (m->kind == WIRE_NIGHT) a->dirty = ink_all(a);
         if (m->more != a->dark) {
             kit_use((a->dark = m->more) ? KIT_DARK : KIT_DAY), a->dirty = ink_all(a);
@@ -120,13 +138,15 @@ static void hear(ink_app *a, const wire *m, int fd) {
     case WIRE_HIDE:
         if (on->hide) on->hide(a, place);
         a->visible = 0, a->seen = now();
-        wire saved = {.what = WIRE_SAVED, .id = m->id, .value = a->place};
+        wire saved = {.what = WIRE_SAVED, .id = m->id, .kind = a->leaves, .value = a->place};
         memcpy(saved.text, place, sizeof place);
         say(a, &saved);
         break;
     case WIRE_SHOWN: if (m->id == a->waiting) a->waiting = 0; break;
     case WIRE_WANT: strip(a, m); break;
-    case WIRE_MOVED: a->place = m->value, ink_change(a, a->cover); if (on->moved) on->moved(a, a->place); break;
+    case WIRE_MOVED:
+        if (m->kind) { if (on->moves) on->moves(a, m->value, m->more); break; }
+        a->place = m->value, ink_change(a, a->cover); if (on->moved) on->moved(a, a->place); break;
     case WIRE_TYPED: if (on->typed) on->typed(a, m->kind, m->value, m->at.x, m->at.y, m->text); break;
     case WIRE_TOUCH:
         if (m->kind == WIRE_DOWN) {
@@ -153,7 +173,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
     }
 }
 
-static void say_paper(ink_app *a, int all_new, int place) { if (all_new) a->later.what = 0; say(a, &(wire){.what = WIRE_PAPER, .kind = all_new, .at = a->window, .value = a->rows, .more = place}); }
+static void say_paper(ink_app *a, int all_new, int place) { say(a, &(wire){.what = WIRE_PAPER, .kind = all_new, .at = a->window, .value = a->rows, .more = place}); }
 static int join(ink_app *a) {
     a->in.n = 0, a->waiting = 0, a->no_power = 0;
     if ((a->sock = wire_socket(a->socket, 0)) < 0) return -1;
@@ -166,6 +186,7 @@ static int join(ink_app *a) {
     if (!box_empty(a->pinch)) say_pinch(a);
     if (!box_empty(a->twice[0]) || !box_empty(a->twice[1])) ink_can_double(a, a->twice[0], a->twice[1]);
     if (a->keys_told) say_keys_tap(a);
+    if (a->on->moves) say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_FAR, .value = 1});
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
     if (a->window.h) say_paper(a, 1, a->place); /* a new Ink: it finds the page as it was, and asks for the paper once more */
@@ -233,8 +254,7 @@ void ink_over(ink_app *a, box b) {
     ink_change(a, old), ink_change(a, a->cover);
 }
 void ink_rows(ink_app *a, int from, int to) { say(a, &(wire){.what = WIRE_STALE, .at = {0, from, WIRE_W, to - from}}), ink_change(a, a->cover); }
-void ink_later(ink_app *a) { if (!a->under) a->later.what = WIRE_WANT; }
-void ink_here(ink_app *a) { if (a->later.what) { wire m = a->later; a->later.what = 0, strip(a, &m); } }
+void ink_part(ink_app *a, int from, int to) { if (!a->under) a->part = 1, a->part_from = from, a->part_to = to > from ? to : from; }
 void ink_pressed(ink_app *a, box b, int in_rows) { if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = a->down, .value = in_rows, .at = b}); }
 void ink_pen(ink_app *a, int on) { a->pen = !!on, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_PEN, .value = a->pen}); }
 void ink_own_edge(ink_app *a, int own) { a->own_edge = own, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_EDGE, .value = own}); }
@@ -289,11 +309,6 @@ void ink_film_stands(ink_app *a) { say(a, &(wire){.what = WIRE_FILM, .id = a->fi
 void ink_talk(ink_app *a, int channel, int type, const char *text) { wire m = {.what = WIRE_TALK, .kind = type, .value = channel}; snprintf(m.text, sizeof m.text, "%s", text), say(a, &m); }
 void ink_can_double(ink_app *a, box one, box other) { a->twice[0] = one, a->twice[1] = other; for (int i = 0; i < 2; i++) say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TWICE, .id = i, .value = !box_empty(a->twice[i]), .at = a->twice[i]}); }
 void ink_open_app(ink_app *a, const char *name) { wire m = {.what = WIRE_OPEN}; snprintf(m.text, sizeof m.text, "%s", name), say(a, &m); }
-/* The path lies as open/NAME beside Ink's socket until the app NAME takes it: a path may be longer than a message, and the app may not even run yet. */
-static void given_at(const ink_app *a, const char *name, char dir[128], char at[192]) {
-    const char *end = strrchr(a->socket, '/');
-    snprintf(dir, 128, "%.*s/open", end ? (int)(end - a->socket) : 1, end ? a->socket : "."), snprintf(at, 192, "%s/%s", dir, name);
-}
 int ink_open_file(ink_app *a, const char *name, const char *path) {
     char dir[128], at[192], part[200];
     given_at(a, name, dir, at), snprintf(part, sizeof part, "%s.part", at), mkdir(dir, 0700);

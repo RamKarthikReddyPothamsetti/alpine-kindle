@@ -21,7 +21,6 @@ enum { BAR_H = 104, STRIP = 40, FOLD = 60,          /* our bar, over the page; a
        BOXES = 80, WORDS_MOST = 16384, SHELF = 200, NAME = 256,
        MARGIN = 56 };
 enum { RETRY = 5000, SILENT = 10000, DOUBT = 5000,  /* ms: a new try to connect; no answer at all: the computer has gone; a touch without an answer: is it still there? */
-       MOVES = 120, MOVES_MOST = 4000,              /* a finger that is no tap by then moves the paper; so long at most without a word from Ink */
        FETCH = 2000,                                /* a `scroll` without an answer is said again */
        SHOWN = 145,                                 /* the display takes a picture in so long: no quicker */
        NOTE = 5000, SHORT_NOTE = 1500, PINCH = 2600 };
@@ -44,8 +43,8 @@ typedef struct {
     uint8_t row[STORE][ROW_BYTES]; int row_is[STORE];/* rows of the page, each at its number % STORE; -1: none */
     place at, next; int next_is;                    /* of the picture in `view`; what came for the picture that comes */
     int told, waits; double waits_since;            /* where the computer stands or goes; the row it was sent to and has not reached yet, -1: none */
-    int want_from, want_to, enough;                 /* rows Ink waits for (0, 0: none); enough: show it as it is, there is nothing more */
-    double down_at; int moving;                     /* a finger is on the page, since; it moves the paper */
+    int moving, sees, goal, way;                    /* the paper is on its way: the row at the top of the glass now, and the one where it will come to rest; 1 down the page, -1 up */
+    double down_at;                                 /* a finger is on the page, since */
     int stand_t, stand_b;                           /* rows that stand still when something in the page moves (`still`) */
     int back, forward, canread, video, zoom25, loading, scale;
     char url[LINK_LINE], title[LINK_LINE];

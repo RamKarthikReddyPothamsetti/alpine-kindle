@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -80,7 +81,7 @@ static void paints(ink *k) {
     char path[300];
     picture_path(k, path), fflush(0);
     if (!(k->sonnet.painter = fork())) {
-        view_bare(k);
+        setpriority(PRIO_PROCESS, 0, 5), view_bare(k);
         _exit(view_write(k, path) != 0);
     }
     if (k->sonnet.painter < 0) k->sonnet.painter = 0, sends(k, 0);

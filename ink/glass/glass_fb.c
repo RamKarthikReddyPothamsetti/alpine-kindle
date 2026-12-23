@@ -59,8 +59,11 @@ static void taken(void *me, unsigned m) {
 static unsigned send(void *me, box b, int mode, int full, int told) {
     glass_fb *f = me;
     if (++f->marker == 0) f->marker = 1;
+    /* hist_bw and hist_gray: when dots of this refresh still move, the driver sends it once more after them, and then it takes
+     * the mode from here, not from `wave`. The maker's DU stood here: every such A2 became a DU, took 260 ms instead of 118 and
+     * gave the ink 21 pushes where the table of states counts on 9 (measured 24 Dec 2026). */
     struct update u = {.top = b.y, .left = b.x, .width = b.w, .height = b.h, .wave = mode, .full = full,
-        .marker = f->marker, .hist_bw = MODE_DU, .hist_gray = MODE_GC16, .temp = told};
+        .marker = f->marker, .hist_bw = mode, .hist_gray = mode, .temp = told};
     return ask(f->fd, SEND, &u) < 0 ? 0 : f->marker;
 }
 

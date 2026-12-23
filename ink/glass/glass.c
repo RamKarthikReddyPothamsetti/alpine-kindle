@@ -1,17 +1,22 @@
 /* glass.c: what the other programs call. It ties the parts together (glass_inside.h lists them) and has what belongs
  * to moving pages. */
+#include <math.h>
 #include <string.h>
 #include "glass_inside.h"
 
-static double rest_time(const glass *g) { return g->own ? GLASS_REST_OWN : GLASS_REST_A2; }
-
-/* A page that rested has soft greys, or a picture has its own, and the fast mode moves nothing out of them. So the
- * first moving picture takes those dots to black or white by DU4 (0.28 s, once for each movement) while the fast mode
- * takes the others, and the greys come back when all is finished. Our own waveform knows the soft ones. */
-static void free_greys(glass *g, box b) {
+/* A page that rested has soft greys, or a picture has its own, and the fast mode moves nothing out of them. So DU4 takes
+ * those dots to black or white (0.28 s, once for each movement) while the fast mode takes the others, and the greys come back
+ * when all is finished. Our own waveform knows the soft ones. */
+static int has_greys(const glass *g, box b) {
     const int greys = g->own ? PICTURE_GREYS : SOFT_GREYS | PICTURE_GREYS;
+    FOR_CELLS(b, r, c) if (g->greys[r][c] & greys) return 1;
+    return 0;
+}
+/* Everything under them has to stand still: then none of them waits, and pictures in the fast mode may follow at once.
+ * Returns whether all are on their way, or there are none. */
+static int free_greys(glass *g, box b) {
     const glass_tally found = glass_scan(g, b, BEFORE_MOVING);
-    int blocked = 0;
+    int left = 0;
     for (int p = DU4; p <= DU; p++) {
         if (!found.count[p]) continue;
         box part[8];
@@ -19,40 +24,62 @@ static void free_greys(glass *g, box b) {
         const glass_wave wave = glass_wave_of(g, p);
         for (int i = 0; i < n; i++) {
             glass_driver_ready(g, wave);
-            if (glass_blocked(g, part[i], wave, p == DU4) > 0) blocked = 1;   /* the next picture takes them along */
+            if (glass_blocked(g, part[i], wave, p == DU4) > 0) left = 1;
             else glass_paint(g, part[i], BEFORE_MOVING, p, 0);
         }
     }
-    if (blocked) return;
-    FOR_CELLS(b, r, c)
-        if (inside(cell_box(r, c), b)) g->greys[r][c] &= ~greys;
+    FOR_CELLS(b, r, c) if (g->greys[r][c]) g->greys[r][c] = glass_greys_in(g, cell_box(r, c));
+    return !left;
 }
-/* One picture of a part that moves. Returns until when it has to wait, 0: it is sent. */
-static double move(glass *g, glass_page page, box b) {
-    const int greys = g->own ? PICTURE_GREYS : SOFT_GREYS | PICTURE_GREYS;
-    int found = 0;
+/* Is all of it on the glass already? */
+static int is_there(const glass *g, box b) {
+    for (int y = b.y; y < b.y + b.h; y++)
+        if (memcmp(g->state[y] + b.x, g->want[y] + b.x, b.w)) return 0;
+    return 1;
+}
+/* Do light and dark change places on more than half of the screen? Every eighth row tells it. */
+static int turns_over(const glass *g, glass_page page, box b) {
+    int n = 0;
+    for (int y = b.y; y < b.y + b.h; y += 8) {
+        const uint8_t *dots = page.dots + (long)y * page.stride + b.x, *state = g->state[y] + b.x;
+        for (int x = 0; x < b.w; x++) n += (dots[x] >> 7) != (state[x] >> 4);
+    }
+    return n * 16 >= area(SCREEN);
+}
+/* One picture in the fast mode. Returns until when it has to wait, or greys of the old one have to; 0: all is sent. */
+static double fast(glass *g, glass_page page, box b, int moving) {
+    int greys_wait = 0;
     g->round++;
-    FOR_CELLS(b, r, c) found |= g->greys[r][c] & greys;
-    if (found) {
+    if (has_greys(g, b) && glass_still_at(g, b) > 0) greys_wait = 1;
+    else if (has_greys(g, b)) {
         if (page.dots) glass_keep(g, page, b);
+        const int all = moving && page.dots && !g->own && !is_there(g, b);
+        if (all) glass_loosen(g, b);
+        greys_wait = !free_greys(g, b);
+        if (all) glass_keep(g, page, b);
         page.dots = 0;
-        free_greys(g, b);
     }
     const glass_wave wave = glass_wave_of(g, FAST);
     glass_driver_ready(g, wave);
-    double until = glass_blocked(g, b, wave, 1);
+    const double until = glass_blocked(g, b, wave, 1);
     if (until > 0) {
         if (page.dots) glass_keep(g, page, b);
         return until;
     }
     glass_fast_rows(g, page, b);
+    glass_touch(g, b, 1);
     box part[8];
     int n = glass_boxes(g, FAST, b, part);
-    if (glass_held(g) + 2 * n > GLASS_RUNS)                   /* no place for so many */
+    /* A page that scrolls is one box: each box takes one of the display's places, and when those are full the next
+     * picture has to wait. Small things far apart stay apart, so that nothing between them is read. */
+    int sum = 0;
+    for (int i = 0; i < n; i++) sum += area(part[i]);
+    if (sum * 4 >= area(b) || glass_held(g) + 2 * n > GLASS_PLACES)
         while (n > 1) part[0] = box_join(part[0], part[--n]);
     for (int i = 0; i < n; i++)
         if (!glass_send(g, part[i], wave, 0, 0)) glass_lost(g, part[i]);
-    return 0;
+    /* The picture does not wait for them. But what comes next does: they would never find their time under a film. */
+    return greys_wait ? fmax(glass_still_at(g, b), glass_now(g) + 1) : 0;
 }
 
 int glass_open(glass *g, const glass_out *out, int own) {
@@ -70,34 +97,50 @@ int glass_open(glass *g, const glass_out *out, int own) {
     return unknown_kind ? -1 : 0;
 }
 void glass_show(glass *g, const uint8_t *dots, int stride, box b, enum look look, int moving) {
-    const glass_page page = {dots, stride, look};
+    glass_page page = {dots, stride, look};
     b = box_cut(b, SCREEN);
     if (box_empty(b)) return;
     if (overlap(b, g->film.b)) g->film.on = 0;
     const double now = glass_now(g);
-    const int fast = moving || look == LOOK_FILM || look == LOOK_PRESS;
     glass_set_rules(g);
     if (g->dark_new) {
-        g->flash = SCREEN;
+        g->old = SCREEN;
         g->dark_new = 0;
     }
-    if (fast && !overlap(b, g->unknown)) {
-        if (look != LOOK_PRESS) g->moved = now;
-        double until = move(g, page, b);
-        glass_add_job(g, b, 1, until > 0 ? until : now + rest_time(g));
-        glass_job *job = &g->job[g->jobs - 1];
-        if (job->fast && until <= 0) job->due = now;          /* another part of it still waits for its picture */
-        job->fast |= until > 0;
+    int counted = 0, quick = !overlap(b, g->unknown) && (moving || look == LOOK_FILM || look == LOOK_PRESS || (look == LOOK_TEXT && !g->dark));
+    if (look != LOOK_PRESS && (moving || look == LOOK_FILM)) g->moved = now;
+    for (int i = 0; i < g->jobs; i++)
+        if (touching(b, g->job[i].b)) {                       /* it goes with the one that waits there */
+            glass_keep(g, page, b);
+            glass_add_job(g, (glass_job){.b = b, .due = g->job[i].due, .fast = quick, .counted = moving || look == LOOK_FILM || look == LOOK_PRESS});
+            return;
+        }
+    if (quick && !moving && look == LOOK_TEXT && (!box_empty(g->old) || turns_over(g, page, b))) {    /* a flash is due with this page */
+        glass_keep(g, page, b);
+        page.dots = 0;
+        const glass_tally found = glass_scan(g, b, AT_REST);
+        if (glass_page_flashes(g, b, found.turned, 0)) quick = 0, counted = 1;
+        else glass_forget_marks(g, b);
+    }
+    if (quick) {
+        const double until = fast(g, page, b, moving);
+        if (until > 0) glass_add_job(g, (glass_job){.b = b, .due = until, .fast = 1, .counted = 1});
         return;
     }
-    glass_keep(g, page, b);
-    glass_add_job(g, b, 0, now);
-    glass_job job = glass_take_job(g, g->jobs - 1);
+    if (page.dots) glass_keep(g, page, b);
+    glass_job job = {.b = b, .counted = counted};
     job.due = glass_settle(g, &job);
-    if (job.due > 0) glass_put_back(g, job);
+    if (job.due > 0) glass_add_job(g, job);
+}
+/* Finishing takes 0.35 s, and nothing else can move there meanwhile. So it does not begin under a finger. */
+void glass_hold(glass *g, box b) {
+    b = box_cut(b, SCREEN);
+    if (!box_empty(b)) glass_touch(g, b, 0);
 }
 double glass_next(const glass *g) {
     double t = glass_flash_time(g);
+    const double finish = glass_finish_time(g);
+    if (finish < t) t = finish;
     for (int i = 0; i < g->jobs; i++)
         if (g->job[i].due < t) t = g->job[i].due;
     return t;
@@ -111,6 +154,7 @@ static void flash(glass *g) {
     glass_driver_ready(g, wave);
     if (glass_blocked(g, b, wave, 0) > 0) return;
     g->flash = (box){0, 0, 0, 0};
+    if (inside(g->old, b)) g->old = (box){0, 0, 0, 0};
     if (overlap(b, g->film.b)) g->film.on = 0;
     FOR_PLACES(b, r, c)
         if (inside(place_box(r, c), b)) g->worn[r][c] = 0;
@@ -124,21 +168,17 @@ void glass_turn(glass *g) {
             if (g->job[i].due < g->job[first].due) first = i;
         if (g->job[first].due > now) break;
         glass_job job = glass_take_job(g, first);
-        if (job.fast) {
-            double until = move(g, (glass_page){0}, job.b);
-            job.fast = until > 0;
-            job.due = until > 0 ? until : now + rest_time(g);
-        } else {
-            job.due = glass_settle(g, &job);
-            if (job.due <= 0) continue;
-        }
-        glass_put_back(g, job);
+        job.due = job.fast ? fast(g, (glass_page){0}, job.b, 0) : glass_settle(g, &job);
+        if (job.due > 0) glass_add_job(g, job);
     }
+    if (glass_finish_time(g) <= now) glass_finish_round(g);
     if (glass_flash_time(g) <= now) flash(g);
 }
+/* What is unfinished is finished first, and that at once: somebody wants it clean now. */
 void glass_flash(glass *g) {
     g->flash = SCREEN;
     g->moved = -1e18;
+    FOR_CELLS(SCREEN, r, c) g->touched[r][c] = -1e18;
     glass_turn(g);
 }
 /* The driver is told two degrees less than the sensor says, so the ink rather gets a little more than it needs; above

@@ -3,6 +3,7 @@
  *   battery    "percent charging plugged", for example "80 1 1"; default "91 0 0"
  *   charge     1 or 0: what Ink last chose; there from the start unless the file `no-charge-switch` is
  *   wake       the time of the wake-up alarm, 0 or no file: none
+ *   quick      1 or 0: is the processor kept at its full speed?
  *   light      the words "shine", "back", "half": every call, one after the other */
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,8 +43,9 @@ static int charge(void *me, int allow) {
 }
 static void wake(void *me, long when) { char s[24]; snprintf(s, sizeof s, "%ld", when), write_text(me, "wake", "w", s); }
 static void light(void *me, int what) { write_text(me, "light", "a", what == POWER_SHINE ? "shine\n" : what == POWER_BACK ? "back\n" : "half\n"); }
+static void quick(void *me, int on) { write_text(me, "quick", "w", on ? "1" : "0"); }
 power_world power_world_pretend(const char *folder) {
     static pretend w;
     snprintf(w.dir, sizeof w.dir, "%s", folder);
-    return (power_world){&w, wall, battery, charge, wake, light};
+    return (power_world){&w, wall, battery, charge, wake, light, quick};
 }

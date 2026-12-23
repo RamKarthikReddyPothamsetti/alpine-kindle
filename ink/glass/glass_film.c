@@ -7,6 +7,7 @@
  *
  * The pushes are those of DU, told a warmer display than it is: about a sixth of them are missing, and black and white are a
  * little paler. That is even out and back, so nothing adds up while it plays; when the film ends, its place is flashed. */
+#include <math.h>
 #include <string.h>
 #include "glass_inside.h"
 #define FRAME 11.77             /* ms */
@@ -19,7 +20,7 @@ static glass_wave film_wave(const glass *g) {
     while (i < 4 && glass_frames(g, (glass_wave){MODE_DU, told[i]}) - 1 < .84 * (real - 1)) i++;
     return (glass_wave){MODE_DU, told[i]};
 }
-double glass_film_ms(const glass *g, box b) { return glass_frames(g, film_wave(g)) * FRAME + 7 + 27.0 * area(b) / area(SCREEN); }
+double glass_film_ms(const glass *g, box b) { return glass_frames(g, film_wave(g)) * FRAME + glass_reading(b); }
 
 /* 0: the film may begin here now. Else when to ask again. */
 static double begin(glass *g, box b, int fields, glass_wave wave) {
@@ -27,10 +28,15 @@ static double begin(glass *g, box b, int fields, glass_wave wave) {
     const double now = glass_now(g);
     if (overlap(b, g->unknown)) return now + 50;               /* the page has to be there first */
     for (int i = 0; i < g->jobs; i++)
-        if (overlap(b, g->job[i].b)) {
-            if (!f->hurry && g->job[i].moved) f->hurry = 1, g->job[i].due = now;       /* no need to wait until it rests: finish it */
-            return g->job[i].due > now ? g->job[i].due : now + 5;
+        if (overlap(b, g->job[i].b)) return g->job[i].due > now ? g->job[i].due : now + 5;
+    if (glass_unfinished(g, b)) {
+        if (!f->hurry) {                                       /* no need to wait until it rests: finish it */
+            f->hurry = 1;
+            FOR_CELLS(b, r, c) g->touched[r][c] = -1e18;
         }
+        const double t = glass_finish_time(g);
+        return t > now ? t : now + 5;
+    }
     glass_driver_ready(g, wave);
     g->round++;
     const double until = glass_blocked(g, b, wave, 0);
@@ -72,7 +78,7 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
     }
     if (fields == 4 && f->end[k] > now) return f->end[k];      /* its own dots still move; those of the others do not matter */
     glass_forget(g);
-    if (glass_held(g) > GLASS_RUNS - 3) return now + 10;
+    if (glass_held(g) > GLASS_PLACES - 3 || g->runs > GLASS_RUNS - 3) return now + 10;
     if (fields == 1 && f->end[f->slot] > now) return f->end[f->slot];      /* the oldest of four whole pictures */
     glass_driver_ready(g, wave);
 
@@ -129,9 +135,12 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
         f->on = 0;
         return 0;
     }
-    const double length = glass_frames(g, wave) * FRAME, end = glass_now(g) + 5 + 27.0 * area(part) / area(SCREEN) + length;
-    /* waits is 0 although others move below: they are other dots */
-    g->run[g->runs++] = (glass_run){.b = part, .mode = wave.mode, .told = wave.told, .round = ++g->round, .unread = 1, .marker = marker, .end = end, .length = length};
+    const double length = glass_frames(g, wave) * FRAME, end = glass_now(g) + glass_reading(part) + length;
+    /* One that was not read before these dots were written may take some along that still move, and wait for them. This one does
+     * not wait: what moves below it are other dots. Only with whole pictures that is not certain, because it is reckoned. */
+    for (int i = 0; i < g->runs; i++)
+        if (g->run[i].unread && overlap(part, g->run[i].b)) g->run[i].waits = 1, g->run[i].places = 2, g->run[i].end = fmax(g->run[i].end, end);
+    g->run[g->runs++] = (glass_run){.b = part, .waits = fields == 1, .places = 1 + (fields == 1), .mode = wave.mode, .told = wave.told, .round = ++g->round, .unread = 1, .marker = marker, .end = end, .sent = now, .start = now, .length = length};
     g->last = marker, g->last_mode = wave.mode, g->last_told = wave.told;
     if (fields == 4) f->end[k] = end;
     else f->end[slot] = end, f->slot = (slot + 1) % 4;

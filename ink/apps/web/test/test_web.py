@@ -34,12 +34,23 @@ def test_scroll():
     s.settled(); same(top(s), c.page.most(), 'at the end'); same(s.shows(c.page, c.page.most()), [], 'the last rows'); whole(s, 'at the end'); over(s)
 
 def test_no_ahead():
-    """A slow computer that sends nothing ahead: the paper waits for it at the end of what is here, and what he sees is always right."""
+    """A slow computer that sends nothing ahead: the page goes with his finger all the same. What is not here yet is empty, and never something else."""
     c = Computer(); s = web(c); c.ahead, c.slow = False, .12; c.go(Page(6)); s.settled(); s.say('down 500 1300'); wrong = 0
     for y in range(1290, 300, -15):
         time.sleep(.02); s.say('move 500 %d' % y)
-        if y % 105 == 0: wrong += len(s.wrong(c.page))
-    s.say('up'); s.settled(.6); t = top(s); same(wrong, 0, 'never a wrong or a white row on the way'); ok(t > 900, 'he gets there: %d' % t); same(s.shows(c.page, t), [], 'and all of it is there'); same(c.page.y, t, 'with the computer'); over(s)
+        if y % 105 == 0: wrong += len(s.strange(c.page))
+    s.say('up'); s.settled(.6); t = top(s); same(wrong, 0, 'never a wrong row on the way'); ok(t > 900, 'he gets there: %d' % t); same(s.shows(c.page, t), [], 'and all of it is there'); same(c.page.y, t, 'with the computer'); over(s)
+
+def test_quick():
+    """Swipe after swipe, the computer needs 0.3 s for an answer, and the page grows meanwhile: the page never sticks, nothing flashes, and what he comes to is soon there."""
+    r = random.Random(7); c = Computer(page=Page(2, 40 * H)); s = web(c); s.settled(); c.slow = .3; stuck = empty = 0; f = s.state()['flashes']
+    for i in range(10):
+        a = top(s); s.say('down 500 1150'); [(time.sleep(.012), s.say('move 500 %d' % (1150 - 70 * k))) for k in range(1, 10)]; s.say('up'); time.sleep(.12); went = top(s) - a; os.environ.get('SAY') and print('went', went, 'empty', empty); stuck += went < 60
+        if i % 4 == 2: c.page.rows += 3000; c.v += 1; c.show()
+        time.sleep(r.uniform(.25, .5)); empty += len(s.shows(c.page, top(s)))
+        ok(not s.strange(c.page), 'nothing that is not of the page')
+    ok(not stuck, 'it goes with every swipe: %d times not' % stuck); same(s.state()['flashes'], f, 'no flash while he moves it')
+    ok(empty < 4 * H, 'he seldom sees empty rows: %d' % empty); s.settled(.8); same(s.shows(c.page, top(s)), [], 'and in the end all is there'); over(s)
 
 def test_bars():
     """Bars of the page stay, the rows between them go."""

@@ -22,8 +22,8 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi']
-ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves']
+ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves']
 
 def processes():
     out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='] if MAC else ['ps', '-o', 'pid,ppid,args'], capture_output=True, text=True).stdout
@@ -85,6 +85,11 @@ class Sim:
         """glass: what the display was given, some moments later. page: what Ink wants to be there."""
         path = self.dir + '/dump.pgm'; self.say('%s %s' % (what, path)); self.p.stdout.readline()
         return open(path, 'rb').read()[-W * H:]
+    def on_glass(self, p, seconds=5):
+        """The display was given just this. It comes in the fast mode, and is finished when it has been still for 0.6 s."""
+        end = time.time() + seconds
+        while self.dump('glass')[:len(p)] != p and time.time() < end: time.sleep(.05)
+        return self.dump('glass')[:len(p)] == p
     def file(self, name, p):
         w = H if name.startswith('turned') else W
         if os.environ.get('INK_KEEP'): open(os.environ['INK_KEEP'] + '/%s.pgm' % name, 'wb').write(b'P5 %d %d 255\n' % (w, len(p) // w) + p)
@@ -112,7 +117,7 @@ def test_basic():
     ok(s.dump() == a, 'a finger that moves on presses nothing')
     s.tap(500, 180); time.sleep(.6)
     p = s.dump(); ok(row_dark(p, 122), 'a tap marks line 1'); ok(not row_dark(p, 122 + 96), 'and only that')
-    time.sleep(1.5); ok(s.dump('glass') == s.dump(), 'the display was given just that')
+    time.sleep(1.5); ok(s.on_glass(s.dump()), 'the display was given just that')
     s.swipe(500, 1100, 500, 500, 100)
     s.until(lambda t: t['rests'] and t['top'] > 700, 'a flick runs on after the finger')
     time.sleep(.2); st = s.state(); top = st['top']; ok(st['places'] == top, 'and the app knows where it stopped')
@@ -155,7 +160,7 @@ def test_zoom():
         bad = [(x, y) for y in range(HEADER, H, 37) for x in range(0, W, 41) for X, Y in [(mx + (x + .5 - nx) / scale, my + (y + .5 - ny) / scale)] if (0 <= X < W and HEADER <= Y < H) and min(X % 60, 60 - X % 60, (Y - 120) % 60, 60 - (Y - 120) % 60) > 1 and at(p, x, y) != GREY(int(X), int(Y))]
         ok(not bad, what + ': every dot is where it belongs, %d are not, %s' % (len(bad), bad[:3])); ok(p[:HEADER * W] == a[:HEADER * W], 'and the header stays')
     fingers(line((400, 700, 600, 700), (300, 800, 740, 800), 6), up=False); time.sleep(.3); p = s.dump(); s.file('zoom', p); fits(p, 500, 700, 520, 800, 2.2, 'larger'); n = s.state()['shows']; ok(n > 3, 'it went in steps')
-    s.say('up 0'); s.say('up 1'); time.sleep(.25); ok(s.dump() == p, 'the fingers have gone: it stays until the app is ready'); time.sleep(.9); q = s.dump(); s.file('zoom-sharp', q); ok(set(q[HEADER * W:]) == {0, 255}, 'then the sharp page takes its place'); time.sleep(1.2); ok(s.dump('glass') == q, 'and the display has it')
+    s.say('up 0'); s.say('up 1'); time.sleep(.25); ok(s.dump() == p, 'the fingers have gone: it stays until the app is ready'); time.sleep(.9); q = s.dump(); s.file('zoom-sharp', q); ok(set(q[HEADER * W:]) == {0, 255}, 'then the sharp page takes its place'); time.sleep(1.2); ok(s.on_glass(q), 'and the display has it')
     s.tap(500, 60, .5); time.sleep(.3); s.home(); s.at_home(); time.sleep(.3); got = open(s.dir + '/places/pinch').read().split(); ok(int(got[1]) > 3 and got[2:5] == ['520', '800', '500'] and abs(int(got[5]) - 2200) < 9, 'the app had the numbers: %s' % got)
     s.before(); s.shown('pinch'); time.sleep(.3); s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'a sheet'); s.tap(500, 1000); s.until(lambda t: not t['sheet'] and not t['due'], 'closed'); time.sleep(.3)
     s.end()
@@ -203,6 +208,19 @@ def test_whole():
         p = s.dump(); a, b = p[203 * W + 100], p[1403 * W + 100]; torn += a != b; seen.add(a)
     ok(not torn, 'a page is never shown half: %d of 2000' % torn); ok(len(seen) > 10, 'while it changes all the time: %d' % len(seen))
     s.home(); s.at_home(); time.sleep(3); a = s.state()['shows']; time.sleep(.5); ok(s.state()['shows'] == a, 'in the background it draws nothing')
+    s.end()
+
+def test_comes_back():
+    """An app he comes back to is there at once, as he left it, however slow it is to paint what is new. But a page that he will not find again is not shown first."""
+    s = Sim(); s.at_home(); seen = {}
+    for a in ('comes', 'leaves'):
+        seen[a] = []; s.open(a); s.shown(a); time.sleep(.3)
+        for i in range(3):
+            time.sleep(.4); kept = s.dump(); s.home(); s.at_home(); time.sleep(.3); s.open(a); t0 = time.time(); same = [] # three times: a busy computer is late now and then
+            while time.time() < t0 + .8: same.append((time.time() - t0, s.dump() == kept)); time.sleep(.004)
+            seen[a] += [t for t, is_it in same if is_it][:1]; ok(not same[-1][1], a + ': what is new comes after it')
+        s.home(); s.at_home()
+    ok(len(seen['comes']) == 3 and min(seen['comes']) < .05, 'at once as he left it: %s' % seen['comes']); ok(not seen['leaves'], 'the page that is gone is never seen: %s' % seen['leaves'])
     s.end()
 
 def test_memory():
@@ -267,7 +285,7 @@ def test_panel():
     s.tap(1000, 700); closed('a tap beside it closes it'); ok(s.dump() == a, 'the page is as before')
     p = pull(); s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.5); q = s.dump(); mean = lambda x: sum(x) / len(x)
     ok(mean(q) < 60 < 195 < mean(p), 'dark: %.0f, light: %.0f' % (mean(q), mean(p)))
-    s.tap(1000, 700); closed('closed'); d = s.dump(); st = s.state(); ok(st['top'] > 700, 'he is where he was'); ok(mean(d) < 60, 'the page is dark: %.0f' % mean(d)); ok(s.dump('glass') == d, 'and the display has just that')
+    s.tap(1000, 700); closed('closed'); d = s.dump(); st = s.state(); ok(st['top'] > 700, 'he is where he was'); ok(mean(d) < 60, 'the page is dark: %.0f' % mean(d)); ok(s.on_glass(d), 'and the display has just that')
     s.home(); s.at_home(); time.sleep(.6); s.before(); s.shown('list'); time.sleep(.5); ok(s.dump() == d, 'coming back: still the same')
     pull(); s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'light again'); time.sleep(.5); s.tap(1000, 700); closed('closed'); ok(s.dump() == a, 'as it was in the beginning, mark and place too')
     pull(); s.tap(482, 330); closed('a picture: the panel goes first'); ok(open(s.dir + '/shot.pgm', 'rb').read()[-W * 1448:] == a, 'and is not in it') # W: a row of the file
@@ -297,7 +315,7 @@ def test_typing():
         for c in text: x, y = key(c); s.say('down %d %d' % (x, y)); time.sleep(.05); s.say('up'); time.sleep(.09)
     def place(): s.home(); s.at_home(); time.sleep(.2); return open(s.dir + '/places/typist').read()
     s.say('down %d %d' % key('h')); time.sleep(.12); p = s.dump(); x, y = key('h'); ok(p[(y - 30) * W + x - 30] != a[(y - 30) * W + x - 30], 'a key under a finger turns dark'); s.say('up'); time.sleep(.1)
-    write('ello world'); time.sleep(.5); p = s.dump(); ok(p[:120 * W] != a[:120 * W], 'the app shows the letters'); ok(s.dump('glass')[:120 * W] == p[:120 * W], 'the display too')
+    write('ello world'); time.sleep(.5); p = s.dump(); ok(p[:120 * W] != a[:120 * W], 'the app shows the letters'); ok(s.on_glass(p[:120 * W]), 'the display too')
     got = place(); ok(got.split('\n', 1)[-1].strip().lower() == 'hello world', 'typed: %r' % got)
     s.before(); s.shown('typist'); time.sleep(.5); ok(s.dump()[TOP * W:] != bytes([255]) * (H - TOP) * W and row_dark(s.dump(), 1266, 860, 1040), 'coming back: the keyboard is there again')
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'a sheet over it'); s.tap(*key('q')); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside the sheet closes it'); time.sleep(.3)
@@ -320,14 +338,14 @@ def test_turn_page():
     s = Sim(plain=('panel',)); h = Side(s); s.at_home(); LOOK = lambda p, x, y: p[y * H + x]
     s.open('plain1'); s.shown('plain1'); rotate(s, 'the panel over an app that cannot turn'); time.sleep(.3); st = s.state(); ok(st['sheet'] and not st['turned'], 'Rotate is pale there: nothing happens'); s.tap(500, 1000); s.until(lambda t: not t['sheet'], 'closed'); s.home(); s.at_home()
     s.open('turner'); s.shown('turner'); time.sleep(.4); up = s.dump(); s.file('upright', up); rotate(s, 'the panel over one that can'); s.until(lambda t: t['turned'] and not t['sheet'] and not t['due'], 'Rotate turns it, and the panel goes'); time.sleep(.5)
-    p = s.dump(); s.file('turned', p); ok(LOOK(p, 1420, 1000) == 85 and LOOK(p, 5, 5) == 0 and LOOK(p, 700, 350) == 170, 'the app has painted a page of 1448 x 1072'); time.sleep(1.2); ok(s.dump('glass') == turned(p), 'the glass has it, its top at the right edge')
+    p = s.dump(); s.file('turned', p); ok(LOOK(p, 1420, 1000) == 85 and LOOK(p, 5, 5) == 0 and LOOK(p, 700, 350) == 170, 'the app has painted a page of 1448 x 1072'); time.sleep(1.2); ok(s.on_glass(turned(p)), 'the glass has it, its top at the right edge')
     def at(x, y): return W - 1 - y, x
     s.say('down %d %d' % at(700, 350)); time.sleep(.12); q = s.dump(); ok(LOOK(q, 700, 350) == 85 and LOOK(q, 700, 420) == LOOK(p, 700, 420), 'the button under his finger turns dark'); s.say('up'); time.sleep(.4); ok(s.dump() == p, 'and light again')
     h.tap(1100, 300)
-    h.pull('the panel comes from the top as he holds it'); q = s.dump(); s.file('turned-panel', q); ok(q[500 * H:] == p[500 * H:], 'the page beside it stays as it was'); time.sleep(1.2); ok(s.dump('glass') == turned(q), 'the glass has just that')
+    h.pull('the panel comes from the top as he holds it'); q = s.dump(); s.file('turned-panel', q); ok(q[500 * H:] == p[500 * H:], 'the page beside it stays as it was'); time.sleep(1.2); ok(s.on_glass(turned(q)), 'the glass has just that')
     h.tap(300 + 188, 184); time.sleep(.3); ok(s.dump()[100 * H:240 * H] != q[100 * H:240 * H] and s.state()['sheet'], 'a tap on the light moves the knob'); h.tap(100, 200); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside it, at its left, closes it'); time.sleep(.3); ok(s.dump() == p, 'the page is as before')
     h.pull('again'); h.tap(482 + 188, 330); s.until(lambda t: not t['sheet'] and not t['due'], 'a picture'); time.sleep(.3); shot = open(s.dir + '/shot.pgm', 'rb').read(); ok(shot[:12] == b'P5 1448 1072' and shot[-W * H:] == p, 'is as he saw it')
-    h.tap(1400, 50); s.until(lambda t: t['sheet'] and not t['due'], 'the sheet "Ask"'); time.sleep(.4); q = s.dump(); s.file('turned-ask', q); st = s.state(); ok(st['turned'], 'the page stays turned'); at_ = [i for i in range(W) if q[i * H:i * H + H] != p[i * H:i * H + H]]; ok(at_ and at_[-1] < 620 and at_[-1] - at_[0] > 250, 'it lies across the turned page, and changes only its own place: rows %s' % [at_ and at_[0], at_ and at_[-1]]); time.sleep(1.2); ok(s.dump('glass') == turned(q), 'the glass has just that')
+    h.tap(1400, 50); s.until(lambda t: t['sheet'] and not t['due'], 'the sheet "Ask"'); time.sleep(.4); q = s.dump(); s.file('turned-ask', q); st = s.state(); ok(st['turned'], 'the page stays turned'); at_ = [i for i in range(W) if q[i * H:i * H + H] != p[i * H:i * H + H]]; ok(at_ and at_[-1] < 620 and at_[-1] - at_[0] > 250, 'it lies across the turned page, and changes only its own place: rows %s' % [at_ and at_[0], at_ and at_[-1]]); time.sleep(1.2); ok(s.on_glass(turned(q)), 'the glass has just that')
     h.tap(1300, 1000); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap below it puts it away'); time.sleep(.3); ok(s.dump() == p and s.state()['turned'], 'the page is as before')
     h.tap(1200, 800); time.sleep(.3); q = s.dump(); s.file('turned-word', q); ok(sum(LOOK(q, x, y) == 0 for y in range(760, 840) for x in range(1050, 1340)) > 150, "Ink's word lies beside his finger"); time.sleep(2.7); ok(s.dump() == p, 'and goes')
     h.swipe(724, 1064, 724, 620, 60, rest=.45); s.until(lambda t: t['cards'] and not t['due'], 'the open apps'); q = s.dump(); s.file('turned-cards', q); ok(LOOK(q, 41 + 700 * 428 // 1448, 339 + 350 * 317 // 1072) == 170, 'a turned page has a wide card'); ok(q[H * 500 + 510:H * 500 + 930] != q[H * 180 + 510:H * 180 + 930], 'the other one a high card beside it')
@@ -538,7 +556,7 @@ def test_begin():
     ok(subprocess.run([BIN + '/starter', d + '/prog'], stderr=subprocess.DEVNULL, timeout=9).returncode == 0, 'the program ends well the third time'); time.sleep(.5); ok(open(d + '/began').read() == '.\n', 'what runs beside Ink began once'); shutil.rmtree(d)
 
 def test_old():
-    s = Sim(); s.at_home(); s.open('old'); s.until(lambda t: t['old'], 'the old app has the screen'); s.swipe(900, 30, 900, 400); s.tap(100, 960, 0); s.until(lambda t: not t['old'], 'it has ended'); s.at_home('and Home is back'); time.sleep(.3); ok(s.state()['open'] == [], 'fingers of the old app mean nothing to Ink')
+    s = Sim(); s.at_home(); s.open('old'); s.until(lambda t: t['old'], 'the old app has the screen'); s.swipe(900, 30, 900, 400); ok(not s.state()['sheet'], 'no sheet comes over it'); s.tap(100, 960, 0); s.until(lambda t: not t['old'], 'it has ended'); s.at_home('and Home is back'); time.sleep(.3); ok(s.state()['open'] == [], 'fingers of the old app mean nothing to Ink')
     s.open('typist'); s.shown('typist'); s.tap(500, 100); s.until(lambda t: t['old'], 'an app opens an old one'); s.until(lambda t: not t['old'], 'it goes back'); s.shown('typist', 'to the app that opened it'); time.sleep(.3)
     s.old_code(13); s.tap(500, 100); s.until(lambda t: t['old'], 'once more'); s.until(lambda t: not t['old'], 'it goes home'); s.at_home('and home it is'); time.sleep(.3)
     s.old_code(11); s.open('old'); ok(s.p.wait(4) == 11, 'its "restart" is handed on to own-init'); s.gone()

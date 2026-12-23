@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -60,16 +61,16 @@ static int next(void *me, event *e) {
 /* This kernel has no MemAvailable. What it caches of files can be taken back, but files in memory (Shmem: the apps' pages) are counted there, too. */
 static long room(void *me) {
     (void)me;
-    FILE *f = fopen("/proc/meminfo", "re");
+    FILE *f = fopen("/proc/vmstat", "re"); /* not meminfo: that says the same, but takes 16 to 30 ms (it walks through all of the kernel's memory), and he waits for a page just then */
     char line[128];
     long v, all = 0;
     while (f && fgets(line, sizeof line, f)) {
-        if (sscanf(line, "MemFree: %ld", &v) == 1 || sscanf(line, "Buffers: %ld", &v) == 1 || sscanf(line, "Cached: %ld", &v) == 1) all += v;
-        else if (sscanf(line, "Shmem: %ld", &v) == 1) all -= v;
+        if (sscanf(line, "nr_free_pages %ld", &v) == 1 || sscanf(line, "nr_file_pages %ld", &v) == 1) all += v; /* the second are the files kept in memory */
+        else if (sscanf(line, "nr_shmem %ld", &v) == 1) all -= v;
     }
     if (!f) return 1L << 30;
     fclose(f);
-    return all;
+    return all * (sysconf(_SC_PAGESIZE) / 1024);
 }
 static int degrees(void *me) { (void)me; return glass_fb_degrees(); }
 static int awake(void *me) {
@@ -116,6 +117,7 @@ int main(int argc, char **argv) {
     int again = 0;
     for (int i = 1; i < argc; i++) again |= !strcmp(argv[i], "again"), k.trial |= !strcmp(argv[i], "trial");
     k.finger = now(0);
+    setpriority(PRIO_PROCESS, 0, -10); /* there is one processor, and an app that paints must not hold up the page that Ink is showing. Whatever Ink starts goes back to 0 or lower */
     mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700), mkdir(ROOT "/line", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();

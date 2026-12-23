@@ -81,7 +81,7 @@ typedef struct {
     pid_t pid;
     int sock, memory;                             /* its line; its pages and its ring */
     wire_in in;
-    int page, turned, fresh, is_new;              /* the page to show, -1 none yet; that page lies sideways; it has not answered SHOW; it was never shown */
+    int page, turned, fresh, is_new, leaves;              /* the page to show, -1 none yet; that page lies sideways; it has not answered SHOW; it was never shown; he will find another page than the one that is kept */
     uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
     roll paper;
     box twice[2];                                 /* here a second tap counts as one double tap (CAN) */
@@ -89,7 +89,7 @@ typedef struct {
     box zooms;                                    /* the part of its page that two fingers make larger or smaller (CAN) */
     int can, wish;                                /* CAN; he wants it turned, whenever it can be */
     box cover, cover_next;                        /* the box of the page that lies over the paper; the one that comes with the next FRAME */
-    int told, saved, keep, placed, whole, before; /* the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
+    int goal, told, saved, keep, placed, whole, before; /* where it was told that its paper is going, -1: it rests; the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
     struct { int kind, at; char text[WIRE_TEXT]; } typed; /* the keyboard it wants, 0 none; what stands around the cursor, which is after `at` bytes */
     int half, unsaid;                             /* the channel on which it speaks with its half on the computer, 0: none; a message was lost (half.c) */
     int more, clip;                               /* it wants every gesture (HELLO); the clipboard it knows (share.copies) */

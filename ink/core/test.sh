@@ -40,10 +40,13 @@ broken "it sleeps before the app has saved" core/ink.c 's/((unsaved || glass_nex
 broken "only the app he sees hears of a new file" core/share.c 's/if (k->apps\[i\].state == OPEN) apps_say/if (i == k->front) apps_say/' share
 broken "a pinch goes away from his fingers" core/zoom.c 's/k->zoom.y0 + (y + .5 - k->zoom.y)/k->zoom.y + (y + .5 - k->zoom.y)/' zoom
 broken "the blocky page goes before the sharp one is there" core/zoom.c 's/k->zoom.is = ZOOM_ENDS, k->zoom.until = .*/ends(k);/' zoom
+broken "he waits for an app whose page is there" app/app.c 's/if (stays(a, m)) a->fresh/if (0 \&\& stays(a, m)) a->fresh/' comes_back
+broken "a page that he will not find again is shown first" app/app.c 's/{ a->leaves = 1; }/{ (void)a; }/' comes_back
 broken "a closed app forgets his place" core/ink.c 's/if (k->front == i) apps_home(k), k->cards = 1;/if (k->front == i) k->front = -1, k->cards = 1;/' card_place
 broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards;$/;/' computer_keys
 broken "nobody tells the computer that an old app came" core/typing.c 's/int takes = !k->old;/int takes = 1;/' computer_keys
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
+broken "the processor stays at full speed" core/power.c 's/if (p->quick \&\& now >= p->quick_until) quick(k, 0);//' power
 broken "charging stops too late" core/power.h 's/POWER_STOP_AT = 80/POWER_STOP_AT = 90/' power
 broken "it may stay stopped while the Kindle sleeps" core/power.c 's/^    allow(k, 1);$/    (void)k;/' power
 broken "switching the limit off leaves charging stopped" core/power.c 's/if (!value) allow(k, 1); }/}/' power
@@ -57,6 +60,11 @@ broken "what he types into the sheet is lost" core/typing.c 's/^    ink_sheet_ty
 broken "a password goes along in the picture" core/sight.c 's/box_cut(w.secret, p.clip)/(box){0, 0, 0, 0}/' send_pages
 broken "nobody notices that the app asked has gone" core/apps.c 's/sight_gone(k, [a-z]*)/(void)0/' send_ends
 broken "Ink ends, and what it had just put on its way is lost" line/line.c 's/if (l->keeper >= 0) keeper_ends/if (0) keeper_ends/' send_ends
+# No app may keep something of its own where a program lies: saving it would destroy the program (the Clock once did that to itself).
+N=$((N + 1))
+for p in $(sed '/^#/d' apps.txt | awk '{print $3}') $(sed -n 's/.*"\(\/root\/chalk\/[a-z]*\)".*/\1/p' begin 2>/dev/null) /root/chalk/ink /root/chalk/starter /root/chalk/shells; do
+    grep -rlF --include='*.c' --include='*.h' "\"$p\"" ../app ../apps ../line ../keys . | sed "s|^|FAILED: something is written over $p: |"
+done > "$T/broken$N"
 wait
 cat "$T/roll" "$T/power" "$T/ink" "$T"/broken*
 set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power")

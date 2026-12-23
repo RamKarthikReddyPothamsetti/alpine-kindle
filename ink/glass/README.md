@@ -2,7 +2,7 @@
 
 The only part of the system that knows the e-ink display of the Kindle Paperwhite 3 (1072 x 1448, 16 greys). The others
 give it a page and say what is on it: text, a picture, something that moves. It decides how to bring that onto the glass:
-fast while something moves, clean when it rests, with a black flash only now and then.
+fast first, clean when it rests, with a black flash only now and then.
 
 ## How such a display works
 
@@ -17,10 +17,10 @@ fast while something moves, clean when it rests, with a black flash only now and
 
 | Mode | Shades | Time at 24 degrees, at 0 | Used for |
 |---|---|---|---|
-| A2 | black, white; not all pushes | 0.12 s, 0.41 s | what moves on a light page |
+| A2 | black, white; not all pushes | 0.12 s, 0.41 s | every new light page of text, and what moves on one |
 | our own waveform | the same, and it knows the two soft greys | 0.20 s, only when it is warm | what moves on a dark page |
 | DU | from any shade to black or white | 0.26 s, 0.86 s | finishing; pictures that begin to move |
-| DU4 | black, white and two soft greys | 0.28 s, 0.99 s | text that rests |
+| DU4 | black, white and two soft greys | 0.28 s, 0.99 s | text on a dark page; the soft edges of letters |
 | GL16 | 16 greys; white stays quiet | 0.45 s, 1.54 s | pictures that rest |
 | GC16, full | 16 greys, through black and white | 0.45 s, 1.54 s | the flash |
 
@@ -39,8 +39,24 @@ ghost remains.
 3. What waits in the driver may be joined with the next refresh, so only one of the same mode may follow it.
 4. Any other refresh waits until everything in its box stands still.
 5. The display holds 16 refreshes at once. When it is full, a page waits here, and only the newest is sent.
-6. A flash comes when nothing is unfinished and nothing has moved for a second: after 12 changes of a place (6 on a dark
-   page), or when light and dark change places.
+6. After 12 changes of a place (6 on a dark page), or when light and dark change places, a flash is due. It comes as the next
+   new page, in one refresh, and never by itself: nobody wants the page that he reads to blink. Only a flash that somebody
+   asked for, and the one after a film, come alone, when nothing is unfinished and nothing has moved for a second.
+7. A light page of text comes in the fast mode, moving or not, so it is there at once. What the fast mode drew is finished
+   later, cell by cell (64 x 32 dots): each when it has been still for 0.6 s and no finger is on it, whatever goes on beside
+   it. First all black and white, then the soft edges.
+8. Nothing overtakes. When a part of a page cannot be sent yet, whatever comes for the same place goes with it, and the
+   newest is sent. Otherwise a little film that plays on a new page would keep the page itself waiting, and pieces of the last
+   page would stay.
+
+## What the driver does (measured on the Kindle, 24 December 2026)
+
+- It reads the dots 14 ms after the call, 19 ms for the whole screen. Then the ink moves.
+- When a dot of a refresh still moves, the driver sends that refresh once more after the other one has ended. It then takes the
+  mode from `hist_bw` / `hist_gray` of the call, **not** from `wave`. So all three have to be the same (`glass_fb.c`). With the maker's
+  values (DU, GC16) each A2 over another one became a DU: 260 ms instead of 118, 21 pushes instead of 9, a wrong table of
+  states, and Ink stood still for up to 0.3 s while it asked for the end.
+- Boxes may lie over each other. Only dots that move twice count.
 
 ## The files
 
@@ -66,13 +82,8 @@ for the Kindle or `glass_sim.c` for a test. It calls `glass_show()` for a new pa
 
 `./test.sh` runs everything on an ordinary computer. `glass_sim.c` is a pretend display that reads late, joins, waits, and
 counts every push. The tests send thousands of random pages through it and ask: is every dot what it should be, with all
-its pushes? `glass_film_test.c` does the same with films. Then 20 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
+its pushes? `glass_film_test.c` does the same with films. `pages` opens new pages while little films go on, and asks how soon a page is whole. Then 29 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
 table, which belongs to its maker; `test.sh` says where to put it. `glass_dots_test.c` checks NEON against plain C.
 
 If you only tidy up, build `glass_trace.c` with the old and the new code: it prints a checksum of everything that is sent
 to the display. `glass_bench.c` measures the time on the Kindle, `glass_film_bench.c` how fast films are there.
-
-## Known fault
-
-`glass_test TABLE DIR 0 faults` shows it: when a page of text begins to move, soft greys that the first picture wants as they are stay behind until it rests.
-Sending them in time costs 13 to 23 ms for each moving picture on a light page, so this waits for a judgement on the glass.

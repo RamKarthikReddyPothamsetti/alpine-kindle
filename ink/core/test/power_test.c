@@ -48,6 +48,24 @@ int main(void) {
     power_set(&k, 99, 1);
     check(!strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1"), "a setting that does not exist changes nothing");
 
+    /* quick under his finger */
+    check(!strcmp(said("quick"), "0"), "nobody touches it: the system chooses the speed");
+    power_touched(&k, 5000);
+    check(!strcmp(said("quick"), "1") && power_next(&k) == 5000 + POWER_QUICK_MS, "a finger: full speed at once");
+    power_touched(&k, 6000), power_turn(&k, 7500);
+    check(!strcmp(said("quick"), "1"), "he goes on: it stays quick");
+    power_turn(&k, 6000 + POWER_QUICK_MS);
+    check(!strcmp(said("quick"), "0") && power_next(&k) > 1e17, "he rests: the system chooses again");
+    power_touched(&k, 9000), power_sleeps(&k);
+    check(!strcmp(said("quick"), "0"), "before sleep, too");
+    power_touched(&k, 10000), power_close(&k);
+    check(!strcmp(said("quick"), "0"), "and when Ink ends");
+    power_touched(&k, 11000), open_ink(&k);
+    check(!strcmp(said("quick"), "0"), "a new Ink puts it right after one that died");
+    power_set(&k, WIRE_SAVER, 1), power_touched(&k, 12000);
+    check(!strcmp(said("quick"), "0"), "the saver saves it");
+    power_set(&k, WIRE_SAVER, 0);
+
     /* the saver turns itself on at 10 % */
     power_set(&k, WIRE_SAVER_AT_TEN, 1);
     check(power_next(&k) < 1e17, "on at 10 %: now it looks once a minute");

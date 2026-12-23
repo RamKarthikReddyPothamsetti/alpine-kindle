@@ -25,7 +25,7 @@ mkdir "$T/o" && (cd "$T/o" && cc -std=c11 -D_GNU_SOURCE= -w -O1 -I"$INK/app" -I"
 broken "the computer is not told where he is" page.c 's/go_to(w, page_place(w));$/;/' scroll
 broken "rows of the old page stay" page.c 's/if (!same) page_forget(w), /if (!same) /' no_ahead
 broken "a late picture pulls him back" page.c 's/page_lay(w, .same .*;/page_lay(w, n.p, !same);/' late
-broken "nothing is fetched while he moves" page.c 's/p != w->told \&\& from < to) go_to(w, p);/0) ;/' no_ahead
+broken "nothing is fetched while he moves" page.c 's/^    if (p != w->told) go_to(w, p);/    (void)p;/' quick
 broken "a field stays under the keyboard" page.c 's/if (w->moving) return;$/return;/' field_low
 broken "his letters are seen in a password" draw.c 's/ || w->kind == INK_PASSWORD) return 0/) return 0/' echo
 broken "a picture reaches out of the page" link.c 's/ || y > VIEW_H - h//' link

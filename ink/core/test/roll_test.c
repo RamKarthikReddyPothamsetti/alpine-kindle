@@ -30,11 +30,18 @@ static int whole(void) {
     for (int i = r.top; i < r.top + r.window.h && i < r.rows; i++) if (ring.row[i % WIRE_RING] != i) return 0;
     return 1;
 }
+static int there(int a, int b) { for (; a < b; a++) if (!roll_has(&r, a) || ring.row[a % WIRE_RING] != a) return 0; return 1; }
+/* A row that Ink takes from the ring is that row; the others it leaves empty. */
+static int honest(void) {
+    for (int i = r.top; i < r.top + r.window.h && i < r.rows; i++) if (roll_has(&r, i) && ring.row[i % WIRE_RING] != i) return 0;
+    return 1;
+}
 static int turn(double now, double slow) {
     int a, b, was = r.top;
     answer(now), ask(now, slow);
     int what = roll_step(&r, now, &a, &b);
-    if (what != ROLL_STILL) OK(whole(), "at %.0f a hole is shown (top %d, there: %d to %d)", now, r.top, r.lo, r.hi);
+    if (what == ROLL_MOVED) OK(honest() && (whole() || (r.stuck && now - r.stuck >= (r.finger ? ROLL_PAINTS : ROLL_WAITS))), "at %.0f a hole is shown (top %d, there: %d to %d)", now, r.top, r.lo, r.hi);
+    if (what == ROLL_ROWS) OK(there(a, b), "at %.0f rows are shown that are not there: %d to %d", now, a, b);
     if (what == ROLL_MOVED) lowest = r.top - was < lowest ? r.top - was : lowest, highest = r.top - was > highest ? r.top - was : highest;
     ask(now, slow);
     return what;
@@ -153,6 +160,55 @@ int main(void) {
         OK(r.run.on && r.run.end == run_end, "a run goes on when it shall stay");
         roll_paper(&r, r.window, 48000, 700, 0);
         OK(!r.run.on && r.at == 700, "without a finger it goes where the app says");
+    }
+    /* An app whose rows come from elsewhere, some of them late, in pieces, or never. His finger moves the page all the same, a run waits a second at most, nothing wrong is ever shown,
+     * no question is asked again and again, and when all has come he sees all of it. */
+    srand(7);
+    for (int round = 0; round < 60; round++) {
+        enum { ALL = 40000 };
+        static uint8_t here[ALL];
+        double t = 0, went = 0, held = 0, runs = 0; int down = 0, y = 700, news = 0, slow = rand() % 3 * 20;
+        memset(here, 0, sizeof here), begin(ALL, rand() % ALL);
+        int until = r.at + 3000;
+        for (int i = (int)r.at; i < until && i < ALL; i++) here[i] = 1; /* what was sent ahead */
+        for (int i = 0; i < 6000; i++) {
+            t += 5;
+            if (rand() % 60 == 0) { if (down) roll_lift(&r, t, (rand() % 1000 - 500) / 100.); else roll_landed(&r, t), roll_drag(&r, y = 700, 1); down = !down; }
+            else if (down && i % 3 == 0) roll_drag(&r, y += rand() % 201 - 130, 0);
+            if (rand() % 100 == 0) { /* a piece comes, mostly where he is */
+                int from = rand() % 4 ? (int)r.at + rand() % 4000 - 2000 : rand() % ALL, to = from + rand() % 1500;
+                from = from < 0 ? 0 : from, to = to > ALL ? ALL : to;
+                if (from < to) memset(here + from, 1, (size_t)(to - from)), roll_stale(&r, from, to), news++;
+            }
+            if (ring.id && r.ask_id != ring.id) ring.id = 0;
+            if (ring.id && t >= ring.due) { /* the first piece of the strip that is there */
+                int f = ring.from, e;
+                while (f < ring.to && !here[f]) f++;
+                for (e = f; e < ring.to && here[e]; e++) {}
+                for (int k = ring.from; k < ring.to; k++) ring.row[k % WIRE_RING] = here[k] ? k : -2; /* it paints nothing there */
+                roll_part(&r, ring.id, f, e), ring.id = 0;
+            }
+            int was = r.top, before = asks;
+            ask(t, slow);
+            int what = roll_step(&r, t, &a, &b);
+            if (what == ROLL_MOVED) OK(honest(), "round %d: a row is shown that is not there", round);
+            if (what == ROLL_ROWS) OK(there(a, b), "round %d: rows are shown that are not there", round);
+            ask(t, slow), news += asks > before && r.top != was;
+            int want = (int)lround(r.at);
+            if (!down || r.top != was || want == r.top) held = t;
+            if (!r.run.on || r.top != was) runs = t;
+            OK(t - held <= ROLL_MS + ROLL_PAINTS + slow + 10, "round %d: the page sticks to the glass for %.0f ms while he pulls", round, t - held);
+            OK(t - runs <= ROLL_WAITS + ROLL_MS + 20, "round %d: a run stands for %.0f ms", round, t - runs);
+            went += abs(r.top - was);
+        }
+        OK(asks < news * 14 + 400, "round %d: %d questions for %d pieces of news", round, asks, news);
+        if (down) roll_lift(&r, t, 0);
+        memset(here, 1, sizeof here), roll_stale(&r, 0, ALL);
+        for (int i = 0; i < 600; i++) turn(t += 5, 10);
+        OK(roll_rests(&r) && whole() && went > 5000, "round %d: when all has come he sees all of it", round);
+        int had = asks;
+        for (int i = 0; i < 600; i++) turn(t += 5, 10);
+        OK(asks == had && roll_next(&r) > 1e17, "round %d: then it is quiet", round);
     }
     srand(4); /* anything he and the app can do, in any order: never a hole, never an old row at rest */
     for (int round = 0; round < 40; round++) {

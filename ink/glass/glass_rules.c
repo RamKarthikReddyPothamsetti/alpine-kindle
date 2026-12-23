@@ -134,7 +134,7 @@ static void set_shine(glass *g) {
  * temperature or way to move changes how many pushes an unfinished dot lacks, so it has to wait until there is none. */
 void glass_set_rules(glass *g) {
     int own = g->pushes && g->warm >= 24 && g->dark;
-    if (g->jobs || (g->told == g->warm && g->own == own)) return;
+    if ((g->told == g->warm && g->own == own) || g->jobs || glass_unfinished(g, SCREEN)) return;
     for (int i = 0; i < g->runs; i++)
         if (g->run[i].end > glass_now(g)) return;
     g->told = g->warm;

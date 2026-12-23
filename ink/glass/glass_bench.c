@@ -82,8 +82,9 @@ int main(void) {
         glass_show(&g, page[3], GLASS_W, all, LOOK_TEXT, 1);
         printf("  a movement begins              %5.1f ms\n", cpu() - t);
         for (int i = 0; i < n; i++) {
-            ahead += 1000;
+            ahead += 143;
             t = cpu();
+            if (glass_next(&g) <= now(0)) glass_turn(&g);
             glass_show(&g, page[6 + i * 3 % 190], GLASS_W, all, LOOK_TEXT, 1);
             t = cpu() - t;
             sum += t;
@@ -93,19 +94,20 @@ int main(void) {
         t = cpu();
         glass_show(&g, page[6 + 39 * 3], GLASS_W, all, LOOK_TEXT, 1);
         printf("  the same picture again         %5.1f ms\n", cpu() - t);
-        sum = 0;
+        sum = most = 0;
         for (int i = 0; i < 20 && glass_next(&g) < 1e17; i++) {
             ahead = glass_next(&g) + 500;
             t = cpu();
             glass_turn(&g);
-            sum += cpu() - t;
+            t = cpu() - t;
+            sum += t;
+            if (t > most) most = t;
         }
-        printf("  it comes to rest, all rounds   %5.1f ms\n", sum);
+        printf("  it comes to rest, all rounds   %5.1f ms (longest %.1f)\n", sum, most);
         t = cpu();
         glass_show(&g, page[20], GLASS_W, all, LOOK_TEXT, 0);
         printf("  another page of text           %5.1f ms\n", cpu() - t);
-        ahead += 3000;
-        glass_turn(&g);
+        for (int i = 0; i < 20 && glass_next(&g) < 1e17; i++) ahead = glass_next(&g) + 500, glass_turn(&g);
         t = cpu();
         glass_show(&g, page[20], GLASS_W, all, LOOK_TEXT, 0);
         printf("  the same page again            %5.1f ms\n", cpu() - t);

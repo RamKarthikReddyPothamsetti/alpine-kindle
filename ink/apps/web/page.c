@@ -41,7 +41,7 @@ void page_lay(web *w, int go, int all) {
     if (w->shows == OFFLINE) return; /* its paper is that of shelf.c */
     if (!scrolls(w)) {
         if (w->laid.h) ink_paper(w->a, (box){0, 0, 0, 0}, 0, 0), ink_change(w->a, ink_all(w->a));
-        w->laid = (box){0, 0, 0, 0}, w->want_from = w->want_to = w->lay_later = 0;
+        w->laid = (box){0, 0, 0, 0}, w->lay_later = 0;
         return;
     }
     box b = window(w), old = w->laid;
@@ -50,7 +50,7 @@ void page_lay(web *w, int go, int all) {
     if (rows < b.h) rows = b.h;
     if (go != INK_STAY) go = within(go, 0, rows - b.h);
     w->laid = b;
-    if (all || !same) ink_paper(w->a, b, rows, go), w->want_from = w->want_to = w->lay_later = 0;
+    if (all || !same) ink_paper(w->a, b, rows, go), w->lay_later = 0;
     else {
         if (rows != w->laid_rows) ink_grow(w->a, rows);
         if (go != INK_STAY && go != w->a->place && !w->moving) ink_go(w->a, go);
@@ -80,14 +80,17 @@ static void go_to(web *w, int p) { link_send(&w->l, "scroll %d %d\n", w->at.v, p
 void page_settle(web *w) {
     if (scrolls(w) && !w->moving && w->l.state == LINK_ON && page_place(w) != w->told) go_to(w, page_place(w));
 }
+/* While the page is on its way the computer goes ahead of him: to the first row that is missing between here and where he will come to rest, and half a screen more. One place
+ * at a time, so that a slow line never has pictures under way that he has passed already. */
 void page_fetch(web *w) {
-    if (!w->want_to || !w->moving || w->waits >= 0) return; /* one place at a time */
-    int from = w->want_from, to = w->want_to;
-    while (from < to && page_row(w, from)) from++;
-    while (from < to && page_row(w, to - 1)) to--;
-    int down = from > 0 && page_row(w, from - 1), p = within(down || !page_row(w, to) ? from - w->at.t : to - VIEW_H + w->at.b, 0, last_place(&w->at));
-    if (w->l.state == LINK_ON && p != w->told && from < to) go_to(w, p);
-    else w->enough = 1, ink_here(w->a); /* the computer is there, and they are not in its picture: they stay white until one brings them */
+    if (!w->moving || w->waits >= 0 || !scrolls(w) || w->l.state != LINK_ON) return;
+    const int down = w->way > 0, first = down ? w->sees : w->goal, last = (down ? w->goal : w->sees) + w->laid.y + w->laid.h, more = VIEW_H / 2;
+    int from = first + w->laid.y - (down ? 0 : more), to = last + (down ? more : 0);
+    from = within(from, w->at.t, w->at.l), to = within(to, 0, w->at.l - w->at.b);
+    if (down) while (from < to && page_row(w, from)) from++; else while (from < to && page_row(w, to - 1)) to--;
+    if (from >= to) return;
+    const int p = within(down ? from - w->at.t : to - VIEW_H + w->at.b, 0, last_place(&w->at));
+    if (p != w->told) go_to(w, p); /* it stands there already: they are not in its picture, and stay white until one brings them */
 }
 
 /* ---- what comes ---- */
@@ -110,7 +113,7 @@ void page_place_came(web *w) {
     w->next_is = 0;
     if (!n.l || w->scale > 100) {
         w->at = (place){.v = n.v}, w->waits = -1, page_forget(w);
-        if (was) w->moving = 0;
+        w->moving = 0;
         w->laid.h ? page_lay(w, 0, 1) : (void)0;
         return;
     }
@@ -122,13 +125,12 @@ void page_place_came(web *w) {
     if (!late) w->told = n.p, w->waits = -1;
     keep_view(w);
     page_lay(w, !same || (by_itself && n.p != old.p) ? n.p : INK_STAY, !same);
-    if (w->want_to) ink_here(w->a);
-    page_settle(w);
+    page_fetch(w), page_settle(w);
 }
 void page_rows_came(web *w, int v, int row) {
     if (!scrolls(w) || v != w->at.v) return;
     keep(w, row, w->l.dots, w->l.pic.h);
-    if (w->want_to && page_has(w, w->want_from, w->want_to)) ink_here(w->a);
+    page_fetch(w);
 }
 /* The rows of the view that differ, from .. to. */
 static void into_view(web *w, int *from, int *to) {

@@ -8,6 +8,8 @@ static double inside(double v, double lo, double hi) { return v < lo ? lo : v > 
 static int last_top(const roll *r) { return most(r->rows - r->window.h, 0); }
 static int bottom(const roll *r, int top) { return least(top + r->window.h, r->rows); } /* a short paper ends inside the window */
 static int target(const roll *r) { return (int)lround(inside(r->at, 0, last_top(r))); }
+/* Rows of it that he would see are missing, and the app does not have them either. */
+static int dry(const roll *r, int top) { return (r->dry_down && bottom(r, top) > r->hi) || (r->dry_up && top < r->lo); }
 static int have(const roll *r, int top) { return r->lo <= top && r->hi >= bottom(r, top); }
 /* Rows of this window that look different now, and are not painted yet. */
 static int old(const roll *r, int top) { return most(most(r->old_lo, r->lo), top) < least(least(r->old_hi, r->hi), bottom(r, top)); }
@@ -19,7 +21,7 @@ void roll_paper(roll *r, box window, int rows, int place, int all_new) {
     const double finger = r->anchor - r->at; /* where it is on the glass */
     if (window.h != r->window.h || window.y != r->window.y) all_new = 1;
     r->window = window, r->rows = most(rows, 0);
-    if (all_new) r->lo = r->hi = r->old_lo = r->old_hi = r->ask_id = r->seen = 0;
+    if (all_new) r->lo = r->hi = r->old_lo = r->old_hi = r->ask_id = r->seen = 0, r->dry_up = r->dry_down = 0, r->stuck = 0;
     r->hi = least(r->hi, r->rows), r->lo = least(r->lo, r->hi);
     if (place >= 0) r->at = place, coast_stop(&r->run);
     r->at = inside(r->at, 0, last_top(r));
@@ -29,12 +31,14 @@ void roll_paper(roll *r, box window, int rows, int place, int all_new) {
 /* Rows he sees are painted anew where they are. Of the others the ring just lets go: they come again when they are needed. */
 void roll_stale(roll *r, int from, int to) {
     int t = target(r), lo = most(least(r->top, t), r->lo), hi = least(most(bottom(r, r->top), bottom(r, t)), r->hi);
+    if (to > r->hi) r->dry_down = 0; /* they may have come */
+    if (from < r->lo) r->dry_up = 0;
     from = most(from, r->lo), to = least(to, r->hi);
     if (from >= to) return;
-    if (from >= hi) { r->hi = from; return; }
-    if (to <= lo) { r->lo = to; return; }
-    if (to > hi) to = r->hi = hi;
-    if (from < lo) from = r->lo = lo;
+    if (from >= hi) { r->hi = from, r->dry_down = 0; return; }
+    if (to <= lo) { r->lo = to, r->dry_up = 0; return; }
+    if (to > hi) to = r->hi = hi, r->dry_down = 0;
+    if (from < lo) from = r->lo = lo, r->dry_up = 0;
     if (r->old_lo >= r->old_hi) r->old_lo = from, r->old_hi = to;
     else r->old_lo = least(r->old_lo, from), r->old_hi = most(r->old_hi, to);
 }
@@ -42,17 +46,19 @@ void roll_stale(roll *r, int from, int to) {
 static int asking(roll *r, int from, int to, int upward, int *a, int *b) {
     if (upward) from = most(from, (to - 1) / WIRE_RING * WIRE_RING); /* a strip never goes round the ring's end */
     else to = least(to, (from / WIRE_RING + 1) * WIRE_RING);
+    const int lo = r->lo, hi = r->hi;
     if (to > r->hi) r->lo = most(r->lo, to - WIRE_RING), r->hi = most(r->hi, r->lo); /* these rows of the ring are given up now, before the app paints there */
     if (from < r->lo) r->hi = least(r->hi, from + WIRE_RING), r->lo = least(r->lo, r->hi);
+    r->dry_up &= r->lo == lo, r->dry_down &= r->hi == hi;
     *a = r->ask_lo = from, *b = r->ask_hi = to;
     return r->ask_id = ++r->ids;
 }
 int roll_ask(roll *r, int *a, int *b) {
     int t = target(r), end = bottom(r, t), h = r->window.h;
     if (r->ask_id || !r->rows || h <= 0) return 0;
-    if (r->lo >= r->hi || t > r->hi || end < r->lo) r->lo = r->hi = t, r->old_lo = r->old_hi = 0; /* a leap: nothing of what is there helps */
-    if (r->hi < end) return asking(r, r->hi, end, 0, a, b);
-    if (r->lo > t) return asking(r, t, r->lo, 1, a, b);
+    if ((r->lo >= r->hi && r->lo != t) || t > r->hi || end < r->lo) r->lo = r->hi = t, r->old_lo = r->old_hi = r->dry_up = r->dry_down = 0; /* a leap: nothing of what is there helps */
+    if (r->hi < end && !r->dry_down) return asking(r, r->hi, end, 0, a, b);
+    if (r->lo > t && !r->dry_up) return asking(r, t, r->lo, 1, a, b);
     r->old_lo = most(r->old_lo, r->lo), r->old_hi = least(r->old_hi, r->hi);
     if (r->old_lo < r->old_hi) {
         int id = asking(r, r->old_lo, r->old_hi, 0, a, b);
@@ -61,8 +67,8 @@ int roll_ask(roll *r, int *a, int *b) {
     }
     int down = least(t + h + (r->way >= 0 ? h * 5 / 4 : h / 2), r->rows), up = most(t - (r->way < 0 ? h * 5 / 4 : h / 2), 0);
     for (int i = 0; i < 2; i++) {
-        if ((r->way < 0) == i && r->hi < down) return asking(r, r->hi, least(r->hi + ROLL_STRIP, down), 0, a, b);
-        if ((r->way < 0) != i && r->lo > up) return asking(r, most(r->lo - ROLL_STRIP, up), r->lo, 1, a, b);
+        if ((r->way < 0) == i && r->hi < down && !r->dry_down) return asking(r, r->hi, least(r->hi + ROLL_STRIP, down), 0, a, b);
+        if ((r->way < 0) != i && r->lo > up && !r->dry_up) return asking(r, most(r->lo - ROLL_STRIP, up), r->lo, 1, a, b);
     }
     return 0;
 }
@@ -78,6 +84,22 @@ int roll_filled(roll *r, int id) {
     else r->new_lo = least(r->new_lo, from), r->new_hi = most(r->new_hi, to);
     return 1;
 }
+void roll_part(roll *r, int id, int from, int to) {
+    if (!id || id != r->ask_id) return;
+    const int lo = r->ask_lo, hi = r->ask_hi, first = r->lo >= r->hi, again = lo < r->hi && hi > r->lo;
+    from = most(from, lo), to = least(to, hi);
+    if (to <= from) from = to = hi;
+    if (from == lo && to == hi) { roll_filled(r, id); return; }
+    if (again) { /* he had them, and the app has painted over them: what is left ends at the first one that is missing */
+        const int gone = from > lo ? lo : to;
+        if (gone > r->top) r->hi = least(r->hi, gone), r->dry_down = 1;
+        else r->lo = least(from > lo ? from : hi, r->hi), r->dry_up = 1;
+    }
+    else if (first) r->lo = r->hi = from < to ? from : lo, r->dry_up = from > lo && from < to, r->dry_down = to < hi || from == to;
+    else if (lo == r->hi) r->dry_down = 1;
+    else r->dry_up = 1;
+    r->ask_lo = from, r->ask_hi = to, roll_filled(r, id);
+}
 int roll_has(const roll *r, int row) { return row >= r->lo && row < r->hi && !(r->ask_id && row >= r->ask_lo && row < r->ask_hi); }
 int roll_ready(const roll *r) { return !r->rows || (have(r, target(r)) && !blocked(r, target(r))); }
 
@@ -89,7 +111,7 @@ int roll_landed(roll *r, double now) {
     return went;
 }
 void roll_drag(roll *r, int y, int begins) {
-    if (begins) r->anchor = r->at + y, r->finger = 1;
+    if (begins) r->anchor = r->at + y, r->finger = r->hand = 1;
     if (!r->finger) return;
     double at = inside(r->anchor - y, 0, last_top(r));
     if (at != r->at) r->way = at > r->at ? 1 : -1;
@@ -103,12 +125,22 @@ void roll_lift(roll *r, double now, double v) {
     r->way = v > 0 ? 1 : -1;
     coast_limit(&r->run, now, v > 0 ? last_top(r) : 0);
 }
-void roll_to(roll *r, int place) { coast_stop(&r->run), r->finger = 0, r->at = inside(place, 0, last_top(r)); }
+void roll_to(roll *r, int place) { coast_stop(&r->run), r->finger = r->hand = 0, r->at = inside(place, 0, last_top(r)); }
 
 /* The place nearest to where it should stand that can be shown with the rows there are; -1: none. */
 static int reach(const roll *r) {
     int can = (int)inside(target(r), r->lo, most(r->hi - r->window.h, r->lo));
     return have(r, can) ? can : -1;
+}
+static double patience(const roll *r) { return r->finger ? ROLL_PAINTS : ROLL_WAITS; }
+/* Where it goes now. Rows are missing there: as far as there are some, never back; and when it has waited long enough, there all the same. */
+static int goes(roll *r, double now) {
+    int to = target(r), can = reach(r);
+    if (can == to || !r->seen) { r->stuck = 0; return can; }
+    if (to == r->top) return to;
+    if (!r->stuck) r->stuck = now;
+    if (now - r->stuck >= patience(r) || (r->finger && !r->ask_id && dry(r, to))) return to;
+    return can >= 0 && (to > r->top ? can > r->top : can < r->top) ? can : r->top;
 }
 /* It must not go there yet. A place it was sent to is shown when it is as it shall be; a finger never waits for that. */
 static int waits(const roll *r, int can) { return can < 0 || blocked(r, can) || (can != r->top && !r->finger && !r->run.on && old(r, can)); }
@@ -118,7 +150,7 @@ int roll_step(roll *r, double now, int *from, int *to) {
         if (at == r->run.end) coast_stop(&r->run);
         r->at = inside(at, 0, last_top(r));
     }
-    int can = reach(r);
+    int can = goes(r, now);
     if (r->run.on && can >= 0 && can != target(r)) coast_hold(&r->run, now, can), r->at = can; /* it waits here for rows, and goes on with the speed it has now */
     if (r->run.on && can == r->top) r->next = fmax(r->next, now + HOLD_MS); /* nothing new to show yet: it need not look all the time */
     if (waits(r, can)) return ROLL_STILL;
@@ -126,13 +158,15 @@ int roll_step(roll *r, double now, int *from, int *to) {
         r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = 0;
         return ROLL_MOVED;
     }
-    if (blocked(r, r->top) || !have(r, r->top)) return ROLL_STILL;
-    *from = most(r->new_lo, r->top), *to = least(r->new_hi, bottom(r, r->top));
+    if (blocked(r, r->top)) return ROLL_STILL;
+    *from = most(most(r->new_lo, r->lo), r->top), *to = least(least(r->new_hi, r->hi), bottom(r, r->top));
     r->new_lo = r->new_hi = 0;
     return *from < *to ? ROLL_ROWS : ROLL_STILL;
 }
+int roll_end(const roll *r) { return r->run.on ? (int)lround(inside(r->run.end, 0, last_top(r))) : target(r); }
 int roll_rests(const roll *r) { return !r->run.on && !r->finger && r->top == target(r); }
 double roll_next(const roll *r) {
-    int can = reach(r);
-    return r->run.on || (can != r->top && !waits(r, can)) ? r->next : 1e18;
+    int to = target(r), can = reach(r);
+    if (r->run.on || (can != r->top && !waits(r, can) && (can == to || !r->seen))) return r->next;
+    return r->seen && can != to && to != r->top ? fmax(r->next, r->stuck ? r->stuck + patience(r) : 0) : 1e18;
 }

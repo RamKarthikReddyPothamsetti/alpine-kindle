@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -59,6 +60,7 @@ static int keeper_start(line *l) {
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, s)) return -1;
     pid_t p = fork();
     if (p == 0) {
+        setpriority(PRIO_PROCESS, 0, 0);
         if (fork()) _exit(0);          /* twice: it belongs to init, so nobody in Ink has to wait for its end */
         int top = (int)sysconf(_SC_OPEN_MAX);
         if (top < 0 || top > 1024) top = 1024;

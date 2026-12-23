@@ -81,15 +81,25 @@ static void present(ink *k, double now) {
 static void rolls(ink *k, double now) {
     app *a = front(k);
     if (!a || a->state != OPEN || !apps_scrolls(a)) return;
-    int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(&a->paper, now, &from, &to), top = a->paper.window.y;
-    if (step == ROLL_MOVED) view_show(k, a->paper.window, roll_rests(&a->paper) ? VIEW_RESTS : VIEW_MOVES);
+    roll *r = &a->paper;
+    int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
+    /* While he moves it, and until it has been still for a moment, all goes in the fast mode, also the last step and the rows that come late: a clean refresh would
+     * hold up his next swipe. The display finishes it by itself. */
+    const int how = r->hand || now - k->glass.moved < GLASS_REST_A2 ? VIEW_MOVES : VIEW_RESTS;
+    if (step == ROLL_MOVED) view_show(k, r->window, how);
     if (step == ROLL_ROWS) {
-        box b = {0, top + from - a->paper.top, WIRE_W, to - from};
+        box b = {0, top + from - r->top, WIRE_W, to - from};
         b = ink_answered(k, b);
-        view_show(k, b, VIEW_RESTS);
+        view_show(k, b, how);
     }
-    if ((id = roll_ask(&a->paper, &from, &to))) apps_ask(k, k->front, (wire){.what = WIRE_WANT, .id = id, .at = {0, from, WIRE_W, to - from}});
-    if (roll_rests(&a->paper) && a->paper.seen && a->told != a->paper.top) a->told = a->paper.top, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .value = a->told});
+    if ((id = roll_ask(r, &from, &to))) apps_ask(k, k->front, (wire){.what = WIRE_WANT, .id = id, .at = {0, from, WIRE_W, to - from}});
+    if (!roll_rests(r)) {
+        const int end = roll_end(r);
+        if (a->can & WIRE_FAR && r->seen && end != a->goal && (step == ROLL_MOVED || r->run.on)) a->goal = end, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .kind = 1, .value = r->top, .more = end});
+        return;
+    }
+    r->hand = 0;
+    if (r->seen && (a->told != r->top || a->goal >= 0)) a->told = r->top, a->goal = -1, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .value = a->told});
 }
 
 /* ---- a press, a sheet ---- */
@@ -356,11 +366,12 @@ static void fingers(ink *k) {
     rules(k);
     while (k->code < 0 && k->h.next(k->h.me, &e)) {
         double now = ink_now(k);
-        k->active = now;
+        k->active = now, power_touched(k, now);
         if (e.what == EVENT_OVER) k->code = 0;
         else if (e.what == EVENT_FINGER || e.what == EVENT_LOST) {
             int n = e.what == EVENT_LOST ? touch_drop(&k->touch, 1, now, g) : touch_feed(&k->touch, e.finger, g);
             int keys = touch_keys(&k->touch, raw);
+            if (e.what == EVENT_FINGER && e.finger.down) glass_hold(&k->glass, WHOLE); /* nothing is cleaned up on the glass while he is at it: that would keep his next move waiting */
             if (!k->old) typing_finger(k, raw, keys);
             for (int i = 0; i < n && !k->old; i++) finger(k, &g[i]);
         } else if (k->old) continue; /* the old app reads the power button, too */

@@ -106,8 +106,11 @@ void web_strip(ink_app *a, paper *p, int from, int to) {
     int top = w->laid.y;
     rows_draw(w, p, from + top);
     if (a->under) return;
-    if (w->enough || page_has(w, from + top, to + top)) { w->enough = w->want_from = w->want_to = 0; return; }
-    w->want_from = from + top, w->want_to = to + top, ink_later(a);
+    if (page_has(w, from + top, to + top)) return;
+    int first = from, end;                          /* the first rows of it that are here; the others are white until the computer has sent them */
+    while (first < to && !page_row(w, first + top)) first++;
+    for (end = first; end < to && page_row(w, end + top); end++) {}
+    ink_part(a, first, end);
 }
 
 /* ---- the bar ---- */

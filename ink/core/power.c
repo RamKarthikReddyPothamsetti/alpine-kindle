@@ -31,6 +31,7 @@ static void saves(ink *k) { /* the saver as it is now, in the world */
     if (k->power.saver) hw(k)->light(hw(k)->me, POWER_HALF);
     if (k->share.up) line_rest(&k->share.line, k->power.saver);
 }
+static void quick(ink *k, int on) { hw(k)->quick(hw(k)->me, on), k->power.quick = on; }
 static void allow(ink *k, int on) { if (k->power.can_limit) hw(k)->charge(hw(k)->me, on), k->power.allowed = on; }
 
 void power_open(ink *k) {
@@ -40,9 +41,9 @@ void power_open(ink *k) {
     if (f && fgets(line, sizeof line, f)) sscanf(line, "saver=%d limit=%d at10=%d", &p->saver, &p->limit, &p->at_ten);
     if (f) fclose(f);
     p->can_limit = hw(k)->charge(hw(k)->me, -1) >= 0, p->allowed = 1;
-    allow(k, 1), saves(k), save(k);
+    allow(k, 1), quick(k, 0), saves(k), save(k);
 }
-void power_close(ink *k) { allow(k, 1); }
+void power_close(ink *k) { allow(k, 1), quick(k, 0); }
 void power_set(ink *k, int what, int value) {
     power *p = &k->power;
     value = value != 0;
@@ -53,11 +54,21 @@ void power_set(ink *k, int what, int value) {
     p->look_at = 0, save(k);
 }
 
+/* ---- quick under his finger ---- */
+/* A resting Kindle runs at 396 MHz, and the system notices only after 60 to 120 ms of work that 996 are needed: that made the start of every tap and swipe slow
+ * (measured: 2.5 times). So the first sign of him switches it. */
+void power_touched(ink *k, double now) {
+    if (k->power.saver) return;
+    if (!k->power.quick) quick(k, 1);
+    k->power.quick_until = now + POWER_QUICK_MS;
+}
+
 /* ---- once a minute, while there is something to look at ---- */
 static int looks(const power *p) { return (p->limit && p->can_limit) || (p->at_ten && !p->saver); }
-double power_next(const ink *k) { return looks(&k->power) ? k->power.look_at : 1e18; }
+double power_next(const ink *k) { return fmin(looks(&k->power) ? k->power.look_at : 1e18, k->power.quick ? k->power.quick_until : 1e18); }
 void power_turn(ink *k, double now) {
     power *p = &k->power;
+    if (p->quick && now >= p->quick_until) quick(k, 0);
     if (!looks(p) || now < p->look_at) return;
     p->look_at = now + POWER_LOOK_MS;
     power_battery b = hw(k)->battery(hw(k)->me);
@@ -70,7 +81,7 @@ void power_turn(ink *k, double now) {
 
 /* ---- sleep ---- */
 void power_sleeps(ink *k) {
-    allow(k, 1);
+    allow(k, 1), quick(k, 0);
     hw(k)->wake(hw(k)->me, ring_first(k));
 }
 void power_woke(ink *k) { hw(k)->wake(hw(k)->me, 0), k->power.look_at = 0; }

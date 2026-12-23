@@ -42,6 +42,9 @@ enum why { AT_REST, AFTER_MOVING, BEFORE_MOVING };
 /* The display's modes by the driver's numbers. OWN is a free place in the display's table, for a waveform of our own. */
 enum { MODE_DU = 1, MODE_GC16 = 2, MODE_A2 = 4, MODE_GL16 = 5, MODE_DU4 = 7, MODE_OWN = 8 };
 
+/* glass.open: a cell that the fast mode has drawn. Its wear is counted once, when it is finished. */
+enum open { FINISHED, OPEN, COUNTED };
+
 /* Bits of glass.greys. */
 enum { SOFT_GREYS = 1, PICTURE_GREYS = 2 };
 
@@ -53,6 +56,8 @@ static inline int inside(box in, box out) {
     box c = box_cut(in, out);
     return c.w == in.w && c.h == in.h;
 }
+/* So long after the call the driver has read the dots and the ink begins to move: ms, measured from 16 x 16 dots to the whole screen. */
+static inline double glass_reading(box b) { return 14 + 5.0 * area(b) / area(SCREEN); }
 /* The driver joins boxes that only touch, too. */
 static inline int touching(box a, box b) {
     return !box_empty(b) && overlap((box){a.x - 1, a.y - 1, a.w + 2, a.h + 2}, b);
@@ -83,8 +88,10 @@ int glass_frames(const glass *, glass_wave);            /* how long it moves the
 void glass_set_rules(glass *);
 
 /* ---- glass_send.c ---- */
-/* the cells marked for this pass become at most 8 boxes; empties the cells */
+/* The cells marked for this pass become at most 8 boxes; empties the cells. Around: in the whole screen, no box covers a cell of
+ * glass.avoid or lies beside another, and *left becomes 1 if some marked cells are in none. */
 int glass_boxes(glass *, int pass, box b, box out[8]);
+int glass_boxes_around(glass *, int pass, box out[8], int *left);
 int glass_held(const glass *);                          /* how many refreshes the display holds now */
 /* call it before dots are written for a refresh of this kind */
 void glass_driver_ready(glass *, glass_wave);
@@ -93,6 +100,7 @@ void glass_forget(glass *);                             /* those that are done; 
 double glass_blocked(glass *, box, glass_wave, int may_follow);
 /* behind: the refresh this one has to follow, 0: none. 0: it failed */
 int glass_send(glass *, box, glass_wave, int full, unsigned behind);
+double glass_still_at(const glass *, box);              /* when everything under this box will stand still; 0: it does */
 
 /* ---- glass_dots.c ---- */
 typedef struct {
@@ -106,6 +114,8 @@ typedef struct {
     int more;                                           /* another round is needed */
 } glass_tally;
 void glass_keep(glass *, glass_page, box);              /* notes what the page wants */
+int glass_greys_in(const glass *, box);                 /* bits as in glass.greys: what is there now */
+void glass_loosen(glass *, box);                        /* until the next glass_keep() no soft grey may stay */
 glass_tally glass_scan(glass *, box, int why);          /* which refresh does each dot need? Marks the cells */
 void glass_fast_rows(glass *, glass_page, box);         /* writes the dots of a fast refresh; marks the cells */
 void glass_pass_rows(glass *, box, int why, int pass);  /* writes the dots of any other refresh */
@@ -113,8 +123,15 @@ void glass_detour_rows(glass *, box, int why, int pass);/* writes the greys that
 
 /* ---- glass_jobs.c ---- */
 glass_job glass_take_job(glass *, int i);
-void glass_add_job(glass *, box, int moved, double due);
-void glass_put_back(glass *, glass_job);
+void glass_add_job(glass *, glass_job);
+double glass_rest_time(const glass *);
+void glass_touch(glass *, box, int drawn);              /* something moves there now; drawn: the fast mode has drawn it */
+double glass_finish_time(const glass *);                /* when the next cells want to be finished; 1e18: none */
+int glass_unfinished(const glass *, box);
+void glass_finish_round(glass *);                       /* finishes what has rested long enough */
+/* counts what glass_scan() has marked; whether this is another page, and a flash is due with it: then it is prepared */
+int glass_page_flashes(glass *, box, int turned, int count);
+void glass_forget_marks(glass *, box);                  /* they are not used */
 void glass_lost(glass *, box);                          /* a refresh failed: nobody knows now what is there */
 int glass_paint(glass *, box, int why, int pass, int full);      /* 0: it failed, and the box is lost */
 /* one round for a part that rests. When to come back; 0: it is finished */

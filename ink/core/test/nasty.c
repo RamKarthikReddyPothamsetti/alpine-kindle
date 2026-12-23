@@ -1,5 +1,5 @@
 /* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short;
- * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows. "dumb" never says what he looks at. */
+ * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves. "dumb" never says what he looks at. */
 #include "app.h"
 #include <signal.h>
 #include <stdio.h>
@@ -64,6 +64,7 @@ static void strip(ink_app *a, paper *p, int from, int to) {
     }
 }
 static void show(ink_app *a, const char *place, int kind) {
+    if (kind == WIRE_AGAIN && (is(a, "comes") || is(a, "leaves"))) ++*(int *)a->me, pause_ms(300), ink_change(a, ink_all(a)); /* slow to paint what is new */
     if (kind == WIRE_NIGHT) *(int *)a->me = 999;
     if (kind == WIRE_NEW && *place) *(int *)a->me = atoi(place);
     if (kind == WIRE_NEW && (is(a, "crash") || is(a, "slow") || is(a, "hang") || is(a, "over"))) ink_paper(a, (box){0, HEAD, WIRE_W, WIRE_H - HEAD}, 500 * LINE, INK_STAY);
@@ -77,6 +78,7 @@ static void show(ink_app *a, const char *place, int kind) {
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     if (is(a, "late")) pause_ms(2200);
+    if (is(a, "leaves")) ink_leaves(a);
     if (is(a, "turner")) snprintf(place, WIRE_TEXT, "%d %d %d", *(int *)a->me, at_x, at_y);
     else if (is(a, "pinch")) snprintf(place, WIRE_TEXT, "%d %d %d %d %d", told[1], told[2], told[3], told[4], told[5]);
     else if (is(a, "over")) snprintf(place, WIRE_TEXT, "%d %d", painted, over_row);
@@ -125,7 +127,7 @@ static void timer(ink_app *a) {
     ++*(int *)a->me, ink_change(a, ink_all(a)), ink_timer(a, 5);
 }
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe"};
+    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe", "comes", "leaves"};
     if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 100 * 5 + x / 215]); return; }
     if (is(a, "turner")) {
         at_x = x, at_y = y, *(int *)a->me += box_has(BUTTON, x, y);

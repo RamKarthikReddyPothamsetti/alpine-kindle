@@ -103,6 +103,7 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     (void)place;
     ink_timer(a, -1), h->house.until = 0;
     h->here = 0;
+    if (h->page == MORE) ink_leaves(a); /* he always comes back to the house */
     if (h->page == NIGHT) h->page = THE_HOUSE; /* he woke it in another app: when he comes here the clock stands */
 }
 static void timer(ink_app *a) {
