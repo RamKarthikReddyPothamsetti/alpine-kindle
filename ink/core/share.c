@@ -70,18 +70,27 @@ static int copied(ink *k, int app, const char *b, int n) { /* app: it knows alre
     if (k->front >= 0) share_shows(k, k->front);
     return 1;
 }
+static void given_out(ink *k, int app, const char *b, int n) { /* share.clip, and the same as a file: to every app and to the computer */
+    const text_clip *c = &k->share.clip;
+    char big[300];
+    if (!copied(k, app, b, n) || !k->share.up) return;
+    snprintf(big, sizeof big, "%s.text", k->set.clip);
+    if (c->n <= LINE_SMALL) line_put(&k->share.line, LINE_CLIP, "", c->text, c->n, 0);
+    else if (put_file(big, c->text, c->n)) line_put(&k->share.line, LINE_CLIP, "", 0, 0, big); /* if he copies again before it went, the newer text goes: that is what a clipboard is */
+}
 static void from_app(ink *k, int i, int fd) {
     int n;
-    char *b = k->set.clip ? all_of(fd, CLIP_ROOM, &n) : 0, big[300];
-    if (!b || !clip_read(&k->share.clip, b, n)) { free(b), ink_log(k, "copied nonsense", k->apps[i].name, 0); return; }
-    if (copied(k, i, b, n) && k->share.up) {
-        const text_clip *c = &k->share.clip;
-        snprintf(big, sizeof big, "%s.text", k->set.clip);
-        if (c->n <= LINE_SMALL) line_put(&k->share.line, LINE_CLIP, "", c->text, c->n, 0);
-        else if (put_file(big, c->text, c->n)) line_put(&k->share.line, LINE_CLIP, "", 0, 0, big); /* if he copies again before it went, the newer text goes: that is what a clipboard is */
-    }
+    char *b = k->set.clip ? all_of(fd, CLIP_ROOM, &n) : 0;
+    if (b && clip_read(&k->share.clip, b, n)) given_out(k, i, b, n); else ink_log(k, "copied nonsense", k->apps[i].name, 0);
     free(b);
 }
+void share_copy(ink *k, const char *app, const char *title, const char *from, const char *text, int n) {
+    char *b = k->set.clip ? malloc(CLIP_ROOM) : 0;
+    int good = b && clip_set(&k->share.clip, app, title, from, time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM;
+    if (good) given_out(k, -1, b, n);
+    free(b), share_word(k, good ? "Copied" : "Couldn't be copied");
+}
+int share_reads(text_clip *c, int fd) { int n; char *b = all_of(fd, CLIP_ROOM, &n); int good = b && clip_read(c, b, n); free(b); return good; }
 int share_pasted(ink *k, const char *text, int n) {
     char *b = k->set.clip ? malloc(CLIP_ROOM) : 0;
     int good = b && clip_set(&k->share.clip, "", "", "From your computer", time(0), text, n, "", 0, "", 0) && (n = clip_write(&k->share.clip, b, CLIP_ROOM)) <= CLIP_ROOM && copied(k, -1, b, n);
@@ -105,25 +114,18 @@ static void one_line(char *out, size_t room, const char *s) { /* cut between two
     out[n] = 0;
 }
 /* Words become a note in Markdown, as `alpine sharerun` of v1.0 writes them: his agents on the computer know that form. */
-static uint64_t share_words(ink *k, int fd) {
-    int n, h;
-    char *b = all_of(fd, CLIP_ROOM, &n), title[NAME_MOST], name[LINE_NAME], when[24], *out = k->share.note;
-    uint64_t id = 0;
-    const text_clip *c = &k->share.clip;
+static uint64_t note_of(ink *k, const text_clip *c) {
+    int h;
+    char title[NAME_MOST], name[LINE_NAME], when[24], *out = k->share.note;
     time_t t = time(0);
-    if (b && clip_read(&k->share.clip, b, n)) {
-        one_line(title, sizeof title, c->title[0] ? c->title : "Text");
-        strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&t));
-        h = snprintf(out, sizeof k->share.note, "# %s\n\n- kind: text\n- app: %s\n%s%s%s- time: %s\n\n---\n\n", title, c->app, c->from[0] ? "- source: " : "", c->from, c->from[0] ? "\n" : "", when);
-        if (h + c->n + 1 <= (int)sizeof k->share.note) {
-            memcpy(out + h, c->text, (size_t)c->n), h += c->n;
-            if (out[h - 1] != '\n') out[h++] = '\n';
-            when[13] = '.', snprintf(name, sizeof name, "%s %s.md", when, title);
-            id = line_put(&k->share.line, LINE_FILE, name, out, h, 0);
-        }
-    }
-    free(b);
-    return id;
+    one_line(title, sizeof title, c->title[0] ? c->title : "Text");
+    strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&t));
+    h = snprintf(out, sizeof k->share.note, "# %s\n\n- kind: text\n- app: %s\n%s%s%s- time: %s\n\n---\n\n", title, c->app, c->from[0] ? "- source: " : "", c->from, c->from[0] ? "\n" : "", when);
+    if (h + c->n + 1 > (int)sizeof k->share.note) return 0;
+    memcpy(out + h, c->text, (size_t)c->n), h += c->n;
+    if (out[h - 1] != '\n') out[h++] = '\n';
+    when[13] = '.', snprintf(name, sizeof name, "%s %s.md", when, title);
+    return line_put(&k->share.line, LINE_FILE, name, out, h, 0);
 }
 static uint64_t share_file(ink *k, const char *text) { /* "path\nname" */
     char path[WIRE_TEXT], name[LINE_NAME], *end;
@@ -134,14 +136,18 @@ static uint64_t share_file(ink *k, const char *text) { /* "path\nname" */
 }
 void share_hears(ink *k, int i, const wire *m, int fd) {
     if (m->what == WIRE_COPY) { from_app(k, i, fd); return; }
-    uint64_t id = !k->share.up ? 0 : m->kind ? share_file(k, m->text) : share_words(k, fd);
+    uint64_t id = !k->share.up ? 0 : m->kind ? share_file(k, m->text) : share_reads(&k->share.clip, fd) ? note_of(k, &k->share.clip) : 0;
     if (!id || !m->more) word_begins(k, i, id); /* several at once: one word, for the last of them */
     ink_log(k, id ? "shares" : "could not share", k->apps[i].name, m->kind);
 }
+void share_note(ink *k, const char *app, const char *title, const char *from, const char *text, int n) {
+    word_begins(k, k->front, k->share.up && clip_set(&k->share.clip, app, title, from, time(0), text, n, "", 0, "", 0) ? note_of(k, &k->share.clip) : 0);
+}
+void share_word(ink *k, const char *says) { word_begins(k, k->front, 1), k->share.word.id = 0, word_say(k, says, ink_now(k) + WORD_MS); }
 
 /* ---- the line ---- */
 
-static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) { if (channel == LINE_KEYS) typing_computer(me, type, d, n, more); return 1; } /* pages and films: not yet */
+static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) { if (channel == LINE_KEYS) typing_computer(me, type, d, n, more); if (channel == LINE_ASK) sonnet_got(me, type, d, n, more); return 1; } /* pages and films: not yet */
 static void arrived(ink *k, const char *path) { /* every open app hears it, not only the one he sees */
     wire m = {.what = WIRE_ARRIVED};
     snprintf(m.text, sizeof m.text, "%.*s", (int)(strrchr(path, '/') ? strrchr(path, '/') - path : 0), path);
@@ -151,6 +157,7 @@ static void happened(void *me, const line_event *e) {
     ink *k = me;
     double now = ink_now(k);
     if (e->what == LINE_HERE || e->what == LINE_AWAY) ink_log(k, e->what == LINE_HERE ? "the computer is here" : "no computer", "line", 0);
+    sonnet_event(k, e);
     if (e->what == LINE_JOIN) k->typing.takes = -1, k->typing.pasted = 0;
     if (e->what == LINE_GOT && e->channel == LINE_CLIP) from_computer(k, e->path);
     if (e->what == LINE_GOT && e->channel == LINE_FILE) arrived(k, e->path);

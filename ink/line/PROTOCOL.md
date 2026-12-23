@@ -59,5 +59,18 @@ Ink gives them to the app in front as TYPED (app/PROTOCOL.md). While a sheet or 
 
 **DONE 0 means:** written through to the disk under its own name and noted in `done`; a text is in the clipboard. **Only then "Sent" or "Copied" is shown.** If DONE gets lost, the thing is offered again, the receiver finds it in `done` and answers DONE without taking it twice.
 
-**An ask** is a thing on channel 4 made of parts: `NAME LENGTH\n` and the bytes: `question`, `passage`, `around`, `source` (address and title, or book, chapter, page), `picture` (LENGTH `*`: all the rest). The answer is a thing on channel 4 whose name is the ask's number in hex. While it is being written the computer sends live pieces (type 16: number of the ask (8), place (4), text) to be watched; whoever misses some gets the whole answer in the end.
+**An ask** is a thing on channel 4 made of parts: `NAME LENGTH\n` and the bytes: `question`, `passage`, `around`, `source` (address and title, or book, chapter, page), `picture` (LENGTH `*`: all the rest), and `talk`: the talk it belongs to, letters and digits the Kindle has chosen; a new one begins with it. The answer is a thing on channel 4 whose name is the ask's number in hex. While it is being written the computer sends live pieces (type 16: number of the ask (8), place (4), text) to be watched; whoever misses some gets the whole answer in the end. A byte 0x15 in an answer ends it: what follows is not Sonnet's, it says why there is no more ("Stopped.").
+
+**The talks** stay on the computer. Live messages on channel 4:
+
+| Type | from | |
+| :-- | :-- | :-- |
+| 16 PIECE | computer | as above |
+| 17 STOP | Kindle | the number of the ask in hex: no more of this answer, please. What there is of it is kept |
+| 18 TALKS | both | empty: which talks are there? The answer: `ID tab WHEN tab TITLE` and a line end for each, the newest first |
+| 19 TALK | both | an id. The answer: parts `talk`, `title`, `left` (so many earlier turns are left out), `asking` (the number of the ask that is being answered), then for each turn `ask`, `source`, `passage`, `me` or `ai`, `why`. After it come the pieces of the answer under way, from its beginning |
+| 20 REMOVE | Kindle | an id: into the trash. The answer is a new TALKS |
+| 21 BRING | Kindle | an id: out of the trash again. Also answered with TALKS |
+| 22 RENAME | Kindle | `ID tab TITLE`: another name for this talk. Also answered with TALKS |
+
 A text that waited more than 10 minutes becomes a file on the computer, so that it does not replace what he copied there since.

@@ -5,17 +5,19 @@
   line send FILE ...    puts files on the Kindle
   line status           is the Kindle there, over which way
 copy and send say "Copied" and "Sent" only when it is safe on the Kindle. Python 3.9 or newer, nothing else."""
-import collections, fcntl, importlib, json, os, secrets, select, shutil, signal, socket, struct, subprocess, sys, threading, time
+import collections, fcntl, importlib, json, os, re, secrets, select, shlex, shutil, signal, socket, struct, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import door, keep, road
 
 VERSION = OLDEST = 1
 CONTROL, KEYS, STATE, CLIP, ASK, PAGE, FILM, FILE = range(8)
-HELLO, REFUSE, SEEN, GIVE, PING, CALM, MORE, PIECE = 1, 2, 3, 4, 5, 6, 128, 16
+HELLO, REFUSE, SEEN, GIVE, PING, CALM, MORE = 1, 2, 3, 4, 5, 6, 128
+PIECE, STOP, TALK = 16, 17, 19                  # on ASK
 RINGS = 3                                       # on STATE: a timer or an alarm rings; the text
 CHUNK, FLOOR, TOP, CREDIT, OUT = 4096, 8192, 1 << 20, 65536, 16384
 WEIGHT = {PAGE: 4, FILM: 4, FILE: 1}
 THINGS = (CLIP, ASK, FILE)
+NO = b"\x15"                                    # in an answer: here it ends, and the rest says why
 ROOM = {KEYS: 1 << 16, STATE: 1 << 16, PAGE: 1 << 20, FILM: 1 << 20, ASK: 1 << 18}      # bytes that may wait here, per live channel
 HEAD, BIG = struct.Struct("<HBB"), 1 << 22      # BIG: the longest message we put together
 SYSTEM = os.environ.get("LINE_SYSTEM") or ("mac" if sys.platform == "darwin" else "linux")
@@ -152,7 +154,7 @@ def rings(system, channel, type, data):
 class Line:
     """The one line. got(channel, type, message) for live channels, event(what, channel, **more) for the rest; run() until stop(). All of it in one thread;
     say() and stop() may be called from others."""
-    def __init__(self, state, files, system, got=lambda *a: None, event=lambda *a, **k: None, ways=road.WAYS, ask=None, busy=lambda: False, take_over=False, port=road.PORT):
+    def __init__(self, state, files, system, got=lambda *a: None, event=lambda *a, **k: None, ways=road.WAYS, ask=None, busy=lambda: False, take_over=False, port=road.PORT, talks=None):
         os.makedirs(state, mode=0o700, exist_ok=True)
         self.lock = open(os.path.join(state, "lock"), "w")
         try: fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -164,6 +166,7 @@ class Line:
         self.road, self.ending, self.mutex, self.outside = road.Road(state, ways, self.wake, port), False, threading.Lock(), collections.deque()
         self.next_look = self.tries = 0; self.skip, self.there, self.last, self.lost = set(), False, -9e9, time.monotonic()
         self.command = ask or [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "standin.py")]
+        self.talks = talks                                             # of ../host/ask/talks.py, or None: nobody keeps any
         self.asking = None; self.ask_again = {}
 
     def identity(self):
@@ -229,6 +232,7 @@ class Line:
             try:
                 for c, type, d in came + l.read(now):
                     if c in THINGS and type < 16: self.keeper.hear(c, type, d)
+                    elif c == ASK: self.about(type, d)
                     elif c < 8: self.got(c, type, d)
                     if c in (KEYS, PAGE, FILM): self.last = now
                     l.used = now
@@ -260,9 +264,27 @@ class Line:
             self.turn(time.monotonic())
         for c in (self.live, self.trying):
             if c: c.close()
-        if self.asking: self.asking[1].kill(); self.asking[1].wait()
+        if self.asking: self.ends(self.asking[1])
 
     # asks: a program of its own answers, one after the other
+    def ends(self, q):
+        """It may write down what it has, and end what it has started."""
+        q.terminate()
+        try: q.wait(3)
+        except subprocess.TimeoutExpired: q.kill(); q.wait()
+        q.stdout.close()
+    def about(self, type, d):
+        """He says Stop, or wants to see his talks."""
+        n = self.asking[0] if self.asking else ""
+        if type == STOP:
+            w = d.decode("latin-1") + ".ask"
+            if w == n: self.asking[1].terminate(); self.asking[4] = True
+            elif re.fullmatch(r"[0-9a-f]{16}\.ask", w) and os.path.exists(os.path.join(self.keeper.asks, w)): self.answered(w, NO + b"Stopped.")
+            return
+        if not self.talks: return
+        back = self.talks.hear(type, d, n[:16])
+        if back and self.live and self.live.waiting[ASK] < ROOM[ASK]: self.live.say(ASK, *back)
+        if type == TALK and self.asking: self.asking[3] = 0      # and once more what has come of the answer so far
     def answer(self, now):
         if not self.asking:
             for n in sorted(os.listdir(self.keeper.asks)):
@@ -272,10 +294,11 @@ class Line:
             shutil.rmtree(folder, ignore_errors=True); os.mkdir(folder, 0o700)
             try:
                 for name, data in keep.parts(open(path, "rb").read()).items(): open(os.path.join(folder, name), "wb").write(data)
-                q = subprocess.Popen(self.command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            except (ValueError, OSError): self.answered(n, b"The computer could not read this question."); return
-            os.set_blocking(q.stdout.fileno(), False); self.asking = [n, q, bytearray(), 0]; return
-        n, q, text, said = self.asking
+                q = subprocess.Popen(self.command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     env={**os.environ, "ASK_TALKS": self.talks.folder} if self.talks else None)
+            except (ValueError, OSError): self.answered(n, NO + b"Your computer couldn't read this question."); return
+            os.set_blocking(q.stdout.fileno(), False); self.asking = [n, q, bytearray(), 0, False]; return
+        n, q, text, said, stopped = self.asking
         try: d = os.read(q.stdout.fileno(), 1 << 16)
         except BlockingIOError: d = None
         if d: text += d
@@ -288,8 +311,8 @@ class Line:
         self.asking[3] = end
         if d != b"": return
         bad = q.wait(); q.stdout.close(); self.asking = None; tries = self.ask_again.get(n, (0, 0))[1] + 1
-        if bad and tries < 3: self.ask_again[n] = now + 5 * tries, tries; return
-        self.answered(n, bytes(text) if not bad else b"The computer could not answer.")
+        if bad and tries < 3 and not stopped: self.ask_again[n] = now + 5 * tries, tries; return
+        self.answered(n, bytes(text) if not bad else bytes(text) + NO + b"Stopped." if stopped else NO + b"Your computer couldn't answer.")
     def answered(self, n, text):
         keep.put(self.state, ASK, n[:16], text, id=int(n[:16], 16) | 1 << 63)   # always the same id: answered twice after a crash, it arrives once
         keep.step(); os.unlink(os.path.join(self.keeper.asks, n)); shutil.rmtree(os.path.join(self.keeper.asks, n[:-4] + ".d"), ignore_errors=True); self.ask_again.pop(n, None)
@@ -305,8 +328,9 @@ def latest(files, path):
 def main(args):
     system = importlib.import_module(SYSTEM)
     state = os.environ.get("LINE_STATE") or system.STATE; files = os.environ.get("LINE_FILES") or os.path.expanduser("~/Kindle/From the Kindle")
-    status = os.path.join(state, "status.json")
+    status, here = os.path.join(state, "status.json"), os.path.dirname(os.path.abspath(__file__))
     if args == ["serve"]:
+        asks = os.path.join(here, "../host/ask"); sys.path.append(asks); import talks
         know, inside = {"there": False, "way": None}, None
         def event(what, c, **m):
             if what == "progress": return
@@ -315,7 +339,9 @@ def main(args):
                 know.update(there=what != "away", since=time.time(), pid=os.getpid()); know.update(way=m["way"]) if what == "join" else None; keep.write(status, json.dumps(know).encode())
             if what == "got" and c == FILE: latest(files, m["path"]); system.notify("From the Kindle", os.path.basename(m["path"]))
             print(what, {CLIP: "text", ASK: "question", FILE: "file"}.get(c, ""), m.get("way", ""), flush=True)       # no names, no texts
-        line = Line(state, files, system, got=lambda *m: rings(system, *m) or (inside.tell(*m) if inside else None), event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS, ask=os.environ["LINE_ASK"].split() if os.environ.get("LINE_ASK") else None)
+        line = Line(state, files, system, got=lambda *m: rings(system, *m) or (inside.tell(*m) if inside else None), event=event, ways=os.environ.get("LINE_WAYS") or road.WAYS,
+                    talks=talks.at_home(state),
+                    ask=shlex.split(os.environ["LINE_ASK"]) if os.environ.get("LINE_ASK") else [sys.executable, os.path.join(asks, "answer.py")])
         inside = door.Door(state, line.say); event("away", 0)
         for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: line.stop())
         line.run(); event("away", 0); inside.close(); return 0

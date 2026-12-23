@@ -7,7 +7,7 @@
 #include "../app/wire.h"
 #include "kit.h"
 
-enum { SHEET_STAYS, SHEET_CLOSES, SHEET_SLEEP, SHEET_DARK /* the other look, the sheet stays */, SHEET_SHOT, SHEET_CLEAN, SHEET_TURN /* these close it first */, SHEET_STOCK = 10, SHEET_RESTART = 11, SHEET_OFF = 12, SHEET_INKWELL = 14 }; /* from 10 on: the codes own-init knows */
+enum { SHEET_MOVES = -1 /* it stays, and what changed is moving */, SHEET_STAYS, SHEET_CLOSES, SHEET_SLEEP, SHEET_DARK /* the other look, the sheet stays */, SHEET_SHOT, SHEET_CLEAN, SHEET_TURN /* these close it first */, SHEET_STOCK = 10, SHEET_RESTART = 11, SHEET_OFF = 12, SHEET_INKWELL = 14 }; /* from 10 on: the codes own-init knows */
 typedef struct {
     void *me;
     int    opens;                                        /* the gesture that opens it: PANEL, GLANCE ... */
@@ -17,5 +17,9 @@ typedef struct {
     int    (*turn)(void *me, double now, box *changed);  /* may be 0, like the two below */
     double (*next)(void *me);                            /* when it wants its turn; 1e18: never */
     void   (*closed)(void *me);
+    /* a sheet that grows, and one that he can type in */
+    box    (*at)(void *me);                              /* where it lies now; it may only have grown */
+    int    (*writes)(void *me, char *before, char *after); /* the keyboard shall be there, and this stands around the cursor (WIRE_TEXT / 2 bytes each; 0: only asked whether). The sheet ends above WIRE_KEYS_TOP then */
+    int    (*typed)(void *me, const wire *, box *changed); /* TYPED, as an app gets it */
 } sheet;
 #endif

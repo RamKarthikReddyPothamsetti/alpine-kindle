@@ -17,10 +17,13 @@ void clip_in(ink_app *a, int fd) {
     if (k < n->work_room) clip_read(&n->clip, n->work, k); /* a clip that is not whole changes nothing */
 }
 static void send(notes *n, text_clip *c, int more) { int k = clip_write(c, n->work, n->work_room); if (k <= n->work_room) ink_share(n->a, n->work, k, more); }
-void share_marked(notes *n, const char *title) {
+void give_marked(notes *n, const char *title, int asks) {
     text_clip c;
     if (!clip_open(&c, TEXT_MOST)) return;
-    if (clip_mark(&c, n->on, "Notes", title, "", time(0))) send(n, &c, 0);
+    if (clip_mark(&c, n->on, "Notes", title[0] ? title : "A note", "", time(0))) {
+        int k = asks ? clip_write(&c, n->work, n->work_room) : 0;
+        if (!asks) send(n, &c, 0); else if (k <= n->work_room) ink_ask(n->a, n->work, k);
+    }
     clip_close(&c);
 }
 void share_note(notes *n, const char *file, const char *title, int more) {

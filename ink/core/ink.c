@@ -30,7 +30,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     glass_open(&k->glass, &k->out, s->pulses);
     k->dark = s->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY), glass_dark(&k->glass, k->dark);
     k->rules = touch_usual(), touch_open(&k->touch, &k->rules);
-    typing_open(k, s->words);
+    typing_open(k, s->words), sonnet_open(k);
     k->active = ink_now(k), k->woke = -1e9;
     if (s->again) k->due = k->active + 500; /* the apps of before knock now; then Home, if none of them was in front */
     else apps_home(k);
@@ -48,7 +48,7 @@ static void goodbye(ink *k) {
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
 }
 void ink_close(ink *k) {
-    typing_close(k), goodbye(k), power_close(k), share_close(k);
+    typing_close(k), goodbye(k), power_close(k), sonnet_close(k), share_close(k);
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) close(k->apps[i].sock), close(k->apps[i].memory);
     for (int i = 0; i < GUESTS; i++) if (k->guests[i].sock >= 0) close(k->guests[i].sock);
     close(k->door), unlink(k->set.socket);
@@ -137,7 +137,12 @@ static void page_turns(ink *k) {
     a->wish = !a->wish, a->fresh = 1, apps_show(k, k->front), k->due = ink_now(k) + FIRST_MS;
 }
 static void sheet_says(ink *k, int what, box changed) {
-    if (what == SHEET_STAYS) { changed = box_cut(changed, k->sheet_at), changed.x += view_aside(k), view_show(k, changed, VIEW_RESTS); return; }
+    if (what == SHEET_STAYS || what == SHEET_MOVES) {
+        if (k->sheet && k->sheet->at) k->sheet_at = box_cut(k->sheet->at(k->sheet->me), (box){0, 0, WIRE_W, wire_page(k->turned).h});
+        changed = box_cut(changed, k->sheet_at), changed.x += view_aside(k);
+        if (!k->due) view_show(k, changed, what == SHEET_MOVES ? VIEW_MOVES : VIEW_RESTS);
+        return;
+    }
     if (what == SHEET_DARK) { ink_dark(k, !k->dark); return; }
     if (what == SHEET_SHOT) { sheet_away(k), k->shot_waits = 1; return; } /* the page without the sheet */
     sheet_away(k);
@@ -165,6 +170,8 @@ static int sheet_opens(ink *k, int what, double now) {
     }
     return 0;
 }
+void ink_sheet(ink *k, sheet *s) { if (!k->night && !k->old) sheet_comes(k, s, ink_now(k)); }
+void ink_sheet_typed(ink *k, const wire *m) { box b = {0, 0, 0, 0}; int says = k->sheet->typed(k->sheet->me, m, &b); sheet_says(k, says, b); }
 void ink_asks(ink *k, int system) {
     static const int code[] = {[WIRE_RESTART] = SHEET_RESTART, [WIRE_OFF] = SHEET_OFF, [WIRE_STOCK] = SHEET_STOCK, [WIRE_INKWELL] = SHEET_INKWELL};
     if (k->set.no_power || k->sheet || k->cards || k->night || k->old || system < WIRE_RESTART || system > WIRE_INKWELL) return;
@@ -280,6 +287,7 @@ static void finger(ink *k, const gesture *g) {
         box changed = {0, 0, 0, 0};
         gesture there = *g; /* as the sheet counts */
         there.x -= view_aside(k), there.x0 -= view_aside(k);
+        if (g->what == TAP) k->finger.tapped_x = g->x, k->finger.tapped_y = g->y; /* where a short word stands */
         if ((g->what == TAP && !box_has(k->sheet_at, there.x, there.y)) || g->what == BACK) sheet_away(k);
         else { int says = k->sheet->touch(k->sheet->me, &there, &changed); sheet_says(k, says, changed); }
         return;
@@ -340,7 +348,7 @@ static void fingers(ink *k) {
             for (int i = 0; i < n && !k->old; i++) finger(k, &g[i]);
         } else if (k->old) continue; /* the old app reads the power button, too */
         else if (e.what == EVENT_POWER) sleep_begins(k, now);
-        else if (e.what == EVENT_TEXT && k->front >= 0) { wire m = {.what = WIRE_TYPED}; memcpy(m.text, e.text, sizeof e.text), apps_say(k, k->front, m); }
+        else if (e.what == EVENT_TEXT && k->front >= 0) { wire m = {.what = WIRE_TYPED}; memcpy(m.text, e.text, sizeof e.text); if (k->sheet && k->sheet->typed) ink_sheet_typed(k, &m); else apps_say(k, k->front, m); }
     }
     int n = touch_time(&k->touch, ink_now(k), g); /* only now: a lift that waits unread would become a hold */
     if (!k->old) typing_finger(k, raw, touch_keys(&k->touch, raw)), typing_time(k);

@@ -14,8 +14,8 @@ enum { WIRE_PAGE = WIRE_STRIDE * WIRE_H, WIRE_RING = 3 * WIRE_H, WIRE_MEMORY = 2
 
 /* Numbers are never used again for something else, and new ones go at the end. */
 enum { WIRE_HELLO = 1, WIRE_FRAME, WIRE_READY, WIRE_PAPER, WIRE_STALE, WIRE_FILLED, WIRE_LOOK, WIRE_SAVED, WIRE_OPEN, WIRE_LEAVE, WIRE_KEYS, WIRE_PONG, WIRE_PRESSED, WIRE_COPY, WIRE_SHARE,
-       WIRE_CAN = 17 /* 16 is kept for the sheet "Ask Sonnet" */, WIRE_OVER, WIRE_SYSTEM, WIRE_LATER, WIRE_DUE, WIRE_SET }; /* the app says */
-enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING, WIRE_CLIP, WIRE_ARRIVED, WIRE_CANNOT, WIRE_RANG };                        /* Ink says */
+       WIRE_ASK, WIRE_CAN, WIRE_OVER, WIRE_SYSTEM, WIRE_LATER, WIRE_DUE, WIRE_SET }; /* the app says */
+enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH, WIRE_TYPED, WIRE_QUIT, WIRE_PING, WIRE_CLIP, WIRE_ARRIVED, WIRE_CANNOT, WIRE_RANG, WIRE_ASKED };                        /* Ink says */
 
 enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: (more 1: the dark look) here you are again; you were just started; you are the picture for the sleep */
 enum { WIRE_TAP = 1, WIRE_DOUBLE, WIRE_HOLD, WIRE_BACK, WIRE_FORWARD, WIRE_TOP, WIRE_DRAG_BEGIN, WIRE_DRAG, WIRE_DRAG_END, WIRE_PINCH_BEGIN, WIRE_PINCH, WIRE_PINCH_END, WIRE_CANCEL, WIRE_DOWN, WIRE_PULL }; /* TOUCH */
@@ -24,6 +24,9 @@ enum { WIRE_TURN = 1, WIRE_ZOOM = 2, WIRE_EDGE = 4 }; /* CAN */
 enum { WIRE_RESTART = 1, WIRE_OFF, WIRE_STOCK, WIRE_INKWELL }; /* SYSTEM */
 enum { WIRE_POWER = 1 }; /* CANNOT */
 enum { WIRE_SAVER = 1, WIRE_LIMIT, WIRE_SAVER_AT_TEN }; /* SET: which setting */
+
+enum { WIRE_ASK_WORDS, WIRE_ASK_THIS, WIRE_ASK_LISTEN };                  /* ASK. From 16 on: a message for the computer, by its type in line/PROTOCOL.md */
+enum { WIRE_ASK_NUMBER = 1, WIRE_ASK_COMPUTER, WIRE_ASK_SENT, WIRE_ASK_DONE }; /* ASKED. From 16 on: a message from the computer */
 
 /* Every message has this one shape. On the socket it ends after its text, and `len` counts all of it. What a shorter message leaves out is 0. */
 enum { WIRE_TEXT = 440, WIRE_LEAST = 36, WIRE_MOST = 1024 };

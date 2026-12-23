@@ -176,6 +176,17 @@ void kit_sheet(paper *p, box b) {
     kit_pen k = kit_take(p, 90);
     kit_shape(&k, KIT_P({x + 7, y + 8}, {r - 8, y + 6}, {r - 6, d - 8}, {x + 6, d - 6}), KIT.pen_sheet, 0);
 }
+enum { SHADOW = 16, NEAR = 6 }; /* so far the shadow reaches below the sheet, and so far it is dark */
+box kit_shadow_box(box b) { b.h += SHADOW - 6; return b; } /* its lower line lies 6 above the end of its box */
+void kit_shadow(paper *p, box b) { /* so that he sees where the sheet ends. What lies in it stays readable */
+    box c = kit_clip(p);
+    int dark = kit_now()->board ? 2 : 1; /* on black it can only be a glow, and that a weak one */
+    for (int i = -NEAR; i < SHADOW; i++) {
+        int y = b.y + b.h - 6 + i, in = 14 + (i > NEAR ? (i - NEAR) * (i - NEAR) / 6 : 0);
+        if (y < c.y || y >= c.y + c.h) continue;
+        for (int x = b.x + in > c.x ? b.x + in : c.x; x < b.x + b.w - in && x < c.x + c.w; x++) kit_nearer(kit_at(p, y) + x, i < NEAR ? dark : 1, 1);
+    }
+}
 /* His rule: the tools for one thing open right beside that thing: below it, above it without room, never over it. */
 static box beside(const paper *p, box thing, int rows, int w, int where) {
     int h = rows * KIT.menu_row + 2 * KIT.menu_pad, below = thing.y + thing.h + KIT.menu_away + h + 12 <= p->h, x = where - w / 2;
@@ -336,19 +347,8 @@ void kit_bar(paper *p, box w, long top, long all) {
 
 /* ---- the Control Panel ---- */
 static const uint8_t panel_sign[8] = {SIGN_WIFI, SIGN_DARK, SIGN_ROTATE, SIGN_SHOT, SIGN_CLEAN, SIGN_SLEEP, SIGN_RESTART, SIGN_POWER};
-enum { SHADOW = 16, NEAR = 6 }; /* so far the shadow reaches below the panel, and so far it is dark */
 static const box panel_at = {24, 64, 1024, 308};
-box kit_panel_box(void) { box b = panel_at; b.h += SHADOW - 6; return b; } /* its lower line lies 6 above the end of its box */
-/* A small shadow, so that he sees where the panel ends. What lies in it stays readable. */
-static void shadow(paper *p, box b) {
-    box c = kit_clip(p);
-    int dark = kit_now()->board ? 2 : 1; /* on black it can only be a glow, and that a weak one */
-    for (int i = -NEAR; i < SHADOW; i++) {
-        int y = b.y + b.h - 6 + i, in = 14 + (i > NEAR ? (i - NEAR) * (i - NEAR) / 6 : 0);
-        if (y < c.y || y >= c.y + c.h) continue;
-        for (int x = b.x + in > c.x ? b.x + in : c.x; x < b.x + b.w - in && x < c.x + c.w; x++) kit_nearer(kit_at(p, y) + x, i < NEAR ? dark : 1, 1);
-    }
-}
+box kit_panel_box(void) { return kit_shadow_box(panel_at); }
 kit_slide kit_panel_light(const kit_panel *s) { return (kit_slide){{60, 132, 952, 88}, s->level, 10, 1}; }
 static box symbol_box(int i) { return (box){60 + KIT.symbol_step * i, 240, KIT.symbol, KIT.symbol}; }
 static void battery(paper *p, float x, float y, int percent, int charging) {
@@ -360,7 +360,7 @@ static void battery(paper *p, float x, float y, int percent, int charging) {
 }
 void kit_panel_draw(paper *p, const kit_panel *s) {
     char fit[64];
-    shadow(p, panel_at), kit_sheet(p, panel_at);
+    kit_shadow(p, panel_at), kit_sheet(p, panel_at);
     kit_pen k = kit_take(p, 91);
     float x = s->time ? kit_write(&k, s->time, 60, 116, 24, KIT_LEFT, 0, 1) + 14 : 60;
     if (x < 160) x = 160;

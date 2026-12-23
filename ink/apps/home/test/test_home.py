@@ -10,7 +10,7 @@ def ok(good, what):
         checks += 1
         if not good: failed += 1; print('FAILED:', what, flush=True)
 
-ROOMS = {'web': (300, 650), 'ai': (780, 650), 'books': (216, 900), 'notes': (536, 900), 'terminal': (850, 900), 'files': (300, 1150), 'settings': (780, 1150)}
+ROOMS = {'web': (300, 650), 'sonnet': (780, 650), 'books': (216, 900), 'notes': (536, 900), 'terminal': (850, 900), 'files': (300, 1150), 'settings': (780, 1150)}
 MORE = ['sketch', 'wifi', 'video', 'illusions']
 MIDNIGHT = 1797532200 # Friday 18 December 2026 begins for him: the day of today's pretend Kindle
 

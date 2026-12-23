@@ -204,7 +204,7 @@ static void menu_open(notes *n, int rests) {
     if (marked) n->menu[n->menu_n++] = COPY;
     if (marked && !t->frozen) n->menu[n->menu_n++] = CUT;
     if (n->clip.n && !t->frozen) n->menu[n->menu_n++] = PASTE;
-    if (marked) n->menu[n->menu_n++] = SHARE;
+    if (marked) n->menu[n->menu_n++] = ASK, n->menu[n->menu_n++] = SHARE;
     if (t->len && t->mark_b - t->mark_a < t->len) n->menu[n->menu_n++] = ALL;
     if (!n->menu_n) return;
     menu_place(n, rests);
@@ -289,7 +289,7 @@ static void do_item(notes *n, int item) {
     menu_away(n);
     char title[NOTE_TITLE * 4 + 1];
     text_read(&n->title, 0, n->title.len, title, sizeof title);
-    if (item == SHARE) share_marked(n, title), text_unmark(t);
+    if (item == SHARE || item == ASK) give_marked(n, title, item == ASK), text_unmark(t);
     if (item == COPY || item == CUT) {
         note safe = {0};
         if (!clip_mark(&n->clip, t, "Notes", title, n->file.file, time(0))) return; /* nothing copied: then nothing is cut */
@@ -308,7 +308,7 @@ static void key_typed(notes *n, const char *s) {
     text *t = n->on;
     uint32_t before = t->at;
     int marked = t->mark_a < t->mark_b, page = notes_window(n).h - 2 * TEXT_ROW, way = !strcmp(s, "PageDown") - !strcmp(s, "PageUp");
-    for (int i = 0; i < ITEMS - 1; i++) {
+    for (int i = 0; i < (int)(sizeof menu / sizeof *menu); i++) {
         if (strcmp(s, menu[i].name)) continue;
         if (i < 2 ? marked && !(i == 1 && t->frozen) : i == 2 ? n->clip.n > 0 && !t->frozen : t->len > 0) do_item(n, menu[i].item);
         return;

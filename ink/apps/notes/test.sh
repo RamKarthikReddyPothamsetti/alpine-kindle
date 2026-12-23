@@ -12,7 +12,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
         D="$T/$N"; mkdir -p "$D/ink/apps/notes" "$D/bin" && cp ./*.c ./*.h "$D/ink/apps/notes/" && cp ../../box.h "$D/ink/" && cp -R ../../text ../../app ../../kit "$D/ink/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/notes"
         sed "$3" "$2" > "$D/ink/apps/notes/$2"
         if cmp -s "$2" "$D/ink/apps/notes/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
-        cc $W -w -O1 -o "$D/bin/notes" "$D"/ink/apps/notes/*.c "$D/ink/text/text.c" "$D/ink/text/note.c" "$D/ink/app/app.c" "$D/ink/app/wire.c" "$D"/ink/kit/*.c -lm > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
+        cc $W -w -O1 -o "$D/bin/notes" "$D"/ink/apps/notes/*.c "$D/ink/text/text.c" "$D/ink/text/note.c" "$D/ink/text/draw.c" "$D/ink/app/app.c" "$D/ink/app/wire.c" "$D"/ink/kit/*.c -lm > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
         python3 test/test_notes.py "$D/bin" "$4" > "$D/log" 2>&1 && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$T/broken$N" 2>&1 &
 }
@@ -23,6 +23,7 @@ broken "deleted for good" files.c 's/gone += !rename(from, to);/gone += !unlink(
 broken "no copy when the drive is full" files.c 's/if (note_keep(/if (1 || note_keep(/' disk
 broken "of several notes only the last is shared" notes.c 's/share_note(n, n->item\[i\].file, n->item\[i\].title, --more);/if (!--more) share_note(n, n->item[i].file, n->item[i].title, 0);/' share
 broken "undo knows only the text" notes.c 's/if (!r || r->body != body) {/if (!r) {/' undo
+broken "Ask only shares" outside.c 's/if (!asks) send/if (1) send/' ask
 broken "Cmd+X only copies" notes.c 's/{"Cmd+x", CUT}/{"Cmd+x", COPY}/' computer_keys
 broken "his place in the note is not kept" notes.c 's/n->on == \&n->body, n->body.cur, n->title.cur, n->keys/1, 0, 0, 0/' place
 broken "he leaves although nothing is safe" notes.c 's/    return kept;/    return 1;/' nowhere

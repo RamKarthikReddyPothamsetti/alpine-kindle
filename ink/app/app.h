@@ -32,6 +32,7 @@ typedef struct { /* leave out what you do not need */
     void (*quit)(ink_app *);
     void (*timer)(ink_app *);
     void (*readable)(ink_app *, int fd);
+    void (*asked)(ink_app *, const wire *, int fd);          /* ASKED, for the app Sonnet: PROTOCOL.md. fd is closed for you */
     void (*rang)(ink_app *, int id, long when, const char *text); /* what ink_ring() asked for is due now: Ink has brought this app to the front. `when` is the time it was due, so a late one can be told */
 } ink_calls;
 
@@ -76,6 +77,7 @@ void ink_keys(ink_app *, int kind, const char *before, const char *after); /* th
 int  ink_copy(ink_app *, const void *clip, int n);           /* a clip, as clip_write() of text/ writes it: every app and the computer may paste it now. 0: it did not work */
 int  ink_share(ink_app *, const void *clip, int n, int more);/* the same, as a note into the folder on the computer. more: so many follow at once. Ink itself says beside his finger what became of it */
 void ink_share_file(ink_app *, const char *path, const char *name, int more); /* a file as it is, under this name */
+int  ink_ask(ink_app *, const void *clip, int n);            /* "Ask": the sheet for a question to Sonnet comes over the page, about the words of this clip. What stands around them, where they are from and a picture of the page go along */
 void ink_ring(ink_app *, int id, long when, const char *text); /* Ink keeps it, also while this app is gone or the Kindle is off: at `when` (seconds since 1970) the app is brought to the front and `rang` is called. The same id again replaces it; when 0 takes it away. Up to 16 for all apps */
 void ink_set(ink_app *, int what, int value);                /* a setting of the power: WIRE_SAVER, WIRE_LIMIT, WIRE_SAVER_AT_TEN. Only from the app in front */
 int  ink_saver(const ink_app *);                             /* the battery saver is on: an app that moves by itself keeps still, and looks seldom */
@@ -83,6 +85,7 @@ void ink_open_app(ink_app *, const char *name);
 int  ink_open_file(ink_app *, const char *name, const char *path); /* open that app with this file. 0: it did not work */
 int  ink_file_given(ink_app *, char *path, int room);        /* in `show`: another app opened this one with a file, here is its path. It says so once; 0: with none */
 void ink_system(ink_app *, int what);                        /* from a tap on such a button. Ink asks him first, in its own words, and does it; you hear `hide` before */
+int  ink_talk(ink_app *, wire m, const void *b, int n);      /* ASK, for the app Sonnet; b: goes along as a file, or 0 */
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */
 void ink_watch(ink_app *, int fd, int on);                   /* `readable` whenever there is something to read; 4 at most */

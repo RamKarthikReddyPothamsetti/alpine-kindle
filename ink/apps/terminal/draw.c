@@ -96,7 +96,7 @@ static void header(terminal *t, paper *p) {
     kit_dots(p, DOTS_X, 54, t->many, t->at);
     if (t->many < SHELLS) k = kit_take(p, 97), kit_sign(&k, SIGN_PLUS, new_box.x + 50, 54);
 }
-static const char *const says[DOS] = {"Copy", "Share", "Paste", "Rename", "Close"};
+static const char *const says[DOS] = {"Copy", "Ask", "Share", "Paste", "Rename", "Close"};
 static kit_menu menu_of(const terminal *t, const char *tool[DOS]) {
     for (int i = 0; i < t->menu_n; i++) tool[i] = says[t->menu[i]];
     return (kit_menu){.thing = t->thing, .tool = tool, .n = t->menu_n, .w = 330, .where = t->thing.y < TOP ? NAME_X + 40 : 0};

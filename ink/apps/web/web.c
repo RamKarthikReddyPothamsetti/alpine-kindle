@@ -47,12 +47,12 @@ static void sel_ask(web *w, int first) {
     tell(w, first ? "mark %d %d" : "mark to %d %d", w->sel.x, page_y(w, w->sel.y));
 }
 static void menu_make(web *w, box thing, const int *doing, int n) {
-    static const char *const name[DOINGS] = {[DO_COPY] = "Copy", [DO_SHARE] = "Share", [DO_OPEN] = "Open", [DO_COPY_LINK] = "Copy address", [DO_PASTE] = "Paste"};
+    static const char *const name[DOINGS] = {[DO_COPY] = "Copy", [DO_ASK] = "Ask", [DO_SHARE] = "Share", [DO_OPEN] = "Open", [DO_COPY_LINK] = "Copy address", [DO_PASTE] = "Paste"};
     for (int i = 0; i < n; i++) w->doing[i] = doing[i], w->tool[i] = name[doing[i]];
     w->menu = (kit_menu){.thing = thing, .tool = w->tool, .n = n, .w = 400}, w->doings = n, w->act = -1, w->sel.is = SEL_MENU, over_new(w);
 }
 void menu_open(web *w) {
-    static const int words[] = {DO_COPY, DO_SHARE}, a_link[] = {DO_OPEN, DO_COPY_LINK}, paste[] = {DO_PASTE};
+    static const int words[] = {DO_COPY, DO_ASK, DO_SHARE}, a_link[] = {DO_OPEN, DO_COPY_LINK}, paste[] = {DO_PASTE};
     if (w->sel.is != SEL_HOLDS || w->sel.asks) return;
     if (w->sel.again) { sel_ask(w, 0); return; }
     if (!w->sel.lifted) return;
@@ -62,11 +62,11 @@ void menu_open(web *w) {
         if (w->keys == KEYS_FIELD && w->clip.n) menu_make(w, (box){w->sel.x - 2, w->sel.y - 30, 4, 60}, paste, 1); else sel_off(w);
         return;
     }
-    int need = 2 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
+    int need = 3 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
     if (thing.y < need && thing.y + thing.h + need > WIRE_H) thing = w->sel.box[w->sel.boxes - 1], thing.y -= page_first(w); /* no room beside all of it: beside its last line */
     if (w->sel.link[0]) { menu_make(w, thing, a_link, 2); return; }
     w->quote.here = w->quote.n[0] = w->quote.n[1] = w->quote.n[2] = 0;
-    tell(w, "mark text"), menu_make(w, thing, words, 2);
+    tell(w, "mark text"), menu_make(w, thing, words, 3);
 }
 static int plain(const char *s, char *out) { /* \\n is a new line, and \\\\ a backslash */
     int n = 0;
@@ -74,28 +74,29 @@ static int plain(const char *s, char *out) { /* \\n is a new line, and \\\\ a ba
     out[n] = 0;
     return n;
 }
-static void give(web *w, int copy) {
+static void give(web *w, int what) {
     int k = clip_write(&w->out, w->work, w->work_room);
     if (k > w->work_room) return;
-    if (!copy) ink_share(w->a, w->work, k, 0);
+    if (what == DO_ASK) ink_ask(w->a, w->work, k);
+    else if (what == DO_SHARE) ink_share(w->a, w->work, k, 0);
     else if (ink_copy(w->a, w->work, k)) note(w, "Copied", SHORT_NOTE);
 }
 static void paste(web *w);
 void act(web *w) {
     int what = w->act;
-    if (what < 0 || ((what == DO_COPY || what == DO_SHARE) && !w->quote.here)) return;
+    if (what < 0 || (what <= DO_SHARE && !w->quote.here)) return;
     w->act = -1;
-    if (what == DO_COPY || what == DO_SHARE) {
+    if (what <= DO_SHARE) { /* with words of the page */
         char *t = w->quote.text[0], *b = w->quote.text[1], *a = w->quote.text[2];
         int n = plain(t, t), bn = plain(b, b), an = plain(a, a), good = clip_set(&w->out, "Web", w->title, w->url, time(0), t, n, b, bn, a, an);
         sel_off(w);
-        if (good) give(w, what == DO_COPY);
+        if (good) give(w, what);
         return;
     }
     int x = w->sel.box[0].x + w->sel.box[0].w / 2, y = w->sel.box[0].y + w->sel.box[0].h / 2 - page_place(w);
     sel_off(w);
     if (what == DO_OPEN) tell(w, "tap %d %d", x, y);
-    if (what == DO_COPY_LINK && clip_set(&w->out, "Web", w->title, w->url, time(0), w->sel.link, (int)strlen(w->sel.link), "", 0, "", 0)) give(w, 1);
+    if (what == DO_COPY_LINK && clip_set(&w->out, "Web", w->title, w->url, time(0), w->sel.link, (int)strlen(w->sel.link), "", 0, "", 0)) give(w, DO_COPY);
     if (what == DO_PASTE) paste(w);
 }
 

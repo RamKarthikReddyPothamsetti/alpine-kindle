@@ -111,6 +111,8 @@ int  kit_slider_hit(const kit_slide *, int x, int y);          /* -1, or the lev
 int  kit_slider_level(const kit_slide *, int x);               /* the same for a finger that already holds it, wherever it is */
 
 void kit_sheet(paper *, box);                                  /* frame and ground; all of it lies inside the box */
+void kit_shadow(paper *, box);                                 /* a small shadow below a sheet that lies over the page: draw it first */
+box  kit_shadow_box(box);                                      /* the sheet with its shadow */
 
 typedef struct { box thing; const char *const *tool; int n, w, where; } kit_menu; /* for this thing; w 0: the usual width; where: the x its tip points at, 0: the middle */
 box  kit_menu_box(const paper *, const kit_menu *);

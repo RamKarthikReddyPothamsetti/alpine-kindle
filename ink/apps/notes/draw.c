@@ -2,45 +2,14 @@
 #include "notes.h"
 #include "outside.h"
 #include "who.h"
+#include "../../text/draw.h"
 #include <stdio.h>
 #include <string.h>
 
 enum { SIGN_Y = 119, UNDO_X = 384, REDO_X = 474, MENU_SIZE = 34, MENU_PAD = 28 };
-static const char *const item_name[ITEMS] = {[COPY] = "Copy", [CUT] = "Cut", [PASTE] = "Paste", [SHARE] = "Share", [ALL] = "Select all"};
+static const char *const item_name[ITEMS] = {[COPY] = "Copy", [CUT] = "Cut", [PASTE] = "Paste", [ASK] = "Ask", [SHARE] = "Share", [ALL] = "Select all"};
 
-/* ---- letters: the same width for finding a place and for drawing, one by one, so the cursor never stands inside a letter ---- */
-
-static int put_letter(char out[5], uint32_t c) {
-    int n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-    static const uint8_t lead[5] = {0, 0, 0xC0, 0xE0, 0xF0};
-    for (int i = n - 1; i > 0; i--, c >>= 6) out[i] = (char)(0x80 | (c & 63));
-    out[0] = (char)(lead[n] | c), out[n] = 0;
-    return n;
-}
-int letter_wide(void *me, uint32_t c) { /* me: the title is bold and larger */
-    char s[5];
-    if (c >= 0x300 && c < 0x370) return 0; /* an accent */
-    if (c == '\t') return 4 * letter_wide(me, ' ');
-    if (c < ' ') return 0;
-    put_letter(s, c);
-    return me ? kit_width(KIT_BOLD, TITLE_PX, s) : kit_width(KIT_PLAIN, TEXT_PX, s);
-}
-static void text_line(paper *p, const text *t, int a, int b, int x, int top) {
-    int font = t->me ? KIT_BOLD : KIT_PLAIN, px = t->me ? TITLE_PX : TEXT_PX;
-    char part[512], s[5];
-    for (int n; a < b && x < p->w; a += n) {
-        n = text_read(t, a, b, part, sizeof part);
-        if (n < 1) return;
-        for (const unsigned char *c = (const unsigned char *)part, *end = c + n; c < end;) {
-            int k = *c < 0x80 ? 1 : *c >= 0xC2 && *c <= 0xDF ? 2 : (*c & 0xF0) == 0xE0 ? 3 : *c >= 0xF0 && *c <= 0xF4 ? 4 : 0;
-            uint32_t v = k == 1 ? *c : k ? *c & (0x7Fu >> k) : 0xFFFD;
-            for (int i = 1; i < k; i++) if (c + i >= end || (c[i] & 0xC0) != 0x80) k = 0, v = 0xFFFD; else v = v << 6 | (c[i] & 63);
-            if ((k == 3 && (v < 0x800 || (v >= 0xD800 && v < 0xE000))) || (k == 4 && (v < 0x10000 || v > 0x10FFFF))) k = 0, v = 0xFFFD;
-            if (v > ' ' && v != 0x7F) put_letter(s, v), kit_text(p, font, px, x, top, s, kit_now()->text);
-            x += letter_wide(t->me, v), c += k ? k : 1;
-        }
-    }
-}
+int letter_wide(void *me, uint32_t c) { return me ? text_letter(KIT_BOLD, TITLE_PX, c) : text_letter(KIT_PLAIN, TEXT_PX, c); } /* me: the title is bold and larger */
 
 /* ---- where things are ---- */
 
@@ -177,7 +146,7 @@ static void text_rows_draw(text *t, paper *p, int y0, int from, int to) {
     for (int r = from > y0 ? (from - y0) / t->row_h : 0; r < text_rows(t) && y0 + r * t->row_h < to; r++) {
         int a, b, x0, x1, y = y0 + r * t->row_h - from;
         if (text_row_mark(t, r, &x0, &x1)) kit_mark(p, (box){LEFT + x0, y + 1, x1 - x0, t->row_h - 3});
-        text_row(t, r, &a, &b), text_line(p, t, a, b, LEFT, y + (t->me ? 4 : 0));
+        text_row(t, r, &a, &b), text_line(p, t, a, b, LEFT, y + (t->me ? 4 : 0), t->me ? KIT_BOLD : KIT_PLAIN, t->me ? TITLE_PX : TEXT_PX, kit_now()->text);
     }
 }
 static void menu_draw(const notes *n, paper *p, int from) {

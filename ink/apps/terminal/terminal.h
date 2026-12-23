@@ -13,7 +13,7 @@ enum { PX = 28, CELL_W = 13, LINE_H = 34, LEFT = 12, /* the letters of v1.0 */
        MANY = 3,                                     /* so many lines changed at once, soon after the last time: text runs */
        WORD_MS = 1500, FINGER_MS = 3000 };
 enum { HIT_NONE, HIT_BACK, HIT_NAME, HIT_NEW, HIT_MENU, HIT_YES, HIT_NO, HIT_PAGE };
-enum { DO_COPY, DO_SHARE, DO_PASTE, DO_RENAME, DO_CLOSE, DOS };
+enum { DO_COPY, DO_ASK, DO_SHARE, DO_PASTE, DO_RENAME, DO_CLOSE, DOS };
 
 typedef struct {
     ink_app *a;

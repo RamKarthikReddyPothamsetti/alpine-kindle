@@ -131,6 +131,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
     case WIRE_ARRIVED: if (on->arrived) on->arrived(a, m->text); break;
     case WIRE_CANNOT: a->no_power |= m->kind == WIRE_POWER; break;
     case WIRE_RANG: if (on->rang) on->rang(a, m->id, (long)(uint32_t)m->value, m->text); break;
+    case WIRE_ASKED: if (on->asked) on->asked(a, m, fd); break;
     case WIRE_QUIT: a->over = 1; break;
     case WIRE_PING: say(a, &(wire){.what = WIRE_PONG, .id = m->id}); break;
     default: break; /* a newer Ink says things we do not know yet */
@@ -242,6 +243,8 @@ static int hand_over(ink_app *a, wire m, const void *b, int n) {
 }
 int  ink_copy(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){.what = WIRE_COPY}, clip, n); }
 int  ink_share(ink_app *a, const void *clip, int n, int more) { return hand_over(a, (wire){.what = WIRE_SHARE, .more = more}, clip, n); }
+int  ink_ask(ink_app *a, const void *clip, int n) { return hand_over(a, (wire){.what = WIRE_ASK}, clip, n); }
+int  ink_talk(ink_app *a, wire m, const void *b, int n) { m.what = WIRE_ASK; if (b) return hand_over(a, m, b, n); say(a, &m); return a->sock >= 0; }
 void ink_share_file(ink_app *a, const char *path, const char *name, int more) {
     wire m = {.what = WIRE_SHARE, .kind = 1, .more = more};
     snprintf(m.text, sizeof m.text, "%s\n%s", path, name), say(a, &m);

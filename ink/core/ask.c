@@ -25,5 +25,5 @@ sheet ask_sheet(ask *a, int what, int x, int y, int h) {
     if (top < EDGE) top = y + AWAY;
     if (top > h - EDGE - HIGH) top = h - EDGE - HIGH;
     *a = (ask){what, left + 36, top + 56, {left + WIDE - 36 - ASK_STEP - ASK_YES_W, top + HIGH - 24 - ASK_YES_H, ASK_YES_W, ASK_YES_H}};
-    return (sheet){a, 0, opens, draws, touches, 0, 0, 0};
+    return (sheet){.me = a, .open = opens, .draw = draws, .touch = touches};
 }

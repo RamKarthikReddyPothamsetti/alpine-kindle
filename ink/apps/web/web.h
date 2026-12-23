@@ -28,7 +28,7 @@ enum { RETRY = 5000, SILENT = 10000, DOUBT = 5000,  /* ms: a new try to connect;
 enum { PAGE, FAVS, OFFLINE };                       /* what he sees */
 enum { KEYS_NONE, KEYS_ADDRESS, KEYS_FIELD };       /* what he types: an address, or into a field of the page */
 enum { SEL_NONE, SEL_HOLDS, SEL_MENU };             /* words or a link he chose: his finger still holds; the menu is open */
-enum { DO_COPY, DO_SHARE, DO_OPEN, DO_COPY_LINK, DO_PASTE, DOINGS };
+enum { DO_COPY, DO_ASK, DO_SHARE, DO_OPEN, DO_COPY_LINK, DO_PASTE, DOINGS };
 
 typedef struct { int v, p, l, t, b; } place;        /* `place V P L T B`. l 0: nothing scrolls here as a paper */
 typedef struct { int ok, n, x, y, h, l, r, px; } caret;/* where the cursor of the page's field stands in a picture, and how many of our keys that picture has */

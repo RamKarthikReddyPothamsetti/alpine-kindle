@@ -172,6 +172,12 @@ def test_words():
     s.say('move 600 505'); time.sleep(.05); s.say('move 700 510'); time.sleep(.3); g2 = greys(s); ok(g2 > g * 2, 'more with his finger: %d' % g2); ok(last(c, 'mark').startswith('mark to 700 51'), 'to where he is: ' + last(c, 'mark')); s.say('up'); s.settled(); b = s.page(); ok(a[600 * W:800 * W] != b[600 * W:800 * W] or a[300 * W:470 * W] != b[300 * W:470 * W], 'the menu'); same(last(c), 'mark text', 'the words are asked for'); same(top(s), t, 'the page stood still')
     s.tap(500, 1000); s.settled(); same((last(c), s.page() == a), ('mark off', True), 'a tap beside it: all as before'); s.swipe(400, 500, 700, 510, 200, hold=.75); s.settled(); y = menu(s, a, 0); s.tap(540, y); s.settled(.3); ok(b'Two words' in clip(s), 'Copy: %r' % clip(s)[-300:]); same(last(c), 'mark off', 'and the grey goes'); same(greys(s), 0, 'from here, too'); over(s)
 
+def test_ask():
+    sys.path.insert(0, ROOT + '/ink/line/test'); import computer; port = computer.free_port(); k = computer.Computer(port, claude=True)
+    c = Computer(words); s = web(c, env={'INK_LINE_PORT': str(port)}); s.swipe(500, 1100, 500, 700); s.settled(); a = s.page(); s.swipe(400, 500, 700, 510, 200, hold=.75); s.settled(); y = menu(s, a, 1); s.tap(540, y); s.settled(.6); same(last(c), 'mark off', 'Ask: the grey goes'); s.tap(210, 290)
+    until(lambda: any(t[0] == 'sent' for t in k.told), 'Explain is answered'); t = k.asked()[0]; ok('Two words' in t['text'].split('<passage>')[1] and 'https://www.example.com/' in t['text'] and len(t['pictures']) == 1, 'the words, the address and a picture go along: %r' % t['text'][:300])
+    s.settled(); s.tap(500, 1300); s.settled(); ok(s.page() == a, 'beside it: the same page'); k.end(); over(s)
+
 def menu(s, before, i): # the middle of its row i
     p = s.page(); r = [y for y in range(H - 200) if (y < 470 or y > 545) and p[y * W + 330:y * W + 740] != before[y * W + 330:y * W + 740]]; return r[0] + 14 + 44 + 88 * i if r else 700
 def clip(s): # what Ink holds as the copied text

@@ -296,6 +296,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         a->typed.kind = m->kind, a->typed.at = m->value < 0 || m->value > (int)strlen(a->typed.text) ? (int)strlen(a->typed.text) : m->value;
         typing_says(k, i);
         break;
+    case WIRE_ASK: sonnet_hears(k, i, m, fd); break;
     case WIRE_COPY: case WIRE_SHARE: if (front) share_hears(k, i, m, fd); break;
     case WIRE_OPEN:
         if (!front) break; /* nobody else may take the glass away from him */
@@ -362,6 +363,7 @@ void apps_reap(ink *k) {
     int status;
     for (pid_t p; (p = waitpid(-1, &status, WNOHANG)) > 0;) {
         for (int i = 0; i < APPS; i++) if (k->apps[i].pid == p && k->apps[i].state == STARTING) lost(k, i, "ended before it said a word");
+        sonnet_reaped(k, p);
         if (p != k->old) continue;
         k->old = 0;
         int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;

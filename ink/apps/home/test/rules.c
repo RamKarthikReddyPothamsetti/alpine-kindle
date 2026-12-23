@@ -171,7 +171,7 @@ int main(int argc, char **argv) {
         pass(2500), ok(h.house.s[0] == 5 && right() && h.house.d[0] == 1 && h.house.d[1] == 0, "and is built", h.house.d[0]), pass(8000), ok(!h.house.until, "then still", 0);
     }
     /* taps */
-    static const char *const to[] = {"web", "ai", "books", "notes", "terminal", "files", "settings"};
+    static const char *const to[] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings"};
     pass(12000);
     for (int i = 0; i < HOUSE_MORE; i++) {
         int x = house_rooms[i].x + house_rooms[i].w / 2, y = house_rooms[i].y + 100;

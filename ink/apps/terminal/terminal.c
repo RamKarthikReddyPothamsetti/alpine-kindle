@@ -209,12 +209,12 @@ static box marked_box(const terminal *t) {
     box r = {one ? LEFT + (int)(t->mark_a % COLS) * CELL_W : LEFT, y, (one ? (int)(t->mark_b - t->mark_a) : COLS) * CELL_W, (int)(b - a + 1) * LINE_H};
     return box_cut(r, window_box(t));
 }
-static int marked_text(const terminal *t, char *out) { /* without the blanks at the end of lines. Its size is no question: a screen at most */
+static int cells_text(const terminal *t, int64_t at, int64_t to, char *out) { /* without the blanks at the end of lines. Its size is no question: a screen at most */
     char *o = out;
-    for (int64_t at = t->mark_a, end; at < t->mark_b; at = end) {
+    for (int64_t end; at < to; at = end) {
         const cell *l = line_at(t, at / COLS);
         end = (at / COLS + 1) * COLS;
-        if (end > t->mark_b) end = t->mark_b;
+        if (end > to) end = to;
         char *last = o;
         for (int c = (int)(at % COLS); at < end; at++, c++) {
             if (l[c].c & CELL_TAIL) continue;
@@ -224,10 +224,18 @@ static int marked_text(const terminal *t, char *out) { /* without the blanks at 
             if (letter) last = o;
         }
         o = last;
-        if (end < t->mark_b && !(l[COLS - 1].c & (CELL_LETTER | CELL_TAIL))) *o++ = '\n';
+        if (end < to && !(l[COLS - 1].c & (CELL_LETTER | CELL_TAIL))) *o++ = '\n';
     }
     *o = 0;
     return (int)(o - out);
+}
+
+enum { AROUND = 20 }; /* lines */
+static int marked_clip(terminal *t) { /* the marked words, and some lines before and after them */
+    int64_t from = t->mark_a - AROUND * COLS, to = t->mark_b + AROUND * COLS, first = t->base * COLS, last = line_end(t) * COLS;
+    char *before = t->work, *text = before + cells_text(t, from > first ? from : first, t->mark_a, before) + 1, *after = text + cells_text(t, t->mark_a, t->mark_b, text) + 1;
+    int after_n = cells_text(t, t->mark_b, to < last ? to : last, after);
+    return after - text > 1 && clip_set(&t->clip, "Terminal", t->name, "", time(0), text, (int)(after - text) - 1, before, (int)(text - before) - 1, after, after_n);
 }
 
 /* ---- the menus ---- */
@@ -248,10 +256,10 @@ static void do_item(terminal *t, int item) {
     const shell_view *v = shell_now(t);
     if (item == DO_CLOSE && v && v->runs) { t->menu_n = 0, t->asks = 1, ink_over(t->a, over_box(t)); return; }
     if (item == DO_CLOSE) { close_it(t); return; }
-    int n = item == DO_COPY || item == DO_SHARE ? marked_text(t, t->work) : 0;
-    if (n && clip_set(&t->clip, "Terminal", t->name, "", time(0), t->work, n, "", 0, "", 0)) {
-        n = clip_write(&t->clip, t->work, t->work_room);
-        if (item == DO_SHARE) ink_share(t->a, t->work, n, 0); /* what became of it, Ink says */
+    if (item <= DO_SHARE && marked_clip(t)) { /* with the marked words */
+        int n = clip_write(&t->clip, t->work, t->work_room);
+        if (item == DO_ASK) ink_ask(t->a, t->work, n);
+        else if (item == DO_SHARE) ink_share(t->a, t->work, n, 0); /* what became of it, Ink says */
         else if (ink_copy(t->a, t->work, n)) t->word_until = now_ms() + WORD_MS;
     }
     menu_away(t);
@@ -310,8 +318,8 @@ static void other(ink_app *a, const wire *m) {
         int64_t p, q;
         if (m->kind == WIRE_DRAG_BEGIN || m->kind == WIRE_DRAG || m->kind == WIRE_DRAG_END) word_around(t, spot(t, m->at.x, m->at.y), &p, &q), mark(t, p < t->word_a ? p : t->word_a, q > t->word_b ? q : t->word_b);
         if (!ends) return;
-        int items[3], n = 0;
-        if (t->mark_a < t->mark_b) items[n++] = DO_COPY, items[n++] = DO_SHARE;
+        int items[4], n = 0;
+        if (t->mark_a < t->mark_b) items[n++] = DO_COPY, items[n++] = DO_ASK, items[n++] = DO_SHARE;
         if (t->clip.n) items[n++] = DO_PASTE;
         t->holds = 0;
         if (n) menu_open(t, t->mark_a < t->mark_b ? marked_box(t) : (box){m->at.x - 20, m->at.y - 17, 40, LINE_H}, items, n); else menu_away(t);

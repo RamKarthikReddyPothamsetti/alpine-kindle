@@ -32,6 +32,7 @@ broken "a picture reaches out of the page" link.c 's/ || y > VIEW_H - h//' link
 broken "any bytes are text" link.c 's/if (!is_utf8(.*) return bad(l);//' link
 broken "a field comes over the address he types" says.c '/never over an address/d' focus
 broken "the marks are never taken away" web.c 's/, link_send(&w->l, "mark off\\n")//' words
+broken "Ask only shares" web.c 's/if (what == DO_ASK) ink_ask(w->a, w->work, k);/if (what == DO_ASK) ink_share(w->a, w->work, k, 0);/' test_ask
 broken "a silent computer is never noticed" web.c 's/(w->looked \&\& now >= w->looked + SILENT)/0/' silent
 wait
 cat "$T/links" "$T/all" "$T"/broken*

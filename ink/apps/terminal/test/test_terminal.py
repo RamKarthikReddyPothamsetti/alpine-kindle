@@ -85,9 +85,15 @@ def test_copy():
     s = Term(BIN, env={'INK_LINE_PORT': str(port)}); s.open(); s.line('PS1=": "; clear; echo /usr/share/some-thing.txt and more words; echo below'); s.quiet(1); a = s.page()
     s.hold(*at(8, 0)); m = s.page(); ok(m != a and bytes([170]) * 100 in band(m, TOP, TOP + LINE), 'a held word is marked, with a menu'); whole(s, 'with a menu'); s.back(); s.quiet(); same_page(a, s.page(), 'back takes both away')
     s.hold(*at(8, 0)); s.tap(330, 235); until(lambda: c.board == b'/usr/share/some-thing.txt', 'a path is one word: %r' % c.board); s.quiet(2); same_page(a, s.page(), '"Copied" goes away by itself')
-    s.swipe(*at(27, 0), *at(2, 1), 300, hold=.75); s.tap(540, 390); until(lambda: any('and more words\nbelow' in v for v in c.notes().values()), 'marked over two lines, shared: %r' % c.notes()); s.quiet(2)
+    s.swipe(*at(27, 0), *at(2, 1), 300, hold=.75); s.tap(540, 480); until(lambda: any('and more words\nbelow' in v for v in c.notes().values()), 'marked over two lines, shared: %r' % c.notes()); s.quiet(2)
     s.line('cat > pasted'); s.hold(*at(60, 6)); s.tap(800, 410); s.key(ENTER); until(lambda: s.file('pasted', .1) == 'and more words\nbelow\n', 'pasted: %r' % s.file('pasted')); s.key(CTRL, C)
     s.line('printf "\\033[?2004h"; cat -v > told'); s.hold(*at(60, 10)); s.tap(800, 545); s.key(ENTER); s.key(CTRL, D); until(lambda: '^[[200~and more words' in s.file('told', .1) and 'below^[[201~' in s.file('told', .1), 'a program that asked is told what is pasted: %r' % s.file('told')); c.end(); over(s)
+
+def test_ask():
+    sys.path.insert(0, ink.INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port, claude=True)
+    s = Term(BIN, env={'INK_LINE_PORT': str(port)}); s.open(); s.line('PS1=": "; clear; echo the line above; echo no such-file; echo the line below'); s.quiet(1); a = s.page(); s.hold(*at(5, 1)); s.tap(330, at(0, 1)[1] + 210); s.quiet(1); s.tap(210, 290)
+    until(lambda: any(t[0] == 'sent' for t in c.told), 'Ask, and Explain is answered'); t = c.asked()[0]; page = t['text'].split('<page>')[1].split('</page>')[0]; ok('<passage>\nsuch-file\n</passage>' in t['text'] and 'the line above' in page and 'the line below' in page and len(t['pictures']) == 1, 'the words, the lines around them and a picture go along: %r' % t['text'][:400])
+    s.quiet(1); s.tap(500, 1300); s.quiet(1); same_page(a, s.page(), 'beside it: the same page'); c.end(); over(s)
 
 def test_flood():
     s = Term(BIN); s.open(); open(s.home_dir + '/tick', 'w').write('$| = 1; while (1) { print "\\rtick ", $n++; select(undef, undef, undef, .01) }'); s.line('perl tick'); time.sleep(1.5); a = int(s.state()['shows']); t = time.time(); time.sleep(2); n = (int(s.state()['shows']) - a) / (time.time() - t); ok(1 < n <= 12, 'what changes all the time is painted at most 10 times a second: %.1f' % n); s.key(CTRL, C); s.line('yes "all work and no play"'); time.sleep(1.5)

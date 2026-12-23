@@ -10,7 +10,7 @@
 enum { LINE_VERSION = 1, LINE_OLDEST = 1, LINE_PORT = 18099 };
 /* Channels, the most urgent first. Clip, ask and file carry "things": kept on disk until the other side has them safe. The others are live: gone when the line breaks. */
 enum { LINE_CONTROL, LINE_KEYS, LINE_STATE, LINE_CLIP, LINE_ASK, LINE_PAGE, LINE_FILM, LINE_FILE, LINE_CHANNELS = 16 };
-enum { LINE_PIECE = 16 };             /* on LINE_ASK: a piece of an answer that is still being written: id of the ask (8), where it goes (4), text */
+enum { LINE_PIECE = 16, LINE_STOP };  /* on LINE_ASK: a piece of an answer that is still being written: id of the ask (8), where it goes (4), text; he wants no more of it: the id in 16 hex digits. The other ones are for the app Sonnet only */
 enum { LINE_CHUNK = 4096, LINE_SMALL = 65536, LINE_RING = 32768, LINE_CREDIT = 65536, LINE_FILM_CREDIT = 524288, LINE_NAME = 200, LINE_PATH = 600 };
 
 enum { LINE_JOIN,       /* a new connection: live channels begin anew, ask again for what you were waiting for */

@@ -1,4 +1,4 @@
-"""Stands in for the AI until there is one: line.py starts it in a folder that holds the parts of the ask as files (question, passage, around, source, picture);
+"""Stands in for ../host/ask/answer.py in the tests of the line: line.py starts it in a folder that holds the parts of the ask as files (question, passage, around, source, picture);
 what it prints is the answer, and it goes to the Kindle while it is being printed."""
 import os, sys, time
 

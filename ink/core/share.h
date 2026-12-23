@@ -23,6 +23,10 @@ int    share_fds(const struct ink *, struct pollfd p[4]);
 void   share_turn(struct ink *, double now);
 double share_next(const struct ink *);
 void   share_hears(struct ink *, int app, const wire *, int fd); /* COPY, SHARE. fd: what came along, or -1; it stays the caller's */
+int    share_reads(text_clip *, int fd);    /* a clip that an app has handed over. 0: it is none, or too long */
+void   share_copy(struct ink *, const char *app, const char *title, const char *from, const char *text, int n); /* Ink itself copies this, and says so */
+void   share_note(struct ink *, const char *app, const char *title, const char *from, const char *text, int n); /* the same as "Share" */
+void   share_word(struct ink *, const char *says); /* a short word beside his finger */
 int    share_pasted(struct ink *, const char *text, int n); /* words from the computer become the clipboard. 1: they are */
 void   share_shows(struct ink *, int app);  /* he sees this app now: does it know the clipboard? */
 void   share_draw(const struct ink *, paper *); /* the word */

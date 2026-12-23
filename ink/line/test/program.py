@@ -1,6 +1,6 @@
 """`line serve` as he will use it: the real program, the real mac.py and linux.py, with stand-ins for ssh, the clipboards and the pop-ups (relay.py), and the
 Kindle's end as a program. program.py PROGRAM FOLDER. Shows a use from start to end; prints "N checks, M failed" last."""
-import json, os, shutil, stat, signal, socket, struct, subprocess, sys, time
+import json, os, shlex, shutil, stat, signal, socket, struct, subprocess, sys, time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import door
@@ -27,7 +27,7 @@ def one(system):
              "ssh": 'if [ "$1" = -G ]; then echo "hostname 127.0.0.1"; echo "port $(cat "$D/port-$2")"; exit; fi\nfor h; do w=$v; v=$h; done; echo "$h $*" >> "$D/ssh"; exec python3 -I "%s" %d' % (os.path.join(HERE, "relay.py"), kport)}
     for n, t in tools.items(): open(P("bin", n), "w").write("#!/bin/sh\n" + t + "\n"); os.chmod(P("bin", n), 0o755)
     for h in doors: open(P("port-" + h), "w").write(str(doors[h][1]))
-    env = {**os.environ, "PATH": P("bin") + ":" + os.environ["PATH"], "D": d, "LINE_SYSTEM": system, "LINE_STATE": P("cs"), "LINE_FILES": P("cf"), "LINE_WAYS": "cable wifi* far", "LINE_WAIT": "1", "WAYLAND_DISPLAY": "x", "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PATH": P("bin") + ":" + os.environ["PATH"], "D": d, "LINE_SYSTEM": system, "LINE_STATE": P("cs"), "LINE_FILES": P("cf"), "LINE_WAYS": "cable wifi* far", "LINE_WAIT": "1", "WAYLAND_DISPLAY": "x", "LINE_TALKS": P("talks"), "LINE_ASK": shlex.join([sys.executable, os.path.join(os.path.dirname(HERE), "standin.py")]), "PYTHONDONTWRITEBYTECODE": "1"}
     k = subprocess.Popen([PROGRAM, str(kport), P("ks"), P("kf")], stdin=subprocess.PIPE, stdout=open(P("kindle.txt"), "w"), env={**os.environ, "PROGRESS": "1"})
     tell = lambda s: (k.stdin.write(s.encode() + b"\n"), k.stdin.flush()); said = lambda: [l for l in read("kindle.txt").decode("utf-8", "replace").splitlines() if l.strip()]
     def line(*a, **kw): r = subprocess.run([LINE, *a], env=env, stdout=subprocess.PIPE, timeout=60, **kw); return r.returncode, r.stdout.decode().strip()

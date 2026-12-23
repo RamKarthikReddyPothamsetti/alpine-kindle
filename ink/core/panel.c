@@ -68,4 +68,4 @@ static int turns(void *me, double now, box *changed) {
     return SHEET_STAYS;
 }
 static double next(void *me) { return ((panel *)me)->again; }
-sheet panel_sheet(panel *p) { return (sheet){p, PANEL, opens, draws, touches, turns, next, 0}; }
+sheet panel_sheet(panel *p) { return (sheet){.me = p, .opens = PANEL, .open = opens, .draw = draws, .touch = touches, .turn = turns, .next = next}; }

@@ -22,7 +22,7 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'home']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'sonnet', 'home']
 ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe']
 
 def processes():
@@ -323,6 +323,8 @@ def test_turn_page():
     h.pull('the panel comes from the top as he holds it'); q = s.dump(); s.file('turned-panel', q); ok(q[500 * H:] == p[500 * H:], 'the page beside it stays as it was'); time.sleep(1.2); ok(s.dump('glass') == turned(q), 'the glass has just that')
     h.tap(300 + 188, 184); time.sleep(.3); ok(s.dump()[100 * H:240 * H] != q[100 * H:240 * H] and s.state()['sheet'], 'a tap on the light moves the knob'); h.tap(100, 200); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside it, at its left, closes it'); time.sleep(.3); ok(s.dump() == p, 'the page is as before')
     h.pull('again'); h.tap(482 + 188, 330); s.until(lambda t: not t['sheet'] and not t['due'], 'a picture'); time.sleep(.3); shot = open(s.dir + '/shot.pgm', 'rb').read(); ok(shot[:12] == b'P5 1448 1072' and shot[-W * H:] == p, 'is as he saw it')
+    h.tap(1400, 50); s.until(lambda t: t['sheet'] and not t['due'], 'the sheet "Ask"'); time.sleep(.4); q = s.dump(); s.file('turned-ask', q); st = s.state(); ok(st['turned'], 'the page stays turned'); at_ = [i for i in range(W) if q[i * H:i * H + H] != p[i * H:i * H + H]]; ok(at_ and at_[-1] < 620 and at_[-1] - at_[0] > 250, 'it lies across the turned page, and changes only its own place: rows %s' % [at_ and at_[0], at_ and at_[-1]]); time.sleep(1.2); ok(s.dump('glass') == turned(q), 'the glass has just that')
+    h.tap(1300, 1000); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap below it puts it away'); time.sleep(.3); ok(s.dump() == p and s.state()['turned'], 'the page is as before')
     h.tap(1200, 800); time.sleep(.3); q = s.dump(); s.file('turned-word', q); ok(sum(LOOK(q, x, y) == 0 for y in range(760, 840) for x in range(1050, 1340)) > 150, "Ink's word lies beside his finger"); time.sleep(2.7); ok(s.dump() == p, 'and goes')
     h.swipe(724, 1064, 724, 620, 60, rest=.45); s.until(lambda t: t['cards'] and not t['due'], 'the open apps'); q = s.dump(); s.file('turned-cards', q); ok(LOOK(q, 41 + 700 * 428 // 1448, 339 + 350 * 317 // 1072) == 170, 'a turned page has a wide card'); ok(q[H * 500 + 510:H * 500 + 930] != q[H * 180 + 510:H * 180 + 930], 'the other one a high card beside it')
     h.tap(700, 500); s.shown('plain1', 'a tap opens that'); ok(not s.state()['turned'], 'which is upright'); s.cards('and the other way'); s.file('cards', s.dump()); s.tap(772, 350); s.shown('turner'); time.sleep(.3); ok(s.state()['turned'] and s.dump() == p, 'the turned one is as he left it')
@@ -375,6 +377,41 @@ def test_share():
     s.before(); s.shown('plain1'); s.home(); s.at_home(); time.sleep(.2); got = open(s.dir + '/places/plain1').read(); ok(got.split()[-1] == '1', 'an app he does not see hears the name of its folder, once: %r' % got); c.end(); ok(s.log().count('the computer is here') == 1, 'one line, once'); s.end()
     s = Sim(); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.3); s.say('text Alone'); time.sleep(.3); s.tap(700, 60); time.sleep(.3); s.tap(100, 60); time.sleep(.3)
     ok(b'Alone' in open(s.dir + '/clip', 'rb').read(), 'without any line he can still copy'); s.end()
+
+def test_ask():
+    """The sheet "Ask": over the page, with an answer of the computer, which here is a stand-in."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); from computer import Computer, free_port; port = free_port(); import struct, zlib
+    FIRST, SECOND, THIRD, CUT = (210, 290), (536, 290), (860, 290), 64 * W # the buttons; from here on lies the sheet
+    def dark(p, y0, y1): return sum(v < 128 for y in range(y0, y1) for v in p[y * W + 60:y * W + 1000]) # dots of ink
+    def rests(): # nothing changes any more
+        p = s.dump(); end = time.time() + 6
+        while time.time() < end:
+            time.sleep(.45); q = s.dump()
+            if q == p: return p
+            p = q
+        ok(False, 'the page never rests'); return p
+    def done(n, what): wait_for(lambda: sum(t[0] == 'sent' for t in c.told) >= n, what); return rests()
+    s = Sim(port=port, words=True); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.4); s.say('text Every spring the ferry came'); s.tap(500, 400, .6); page = rests()
+    def asks(): s.tap(1040, 60, .5); s.until(lambda t: t['sheet'] and not t['due'], 'the sheet comes'); return rests()
+    a = asks(); s.file('ask', a); ok(a[:CUT] == page[:CUT] and a[500 * W:] == page[500 * W:], 'only its own place has changed'); ok(dark(a, 90, 480) > 2000, 'it says something')
+    s.tap(500, 1300); s.until(lambda t: not t['sheet'], 'a tap beside it puts it away'); ok(rests() == page, 'and the page is as it was')
+    asks(); s.swipe(500, 450, 500, 900); s.until(lambda t: not t['sheet'], 'a pull down as well'); ok(rests() == page, 'the same page'); asks(); s.swipe(3, 700, 500, 700); s.until(lambda t: not t['sheet'], 'and back'); s.shown('typist')
+    asks(); s.tap(*FIRST); time.sleep(.6); p = rests(); s.file('ask waits', p); ok(p != a and dark(p, 356, 520) > 300, 'without a computer it says that the question waits'); ok(dark(p, 252, 330) == 0, 'and nothing can be stopped')
+    s.tap(500, 1300); s.until(lambda t: not t['sheet'], 'he goes on reading'); ok(rests() == page, 'as before')
+    c = Computer(port, claude=True); done(1, 'the question goes when the computer is there: %s' % c.told); q = c.asked()[0]
+    ok(rests() == page, 'the answer comes to nobody who is not there'); ok('Every spring the ferry came' in q['text'] and 'A: title, page 3' in q['text'] and 'Explain' in q['text'], 'passage, source and question go along: %r' % q['text'])
+    import base64; png = base64.b64decode(q['pictures'][0]); w, h = struct.unpack('>II', png[16:24]); ok(png[:8] == b'\x89PNG\r\n\x1a\n' and (w, h) == (W, H), 'and a picture of the page'); at, data = 8, b''
+    while at < len(png): n, kind = struct.unpack('>I4s', png[at:at + 8]); data += png[at + 8:at + 8 + n] if kind == b'IDAT' else b''; at += n + 12
+    raw, bits = zlib.decompress(data), png[24]; per, most, wide = 8 // bits, (1 << bits) - 1, 1 + (W * bits + 7) // 8; one = [bytes((v >> (8 - bits * (i + 1)) & most) * 255 // most for i in range(per)) for v in range(256)]
+    ok(png[25] == 0 and all(raw[y * wide] == 0 for y in range(H)) and b''.join(b''.join(one[v] for v in raw[y * wide + 1:(y + 1) * wide])[:W] for y in range(H)) == page, 'the page without the sheet, dot for dot')
+    ok(not glob.glob(s.dir + '/**/ask-*.png', recursive=True), 'which is not left lying about'); ok(c.talks.list().count(b'\n') == 1, 'the talk is kept')
+    asks(); s.tap(*SECOND); p = done(2, 'the second'); s.file('ask done', p); ok(dark(p, 356, 800) > 1500, 'the answer is there'); s.tap(*FIRST); wait_for(lambda: b'It means this, and:' in c.board, 'Copy: %r' % c.board); s.tap(*SECOND); wait_for(lambda: any('It means this' in t for t in c.notes().values()), 'Share: %s' % c.notes())
+    s.tap(*THIRD); s.shown('sonnet', 'Continue opens Sonnet'); s.swipe(3, 700, 500, 700); s.shown('typist', 'and back leads to the page'); wait_for(lambda: os.path.exists(s.dir + '/places/sonnet'), 'its place'); talk = open(s.dir + '/places/sonnet').read().split('\n', 1)[-1].strip(); ok(re.fullmatch('[0-9a-f]{8}', talk) is not None and talk.encode() in c.talks.list(), 'with this talk: %r in %r' % (talk, c.talks.list())); rests()
+    asks(); s.tap(400, 400); s.until(lambda t: t['keys'], 'our keyboard for his own question') if 'keys' in s.state() else time.sleep(.6); b = rests(); s.file('ask keys', b); ok(dark(b, 860, 1300) > dark(a, 860, 1300), 'the keyboard is there'); s.tap(127, 1080); time.sleep(.3); c.types(' who is slow'); wait_for(lambda: s.dump() != b, 'both keyboards write'); c.types(key='Enter'); time.sleep(1.8); s.file('ask writes', s.dump())
+    wait_for(lambda: len(c.asked()) == 3, 'it is asked'); ok('Me: a who is slow' in c.asked()[-1]['text'], 'as he typed it: %r' % c.asked()[-1]['text'][-60:]); m = s.dump(); time.sleep(1); ok(s.dump() != m, 'the answer grows while it is written'); s.tap(*FIRST); p = done(3, 'Stop ends it'); s.file('ask stopped', p); ok(time.time() and dark(p, 356, 520) > 300, 'what was there stays')
+    s.tap(500, 1300); asks(); s.tap(400, 400); time.sleep(.6); c.types('make it long'); c.types(key='Enter'); wait_for(lambda: len(c.asked()) == 4, 'a long one'); p = done(4, 'is there'); s.swipe(500, 900, 500, 500); q = rests(); s.file('ask long', q); ok(q != p and q[:350 * W] == p[:350 * W] and s.state()['sheet'], 'it scrolls, the head stays'); s.swipe(500, 500, 500, 700, 300); ok(rests() != q and s.state()['sheet'], 'also back, without closing')
+    s.tap(500, 1300); asks(); s.tap(400, 400); time.sleep(.6); c.types('limit'); c.types(key='Enter'); wait_for(lambda: len(c.asked()) == 5, 'one that fails'); p = done(5, 'has an end, too'); s.file('ask failed', p); ok(dark(p, 356, 520) > 300, 'and says why'); s.tap(*FIRST); wait_for(lambda: len(c.asked()) == 6, 'Try again')
+    c.end(); s.end()
 
 def test_computer_keys():
     """The keyboard of his computer types into the app in front, as ours does."""

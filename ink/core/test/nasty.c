@@ -69,6 +69,7 @@ static void show(ink_app *a, const char *place, int kind) {
     if (is(a, "two")) ink_timer(a, 5);
     if (is(a, "turner") && kind == WIRE_NEW) ink_can_turn(a, 1);
     if (is(a, "typist") && kind == WIRE_NEW) asks(a, 1);
+    if (is(a, "sonnet")) ink_file_given(a, typist, sizeof typist); /* keeps the talk it was opened with */
     if (is(a, "pinch") && kind == WIRE_NEW) ink_can_turn(a, 1);
     if (is(a, "pinch")) ink_can_pinch(a, (box){0, HEAD, WIRE_H, WIRE_H});
 }
@@ -79,7 +80,7 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     else if (is(a, "over")) snprintf(place, WIRE_TEXT, "%d %d", painted, over_row);
     else if (is(a, "plain")) snprintf(place, WIRE_TEXT, "%d %d", *(int *)a->me, arrivals);
     else if (is(a, "scribe")) snprintf(place, WIRE_TEXT, "%s%s", typist, pasted);
-    else if (is(a, "typist")) snprintf(place, WIRE_TEXT, "%s", typist); else snprintf(place, WIRE_TEXT, "%d", *(int *)a->me);
+    else if (is(a, "typist") || is(a, "sonnet")) snprintf(place, WIRE_TEXT, "%s", typist); else snprintf(place, WIRE_TEXT, "%d", *(int *)a->me);
 }
 static void arrived(ink_app *a, const char *folder) { (void)a; arrivals += !strcmp(folder, "files"); }
 static box thing(ink_app *a, int x, int y, int row) { (void)row; return is(a, "turner") && box_has(BUTTON, x, y) ? BUTTON : (box){0, 0, 0, 0}; }
@@ -108,6 +109,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
         at_x = x, at_y = y, *(int *)a->me += box_has(BUTTON, x, y);
         if (y > 500 && x < 400) keys_open = !keys_open, ink_keys(a, keys_open ? INK_PROSE : INK_NO_KEYS, "", "");
         else if (y > 500 && x > 1000) ink_share_file(a, "/nothing", "nothing", 0);
+        else if (y < 100 && x > 1300) { static const char b[] = "kind clip\napp Turner\ntitle\nfrom\ntime 1766400000\ntext 5\nbefore 0\nafter 0\n\nferry\n\n\n"; ink_ask(a, b, sizeof b - 1); }
         return;
     }
     if (is(a, "over")) {
@@ -116,13 +118,14 @@ static void tapped(ink_app *a, int x, int y, int row) {
         else painted = 0, ink_rows(a, 350, 450), ink_go(a, 300);
         return;
     }
-    if (is(a, "typist") && y < HEAD) { /* from left to right: share these words, share a file, open an old app, copy, paste */
+    if (is(a, "typist") && y < HEAD) { /* from left to right: share these words, share a file, open an old app, copy, paste, ask */
         char b[600], path[400];
         int n = snprintf(b, sizeof b, "kind clip\napp Typist\ntitle A: title\nfrom page 3\ntime 1766400000\ntext %d\nbefore 0\nafter 0\n\n%s\n\n\n", (int)strlen(typist), typist);
         if (x < 200) ink_share(a, b, n, 0);
         else if (x < 400) snprintf(path, sizeof path, "%s/a file", getenv("INK_SOCKET")), *strrchr(path, '/') = 0, snprintf(strrchr(path, '/'), 20, "/a file"), ink_share_file(a, path, "Its name.txt", 0);
         else if (x < 600) ink_open_app(a, "old");
         else if (x < 800) ink_copy(a, b, n);
+        else if (x > 1000) ink_ask(a, b, n);
         else snprintf(typist, sizeof typist, "%s", pasted), ink_change(a, ink_all(a));
         return;
     }

@@ -151,7 +151,7 @@ static int back(ink_app *a) { /* from "More" to the house. The house itself is w
     return 1;
 }
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const app[HOUSE_MORE] = {"web", "ai", "books", "notes", "terminal", "files", "settings"}; /* as house_rooms */
+    static const char *const app[HOUSE_MORE] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings"}; /* as house_rooms */
     home *h = a->me;
     double now = facts_steady(&h->facts);
     (void)row, h->active = now;

@@ -9,7 +9,7 @@
 #include <time.h>
 
 int trash_put(const char *trash, const char *dir, const char *const *file, int n); /* the trash of the whole Kindle, from ink/apps/notes/files.c */
-static const char *const doing_name[DOINGS] = {[DO_COPY] = "Copy", [DO_SHARE] = "Share", [DO_DICTIONARY] = "Dictionary", [DO_HIGHLIGHT] = "Highlight", [DO_NOTE] = "Note", [DO_REMOVE] = "Remove", [DO_OPEN] = "Open", [DO_DELETE] = "Delete"};
+static const char *const doing_name[DOINGS] = {[DO_COPY] = "Copy", [DO_ASK] = "Ask", [DO_SHARE] = "Share", [DO_DICTIONARY] = "Dictionary", [DO_HIGHLIGHT] = "Highlight", [DO_NOTE] = "Note", [DO_REMOVE] = "Remove", [DO_OPEN] = "Open", [DO_DELETE] = "Delete"};
 static const run no_words = {0, -1};
 
 double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
@@ -215,14 +215,14 @@ static void choose_to(books *n, int x, int y) { /* it slid on, to here */
 }
 static void choice_ends(books *n) {
     const sheet *s = n->b.shown;
-    int tools[4] = {DO_COPY, DO_SHARE}, many = 2, marked = -1;
+    int tools[5] = {DO_COPY, DO_ASK, DO_SHARE}, many = 3, marked = -1;
     if (!n->holds) return;
     n->holds = 0;
     for (int i = 0; i < n->k.marks && marked < 0; i++) { run m = mark_run(n, s, i); if (m.a <= n->chosen.a && m.b >= n->chosen.b) marked = i; }
     run one = word_whole(s, n->chosen.a);
     int single = one.b == n->chosen.b;
     box thing = part_seen(n, run_box(s, n->chosen)), all = ink_all(n->a);
-    int need = 4 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
+    int need = 5 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
     if (thing.y < need && thing.y + thing.h + need > all.h) thing = part_seen(n, run_box(s, word_whole(s, n->chosen.b))); /* more is chosen than leaves room beside it: at its end */
     if (single) tools[many++] = DO_DICTIONARY;
     tools[many++] = marked < 0 ? DO_HIGHLIGHT : DO_REMOVE, n->mark = marked; /* all of it is a highlight already */
@@ -236,10 +236,11 @@ static void clip_fill(books *n, run r, const char *text) { /* the passage, where
     snprintf(page, sizeof page, "page %d", s->page + 1);
     clip_set(&n->clip, "Books", n->k.h.title, page, time(0), text, (int)strlen(text), before, (int)strlen(before), after, (int)strlen(after));
 }
-static void give(books *n, int copy) {
+static void give(books *n, int what) {
     int k = clip_write(&n->clip, n->work, n->work_room);
     if (k > n->work_room) return;
-    if (!copy) ink_share(n->a, n->work, k, 0);
+    if (what == DO_ASK) ink_ask(n->a, n->work, k);
+    else if (what == DO_SHARE) ink_share(n->a, n->work, k, 0);
     else if (ink_copy(n->a, n->work, k)) say(n, "Copied", n->menu.thing.x + n->menu.thing.w / 2, n->menu.thing.y + n->menu.thing.h + 60, WORD_MS), alarm_set(n);
 }
 static void look_up(books *n, const char *word, int low) {
@@ -300,9 +301,9 @@ static void mark_share(books *n, int i) {
     char page[40];
     snprintf(page, sizeof page, "page %d", kept_page(&n->k.h, m->at) + 1);
     snprintf(n->passage, sizeof n->passage, "%s%s%s", m->kind == MARK_RIBBON ? "Bookmark" : n->k.room + m->text, *note ? "\n\n" : "", note);
-    clip_set(&n->clip, "Books", n->k.h.title, page, time(0), n->passage, (int)strlen(n->passage), "", 0, "", 0), give(n, 0);
+    clip_set(&n->clip, "Books", n->k.h.title, page, time(0), n->passage, (int)strlen(n->passage), "", 0, "", 0), give(n, DO_SHARE);
 }
-static void copy_words(books *n, const char *t) { clip_set(&n->clip, "Books", n->k.h.title, "", time(0), t, (int)strlen(t), "", 0, "", 0), give(n, 1); }
+static void copy_words(books *n, const char *t) { clip_set(&n->clip, "Books", n->k.h.title, "", time(0), t, (int)strlen(t), "", 0, "", 0), give(n, DO_COPY); }
 static void marks_share(books *n) { /* all of them as Markdown */
     int k = 0;
     for (int i = 0; i < n->k.marks; i++) {
@@ -310,7 +311,7 @@ static void marks_share(books *n) { /* all of them as Markdown */
         const char *text = n->k.room + m->text, *note = n->k.room + m->note;
         k += snprintf(n->work + k, (size_t)(n->work_room - k), "%s**Page %d**%s%s%s%s%s", i ? "\n\n" : "", kept_page(&n->k.h, m->at) + 1, *text ? "\n\n> " : ": bookmark", text, *note ? "\n\n" : "", note, "");
     }
-    if (clip_set(&n->clip, "Books", n->k.h.title, "", time(0), n->work, k, "", 0, "", 0)) give(n, 0);
+    if (clip_set(&n->clip, "Books", n->k.h.title, "", time(0), n->work, k, "", 0, "", 0)) give(n, DO_SHARE);
 }
 
 /* ---- typing ---- */
@@ -395,7 +396,7 @@ static void do_words(books *n, int what) { /* with the words he chose, or a high
     if (!mark) run_text(n->b.shown, r, n->passage, sizeof n->passage);
     n->over = OVER_NONE;
     if (what == DO_HIGHLIGHT) highlight(n);
-    if (what == DO_COPY || (what == DO_SHARE && !mark)) clip_fill(n, r, n->passage), give(n, what == DO_COPY);
+    if (what == DO_COPY || what == DO_ASK || (what == DO_SHARE && !mark)) clip_fill(n, r, n->passage), give(n, what);
     if (what == DO_SHARE && mark) mark_share(n, n->mark);
     if (what == DO_REMOVE) mark_remove(n, n->mark, thing);
     if (what == DO_NOTE) snprintf(n->passage, sizeof n->passage, "%.*s", (int)sizeof n->passage - 4, n->k.room + n->k.mark[n->mark].text), type_show(n, FOR_NOTE, n->k.room + n->k.mark[n->mark].note);

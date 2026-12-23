@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
     mkdir("places", 0700);
     kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : "");
     s.ink = &all, s.memory = 1 << 20;
-    settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .words = getenv("INK_WORDS"), .home = "home", .ring_file = "ring", .power_file = "power", .hw = power_world_pretend("."), .again = argc > 2, .sheets = {{&s.taps, PANEL, sheet_open, sheet_draw, sheet_touch, 0, 0, 0}}, .log = fopen("ink.log", "a")};
+    settings set = {.socket = "socket", .apps = "apps.txt", .places = "places", .words = getenv("INK_WORDS"), .home = "home", .ring_file = "ring", .power_file = "power", .hw = power_world_pretend("."), .again = argc > 2, .sheets = {{.me = &s.taps, .opens = PANEL, .open = sheet_open, .draw = sheet_draw, .touch = sheet_touch}}, .log = fopen("ink.log", "a")};
     static world w = {8, 1};
     static panel control = {.w = {&w, facts, light, wifi, 0}};
     control.w.no_power = set.no_power = !access("trial", F_OK);

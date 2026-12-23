@@ -15,7 +15,7 @@ enum { MOST = 2000,                                 /* notes in the list; of mor
        TOOLS_X = 600,                               /* a swiped row: its tools begin here */
        SAVE_MS = 2000, AGAIN_MS = 10000, WORD_MS = 1500, LINE_MS = 8000 };
 enum { LIST, NOTE };
-enum { COPY, CUT, PASTE, SHARE, ALL, ITEMS };       /* the menu of marked words */
+enum { COPY, CUT, PASTE, ASK, SHARE, ALL, ITEMS };       /* the menu of marked words */
 enum { HIT_NONE, HIT_BACK, HIT_TOOL1, HIT_TOOL2, HIT_TOOL3, HIT_UNDO, HIT_REDO, HIT_ROW, HIT_SHARE, HIT_DELETE, HIT_MENU, HIT_YES, HIT_NO, HIT_WORDS };
 
 typedef struct { int body; uint32_t from, to; } run; /* undo steps of one of the two texts, made one after the other */

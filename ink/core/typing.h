@@ -1,5 +1,6 @@
 /* typing.h: the keyboard (keys/) under the app in front. It is there while that app asks for one, and always at the same place: from row WIRE_KEYS_TOP down.
  * The keyboard of his computer types into the same app over the line, whether ours is open or not. An app cannot tell the two apart.
+ * A sheet that wants to be typed in (plug.h) gets it instead of the app.
  * The app never sees a finger on it, only what it means (TYPED), and says after every change what stands around the cursor (KEYS). */
 #ifndef INK_TYPING_H
 #define INK_TYPING_H
@@ -9,7 +10,7 @@ struct ink;
 enum { COMPUTER_TEXT = 1, COMPUTER_KEY, COMPUTER_PASTE, COMPUTER_ASKS, COMPUTER_HERE, PASTE_MOST = 60000 }; /* on the line's channel LINE_KEYS; line/PROTOCOL.md */
 typedef struct {
     keys k;
-    int owner, kind, listens;       /* whose it is, -1: nobody's; which one; its keys mean something now (not beside an open sheet) */
+    int owner, kind, listens;       /* whose it is, -1: nobody's, APPS: the open sheet's; which one; its keys mean something now (not beside an open sheet) */
     char paste[PASTE_MOST]; int pasted; /* words from the computer, which come in pieces */
     double typed;                   /* when that keyboard was used last */
     int takes;                      /* what the computer knows: 1, its keys are for us; 0, an old app has the screen and reads them its own way; -1, nothing */

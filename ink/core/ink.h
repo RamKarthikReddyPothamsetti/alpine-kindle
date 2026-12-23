@@ -4,7 +4,7 @@
  *   turn.c  a page that lies sideways                         typing.c  the keyboard
  *   ask.c   "Restart now?"                             panel.c  the Control Panel
  *   zoom.c   a pinch that he sees                  ring.c  alarms and timers   power.c  battery saver, charging limit
- *   share.c   the clipboard, "Share" and the line to the computer
+ *   share.c   the clipboard, "Share" and the line to the computer           sonnet.c  "Ask", and the way of the app Sonnet to the computer
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
 #ifndef INK_INK_H
@@ -19,6 +19,7 @@
 #include "roll.h"
 #include "typing.h"
 #include "share.h"
+#include "sonnet.h"
 #include "power.h"
 #include "ring.h"
 
@@ -109,6 +110,7 @@ typedef struct ink {
     int old_from;                                 /* the app that opened it, -1: none */
     typing typing;
     share share;
+    sonnet sonnet;
     power power; ring ring;
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
@@ -125,6 +127,8 @@ double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
 void ink_dark(ink *, int on);
 void ink_pressed(ink *, const app *, const wire *);
+void ink_sheet(ink *, sheet *);                   /* this sheet comes over the page */
+void ink_sheet_typed(ink *, const wire *);        /* what he typed is for the open sheet */
 void ink_asks(ink *, int system);                 /* one of WIRE_RESTART ...: he has to say yes */
 static inline paper ink_paper(const ink *k, uint8_t *px) { box all = wire_page(k->turned); return (paper){px, all.w, all.h, wire_stride(k->turned), all}; } /* these dots as a page of the shape he sees now */
 box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
@@ -161,6 +165,7 @@ void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 #define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */
 enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS };
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
+void view_bare(ink *);                            /* `screen` becomes the page without a sheet over it: only for a copy of Ink that ends soon */
 void view_keep(ink *, int i);                     /* its card, before it ends */
 box  view_card(const ink *, int n);               /* where the n-th card on this page lies */
 int  view_aside(const ink *);                     /* so far to the right a sheet lies on a turned page */

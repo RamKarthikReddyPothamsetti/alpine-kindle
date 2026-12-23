@@ -1,15 +1,18 @@
 #!/bin/sh
-# Builds and runs the tests on the Mac, then proves with broken copies of text.c and note.c that they can fail. Prints "N checks, M failed" as the last line.
+# Builds and runs the tests on the Mac, then proves with broken copies of text.c, note.c and talk.c that they can fail. Prints "N checks, M failed" as the last line.
 set -e
 cd "$(dirname "$0")"
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 W="-std=c11 -Wall -Wextra -Werror"
+export INK_FONTS="${INK_FONTS:-$PWD/../../third_party/inkwell-1.2.0/fonts}" # talk_test looks at letters
 clang $W -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/text" tests/test.c text.c
 clang $W -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/note" tests/note_test.c note.c text.c
+clang $W -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -D_GNU_SOURCE= -I../app -I../kit -o "$T/talk" tests/talk_test.c talk.c text.c draw.c ../kit/*.c -lm
 R=0
 "$T/text" > "$T/log1" || R=1
 "$T/note" "$T/notes" > "$T/log2" || R=1
-cat "$T/log1" "$T/log2"
+"$T/talk" > "$T/log3" || R=1
+cat "$T/log1" "$T/log2" "$T/log3"
 for F in tests/test tests/note_test text; do clang -std=c11 -O1 -c -o "$T/$(basename $F).o" $F.c; done
 M=0
 broken() { # which test, what it breaks, the sed command
@@ -21,11 +24,17 @@ try() {
     mkdir "$1" && cp *.h "$1/"
     sed "$4" "$2.c" > "$1/$2.c"
     if cmp -s "$2.c" "$1/$2.c"; then echo "FAILED: nothing was broken: $3"; return; fi
-    F="$T/test.o"; [ "$2" = text ] || F="$T/note_test.o $T/text.o"
+    case $2 in
+        text) F="$T/test.o" ;;
+        note) F="$T/note_test.o $T/text.o" ;;
+        talk) F="tests/talk_test.c text.c draw.c ../kit/*.c -D_GNU_SOURCE= -I../app -I../kit -lm" ;;
+    esac
     clang -std=c11 -w -O1 -o "$1/run" $F "$1/$2.c" || return
     # an endless loop is noticed too
     if perl -e 'close STDERR; alarm 5; exec @ARGV' "$1/run" "$1/notes" 30000 > "$1/log" 2>&1; then echo "FAILED: not noticed: $3"; else : > "$1/seen"; fi
 }
+broken talk "a bubble is as wide as its first row" "s/for (int i = \*first; i <= \*last/for (int i = *first; i <= *first/"
+broken talk "a heading is counted each time" "s/    k->runs = k->answer;//"
 broken text "only the row before is looked at again" 's/most_of(0, a - 3)/a/; s/- 2); /- 1); /'
 broken text "rows after the change are not checked against the old ones" 's/if (over || (t->tail \&\& t->len - end\[-t->tail\] == e)) break;/if (over || t->tail) break;/'
 broken text "too few rows are news" 's/news(t, first, t->head, text_rows/news(t, first, t->head - 1, text_rows/'
@@ -59,7 +68,7 @@ broken note "a full list keeps the first ones" 's/st.st_mtime <= out\[at\].time/
 wait
 K=$(ls "$T"/m*/seen | wc -l | tr -d " ")
 echo "broken copies noticed: $K of $M"
-set -- $(tail -1 "$T/log1") $(tail -1 "$T/log2")
+set -- $(tail -1 "$T/log1") $(tail -1 "$T/log2") $(tail -1 "$T/log3")
 [ "$K" = "$M" ] || R=1
-echo "$(($1 + $5 + M)) checks, $(($3 + $7 + M - K)) failed"
+echo "$(($1 + $5 + $9 + M)) checks, $(($3 + $7 + ${11} + M - K)) failed"
 exit $R

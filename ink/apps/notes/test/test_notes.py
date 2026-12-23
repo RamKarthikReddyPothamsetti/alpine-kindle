@@ -64,7 +64,7 @@ def test_paste():
 
 def test_share():
     sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
-    s = Sim(BIN, THREE, env={'INK_LINE_PORT': str(port)}); s.open(); s.tap(400, ROW(0)); s.swipe(180, 325, 260, 330, 200, hold=.75); s.tap(380, 440)
+    s = Sim(BIN, THREE, env={'INK_LINE_PORT': str(port)}); s.open(); s.tap(400, ROW(0)); s.swipe(180, 325, 260, 330, 200, hold=.75); s.tap(500, 440)
     texts = lambda: sorted(v.split('- kind: text\n- app: Notes\n- time: ')[-1][16:] + '|' + v.split('\n')[0] for v in c.notes().values())
     until(lambda: texts() == ['\n\n---\n\nline here\n|# Alpha'], 'marked words go to the computer: %r' % texts(), 8); time.sleep(1.8); s.rests()
     s.hold(80, 325); s.tap(100, 440); until(lambda: c.board == b'first', 'what he copies is on its clipboard: %r' % c.board)
@@ -72,6 +72,12 @@ def test_share():
     s.hold(400, ROW(1)); s.tap(400, ROW(2)); s.tap(730, 119); until(lambda: len(c.notes()) == 3, 'two chosen notes: %s' % list(c.notes()), 8); ok('\n\n---\n\ncheese\n|# Gamma' in texts(), 'whole, the title above: %r' % texts()); time.sleep(1.8); s.rests()
     s.write('long.txt', 'Long\n' + 'words and words\n' * 9000, time.time() + 5); s.home(); s.open(); s.swipe(900, ROW(0), 500, ROW(0)); s.tap(714, ROW(0)); until(lambda: os.path.exists(c.files + '/Long.txt') and os.path.getsize(c.files + '/Long.txt') == 144005, 'a very long one as a file', 8)
     c.end(); over(s)
+
+def test_ask():
+    sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port, claude=True)
+    s = Sim(BIN, THREE, env={'INK_LINE_PORT': str(port)}); s.open(); s.tap(400, ROW(0)); a = s.page(); s.swipe(180, 325, 260, 330, 200, hold=.75); s.tap(360, 440); s.rests(); ok(s.state()['sheet'] == '1', 'Ask in the menu opens the sheet'); s.tap(210, 290)
+    until(lambda: any(t[0] == 'sent' for t in c.told), 'Explain is answered', 12); t = c.asked()[0]; ok('<passage>\nline here\n</passage>' in t['text'] and 'I am reading: Alpha' in t['text'] and len(t['pictures']) == 1, 'the words, the note and a picture go along: %r' % t['text'][:300])
+    s.rests(); s.tap(500, 1300); ok(s.read('a.txt').startswith('Alpha\nfirst line here'), 'the note is as it was'); c.end(); over(s)
 
 def test_computer_keys():
     """The keyboard of his computer: letters, the menu's words by their Cmd, and the keys ours does not have."""

@@ -41,7 +41,7 @@ broken "only the app he sees hears of a new file" core/share.c 's/if (k->apps\[i
 broken "a pinch goes away from his fingers" core/zoom.c 's/k->zoom.y0 + (y + .5 - k->zoom.y)/k->zoom.y + (y + .5 - k->zoom.y)/' zoom
 broken "the blocky page goes before the sharp one is there" core/zoom.c 's/k->zoom.is = ZOOM_ENDS, k->zoom.until = .*/ends(k);/' zoom
 broken "a closed app forgets his place" core/ink.c 's/if (k->front == i) apps_home(k), k->cards = 1;/if (k->front == i) k->front = -1, k->cards = 1;/' card_place
-broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards \&\& !k->sheet;/;/' computer_keys
+broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards;$/;/' computer_keys
 broken "nobody tells the computer that an old app came" core/typing.c 's/int takes = !k->old;/int takes = 1;/' computer_keys
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
 broken "charging stops too late" core/power.h 's/POWER_STOP_AT = 80/POWER_STOP_AT = 90/' power
@@ -50,6 +50,10 @@ broken "switching the limit off leaves charging stopped" core/power.c 's/if (!va
 broken "it turns itself on again at once when he turned it off" core/power.c 's/value ? p->again_at_ten : 1/p->again_at_ten/' power
 broken "a ring is lost with the restart" core/ring.c 's/ \&\& e.when > 0) k->ring/ \&\& 0) k->ring/' power
 broken "a ring of the same id is added twice" core/ring.c 's/    int i = find(k, k->apps\[app\].name, id);/    int i = -1; (void)find;/' power
+broken "the sheet stands in the picture that goes along" core/view.c 's/void view_bare(ink \*k) { k->sheet = 0, /void view_bare(ink *k) { /' _ask
+broken "the answer is seen only when it is whole" core/sonnet.c 's/s->raw_n = at + n, s->is = SONNET_WRITES, later(k);/s->raw_n = at + n;/' _ask
+broken "Stop does nothing" core/sonnet.c 's/{ if (s->ask) stops(k); }/{ if (0) stops(k); }/' _ask
+broken "what he types into the sheet is lost" core/typing.c 's/^    ink_sheet_typed(k, m);$/    (void)m;/' _ask
 wait
 cat "$T/roll" "$T/power" "$T/ink" "$T"/broken*
 set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power")

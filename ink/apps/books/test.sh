@@ -30,6 +30,7 @@ broken "he leaves although his marks are not safe" books.c 's/if (!save(n) \&\& 
 broken "the grey does not follow his finger" books.c 's/if (r.b != old.b) part_new/if (0) part_new/' words
 broken "a column is left after its first screen" page.c 's/for (float y = c.y0; many < PARTS; y += on) {/for (float y = c.y0; many < 1; y += on) {/' test_columns
 broken "rows that came later are not painted" page.c 's/if (book_scrolls(n) \&\& !b->laid \&\& s->at.y < b->want_hi/if (0 \&\& s->at.y < b->want_hi/; s/STRIP_MS = 100/STRIP_MS = 0/' _scroll
+broken "Ask only shares" books.c 's/if (what == DO_ASK) ink_ask(n->a, n->work, k);/if (what == DO_ASK) ink_share(n->a, n->work, k, 0);/' test_ask
 broken "other letters lose his place" keep.c 's/if (!same) h->page = kept_page(h, h->share);/if (!same) h->page = 0;/' test_letters
 broken "Back does not know where a link was" books.c 's/else if (n->where == READ \&\& n->wases) .*/else if (0) {}/' links
 wait

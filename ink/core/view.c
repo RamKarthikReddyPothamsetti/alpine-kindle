@@ -107,11 +107,14 @@ static void together(ink *k, int y0, int y1) {
         int from = y0 > WIRE_KEYS_TOP ? y0 : WIRE_KEYS_TOP;
         memcpy(k->screen + (long)from * WIRE_STRIDE, k->typing.page + (long)from * WIRE_STRIDE, (size_t)(y1 - from) * WIRE_STRIDE);
     }
-    if (!k->sheet) { share_draw(k, &p); return; }
-    int aside = view_aside(k); /* the sheet counts from its own left edge */
-    p.px += aside, p.w = WIRE_W, p.clip = box_cut(p.clip, k->sheet_at);
-    k->sheet->draw(k->sheet->me, &p, p.clip);
+    if (k->sheet) {
+        paper s = p;
+        s.px += view_aside(k), s.w = WIRE_W, s.clip = box_cut(p.clip, k->sheet_at); /* the sheet counts from its own left edge */
+        k->sheet->draw(k->sheet->me, &s, s.clip);
+    }
+    share_draw(k, &p);
 }
+void view_bare(ink *k) { k->sheet = 0, k->share.word.says[0] = 0, together(k, 0, wire_page(k->turned).h); }
 int view_aside(const ink *k) { return k->turned ? (WIRE_H - WIRE_W) / 2 : 0; }
 /* The page in front decides which way everything lies. */
 static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? k->apps[k->front].wish : k->apps[k->front].turned); }

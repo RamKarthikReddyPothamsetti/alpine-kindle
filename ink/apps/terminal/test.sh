@@ -37,6 +37,7 @@ broken "lines that left the screen are not looked at again" terminal.c 's/      
 broken "new lines move him while he reads" terminal.c 's/if (moved \&\& t->follow \&\& !t->finger) to_newest(t)/if (moved) to_newest(t)/' back_lines
 broken "the program is not told the new size" shells.c 's/, size_tell(&k->s\[i\], rows);/;/' sizes
 broken "it closes without a question" terminal.c 's/item == DO_CLOSE \&\& v \&\& v->runs/0/' many
+broken "Ask knows nothing of the lines around" terminal.c 's/enum { AROUND = 20 }/enum { AROUND = 0 }/' ask
 broken "a tap closes the keyboard" terminal.c 's/keys_set(t, 1), t->follow = 1;/keys_set(t, !t->keys), t->follow = 1;/' shell
 wait
 cat "$T"/broken*; cat "$T/1" "$T/2" "$T/3" | grep -v '^[0-9]* checks, ' | head -30
