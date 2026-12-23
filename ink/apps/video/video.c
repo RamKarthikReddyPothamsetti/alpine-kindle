@@ -18,6 +18,7 @@ typedef struct {
     film list[FILMS], coming[FILMS]; int n, coming_n;
     int there, known;                        /* the computer: 1, 0, -1 nobody knows yet; the list has come once */
     int player, controls, removes;           /* the page; its buttons are there; the row he is asked about, -1 none */
+    int paused_so;                           /* the buttons came because he stopped the film, not because he asked for them: they go when it goes on */
     char id[16], title[200], given[300], notice[200], over[300], words[WIRE_TEXT]; /* over: why there is no film */
     int length, white, turned_over, muted, speed, fields, wants, film_no; /* white: what is drawn on black may be shown on white */
     int runs, ms, slides, slide_ms, painted_s; double ms_at; box picture;
@@ -45,6 +46,7 @@ static void to(video *v, const char *words) { if (!strcmp(words, "pause")) ink_f
 
 static int header(void) { return KIT.header; }
 static box film_box(const ink_app *a) { return a->turned ? (box){16, 16, WIRE_H - 32, 800} : (box){16, header() + 16, WIRE_W - 32, 780}; }
+static box film_at(const video *v) { return box_empty(v->picture) ? film_box(v->a) : v->picture; } /* where it really is, without the empty rest of its place */
 static box words_box(const ink_app *a) { box f = film_box(a); return (box){16, f.y + f.h + 6, f.w, 98}; }
 static box line_box(const ink_app *a) { return a->turned ? (box){190, 920, WIRE_H - 380, 56} : (box){190, 1132, WIRE_W - 380, 60}; }
 static box time_box(const ink_app *a) { box l = line_box(a); return (box){0, l.y - 10, ink_all(a).w, l.h + 20}; } /* the line, and the times beside it */
@@ -107,7 +109,7 @@ static void draw_times(video *v, paper *p) {
     kit_slider(p, &s);
 }
 static box over_film(const video *v, paper *p) { /* the word over the film, drawn or only measured */
-    box f = box_empty(v->picture) ? film_box(v->a) : v->picture;
+    box f = film_at(v);
     return kit_words(p, v->over_film, f.x + f.w / 2 + v->side * f.w * 3 / 8, f.y + f.h / 2);
 }
 static void draw_player(video *v, paper *p) {
@@ -279,6 +281,8 @@ static void clock_says(ink_app *a, int runs, int ms, int speed, box picture) {
 /* ---- his fingers ---- */
 
 static box none(void) { return (box){0, 0, 0, 0}; }
+/* His rule: a tap on the film stops it or lets it go on, one near its lower edge or below it brings the buttons. Upright and turned alike. */
+static int near_edge(const video *v, int y) { box f = film_at(v); return y >= f.y + f.h - f.h / 5; }
 static int act_at(const video *v, int x, int y) {
     box b[ACTS];
     if (!v->controls || v->over[0]) return -1;
@@ -352,13 +356,16 @@ static void tapped(ink_app *a, int x, int y, int row) {
     if (row >= 0) { int i = row / row_height(); if (i < v->n && v->there) player_page(v, v->list[i].id, v->list[i].title, "", 1), v->length = v->list[i].length, v->ms = v->list[i].place; return; }
     if ((!v->player || (v->controls && !a->turned) || v->over[0]) && kit_header_hit(&h, x, y, 0) == 0) { if (!back(a)) ink_leave(a); return; }
     if (!v->player || v->over[0]) return;
-    if (!v->controls) { controls(v, 1), timer(a); return; }
+    if (!v->controls && near_edge(v, y)) { v->paused_so = 0, controls(v, 1), timer(a); return; }
     int act = act_at(v, x, y), level;
     kit_slide s = slide(v);
-    if (act >= 0) does(v, act);
-    else if (v->length && (level = kit_slider_hit(&s, x, y)) >= 0) seek(v, (int)((double)v->length * level / LEVELS)), controls(v, 1);
-    else if (box_has(film_box(a), x, y)) plays(v, !v->wants);
-    else controls(v, !v->wants);
+    if (act >= 0) v->paused_so = 0, does(v, act);
+    else if (v->controls && v->length && (level = kit_slider_hit(&s, x, y)) >= 0) v->paused_so = 0, seek(v, (int)((double)v->length * level / LEVELS)), controls(v, 1);
+    else if (box_has(film_box(a), x, y) && !near_edge(v, y)) {
+        int on = !v->wants, alone = !v->controls;
+        plays(v, on);
+        if (!on) v->paused_so = alone; else if (v->paused_so) controls(v, 0);
+    } else if (v->controls) controls(v, !v->wants);
     timer(a);
 }
 static void held(ink_app *a, int x, int y, int row) {
@@ -388,7 +395,7 @@ static void other(ink_app *a, const wire *m) {
     }
     kit_slide s = slide(v);
     int x0 = m->at.x - m->at.w, y0 = m->at.y - m->at.h;
-    if (m->kind == WIRE_DRAG_BEGIN && v->controls && v->length && kit_slider_hit(&s, x0, y0) >= 0) v->slides = 1, v->hide_at = 0;
+    if (m->kind == WIRE_DRAG_BEGIN && v->controls && v->length && kit_slider_hit(&s, x0, y0) >= 0) v->slides = 1, v->hide_at = 0, v->paused_so = 0;
     if (!v->slides) return;
     if (m->kind == WIRE_CANCEL) v->slides = 0;
     else v->slide_ms = (int)((double)v->length * kit_slider_level(&s, m->at.x) / LEVELS);

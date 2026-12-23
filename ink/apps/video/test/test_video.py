@@ -1,10 +1,10 @@
 """Video as he uses it: see rig.py. test_video.py BIN FILMS OUT [NAME ...]. Ends with "N checks, M failed"; before that the numbers, the worst of each."""
-import glob, os, shutil, signal, subprocess, sys, time
+import glob, os, random, shutil, signal, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rig, films
 BIN, FOLDER, OUT = map(os.path.abspath, sys.argv[1:4]); F = films.make(FOLDER); os.makedirs(OUT, exist_ok=True); W, H = 1072, 1448
 BACK, ROW, PLAY, BEFORE, AFTER = (90, 120), [(500, 310 + 184 * i) for i in range(5)], (536, 1258), (210, 1258), (860, 1258)
-MUTE, SPEED, FIELDS, LOOK = [(167 + 246 * i, 1364) for i in range(4)]; MIDDLE, LEFT, RIGHT = (536, 620), (120, 620), (950, 620)
+MUTE, SPEED, FIELDS, LOOK = [(167 + 246 * i, 1364) for i in range(4)]; MIDDLE, LEFT, RIGHT, EDGE = (536, 620), (120, 620), (950, 620), (536, 900)
 numbers = {}
 def worst(name, v, unit, most=True):
     old = numbers.get(name); numbers[name] = (v if not old else (max if most else min)(old[0], v), unit)
@@ -29,16 +29,17 @@ def begin(names, **k):
 def film_opens(r, i=0): t = time.monotonic(); r.tap(*ROW[i]); f = r.until(lambda f: f['runs'] and f['shown'] > 4 and not f['covered'], 'film %d plays' % i, 15, 'film'); worst('ms from the tap to the moving film', (time.monotonic() - t) * 1000 - 480, 'most'); return f
 
 
-def buttons(r):                                           # there, or shown by a tap on the film
-    p = r.dump()
-    if sum(p[y * W + x] < 128 for y in range(1212, 1230) for x in range(60, 1010)) < 1500: r.tap(*MIDDLE); time.sleep(.6)
+def shown(r, turned=False):                               # are the buttons there?
+    p = r.dump('page'); return sum(p[y * (H if turned else W) + x] < 128 for y in (range(980, 998) if turned else range(1212, 1230)) for x in range(60, 1010)) > 1500
+def buttons(r):                                           # there, or shown by a tap near the lower edge of the film
+    if not shown(r): r.tap(*EDGE); time.sleep(.6)
 
 def test_plays():
     r = begin(['drawn-on-black', 'length-60s']); r.dump(path=OUT + '/list.png'); film_opens(r)
     r.dump(path=OUT + '/player.png'); time.sleep(1); a = r.movie(); t = time.monotonic(); c0 = r.state()['cpu']; time.sleep(5); b = r.movie(); s = time.monotonic() - t; rate = (b['shown'] - a['shown']) / s
     worst('pictures a second (the pretend ink is 24 degrees warm: 17 are possible)', rate, 'least', False); worst('% left out', 100 * (b['left'] - a['left']) / max(1, b['shown'] - a['shown']), 'most'); worst('% of this processor for Ink, checks included', (r.state()['cpu'] - c0) / s / 10, 'most')
     r.ok(rate > 15.5 and b['left'] - a['left'] <= 3, 'only %.1f a second, %d left out' % (rate, b['left'] - a['left'])); r.ok(abs(b['ms'] - a['ms'] - s * 1000) < 120, 'the clock: %d in %d ms' % (b['ms'] - a['ms'], s * 1000))
-    r.dump(path=OUT + '/alone.png'); r.tap(*MIDDLE); time.sleep(.5)          # the buttons come back
+    r.dump(path=OUT + '/alone.png'); r.tap(*EDGE); time.sleep(.5)            # the buttons come back
     for i in range(6):                                    # his finger, while pictures come: he stops it, it goes on
         time.sleep(.8); r.say('down %d %d' % PLAY); time.sleep(.05); r.say('up'); worst('ms from the tap to the standing film', ms_until(r, lambda f: not f['runs']), 'most'); time.sleep(.6)
         r.say('down %d %d' % PLAY); time.sleep(.05); r.say('up'); before = r.movie(); on = ms_until(r, lambda f: f['runs']); r.ok(on < 1500, 'tap %d: it does not go on: %s, then %s' % (i, before, r.movie())); worst('ms from the tap until it goes on', on, 'most')
@@ -71,6 +72,26 @@ def test_keys():
     film_opens(r, 1); time.sleep(1); light = r.dump(); r.tap(*LOOK); time.sleep(1.5); dark = r.dump(path=OUT + '/as-filmed.png'); at = [(y, x) for y in range(360, 860, 7) for x in range(30, 1040, 7)]; m = lambda d: sum(d[y * W + x] for y, x in at) / len(at)
     r.ok(m(light) > 200 and m(dark) < 60, 'white on black: shown on white (%.0f), and as filmed (%.0f)' % (m(light), m(dark))); r.tap(*LOOK); time.sleep(1.5); r.ok(m(r.dump()) > 200, 'and on white again')
     back(r); r.until(lambda s: s['front'] == 'video', 'the list'); back(r); r.front('home'); r.end()
+
+def test_taps():
+    """His rule: a tap on the film stops it or lets it go on; one near its lower edge or below it brings the buttons. Taps by chance, against that rule."""
+    r = begin(['length-60s']); film_opens(r); by = random.Random(135); kinds = {}
+    def taps(turned, times):
+        came = False                                      # the buttons came with a pause
+        for i in range(times):
+            time.sleep(by.choice([.9, 1.1, 4.6])); there, runs = shown(r, turned), r.movie()['runs']; on = by.random() < .5; x = by.randint(60, 1010)
+            y = by.randint(*((40, 620) if turned else (350, 780)) if on else ((680, 900) if turned else (825, 1100)))
+            if on: goes_then, now_then = not runs, bool(runs or not came); came = not there if runs else came
+            else: goes_then, now_then = runs, not (there and runs); came = came and there
+            r.tap(*((W - 1 - y, x) if turned else (x, y))); end = time.monotonic() + 3; time.sleep(.5)
+            while (r.movie()['runs'] != goes_then or shown(r, turned) != now_then) and time.monotonic() < end: time.sleep(.05)
+            now, goes = shown(r, turned), r.movie()['runs']
+            what = (turned, on, there, runs); kinds[what] = kinds.get(what, 0) + 1
+            r.ok(goes == goes_then and now == now_then, 'tap %d at %d, %d (%s, buttons %d, plays %d): it plays %d, not %d; the buttons are there: %d, not %d' % (i, x, y, 'turned' if turned else 'upright', there, runs, goes, goes_then, now, now_then))
+            if r.movie()['ms'] > 45000: buttons(r); r.tap(250, 1161) if not turned else r.tap(W - 1 - 948, 260); time.sleep(.6); came = False; goes and r.plays('from another place', 10)
+        if not r.movie()['runs']: r.tap(*((W - 1 - 300, 536) if turned else MIDDLE)); r.plays()
+    time.sleep(4.5); r.ok(not shown(r), 'the buttons go while it plays'); r.tap(500, 100); time.sleep(.5); r.ok(not shown(r) and r.movie()['runs'], 'a tap above the film does nothing')
+    taps(False, 26); time.sleep(1); panel(r, 2); r.until(lambda f: f['turned'] and f['runs'] and f['whole'] == 15, 'turned', 8, 'film'); taps(True, 14); r.ok(len(kinds) >= 10, 'only %d kinds of taps' % len(kinds)); r.end()
 
 def test_away():
     r = begin(['length-20s']); film_opens(r); time.sleep(3)

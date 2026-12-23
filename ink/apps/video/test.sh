@@ -24,6 +24,8 @@ if [ "$1" != quick ]; then
     broken "nothing lies over the film" core/film.c 's/if (box_empty(over)) return bits;/return bits;/' keys
     broken "turned the wrong way round" core/film.c 's/f->turned ? page\[(long)(f->wide - 1 - x)/f->turned ? page[(long)(x)/; s/int gx = turned ? f->wide - 1 - (y - b.y)/int gx = turned ? (y - b.y)/' away
     broken "he goes away and it plays on" apps/video/video.c 's/v->hide_at = 0, to(v, "pause");/v->hide_at = 0;/' away
+    broken "any tap brings the buttons" apps/video/video.c 's/if (!v->controls \&\& near_edge(v, y)) {/if (!v->controls) {/' taps
+    broken "buttons that came with a pause stay" apps/video/video.c 's/else if (v->paused_so) controls(v, 0);//' taps
     broken "a finger that holds the film changes nothing" apps/video/video.c 's/if (v->paces) {/if (0) {/' keys
     broken "Video does not say which film it was" apps/video/video.c 's/if (v->player \&\& v->id\[0\]) snprintf(kept/if (0) snprintf(kept/' away
     broken "the film from Files is forgotten" apps/video/video.c 's/if (ink_file_given(a, path, sizeof path)) {/if (0) {/' given
