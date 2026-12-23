@@ -1,11 +1,12 @@
-"""The two parts in C, called from Python. They are built when they are missing or older than their source: any computer with a C compiler will do."""
-import ctypes, os, subprocess, tempfile
+"""The three parts in C, called from Python. They are built when they are missing or older than their source: any computer with a C compiler will do."""
+import ctypes, os, struct, subprocess, tempfile, zlib
 here = os.path.dirname(os.path.abspath(__file__))
-SOURCES = [os.path.join(here, f) for f in ("dots.c", "rows.c", "dots.h", "noise.h")]
+SOURCES = [os.path.join(here, f) for f in ("dots.c", "rows.c", "colours.c", "dots.h", "noise.h")]
 
 
 class Letters(ctypes.Structure): _fields_ = [(n, ctypes.c_int) for n in "xywh"] + [(n, ctypes.c_uint8) for n in ("r", "g", "b", "signs")]
-class Picture(ctypes.Structure): _fields_ = [(n, ctypes.c_int) for n in "xywh"]
+class Box(ctypes.Structure): _fields_ = [(n, ctypes.c_int) for n in "xywh"]
+class Picture(ctypes.Structure): _fields_ = [(n, ctypes.c_int) for n in ("x", "y", "w", "h", "photo")]
 
 
 def library():
@@ -13,7 +14,7 @@ def library():
     if not os.path.exists(to) or os.path.getmtime(to) < max(map(os.path.getmtime, SOURCES)):
         os.makedirs(os.path.dirname(to), exist_ok=True)
         fd, new = tempfile.mkstemp(dir=os.path.dirname(to)); os.close(fd)
-        subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-O2", "-shared", "-fPIC", "-o", new] + SOURCES[:2] + ["-lm"], check=True)
+        subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-O2", "-shared", "-fPIC", "-o", new] + SOURCES[:3] + ["-lm"], check=True)
         os.replace(new, to)
     return ctypes.CDLL(to)
 
@@ -21,11 +22,23 @@ def library():
 lib = library()
 
 
-def dots(colours, w, h, letters, pictures, row, dark=False):
-    """w x h x 3 bytes of colour to one bit a dot. letters: x, y, w, h, r, g, b, signs; pictures: x, y, w, h; row: the page's row at the top."""
-    one = ctypes.create_string_buffer(w * h)
-    if lib.dots_make(colours, w, h, (Letters * len(letters))(*letters), len(letters), (Picture * len(pictures))(*pictures), len(pictures), row, int(dark), one): raise MemoryError
-    return bits(one, w, h)
+def colours(png, keep):
+    """A picture from Chrome to (how many rows, their colours: keep x 3 bytes a row)."""
+    at, packed = 8, []
+    while at < len(png):
+        n, kind = struct.unpack_from(">I4s", png, at); body = png[at + 8:at + 8 + n]; at += 12 + n
+        if kind == b"IHDR": w, h, _, sort = struct.unpack_from(">IIBB", body)
+        elif kind == b"IDAT": packed.append(body)
+    out = ctypes.create_string_buffer(keep * h * 3); each = {2: 3, 6: 4}.get(sort, 0); rows = zlib.decompress(b"".join(packed))
+    if len(rows) != h * (w * each + 1) or lib.colours_from_png(rows, w, h, each, keep, out): raise ValueError("a picture of %d x %d, of sort %d" % (w, h, sort))
+    return h, out.raw
+
+
+def dots(colours, w, h, letters, pictures, boxes, rows, dark=False):
+    """w x h x 3 bytes of colour to (one bit a dot, what is a photo, one byte a row: does something lie there that could be ground if the window did not cut it). letters: x, y, w, h, r, g, b, signs; pictures: x, y, w, h, 1 a photo, 0 none, -1 not known; boxes: x, y, w, h of all that paints something; rows: the number of each row, on which its pattern hangs."""
+    one, wide, pictures = ctypes.create_string_buffer(w * h), ctypes.create_string_buffer(h), (Picture * len(pictures))(*pictures)
+    if lib.dots_make(colours, w, h, (Letters * len(letters))(*letters), len(letters), pictures, len(pictures), (Box * len(boxes))(*boxes), len(boxes), (ctypes.c_int * h)(*rows), int(dark), one, wide): raise MemoryError
+    return bits(one, w, h), [p.photo for p in pictures], wide.raw
 
 
 def bits(one, w, h):

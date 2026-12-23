@@ -1,0 +1,3 @@
+# What he may change without touching the program. A file `settings` in Web's own folder on the computer (system.py: STATE) beats this one, line by line.
+# search: where words go that are no address; they are put behind it
+search https://www.google.com/search?q=
