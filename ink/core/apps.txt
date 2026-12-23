@@ -11,6 +11,6 @@ settings   new  /root/chalk/settings
 clock      new  /root/chalk/clock
 terminal   new  /root/chalk/terminal
 sketch     old  /root/apps/sketch
-wifi       old  /root/apps/wifi
+wifi       new  /root/chalk/wifi
 video      old  /root/apps/video
 illusions  old  /root/apps/illusions
