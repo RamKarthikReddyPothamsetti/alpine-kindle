@@ -4,6 +4,8 @@
 #include "inside.h"
 #include "data_pics.h"
 
+const kit_pic *kit_man(void) { return &pics[SIGNS - SIGN_FOLDER]; } /* the one behind the signs */
+
 static kit_pt round_(float x, float y, float r, float deg) { float a = deg * .0174533f; return (kit_pt){x + r * cosf(a), y + r * sinf(a)}; }
 static void arc(kit_pen *k, float x, float y, float r, float from, float to, float w) {
     kit_pt p[13];

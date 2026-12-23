@@ -22,6 +22,7 @@ kindle)
 esac
 $CC -o "$OUT/sim" sim.c power_pretend.c $CORE -lm
 $CC -o "$OUT/starter" starter.c
+[ "$1" = mac ] || install -m 755 begin "$OUT/begin"
 $CC -o "$OUT/list" ../app/example/list.c $APP
 $CC -o "$OUT/start" ../apps/start.c $APP
 [ ! -f ../apps/notes/notes.c ] || $CC -o "$OUT/notes" ../apps/notes/*.c ../text/text.c ../text/draw.c ../text/note.c $APP
@@ -41,6 +42,7 @@ fi
 [ ! -f ../apps/clock/test/home.c ] || $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
 Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client
 [ ! -f $Wi/wifi.c ] || $CC -I../text -o "$OUT/wifi" $Wi/wifi.c $Wi/draw.c $Wi/rules.c $Wi/wpa.c $Wi/join.c $Wi/campus.c $Wi/store.c $Wi/dhcp_$DHCP.c ../text/text.c $APP
+[ ! -d $Wi/login ] || { mkdir -p "$OUT/login" && cp $Wi/login/login.py $Wi/login/net.py $Wi/login/page.py $Wi/login/link.py "$OUT/login/"; } # the login service is Python 3: it is copied, not built
 [ ! -f $Wi/test/home.c ] || $CC -o "$OUT/wifi-home" $Wi/test/home.c $APP # a Home for its tests
 [ ! -f ../apps/video/video.c ] || $CC -o "$OUT/video" ../apps/video/video.c $APP # Video: the pictures come from host/film
 S=../apps/settings; if [ "$1" = mac ]; then W2=$S/world_pretend.c; else W2=$S/world_kindle.c; fi; $CC -o "$OUT/settings" $S/settings.c $W2 $APP # Settings: the Mac gets a made-up Kindle

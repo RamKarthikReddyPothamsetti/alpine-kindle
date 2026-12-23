@@ -9,7 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -115,6 +117,14 @@ void campus_load(campus_conf *c, const campus_paths *p) {
     if (big || strlen(buf) != n || !campus_parse(c, buf)) defaults(c), c->bad = 1;
     wipe(buf, sizeof buf);
 }
+static void poke(const campus_paths *p) { /* a datagram to the socket of the service: it looks at the settings and the network now. Nobody listening is no harm */
+    struct sockaddr_un to = {.sun_family = AF_UNIX};
+    if (snprintf(to.sun_path, sizeof to.sun_path, "%s.wake", p->state) >= (int)sizeof to.sun_path) return;
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0) return;
+    sendto(fd, "x", 1, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
+    close(fd);
+}
 int campus_save(campus_conf *c, const campus_paths *p) {
     char out[4608], bad[260];
     size_t n = campus_format(c, out, sizeof out);
@@ -126,6 +136,7 @@ int campus_save(campus_conf *c, const campus_paths *p) {
     }
     good = good && store_write(p->settings, out, n, 0600);
     wipe(out, sizeof out);
+    if (good) poke(p);
     return good;
 }
 
@@ -138,7 +149,7 @@ int campus_running(const campus_paths *p) {
     return held;
 }
 void campus_start(const campus_paths *p) {
-    if (campus_running(p)) return;
+    if (campus_running(p)) { poke(p); return; }
     pid_t pid = fork();
     if (pid == 0) { /* its own session, and no file of ours */
         if (setsid() < 0 || (pid = fork()) < 0) _exit(127);
@@ -185,6 +196,7 @@ const char *campus_words(const campus_conf *c, const campus_paths *p, const char
     if (!strcmp(word, "stopped")) return "Stopped. Check the password.";
     if (!strcmp(word, "unclear")) return "The login page was not understood.";
     if (!strcmp(word, "badcert")) return "The page's certificate is not known.";
+    if (!strcmp(word, "unsafe")) return "Nothing was sent: the login page is on another server, or is not encrypted.";
     if (!strcmp(word, "noanswer")) return "No answer from the login page.";
     if (strcmp(word, "in")) return "Unknown state.";
     time_t t = (time_t)until;

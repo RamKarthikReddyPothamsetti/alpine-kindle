@@ -18,6 +18,7 @@ run() { # bin folder, out folder, group, result file
 for g in pages join odd; do run "$T/bin" out "$g" "$T/g-$g" & done
 wait
 for g in fail forget campus settings; do run "$T/bin" out "$g" "$T/g-$g" & done
+sh login/test.sh > "$T/g-login" 2>&1 & # the login service (Python), with its own tests and broken copies
 wait
 N=0
 broken() { # what is broken, the file, the sed command, which test must notice: rules, or a group of test_wifi.py
@@ -53,6 +54,7 @@ broken "a join that fails does not go back to the old network" join.c 's/if (j->
 broken "the hash is wrong" rules.c 's/0x5a827999u/0x5a827998/' rules
 broken "he can forget what is not saved" wifi.c 's/if (saved_id(n, \&s->name) < 0) return;//' forget
 broken "the settings of the login are not private" campus.c 's/n, 0600);/n, 0644);/' rules
+broken "saving the settings does not wake the service" campus.c 's/if (good) poke(p);//' rules
 wait
 cat "$T"/broken*
 cat "$T/rules.out" "$T"/g-* | grep -v '^[0-9]* checks, ' | head -30

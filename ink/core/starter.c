@@ -2,6 +2,7 @@
  *   starter PROGRAM [ARGUMENT ...]     (FOLDER of sim.c, in the tests)
  * It ends with what Ink meant to say to own-init: 0 stopped, 10 stock Kindle, 11 restart, 12 off, 14 Inkwell's Home. Everything else is a crash:
  * five of them in a row, each less than 30 s after its start, and it gives up with 13, "hand back to the Kindle's own system".
+ * If a program `begin` lies beside PROGRAM, it runs once, beside Ink: it starts what is not an app (the login of a Wi-Fi).
  * The steady clock, because the wall clock is set anew soon after a start. */
 #include <dirent.h>
 #include <signal.h>
@@ -23,6 +24,12 @@ static void clean(void) {
     }
     if (d) closedir(d);
 }
+static void begin(const char *program, const sigset_t *mask) {
+    char path[300];
+    const char *slash = strrchr(program, '/');
+    if (!slash || snprintf(path, sizeof path, "%.*s/begin", (int)(slash - program), program) >= (int)sizeof path || access(path, X_OK) || fork()) return;
+    setsid(), sigprocmask(SIG_SETMASK, mask, 0), execl(path, path, (char *)0), _exit(127);
+}
 static void nothing(int sig) { (void)sig; } /* without a handler the Mac throws SIGCHLD away */
 int main(int argc, char **argv) {
     char *with[16] = {0};
@@ -32,6 +39,7 @@ int main(int argc, char **argv) {
     sigemptyset(&mine), sigaddset(&mine, SIGCHLD), sigaddset(&mine, SIGTERM), sigaddset(&mine, SIGINT), sigaddset(&mine, SIGHUP);
     sigprocmask(SIG_BLOCK, &mine, &before);
     signal(SIGCHLD, nothing);
+    begin(with[0], &before);
     for (int crashes = 0;;) {
         double t0 = now();
         int status = 0, sig = 0, stop = 0;

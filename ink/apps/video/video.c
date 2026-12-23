@@ -113,7 +113,7 @@ static box over_film(const video *v, paper *p) { /* the word over the film, draw
 static void draw_player(video *v, paper *p) {
     const ink_app *a = v->a;
     kit_head h = head(v);
-    if (v->over[0]) { kit_header(p, &h), lines(p, 40, (box){EDGE, header() + 300, ink_all(a).w - 2 * EDGE, 400}, v->over, 6); return; }
+    if (v->over[0]) { kit_header(p, &h), kit_empty(p, (box){0, header(), ink_all(a).w, 600}, v->over, 0); return; }
     if (v->controls) {
         if (!a->turned) kit_header(p, &h);
         for (int i = A_BEFORE; i < ACTS; i++) kit_button(p, key(a, i), label(v, i), usable(v, i));
@@ -133,7 +133,7 @@ static void draw(ink_app *a, paper *p, box part) {
     (void)part;
     if (v->player) { draw_player(v, p); return; }
     kit_head h = head(v);
-    if (!v->n) lines(p, 40, (box){EDGE, header() + 300, WIRE_W - 2 * EDGE, 300}, empty_text(v), 3);
+    if (!v->n && *empty_text(v)) kit_empty(p, (box){0, header(), WIRE_W, 600}, empty_text(v), 0);
     kit_header(p, &h);
     if (v->removes >= 0) { kit_ask q = question(v); kit_ask_draw(p, &q); }
 }
@@ -165,9 +165,9 @@ static void timer(ink_app *a) {
     if (v->words[0] && v->runs) { double end = t + (v->to - at(v)) * 100.0 / v->speed; if (end < next) next = end; }
     ink_timer(a, next < 1e17 ? next > t ? (int)(next - t) + 1 : 1 : -1);
 }
-static void controls(video *v, int on) { /* they stay while the film stands */
+static void controls(video *v, int on) { /* they stay while the film stands, and until it has begun */
     if (v->controls != on) v->controls = on, again(v);
-    v->hide_at = on && v->wants && !v->slides ? now() + CONTROLS_MS : 0;
+    v->hide_at = on && v->runs && v->wants && !v->slides ? now() + CONTROLS_MS : 0;
 }
 static void place(video *v) { /* the film, in the page as it lies now */
     ink_app *a = v->a;
@@ -271,7 +271,7 @@ static void clock_says(ink_app *a, int runs, int ms, int speed, box picture) {
     v->picture = picture;
     if (!v->player) return;
     v->ms = ms, v->ms_at = now();
-    if (v->runs != runs) { v->runs = runs; if (!runs && v->length && ms >= v->length) v->wants = 0; if (runs) v->wants = 1; if (was != v->wants) controls(v, 1), again(v); }
+    if (v->runs != runs) { v->runs = runs; if (!runs && v->length && ms >= v->length) v->wants = 0; if (runs) v->wants = 1; if (was != v->wants) again(v), controls(v, 1); else if (v->controls) controls(v, 1); }
     if (v->controls && !v->slides && ms / 1000 != v->painted_s) ink_change(a, time_box(a));
     timer(a);
 }

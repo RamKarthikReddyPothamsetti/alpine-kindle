@@ -1,5 +1,6 @@
-/* campus.h: the settings of the login service for a Wi-Fi with a web login page (campus.py), exactly as today's file: the same keys, the same state line.
- * The service reads the settings file and writes one state line; this part keeps the file and starts the service. The password lies in the file in plain text (his decision). */
+/* campus.h: the settings of the login service for a Wi-Fi with a web login page (login/login.py), exactly as today's file: the same keys, the same state line (see login/login.py for its words).
+ * The service reads the settings file and writes one state line; this part keeps the file and starts the service. The password lies in the file in plain text (his decision).
+ * A change of the settings, "now" and a start while it runs all end in a datagram to STATE.wake, so that the service looks at once and need not look every few seconds. */
 #ifndef WIFI_CAMPUS_H
 #define WIFI_CAMPUS_H
 #include <stddef.h>

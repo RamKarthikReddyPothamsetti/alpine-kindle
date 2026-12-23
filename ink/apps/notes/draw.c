@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { SIGN_Y = 119, UNDO_X = 384, REDO_X = 474, MENU_SIZE = 34, MENU_PAD = 28 };
+enum { WHO_X = 610, SIGN_Y = 119, UNDO_X = 384, REDO_X = 474, MENU_SIZE = 34, MENU_PAD = 28 };
 static const char *const item_name[ITEMS] = {[COPY] = "Copy", [CUT] = "Cut", [PASTE] = "Paste", [ASK] = "Ask", [SHARE] = "Share", [ALL] = "Select all"};
 
 int letter_wide(void *me, uint32_t c) { return me ? text_letter(KIT_BOLD, TITLE_PX, c) : text_letter(KIT_PLAIN, TEXT_PX, c); } /* me: the title is bold and larger */
@@ -31,7 +31,7 @@ static box row_tool(int i, int delete) { return (box){delete ? 826 : 622, LIST_P
 
 static kit_head head(const notes *n, char title[40]) {
     if (n->page == NOTE) return (kit_head){.title = "Note", .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, KIT_FREE, KIT_FREE}};
-    if (!n->choosing) return (kit_head){.title = "Notes", .who = &who, .who_x = 610, .tool = {0, 0, "+ New note"}};
+    if (!n->choosing) return (kit_head){.title = "Notes", .who = &who, .who_x = WHO_X, .tool = {0, 0, "+ New note"}};
     snprintf(title, 40, "%d selected", n->count);
     return (kit_head){.title = title, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, n->count ? KIT_FREE : KIT_NOT, n->count ? KIT_FREE : KIT_NOT}};
 }
@@ -125,7 +125,7 @@ static void list_rows(const notes *n, paper *p, int from, int to) {
     static const uint8_t nothing[2];
     static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
     time_t now = time(0);
-    if (!n->many) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, "No notes yet. Tap + New note to write one.", 0);
+    if (!n->many) kit_empty(p, (box){0, -from, WIRE_W, 600}, "No notes yet. Tap + New note to write one.", WHO_X);
     for (int i = (from - LIST_PAD) / KIT.row_two; i < n->many && row_box(n, i).y < to; i++) {
         const note_item *t = &n->item[i];
         char when[40], title[180], line[180];

@@ -153,7 +153,7 @@ void terminal_draw(ink_app *a, paper *p, box part) {
     int end = w.y + w.h;
     kit_bare(p, box_cut(part, (box){0, end, WIRE_W, WIRE_H - end})); /* in between is the paper */
     if (part.y < TOP) header(t, p);
-    if (!t->share || t->sock < 0) kit_empty(p, (box){0, 300, WIRE_W, 300}, "Nothing is running here. Tap to start a new terminal.", 0);
+    if (!t->share || t->sock < 0) kit_empty(p, (box){0, 260, WIRE_W, 600}, "Nothing is running here. Tap to start a new terminal.", 0);
     over(t, p);
 }
 int terminal_hit(terminal *t, int x, int y, box *dark, int *which) {

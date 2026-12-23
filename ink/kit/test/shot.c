@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
         kit_ground(&p, p.clip, 0), kit_header(&p, &(kit_head){.title = "Notes", .tool = {"+ New note"}});
         for (int i = 0; i < 5; i++) kit_row_draw(&p, 220 + 184 * i, 0, &r[i]);
         if (what == 2) kit_panel_draw(&p, &scene_panel);
-        if (what == 3) kit_ground(&p, (box){0, 220, SCENE_W, h}, 0), kit_empty(&p, (box){0, 220, SCENE_W, 600}, "Nothing written yet", &man);
+        if (what == 3) kit_ground(&p, (box){0, 220, SCENE_W, h}, 0), kit_empty(&p, (box){0, KIT.header, SCENE_W, 500}, "No books yet. Send a PDF or an EPUB from your computer.", 944), kit_waits(&p, (box){0, 1140, SCENE_W, 200}, "Searching ...");
     }
     FILE *f = fopen(argv[2], "wb");
     if (!f) return 1;

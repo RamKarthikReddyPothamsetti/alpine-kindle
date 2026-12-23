@@ -107,7 +107,7 @@ void sketch_strip(ink_app *a, paper *p, int from, int to) {
     static const uint8_t nothing[2];
     static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the picture of the drawing */
     time_t now = time(0);
-    if (!n->many) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, "No drawings yet. Tap + New drawing to start one.", 0);
+    if (!n->many) kit_empty(p, (box){0, -from, WIRE_W, 600}, "No drawings yet. Tap + New drawing to start one.", 0);
     for (int i = (from - LIST_PAD) / KIT.row_two; i < n->many && row_box(i).y < to; i++) {
         const store_item *it = &n->item[i];
         char when[40];

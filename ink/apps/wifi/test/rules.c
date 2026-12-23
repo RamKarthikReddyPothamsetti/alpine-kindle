@@ -6,7 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 static int checks, failed;
@@ -124,6 +128,32 @@ static void campus(const char *dir) {
     CHECK(slurp(bad, text, sizeof text) && !strcmp(text, "{broken"), "and keeps the broken file");
     CHECK(!campus_badcert("badcert abc") && campus_badcert("badcert 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") && !campus_badcert("badcert 0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"), "a certificate is 64 lower-case digits");
     CHECK(campus_why_not(&c) == 0 && campus_why_not(&(campus_conf){0}) != 0, "what is missing before it can be switched on");
+    const char *words[] = {"off", "away", "online", "trying", "refused 2", "stopped", "unclear", "unsafe", "noanswer", "badcert x", "in 1800000000"};
+    char said[100];
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
+        snprintf(said, sizeof said, "%s", campus_words(&c, &p, words[i], time(0), text, sizeof text));
+        CHECK(said[0] && strcmp(said, "Unknown state."), words[i]);
+    }
+    CHECK(strstr(campus_words(&c, &p, "unsafe", time(0), text, sizeof text), "Nothing was sent"), "an unsafe login page says that nothing was sent");
+    /* a datagram reaches the service's socket when the settings are saved, and a start while it runs */
+    snprintf(p.state, sizeof p.state, "%s/state", dir);
+    char sock_path[300];
+    snprintf(sock_path, sizeof sock_path, "%s.wake", p.state);
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    struct sockaddr_un at = {.sun_family = AF_UNIX};
+    snprintf(at.sun_path, sizeof at.sun_path, "%s", sock_path);
+    CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&at, sizeof at) == 0, "a socket like the service's");
+    char byte;
+    CHECK(campus_save(&c, &p) && recv(fd, &byte, 1, MSG_DONTWAIT) == 1, "saving the settings wakes the service");
+    CHECK(recv(fd, &byte, 1, MSG_DONTWAIT) < 0, "and only once");
+    char lock[300];
+    snprintf(lock, sizeof lock, "%s.lock", p.state);
+    int held = open(lock, O_RDWR | O_CREAT, 0600);
+    CHECK(held >= 0 && flock(held, LOCK_EX | LOCK_NB) == 0, "a service that holds its lock");
+    campus_start(&p);
+    CHECK(recv(fd, &byte, 1, MSG_DONTWAIT) == 1, "a start while it runs wakes it, and starts no second");
+    close(held), close(fd), unlink(sock_path);
+    CHECK(campus_save(&c, &p), "and with nobody listening, saving still works");
 }
 int main(void) {
     char dir[] = "/tmp/wifirulesXXXXXX";

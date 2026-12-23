@@ -152,7 +152,7 @@ void kit_shape(kit_pen *k, const kit_pt *p, int n, float w, int inside) {
     kit_pt t[CORNERS]; path l;
     curve(k, t, corners(p, n, 1, t), &l);
     if (inside >= 0) fill(k, &l, inside);
-    ink(k, &l, w, 1.3f, 1);
+    if (w > 0) ink(k, &l, w, 1.3f, 1);
 }
 void kit_oval(kit_pen *k, float x, float y, float rx, float ry, float w, int inside) {
     kit_pt p[13]; path l;

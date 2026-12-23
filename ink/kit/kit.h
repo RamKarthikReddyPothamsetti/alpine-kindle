@@ -39,7 +39,7 @@ kit_pen kit_take(paper *, unsigned seed); /* clean, k 1, the rest 0 */
 void kit_disc(kit_pen *, float x, float y, float r, int v);
 void kit_line(kit_pen *, const kit_pt *, int n, float width, float shake, int v);   /* soft through all places; a place given twice is a corner. At most 32 places */
 void kit_lines(kit_pen *, const kit_pt *, int n, float width, float shake, int v);  /* straight from place to place */
-void kit_shape(kit_pen *, const kit_pt *, int n, float width, int inside);          /* closed, straight sides */
+void kit_shape(kit_pen *, const kit_pt *, int n, float width, int inside);          /* closed, straight sides; width 0: only the inside */
 void kit_oval(kit_pen *, float x, float y, float rx, float ry, float width, int inside);
 void kit_stroke(paper *, const float *xy, int points, float width, unsigned seed);  /* a drawing: any number of places */
 void kit_rule(paper *, int x0, int x1, int y, float width, unsigned seed);          /* the line between two rows */
@@ -132,7 +132,8 @@ int  kit_field_hit(const kit_field *, int x, int y);           /* the byte of th
 void kit_mark(paper *, box);                                   /* the marker: draw it first, the words after it */
 box  kit_words(paper *, const char *utf8, int x, int y);       /* the small box "Copied" with its middle at x, y. Returns what it covers */
 void kit_dots(paper *, int x, int y, int pages, int page);     /* x: the middle */
-void kit_empty(paper *, box, const char *line, const kit_pic *who); /* on the ground that is there */
+void kit_empty(paper *, box, const char *line, int speaker_x); /* a page with nothing on it says so in a bubble, from the top of the box on. speaker_x: who sits there in the header says it; 0: somebody sits below. Up to 500 high */
+void kit_waits(paper *, box, const char *line);                /* one plain line: something is on its way */
 void kit_bar(paper *, box window, long top, long all);         /* where he is in something longer than the window; nothing if all of it shows */
 
 typedef struct { const char *time, *date, *net; int battery, charging, level; int state[8]; } kit_panel; /* net 0: no network. state: Wi-Fi, dark, rotate, picture, clean, sleep, restart, off */

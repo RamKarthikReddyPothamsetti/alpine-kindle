@@ -11,6 +11,7 @@ static inline uint8_t kit_shade(int s, int v) {                /* s thirds of th
     return (uint8_t)(from + (to - from) * s / 3);
 }
 static inline void kit_nearer(uint8_t *q, int s, int v) { uint8_t g = kit_shade(s, v); if (kit_shade(3, v) ? g > *q : g < *q) *q = g; }
+const kit_pic *kit_man(void);                                  /* who says that a page is empty */
 int  kit_letter(const char **);                                /* the next letter of UTF-8; a broken byte is a '?' */
 static inline uint8_t *kit_at(const paper *p, int y) { return p->px + (ptrdiff_t)y * p->stride; }
 #endif

@@ -1,0 +1,6 @@
+#!/bin/sh
+# What runs beside Ink from its start on, without being an app: the login of a Wi-Fi that asks for one (apps/wifi/login). It ends by itself when it is switched off, or runs already.
+# Starting Python costs a second of work: not while the pages come up.
+[ -s /root/.campus.conf ] || exit 0
+sleep 8
+exec nice -n 10 python3 /root/chalk/login/login.py --config /root/.campus.conf --state /run/own/campus --log /var/log/campus.log < /dev/null > /dev/null 2>&1

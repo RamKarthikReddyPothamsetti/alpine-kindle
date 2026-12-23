@@ -29,6 +29,10 @@ def begin(names, **k):
 def film_opens(r, i=0): t = time.monotonic(); r.tap(*ROW[i]); f = r.until(lambda f: f['runs'] and f['shown'] > 4 and not f['covered'], 'film %d plays' % i, 15, 'film'); worst('ms from the tap to the moving film', (time.monotonic() - t) * 1000 - 480, 'most'); return f
 
 
+def buttons(r):                                           # there, or shown by a tap on the film
+    p = r.dump()
+    if sum(p[y * W + x] < 128 for y in range(1212, 1230) for x in range(60, 1010)) < 1500: r.tap(*MIDDLE); time.sleep(.6)
+
 def test_plays():
     r = begin(['drawn-on-black', 'length-60s']); r.dump(path=OUT + '/list.png'); film_opens(r)
     r.dump(path=OUT + '/player.png'); time.sleep(1); a = r.movie(); t = time.monotonic(); c0 = r.state()['cpu']; time.sleep(5); b = r.movie(); s = time.monotonic() - t; rate = (b['shown'] - a['shown']) / s
@@ -53,14 +57,14 @@ def test_keys():
     a = r.movie()['ms']; r.tap(*AFTER); r.until(lambda f: f['ms'] > a + 9000 and f['runs'], '+10 s', 5, 'film'); r.tap(*BEFORE); r.until(lambda f: f['ms'] < 9500 and f['runs'], '-10 s', 5, 'film')
     time.sleep(.4); r.tap(*RIGHT); time.sleep(.12); r.tap(*RIGHT, wait=0); time.sleep(.35); g, p = r.dump('glass'), r.dump(path=OUT + '/jump.png'); wrong = sum(g[y * W + x] >> 7 != p[y * W + x] >> 7 for y in range(598, 654) for x in range(855, 1000)); r.ok(wrong < 80, 'the small word over the film is on the glass: %d dots are not' % wrong); time.sleep(1.5); a = r.movie()['left']; r.until(lambda f: f['ms'] > 10000 and f['runs'], 'two quick taps at the right side', 5, 'film')
     r.tap(*LEFT); time.sleep(.12); r.tap(*LEFT, wait=0); r.until(lambda f: f['ms'] < 9500 and f['runs'], 'two quick taps at the left side', 5, 'film')
-    time.sleep(1.5); r.ok(r.movie()['left'] - a <= 6, 'words that come and go over the film hold it up: %d pictures left out' % (r.movie()['left'] - a)); r.tap(*MIDDLE); time.sleep(.6); r.swipe(230, 1161, 700, 1161, 400); r.until(lambda f: 35000 < f['ms'] < 55000 and f['runs'], 'he slides along the line', 5, 'film'); r.tap(250, 1161); r.until(lambda f: f['ms'] < 9000 and f['runs'], 'a tap on the line', 5, 'film')
+    time.sleep(1.5); r.ok(r.movie()['left'] - a <= 6, 'words that come and go over the film hold it up: %d pictures left out' % (r.movie()['left'] - a)); buttons(r); r.swipe(230, 1161, 700, 1161, 400); r.until(lambda f: 35000 < f['ms'] < 55000 and f['runs'], 'he slides along the line', 5, 'film'); r.tap(250, 1161); r.until(lambda f: f['ms'] < 9000 and f['runs'], 'a tap on the line', 5, 'film')
     r.tap(*SPEED); r.until(lambda f: f['speed'] == 125 and f['runs'], 'faster', 5, 'film'); a, t = r.movie()['ms'], time.monotonic(); time.sleep(2); b = r.movie()['ms']; r.ok(abs((b - a) / (time.monotonic() - t) / 1250 - 1) < .06, 'it is as fast as it says')
     def holds(dots): # he rests his finger on the film, moves it sideways and lifts it
         time.sleep(.42); x, y = MIDDLE; r.say('down %d %d' % (x, y)); time.sleep(.7)
         for i in range(1, 9): time.sleep(.03); r.say('move %d %d' % (x + dots * i // 8, y))
         time.sleep(.3)
     holds(160); r.until(lambda f: f['speed'] == 200 and f['runs'], 'held and moved to the right: two steps faster, while he still holds it', 5, 'film'); a = r.dump(); r.say('up'); time.sleep(1.3); r.ok(r.dump() != a, 'the word over the film goes'); r.ok(r.movie()['speed'] == 200 and r.movie()['runs'], 'and the speed stays, it plays on')
-    holds(-480); r.until(lambda f: f['speed'] == 50, 'to the left: slower, down to half', 5, 'film'); r.say('up'); holds(160); r.until(lambda f: f['speed'] == 100, 'and back', 5, 'film'); r.say('up'); r.tap(*MIDDLE); time.sleep(.6) # the buttons have gone meanwhile
+    holds(-480); r.until(lambda f: f['speed'] == 50, 'to the left: slower, down to half', 5, 'film'); r.say('up'); holds(160); r.until(lambda f: f['speed'] == 100, 'and back', 5, 'film'); r.say('up'); buttons(r) # the buttons have gone meanwhile
     r.tap(*FIELDS); r.until(lambda f: f['fields'] == 1 and f['runs'] and f['whole'] == 1, 'whole pictures', 5, 'film'); time.sleep(1.5); r.tap(*PLAY); r.stands(); same(r, 'whole pictures'); r.dump(path=OUT + '/whole.png')
     r.tap(*FIELDS); r.until(lambda f: f['fields'] == 4 and f['whole'] == 15, 'four fields again', 5, 'film'); r.ok(not r.movie()['runs'], 'it does not begin by itself'); same(r, 'four fields'); r.tap(*PLAY); r.plays()
     back(r); r.until(lambda f: f['stream'] == -1, 'back: no film any more', 5, 'film'); r.ok(r.state()['front'] == 'video', 'back leads to the list')
@@ -83,7 +87,7 @@ def panel_turn(r):                                        # the page lies sidewa
     r.swipe(W - 30, 1250, W - 400, 1250); r.until(lambda s: s['sheet'], 'the panel, turned'); r.tap(W - 330, (H - W) // 2 + 110 + 244); time.sleep(.3)
 
 def test_line():
-    r = begin(['length-20s']); film_opens(r); time.sleep(2)
+    r = begin(['length-20s']); time.sleep(.5); r.way.rate = 0; r.tap(400, 300); time.sleep(5.5); late = r.dump(); r.ok(sum(late[y * W + x] < 128 for y in range(80, 160) for x in range(40, 140)) > 200, 'it takes long to open: the way back is still there'); r.way.rate = 2e6; r.plays('then it comes', 15); time.sleep(2)
     r.way.rate = 0; time.sleep(1.6); r.ok(r.movie()['runs'], 'the way stands for 1.6 s: nobody sees it'); r.way.rate = 2e6; r.plays()
     r.way.rate = 0; r.stands('for longer: it stands', 12); r.way.rate = 2e6; r.plays('and goes on', 12)
     at = r.movie()['ms']; r.way.cut(again=True); r.until(lambda f: f['stream'] >= 0 and f['runs'], 'the line broke: it goes on by itself', 15, 'film'); r.ok(r.movie()['ms'] - at < 9000, 'from about the same place')

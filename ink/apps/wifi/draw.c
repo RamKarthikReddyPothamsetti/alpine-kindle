@@ -43,8 +43,10 @@ void wifi_strip(ink_app *a, paper *p, int from, int to) {
     wifi *n = a->me;
     char name[100];
     if (!n->n_row) {
-        const char *line = n->off ? "" : !n->up ? "Wi-Fi is not running." : n->scan_at && n->read_at ? "Looking for networks..." : "No networks found.";
-        kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, line, 0);
+        const box b = {0, -from, WIRE_W, 600};
+        if (n->off || !n->up) {} /* the line above says so */
+        else if (n->scan_at && n->read_at) kit_waits(p, b, "Looking for networks ...");
+        else kit_empty(p, b, "No networks found.", 0);
     }
     for (int i = 0, y = 0; i < n->n_row; y += row_h(&n->row[i]), i++) {
         if (y + row_h(&n->row[i]) <= from || y >= to) continue;

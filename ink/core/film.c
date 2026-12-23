@@ -48,7 +48,8 @@ void film_place(ink *k, int i, const wire *m) {
     if (box_empty(b) || b.w < 64 || b.h < 64 || (m->kind != 1 && m->kind != 4)) { film_gone(k, i); return; }
     if (f->app == i && f->id == m->id && f->fields == m->kind && f->turned == (m->value == 1) && !memcmp(&f->at, &b, sizeof b)) return; /* as before: it goes on */
     if (f->app != i || f->id != m->id) film_gone(k, f->app);
-    f->app = i, f->id = m->id, f->at = b, f->fields = m->kind, f->turned = m->value == 1, f->whole = 0, f->placed = 0;
+    f->place = at(f, ink_now(k)), f->runs = f->many = f->primes = 0, f->in.skip = 1, f->stream = -1; /* what is in store was made for the place as it was */
+    f->app = i, f->id = m->id, f->at = b, f->fields = m->kind, f->turned = m->value == 1, f->whole = f->again = 0, f->placed = 0;
 }
 void film_gone(ink *k, int i) {
     film *f = &k->film;

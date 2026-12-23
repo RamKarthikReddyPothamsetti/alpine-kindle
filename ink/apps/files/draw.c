@@ -138,7 +138,7 @@ static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int
 }
 static void list_rows(files *n, paper *p, int from, int to) {
     time_t now = time(0);
-    if (!rows_of_list(n)) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, n->moving ? "There are no folders here." : "This folder is empty.", 0);
+    if (!rows_of_list(n)) kit_empty(p, (box){0, -from, WIRE_W, 600}, n->moving ? "There are no folders here." : "This folder is empty.", 0);
     for (int i = (from - LIST_PAD) / KIT.row_two; i >= 0 && i < rows_of_list(n) && row_box(i).y < to; i++) {
         char name[FS_NAME * 3], second[40] = "", when[40] = "";
         kit_row r = {.last = i == rows_of_list(n) - 1};
@@ -159,7 +159,7 @@ static void list_rows(files *n, paper *p, int from, int to) {
 }
 static void trash_rows(files *n, paper *p, int from, int to) {
     time_t now = time(0);
-    if (!n->junk_many) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, "The Trash is empty.", 0);
+    if (!n->junk_many) kit_empty(p, (box){0, -from, WIRE_W, 600}, "The Trash is empty.", 0);
     for (int i = (from - LIST_PAD) / KIT.row_two; i >= 0 && i < n->junk_many && row_box(i).y < to; i++) {
         const fs_trashed *t = &n->junk[i];
         char name[FS_NAME * 3], from_words[FS_NAME * 3 + 16], second[FS_NAME * 3], when[40];

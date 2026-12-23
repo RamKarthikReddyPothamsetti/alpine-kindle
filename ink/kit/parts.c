@@ -330,12 +330,61 @@ void kit_dots(paper *p, int x, int y, int pages, int page) {
         if (i == page) kit_disc(&k, X, y, 10, 1); else kit_oval(&k, X, y, 8, 8, 3, 0);
     }
 }
-void kit_empty(paper *p, box b, const char *line, const kit_pic *who) {
+void kit_waits(paper *p, box b, const char *line) {
     char fit[200];
-    int y = b.y + 100, x = b.x + b.w / 2;
-    if (who) { y = b.y + 316, kit_rule(p, x - 190, x + 190, y - 78, KIT.pen_hold, 11), kit_put(p, who, x - who->x - who->w * 4, y - 82); }
     kit_fit(KIT_PLAIN, KIT.name_px, line, b.w - 2 * KIT.edge, fit, sizeof fit);
-    words(p, KIT_PLAIN, KIT.name_px, x - kit_width(KIT_PLAIN, KIT.name_px, fit) / 2, y, fit, kit_now()->hint);
+    words(p, KIT_PLAIN, KIT.name_px, b.x + (b.w - kit_width(KIT_PLAIN, KIT.name_px, fit)) / 2, b.y + 100, fit, kit_now()->hint);
+}
+/* d dots along the outline of a box with round corners, from the left end of its upper side on, with the clock. */
+static kit_pt round_at(box b, float r, float d) {
+    static const float along[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}; /* so runs each side */
+    const float quarter = (float)M_PI / 2 * r;
+    for (int side = 0;; side = (side + 1) % 4) {
+        const float *go = along[side], out[2] = {go[1], -go[0]}, length = (side % 2 ? b.h : b.w) - 2 * r;
+        const int right = side == 1 || side == 2, low = side >= 2;
+        float x = right ? b.x + b.w - r : b.x + r, y = low ? b.y + b.h - r : b.y + r; /* the middle of the corner where it begins */
+        if (d < length) return (kit_pt){x + r * out[0] + d * go[0], y + r * out[1] + d * go[1]};
+        d -= length, x += length * go[0], y += length * go[1];
+        if (d < quarter) return (kit_pt){x + r * (out[0] * cosf(d / r) + go[0] * sinf(d / r)), y + r * (out[1] * cosf(d / r) + go[1] * sinf(d / r))};
+        d -= quarter;
+    }
+}
+/* What somebody says: a box with very round corners, drawn once round from one side of its tip to the other. */
+static void speech(paper *p, box b, float tip_x, float tip_y) {
+    enum { N = 28, ROUND = 74, GAP = 26 };
+    const float r = fminf(ROUND, b.h / 2.f), w = b.w - 2 * r, h = b.h - 2 * r, quarter = (float)M_PI / 2 * r, all = 2 * (w + h) + 4 * quarter;
+    const float at = fminf(fmaxf(tip_x - b.x - r, GAP + 14), w - GAP - 14), from = tip_y < b.y ? at : w + quarter + h + quarter + w - at; /* where the tip leaves it */
+    kit_pt c[N];
+    for (int i = 0; i < N; i++) c[i] = round_at(b, r, from + GAP + (all - 2 * GAP) * i / (N - 1));
+    kit_bare(p, grown(b, 12));
+    const kit_pt tip = {tip_x, tip_y}, one = c[N - 1], two = c[0];
+    kit_pen k = kit_take(p, 641);
+    kit_shape(&k, KIT_P(one, tip, two), 0, 0), kit_line(&k, c, N, KIT.pen_sheet, 1.3f, 1);
+    kit_line(&k, KIT_P(one, {tip.x + (one.x - tip.x) * .45f, tip.y + (one.y - tip.y) * .3f}, tip, tip, {tip.x + (two.x - tip.x) * .55f, tip.y + (two.y - tip.y) * .4f}, two), KIT.pen_sheet, .6f, 1);
+}
+/* The line as large as it fits; what follows its first full stop stands below, smaller. */
+void kit_empty(paper *p, box b, const char *line, int speaker_x) {
+    enum { BIG = 44, SMALL = 31, LEAST = 26, PAD = 62, UP = 92, DOWN = 214, MAN = 196 };
+    char first[120], fit[2][160];
+    const char *stop = strstr(line, ". "), *second = stop ? stop + 2 : "";
+    float size[2] = {BIG, SMALL}, wide = 0;
+    snprintf(first, sizeof first, "%.*s", stop ? (int)(stop + 1 - line) : (int)strlen(line), line);
+    const char *t[2] = {first, second};
+    for (int i = 0; i < 2; i++) {
+        const int room = b.w - 2 * KIT.edge - 2 * PAD;
+        while (size[i] > LEAST && kit_hand_width(t[i], size[i]) > room) size[i]--;
+        kit_hand_fit(t[i], size[i], room, fit[i], sizeof fit[i]), wide = fmaxf(wide, kit_hand_width(fit[i], size[i]));
+    }
+    const int w = (int)fmaxf(wide + 2 * PAD, 420), h = second[0] ? 220 : 164, y = b.y + (speaker_x ? UP : 60), last = b.x + b.w - KIT.edge - w;
+    int x = b.x + (b.w - w) / 2 + (speaker_x ? 0 : 84), man = b.x + b.w / 2 - MAN;
+    x = x > last ? last : x;
+    if (speaker_x) speech(p, (box){x, y, w, h}, speaker_x, b.y + 14);
+    else {
+        kit_rule(p, man - 150, man + 186, y + h + DOWN - 4, KIT.pen_hold, 11), kit_put(p, kit_man(), man, y + h + DOWN - 8);
+        speech(p, (box){x, y, w, h}, man + 58, y + h + 84);
+    }
+    kit_hand(p, fit[0], x + w / 2.f, y + (second[0] ? 100 : 82 + size[0] * .4125f), size[0], KIT_MIDDLE);
+    if (second[0]) kit_hand(p, fit[1], x + w / 2.f, y + 164, size[1], KIT_MIDDLE);
 }
 void kit_bar(paper *p, box w, long top, long all) {
     if (all <= w.h || w.h < 1) return;

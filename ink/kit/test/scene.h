@@ -1,6 +1,6 @@
 /* scene.h: every part once, on a paper of 1072 x SCENE_H. The tests draw it in pieces, shot.c makes the picture of it. */
 #include "../kit.h"
-enum { SCENE_W = 1072, SCENE_H = 2960 };
+enum { SCENE_W = 1072, SCENE_H = 3760 };
 #define PEN_U __attribute__((unused))
 #include "../../../apps/hand_pics.h" /* a person, as an app brings its own */
 #define man (*(const kit_pic *)&who_Notes)
@@ -40,4 +40,5 @@ static inline void scene(paper *p) {
     for (int i = 0; i < 40; i++) xy[2 * i] = 900 + i * 3.f, xy[2 * i + 1] = 2890 + (i % 8 - 4) * 5.f;
     kit_stroke(p, xy, 40, 7, 5);
     kit_bar(p, (box){0, 220, SCENE_W, 900}, 100, 4000);
+    kit_empty(p, (box){0, 2960, SCENE_W, 500}, "No notes yet. Tap + New note to write one.", 610), kit_empty(p, (box){0, 3240, SCENE_W, 500}, "The Trash is empty.", 0);
 }

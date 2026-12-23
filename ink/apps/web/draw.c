@@ -94,7 +94,7 @@ static void rows_draw(web *w, paper *p, int first) {
     echo_draw(w, p, first);
 }
 static void shelf_rows(const web *w, paper *p, int from, int to) {
-    if (!w->saved) kit_empty(p, (box){0, 40 - from, WIRE_W, 300}, "Articles you save appear here.", 0);
+    if (!w->saved) kit_empty(p, (box){0, -from, WIRE_W, 600}, "Articles you save appear here.", 0);
     for (int i = from / KIT.row_one; i < w->saved && i * KIT.row_one < to; i++) {
         char title[NAME];
         shelf_title(w->shelf[i], title, sizeof title), kit_row_draw(p, i * KIT.row_one - from, from, &(kit_row){.name = title, .last = i == w->saved - 1});

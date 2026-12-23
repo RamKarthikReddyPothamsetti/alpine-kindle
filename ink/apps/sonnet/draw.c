@@ -66,7 +66,7 @@ static void when_words(char *out, size_t room, time_t t) {
     else strftime(out, room, a.tm_year == b.tm_year ? "%-d %b" : "%-d %b %Y", &a);
 }
 static void list_rows(const sonnet *s, paper *p, int from, int to) {
-    if (!s->k.many) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, s->computer || s->k.raw_n ? "No talks yet. Tap + New talk to begin one." : "Your talks are on your computer. It isn't connected.", 0);
+    if (!s->k.many) kit_empty(p, (box){0, -from, WIRE_W, 600}, s->computer || s->k.raw_n ? "No talks yet. Tap + New talk to begin one." : "Your talks are on your computer. It isn't connected.", CRAB_X);
     for (int i = from / KIT.row_one; i < s->k.many && row_box(i).y < to; i++) {
         const talk_item *t = &s->k.item[i];
         char when[40];
@@ -79,7 +79,9 @@ static void list_rows(const sonnet *s, paper *p, int from, int to) {
 
 static void talk_strip(sonnet *s, paper *p, int from, int to) {
     if (!s->said.t.len) {
-        if (!s->fresh) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, s->computer ? "This talk is on its way from your computer." : "This talk is on your computer. It isn't connected.", 0);
+        const box b = {0, -from, WIRE_W, 600};
+        if (s->fresh) {} else if (s->computer) kit_waits(p, b, "This talk is on its way from your computer.");
+        else kit_empty(p, b, "This talk is on your computer. It isn't connected.", CRAB_X);
         return;
     }
     kit_bare(p, (box){0, 0, p->w, PAD + talk_rows(&s->said) * TALK_ROW + PAD / 2 - from}); /* the squares are only where nothing is written */

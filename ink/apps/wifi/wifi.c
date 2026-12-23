@@ -384,7 +384,7 @@ void wifi_start(wifi *n, ink_app *a) {
     snprintf(n->probe, sizeof n->probe, "%s", from_env("INK_WIFI_PROBE", "1.1.1.1:443"));
     snprintf(n->cp.settings, sizeof n->cp.settings, "%s", from_env("INK_CAMPUS_SETTINGS", "/root/.campus.conf"));
     snprintf(n->cp.state, sizeof n->cp.state, "%s", from_env("INK_CAMPUS_STATE", "/run/own/campus"));
-    snprintf(n->cp.program, sizeof n->cp.program, "%s", from_env("INK_CAMPUS_PROGRAM", "/root/apps/campus.py"));
+    snprintf(n->cp.program, sizeof n->cp.program, "%s", from_env("INK_CAMPUS_PROGRAM", "/root/chalk/login/login.py"));
     snprintf(n->cp.log, sizeof n->cp.log, "%s", from_env("INK_CAMPUS_LOG", "/var/log/campus.log"));
     text_open(&n->edit[0], 127, TEXT_ONE_LINE), text_open(&n->edit[1], 127, TEXT_ONE_LINE | TEXT_SECRET);
 }

@@ -5,7 +5,7 @@ int look_cards_on(int turned) { return turned ? 3 : 4; }
 box look_card(int n, int turned) { return turned ? (box){41 + n * (CARD_W + 41), 208, CARD_W, CARD_H} : (box){72 + n % 2 * (CARD_W + 72), 64 + n / 2 * (CARD_H + 76), CARD_W, CARD_H}; }
 void look_cards(paper *p, int none, int page, int pages) {
     kit_ground(p, p->clip, 0);
-    if (none) kit_empty(p, (box){0, 0, p->w, p->h}, "No open apps", 0);
+    if (none) kit_empty(p, (box){0, 0, p->w, p->h}, "No open apps.", 0);
     if (pages > 1) kit_dots(p, p->w / 2, p->h - 28, pages, page);
 }
 void look_frame(paper *p, box b, const char *name) {

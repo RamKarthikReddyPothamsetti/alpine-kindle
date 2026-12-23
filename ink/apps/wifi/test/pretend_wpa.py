@@ -129,8 +129,10 @@ try: os.unlink(path)
 except OSError: pass
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 sock.bind(path)
-while True:
-    data, peer = sock.recvfrom(4096)
+sock.settimeout(1); parent = os.getppid()
+while os.getppid() == parent:      # it ends with the test, also when that is cut off
+    try: data, peer = sock.recvfrom(4096)
+    except TimeoutError: continue
     line = data.decode('utf-8', 'surrogateescape')
     log.write(repr(line) + '\n')
     if os.path.exists(os.path.join(folder, 'gone')): continue

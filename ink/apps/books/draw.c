@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { MENU_H = 376, LETTERS_TOP = 150, LETTERS_ROW = 110, CARD_PX = 30, CARD_LINE = 42, CARD_TEXT = 212 };
+enum { WHO_X = 944, MENU_H = 376, LETTERS_TOP = 150, LETTERS_ROW = 110, CARD_PX = 30, CARD_LINE = 42, CARD_TEXT = 212 };
 static const float darker[] = {1, 1.4f, 1.8f};
 static paper page_size(const books *n) { box all = ink_all(n->a); return (paper){0, all.w, all.h, wire_stride(n->a->turned), {0, 0, 0, 0}}; } /* for measuring */
 
@@ -87,7 +87,7 @@ static kit_head head(const books *n) {
     if (n->where == CHAPTERS) return (kit_head){.title = "Chapters"};
     if (n->where == FOUND) return (kit_head){.title = "Find", .tool = {0, 0, "New word"}};
     if (n->where == TYPE) return (kit_head){.title = n->typing == FOR_NOTE ? "Note" : n->typing == FOR_FIND ? "Find" : "Dictionary", .tool = {0, 0, n->typing == FOR_NOTE ? "Save" : n->typing == FOR_FIND ? "Find" : "Look up"}};
-    return (kit_head){.title = "Books", .who = &who, .who_x = 944};
+    return (kit_head){.title = "Books", .who = &who, .who_x = WHO_X};
 }
 
 static int hit_box(box b, int x, int y, int hit, box *dark) { if (kit_hit(b, x, y)) return HIT_NONE; *dark = b; return hit; }
@@ -165,7 +165,7 @@ static void progress(paper *p, int y, long from, int page, int pages) {
     kit_line(&k, KIT_P({x0, Y}, {(x0 + at) / 2, Y + 1.5f}, {at, Y}), 9, 1.3f, 1);
 }
 static void shelf_rows(const books *n, paper *p, int from, int to) {
-    if (!n->files) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, "No books yet. Send a PDF or an EPUB from your computer.", 0);
+    if (!n->files) kit_empty(p, (box){0, -from, WIRE_W, 600}, "No books yet. Send a PDF or an EPUB from your computer.", WHO_X);
     for (int i = from / KIT.row_two; i < n->files && i * KIT.row_two < to; i++) {
         const shelf_file *f = &n->file[i];
         char kind[8] = "", title[210];
@@ -179,7 +179,7 @@ static void shelf_rows(const books *n, paper *p, int from, int to) {
     }
 }
 static void mark_rows(const books *n, paper *p, int from, int to) {
-    if (!n->k.marks) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, "Hold a word and slide on to highlight.", 0);
+    if (!n->k.marks) kit_empty(p, (box){0, -from, WIRE_W, 600}, "Nothing marked yet. Hold a word and slide on to highlight.", 0);
     for (int i = from / KIT.row_two; i < n->k.marks && i * KIT.row_two < to; i++) {
         const kept_mark *m = &n->k.mark[i];
         const char *text = n->k.room + m->text, *note = n->k.room + m->note;
@@ -207,7 +207,9 @@ static void chapter_rows(const books *n, paper *p, int from, int to) {
 }
 static void found_rows(const books *n, paper *p, int from, int to) {
     const search *s = &n->find;
-    if (!s->hits) kit_empty(p, (box){0, 100 - from, WIRE_W, 300}, s->next >= 0 ? "Searching ..." : s->letters ? "Nothing found." : "This file has no text that can be searched.", 0);
+    const box b = {0, -from, WIRE_W, 600};
+    if (!s->hits && s->next >= 0) kit_waits(p, b, "Searching ...");
+    else if (!s->hits) kit_empty(p, b, s->letters ? "Nothing found." : "This file has no text that can be searched.", 0);
     for (int i = from / KIT.row_two; i < s->hits && i * KIT.row_two < to; i++) {
         char page[40];
         snprintf(page, sizeof page, "page %d", kept_page(&n->k.h, s->hit[i].at) + 1);
@@ -235,7 +237,7 @@ static void dots(const sheet *s, paper *p, int from, box b, const uint8_t *table
 }
 static void marked(const sheet *s, paper *p, int from, const sheet *of, run r, const inks *k) { box b[PIECES]; for (int i = 0, m = run_lines(of, r, b, PIECES); i < m; i++) dots(s, p, from, b[i], k->marked); }
 static void sheet_draw(books *n, paper *p, int from, const sheet *s, const inks *k) {
-    if (s->bad) { kit_empty(p, (box){0, (s->at.h ? s->at.y - from : 0) + (s->at.h ? s->at.h : p->h) / 2 - 160, p->w, 300}, "This page can't be shown.", 0); return; }
+    if (s->bad) { kit_waits(p, (box){0, (s->at.h ? s->at.y - from : 0) + (s->at.h ? s->at.h : p->h) / 2 - 160, p->w, 300}, "This page can't be shown."); return; }
     dots(s, p, from, s->at, k->plain);
     if (n->a->dark) for (int i = 0; i < s->pictures; i++) { /* a photo stays a photo in dark mode; a scan, which is one picture from edge to edge, is read like any page */
         box b = box_cut(book_box(s, s->picture[i]), s->at);

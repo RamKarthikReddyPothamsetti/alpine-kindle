@@ -443,6 +443,11 @@ def test_starter():
     for i in range(4): kill_ink(); time.sleep(.4)
     ok(s.p.wait(3) == 13, 'five crashes in a row: given up with 13'); s.gone()
 
+def test_begin():
+    d = tempfile.mkdtemp()
+    for name, does in (('begin', 'sleep .2; echo . >> %s/began' % d), ('prog', 'echo . >> %s/runs; [ $(grep -c . %s/runs) = 3 ]' % (d, d))): open(d + '/' + name, 'w').write('#!/bin/sh\n%s\n' % does); os.chmod(d + '/' + name, 0o755)
+    ok(subprocess.run([BIN + '/starter', d + '/prog'], stderr=subprocess.DEVNULL, timeout=9).returncode == 0, 'the program ends well the third time'); time.sleep(.5); ok(open(d + '/began').read() == '.\n', 'what runs beside Ink began once'); shutil.rmtree(d)
+
 def test_old():
     s = Sim(); s.at_home(); s.open('old'); s.until(lambda t: t['old'], 'the old app has the screen'); s.swipe(900, 30, 900, 400); s.tap(100, 960, 0); s.until(lambda t: not t['old'], 'it has ended'); s.at_home('and Home is back'); time.sleep(.3); ok(s.state()['open'] == [], 'fingers of the old app mean nothing to Ink')
     s.open('typist'); s.shown('typist'); s.tap(500, 100); s.until(lambda t: t['old'], 'an app opens an old one'); s.until(lambda t: not t['old'], 'it goes back'); s.shown('typist', 'to the app that opened it'); time.sleep(.3)
