@@ -28,6 +28,7 @@ $CC -o "$OUT/start" ../apps/start.c $APP
 [ ! -f ../apps/files/files.c ] || [ ! -f ../../third_party/puff/puff.c ] || $CC -o "$OUT/files" ../apps/files/*.c ../../third_party/puff/puff.c ../text/text.c $APP # Files; its pictures are inflated by third_party/puff
 B=../apps/books; P=../../third_party/puff/puff.c # Books: its other half, MuPDF, is the program `mutool`; books.js tells it what to do. The trash is that of Notes
 [ ! -f $B/books.c ] || [ ! -f $P ] || { $CC -o "$OUT/books" $B/*.c $P ../apps/notes/files.c ../text/text.c ../text/note.c $APP; cp $B/render.js "$OUT/books.js"; }
+S=../apps/sketch; [ ! -f $S/sketch.c ] || $CC -o "$OUT/sketch" $S/*.c ../apps/notes/files.c ../text/text.c ../text/note.c ../png/png.c $APP # Sketch: the trash is that of Notes, its pictures are PNG
 B=../apps/web; [ ! -f $B/web.c ] || $CC -o "$OUT/web" $B/*.c ../text/text.c $APP
 [ ! -f ../apps/sonnet/sonnet.c ] || $CC -o "$OUT/sonnet" ../apps/sonnet/*.c ../text/text.c ../text/draw.c ../text/talk.c $APP # Sonnet
 [ ! -f ../apps/sonnet/test/home.c ] || $CC -o "$OUT/sonnet-home" ../apps/sonnet/test/home.c $APP # a Home for its tests

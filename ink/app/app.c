@@ -147,6 +147,7 @@ static int join(ink_app *a) {
     if (wire_send(a->sock, &m, a->memory_file)) { close(a->sock), a->sock = -1; return -1; }
     if (a->can) say_can(a, 0);
     if (a->own_edge) ink_own_edge(a, 1);
+    if (a->pen) ink_pen(a, 1);
     if (!box_empty(a->pinch)) say_pinch(a);
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
@@ -217,6 +218,7 @@ void ink_rows(ink_app *a, int from, int to) { say(a, &(wire){.what = WIRE_STALE,
 void ink_later(ink_app *a) { if (!a->under) a->later.what = WIRE_WANT; }
 void ink_here(ink_app *a) { if (a->later.what) { wire m = a->later; a->later.what = 0, strip(a, &m); } }
 void ink_pressed(ink_app *a, box b, int in_rows) { if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = a->down, .value = in_rows, .at = b}); }
+void ink_pen(ink_app *a, int on) { a->pen = !!on, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_PEN, .value = a->pen}); }
 void ink_own_edge(ink_app *a, int own) { a->own_edge = own, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_EDGE, .value = own}); }
 void ink_look(ink_app *a, int look, box part) {
     a->other_look = 1;

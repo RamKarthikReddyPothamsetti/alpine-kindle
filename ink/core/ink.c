@@ -327,10 +327,11 @@ static void rules(ink *k) {
     else if (a) {
         if (a->paper.top > 0 && stands_free(a) && !(a->can & WIRE_EDGE)) r.on |= TOUCH_ON(TOP);
         if (a->more) r.on |= TOUCH_ON(FORWARD) | TOUCH_ON(PINCH), r.drags = apps_scrolls(a) ? DRAG_UP_DOWN | DRAG_SIDEWAYS : DRAG_FREE;
+        if (a->can & WIRE_PEN) r.dead = PEN_DEAD, r.together = PEN_TOGETHER, r.on &= ~TOUCH_ON(PINCH); /* without PINCH a finger that lands later does not join the one that draws */
     }
     r.keys = typing_box(k), r.side = k->turned;
     if (r.side != k->rules.side) { gesture unused[8]; touch_drop(&k->touch, 0, ink_now(k), unused); k->finger.rolls = 0; } /* a finger that is down still means the page as it lay before */
-    if (r.side != k->rules.side || r.on != k->rules.on || r.drags != k->rules.drags || memcmp(&r.keys, &k->rules.keys, sizeof r.keys)) k->rules = r, touch_set(&k->touch, &r);
+    if (r.side != k->rules.side || r.on != k->rules.on || r.drags != k->rules.drags || r.dead != k->rules.dead || r.together != k->rules.together || memcmp(&r.keys, &k->rules.keys, sizeof r.keys)) k->rules = r, touch_set(&k->touch, &r);
 }
 static void fingers(ink *k) {
     event e;

@@ -20,7 +20,7 @@ enum { WIRE_SHOW = 64, WIRE_HIDE, WIRE_SHOWN, WIRE_WANT, WIRE_MOVED, WIRE_TOUCH,
 enum { WIRE_AGAIN, WIRE_NEW, WIRE_NIGHT }; /* SHOW: (more 1: the dark look) here you are again; you were just started; you are the picture for the sleep */
 enum { WIRE_TAP = 1, WIRE_DOUBLE, WIRE_HOLD, WIRE_BACK, WIRE_FORWARD, WIRE_TOP, WIRE_DRAG_BEGIN, WIRE_DRAG, WIRE_DRAG_END, WIRE_PINCH_BEGIN, WIRE_PINCH, WIRE_PINCH_END, WIRE_CANCEL, WIRE_DOWN, WIRE_PULL }; /* TOUCH */
 
-enum { WIRE_TURN = 1, WIRE_ZOOM = 2, WIRE_EDGE = 4 }; /* CAN */
+enum { WIRE_TURN = 1, WIRE_ZOOM = 2, WIRE_EDGE = 4, WIRE_PEN = 8 }; /* CAN */
 enum { WIRE_RESTART = 1, WIRE_OFF, WIRE_STOCK, WIRE_INKWELL }; /* SYSTEM */
 enum { WIRE_POWER = 1 }; /* CANNOT */
 enum { WIRE_SAVER = 1, WIRE_LIMIT, WIRE_SAVER_AT_TEN }; /* SET: which setting */

@@ -50,7 +50,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     box dirty, behind;             /* to be painted; what the hidden page lacks */
     box window; int rows;          /* the paper that scrolls */
     int dark;                      /* the look it was painted in */
-    int own_edge, under;           /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
+    int own_edge, under, pen;      /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
     int can, wish, keys, painted;  /* may be turned; he wants it turned; which keyboard is open; how the page Ink has was painted */
     wire later; int down;          /* the strip that waits for ink_here(); the number of his last touch */
     box cover; int cover_new;      /* what lies over the paper; Ink does not know it yet */
@@ -71,6 +71,7 @@ void ink_rows(ink_app *, int from, int to);                  /* these rows of it
 void ink_later(ink_app *);                                   /* in `strip`: some of these rows are not here yet (they come from the computer). What was painted counts for nothing, and the paper goes no further meanwhile */
 void ink_here(ink_app *);                                    /* they may be here now: `strip` is called for them again, if Ink still wants them */
 void ink_pressed(ink_app *, box part, int in_rows);          /* the answer that `thing` could not give at once. in_rows: y counts in rows of the paper. Too late is no harm */
+void ink_pen(ink_app *, int on);                             /* the page is drawn on with a finger: a line begins as soon as the finger moves (1 mm, not 2 mm, and after 30 ms, not 80), and a finger that comes later while one draws does not end the line (a thumb that rests). Two fingers that land together still say CANCEL; the app takes the line back */
 void ink_own_edge(ink_app *, int own);                       /* a tap at the top edge is an ordinary tap for this app, and does not go to the top of the paper */
 void ink_look(ink_app *, int look, box part);                /* in `draw` or `strip`, in their own coordinates: this part is no text */
 void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change. It covers the page from row WIRE_KEYS_TOP on: a paper that scrolls ends there meanwhile (ink_paper) */

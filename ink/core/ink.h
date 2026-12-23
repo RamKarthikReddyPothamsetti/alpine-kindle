@@ -36,6 +36,7 @@ enum {
     WOKE_MS = 1500,      /* the press that woke the Kindle may arrive so late: it is no new press */
     MEMORY_MS = 30000, LOW_KB = 60 << 10, /* a guess, to be measured with real apps */
     FLOOD = 1000,        /* messages a second; a film needs 21 */
+    PEN_DEAD = 12, PEN_TOGETHER = 30, /* an app that draws (CAN pen): a finger that moves this far (dots) draws, and it may draw after this long (ms). Guesses: his hand decides */
 };
 
 /* What Ink needs from the outside. */
