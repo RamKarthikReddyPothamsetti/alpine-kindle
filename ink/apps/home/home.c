@@ -1,4 +1,4 @@
-/* home.c: Home of Chalk OS, the house (contract of what it does: desk/SPEC-house.md). An app like any other: it paints into its page and says what changed.
+/* home.c: Home of InkOS, the house (contract of what it does: desk/SPEC-house.md). An app like any other: it paints into its page and says what changed.
  *   house.c   the house, its clock, what moves      words.c   bar, date, the page "More"
  *   facts.c   battery, Wi-Fi, computer, the time               pen.h     with what it is drawn
  * Two files lie beside the program: house.bin (the drawing) and apps.txt (Ink's list: what "More" may show). */

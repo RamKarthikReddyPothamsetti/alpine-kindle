@@ -78,12 +78,12 @@ def desk(clock, script):
     shutil.rmtree(d); return [(w, b''.join(bytes(0 if v >> (7 - k) & 1 else 255 for k in range(8)) for v in p)) for w, p in out]
 
 def test_as_today(clock):
-    old = desk(clock, 'after 1500\npower\nafter 3000\n'); s = Sim('home-today', clock); s.there('home')
+    old = desk(clock, 'after 1500\npower\nafter 3000\n'); s = Sim(clock=clock); s.there('home')
     a = s.picture(); d = dots(a, old[0][1]); ok(old[0][0] == 'home' and not d, 'the page at %d:%02d is that of today, bar and all: %d dots, %s' % (*clock, len(d), d[:3]))
     s.say('power'); s.until(lambda t: t['sleeps'] == '1', 'it sleeps', 9) # the pretend sleep lasts no time: the picture was shown before
     s.end()
 def test_night(clock):
-    old = [p for w, p in desk(clock, 'after 1500\npower\nafter 3000\n') if w == 'asleep'][0]; s = Sim('home-today', clock); s.there('home')
+    old = [p for w, p in desk(clock, 'after 1500\npower\nafter 3000\n') if w == 'asleep'][0]; s = Sim(clock=clock); s.there('home')
     s.say('power'); t = time.time(); d = [1]
     while d and time.time() - t < 5 and s.state()['sleeps'] == '0': d = dots(s.picture(), old)
     ok(not d, 'the picture for the sleep at %d:%02d is that of today: %s' % (*clock, d[:3])); s.until(lambda t: t['sleeps'] == '1', 'then it sleeps', 9)

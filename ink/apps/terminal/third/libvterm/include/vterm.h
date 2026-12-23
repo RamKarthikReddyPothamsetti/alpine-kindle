@@ -21,7 +21,7 @@ extern "C" {
 /* Any cell can contain at most one basic printing character and 5 combining
  * characters. This number could be changed but will be ABI-incompatible if
  * you do */
-#define VTERM_MAX_CHARS_PER_CELL 2 /* 6 before; changed for Chalk OS, see ../../README */
+#define VTERM_MAX_CHARS_PER_CELL 2 /* 6 before; changed for InkOS, see ../../README */
 
 typedef struct VTerm VTerm;
 typedef struct VTermState VTermState;

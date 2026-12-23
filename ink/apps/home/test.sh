@@ -16,7 +16,7 @@ rules() { # folder of the sources, where to, options: the rules with these sourc
 }
 cc $F -w -O2 -c test/old.c -o "$T/old.o" || { echo "1 checks, 1 failed"; exit 1; }
 rules . "$T/plain" "-O2 $SAFE" && sh ../../core/build.sh mac "$T/bin" > /dev/null &&
-    cc $F -O1 $SAFE '-DHOME_NAME="InkOS"' -o "$T/bin/home-today" home.c house.c words.c facts.c $APP && cc $F -O2 -o "$T/bin/home-quick" home.c house.c words.c facts.c $APP || { echo "1 checks, 1 failed"; exit 1; }
+    cc $F -O2 -o "$T/bin/home-quick" home.c house.c words.c facts.c $APP || { echo "1 checks, 1 failed"; exit 1; }
 "$T/plain" "$T" 7 > "$T/1" 2>&1 &
 python3 test/test_home.py "$T/bin" > "$T/2" 2>&1 &
 N=0

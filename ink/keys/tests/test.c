@@ -294,12 +294,12 @@ static void test_look(void) {
         keys_again(&k), keys_draw(&k, &q), bad += memcmp(one, two, sizeof one) != 0;
     }
     num(bad, 0, "drawn in pieces it is the same picture"), num(outside, 0, "what it says has changed is all that has");
-    for (int y = QUICK_Y; y < PAGE_H; y++) for (int x = 0; x < PAGE_W; x++) { /* grey is only the edge of a letter or an arrow: something darker and something lighter lies within three dots */
-        int v = one[y * 1088 + x], darker = 0, lighter = 0;
-        for (int j = y - 3; j <= y + 3 && j < PAGE_H; j++) for (int i = x > 3 ? x - 3 : 0; i <= x + 3 && i < PAGE_W; i++) darker += one[j * 1088 + i] < v, lighter += one[j * 1088 + i] > v;
-        grey += v && v != 255 && ((v != 85 && v != 170) || !darker || !lighter);
+    for (int y = QUICK_Y; y < PAGE_H; y++) for (int x = 0; x < PAGE_W; x++) { /* grey is only an edge: something lighter lies beside it */
+        int v = one[y * 1088 + x], lighter = 0;
+        for (int j = y - 1; j <= y + 1 && j < PAGE_H; j++) for (int i = x ? x - 1 : 0; i <= x + 1 && i < PAGE_W; i++) lighter += one[j * 1088 + i] > v;
+        grey += v && v != 255 && ((v != 85 && v != 170) || !lighter);
     }
-    num(grey, 0, "black, white, and grey only at the edge of a letter");
+    num(grey, 0, "black, white, and grey only at an edge");
     kit_use(KIT_DARK), num(keys_draw(&k, &q).h, PAGE_H - QUICK_Y, "another look draws it anew"); bad = 0;
     for (int y = QUICK_Y; y < PAGE_H; y++) for (int x = 0; x < PAGE_W; x++) bad += one[y * 1088 + x] == two[y * 1088 + x];
     num(bad, 0, "dark is the same with the colours turned round"), kit_use(KIT_DAY);

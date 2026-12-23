@@ -1979,7 +1979,7 @@ static int on_resize(int rows, int cols, void *user)
   state->rows = rows;
   state->cols = cols;
 
-  /* Changed for Chalk OS, see ../../README */
+  /* Changed for InkOS, see ../../README */
   state->scrollregion_top = 0;
   state->scrollregion_bottom = -1;
   state->scrollregion_left = 0;

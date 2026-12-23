@@ -3,9 +3,6 @@
 #include "pen.h"
 #include "words.h"
 #include <unistd.h>
-#ifndef HOME_NAME
-#define HOME_NAME "Chalk OS"
-#endif
 enum { W = HOUSE_W, H = HOUSE_H };
 
 static void on(uint8_t *page, unsigned seed) { pen_on(page, W, W, H), pen_seed(seed); }
@@ -27,7 +24,7 @@ void words_bar(uint8_t *page, const bar_facts *b) {
     memset(page, 255, HOUSE_BAR * W);
     on(page, 5), pen_lines(PEN_P({-6, 37}, {380, 36}, {W + 6.f, 37}), 3, .9f, 1);
     float right = W - 62;
-    pen_seed(8), pen_write(HOME_NAME, 24, 28, 1.3f, 0, 2.8f, 1);
+    pen_seed(8), pen_write("InkOS", 24, 28, 1.3f, 0, 2.8f, 1);
     pen_seed(50), battery(right, b);
     snprintf(part, sizeof part, "%d%%", b->battery);
     pen_seed(55), pen_write(part, right - 10, 28, 1.3f, 2, 2.6f, 1), right -= pen_width(part, 1.3f) + 14;

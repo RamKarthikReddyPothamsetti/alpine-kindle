@@ -6,7 +6,7 @@ app on the Kindle it only shows "No app on the Kindle takes keys"). Beside it, o
 Then keys.py tells mackeys `line ok` on its stdin, and carries the lines mackeys writes into the pipe. When the line ends
 (ssh gone, no app that answers for QUIET seconds) it tells mackeys `line gone` FIRST: the Mac has its keyboard back at once.
 An app that opens, closes or redraws a page answers nobody for a second or two: until 20 Dec 2026 that gave the Mac its mouse back at every change of app.
-Since 23 Dec 2026 keysway.py stands between keys.py and that ssh: when Chalk OS is in front the lines go over its own line instead.
+Since 23 Dec 2026 keysway.py stands between keys.py and that ssh: when InkOS is in front the lines go over its own line instead.
 The way back by hand, both Command keys, is mackeys' own and needs no line.
 """
 import fcntl, os, re, select, signal, subprocess, sys, threading, time
@@ -81,7 +81,7 @@ def ssh_argv(host):
 
 
 def way_argv(host):
-    """The program that knows where a key goes now: over the line of Chalk OS, or through that ssh into the pipe of an old app."""
+    """The program that knows where a key goes now: over the line of InkOS, or through that ssh into the pipe of an old app."""
     return [sys.executable, os.path.join(HERE, "keysway.py"), *ssh_argv(host)]
 
 

@@ -1296,7 +1296,7 @@ sys.exit(p.wait())
 
 
 def two_ways_tests():
-    """keysway.py: Chalk OS over the door of its line, an old app over the pipe, and from one to the other without the Mac getting its keyboard back."""
+    """keysway.py: InkOS over the door of its line, an old app over the pipe, and from one to the other without the Mac getting its keyboard back."""
     sys.path.insert(0, os.path.join(HERE, "..", "ink", "line"))
     import door
     state = tempfile.mkdtemp(prefix="kw", dir="/tmp"); kdir = os.path.join(WORK, "two"); os.makedirs(kdir)     # short: a socket's name may have 100 letters
@@ -1324,7 +1324,7 @@ def two_ways_tests():
         os.close(fd); os.close(ack)
     mx = keys.start_mackeys(mack); th = threading.Thread(target=lambda: res.update(out=keys.run_once("kindle", mx, ending))); th.start()
     try:
-        check(wait_until(lambda: "line ok" in words(mlog)), "two ways: Chalk OS alone links, though no old app reads the pipe")
+        check(wait_until(lambda: "line ok" in words(mlog)), "two ways: InkOS alone links, though no old app reads the pipe")
         w = open(mlog + ".in", "wb", buffering=0)
         w.write("on\nt h\nt \u00e9\u201c\nk left a\nk c m\nk z sm\nk enter -\nk f5 -\nm 3 4\nb 1\nw 2\n.\nk v m\nt one\nk enter -\nt two\nk v cm\nk v m\nk v cm\nk q c\noff\n".encode())
         want = [(1, "h"), (1, "\u00e9\u201c"), (2, "Alt+Left"), (2, "Cmd+c"), (2, "Cmd+Shift+z"), (2, "Enter"), (2, "F5"), (3, "one\ntwo"), (3, ""), (2, "Ctrl+q")]
@@ -1333,7 +1333,7 @@ def two_ways_tests():
         goes(0); time.sleep(.1); w.write(b"on\nt lost\n"); time.sleep(.7); app[0] = 1; t = threading.Thread(target=old_app); t.start()          # he opens an old app, which needs a moment
         check(wait_until(lambda: got or w.write(b"t old\n") is None or time.sleep(.2) or got, 3), "two ways: an old app gets them through the pipe, as before")
         w.write(b"k left a\nm 3 4\n"); check(wait_until(lambda: got[-2:] == [b"k left a", b"m 3 4"]) and b"t lost" not in got, "...with the mouse, and nothing that came before it was there: %r" % got[-4:])
-        n = len(heard); goes(1); app[0] = 0; t.join(); time.sleep(.3); w.write(b"t new\n"); check(wait_until(lambda: len(heard) == n + 1) and heard[-1][2] == b"new", "two ways: back in Chalk OS")
+        n = len(heard); goes(1); app[0] = 0; t.join(); time.sleep(.3); w.write(b"t new\n"); check(wait_until(lambda: len(heard) == n + 1) and heard[-1][2] == b"new", "two ways: back in InkOS")
         time.sleep(3); w.write(b"t still\n"); check(wait_until(lambda: heard[-1][2] == b"still"), "...and still there after a while")
         goes(0); time.sleep(.05); app[0] = 1; t = threading.Thread(target=old_app); t.start(); n = len(got); check(wait_until(lambda: len(got) > n or w.write(b"t again\n") is None or time.sleep(.2) or len(got) > n, 4), "two ways: an old app again")
         goes(1); app[0] = 0; t.join(); check("line gone" not in words(mlog) and th.is_alive(), "two ways: all the time the keyboard stayed with the Kindle: %r" % sorted(set(words(mlog))))

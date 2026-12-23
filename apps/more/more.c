@@ -18,7 +18,7 @@ static const entry all[] = {
     {"Wi-Fi", "/root/apps/wifi", "/usr/local/bin/wifi", 0, 2},
     {"Video", "/root/apps/video", 0, 0, 3},
     {"Illusions", "/root/apps/illusions", 0, 0, 4},
-    {"Chalk OS", "/root/apps/chalk", 0, 0, 0}, /* the new system, started as a trial (ink/): it goes when its file goes */
+    {"InkOS", "/root/apps/chalk", 0, 0, 0}, /* the new system, started as a trial (ink/): it goes when its file goes */
     {"Inkwell's home", 0, 0, 0, 0},
     {"Waveforms", "/root/apps/waves", 0, 0, 0}, /* apps/waves: a test, it goes when its file goes */
     {"Rub test", "/root/apps/ghosting-rub", 0, 0, 0}, /* a test of the film (design/film): it goes when its file goes */

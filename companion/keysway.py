@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Where a key of the computer goes on the Kindle. keys.py starts this instead of ssh and talks to it as to that ssh: lines in, "ready" and the answers to its
 questions (`? ...`) out. In here are two ways, and the Kindle says at any moment which one is right:
-  Chalk OS     over its one line, through the door of `line serve` (ink/line/door.py). The lines become messages: ink/line/PROTOCOL.md, "The keys".
-  an old app   over the ssh of the command line, into the pipe /run/alpine/keys, exactly as before. Also when there is no line, or no Chalk OS at all.
+  InkOS     over its one line, through the door of `line serve` (ink/line/door.py). The lines become messages: ink/line/PROTOCOL.md, "The keys".
+  an old app   over the ssh of the command line, into the pipe /run/alpine/keys, exactly as before. Also when there is no line, or no InkOS at all.
 So he may go from one app to any other, and the keyboard stays with the Kindle. When the old apps are gone, only the first way is left.
   keysway.py ssh ARGUMENTS ...        LINE_STATE: another state folder, for the tests"""
 import importlib, os, select, subprocess, sys, time
@@ -35,7 +35,7 @@ class Messages:
         if word == b"k" and rest.count(b" ") == 1:
             name, held = rest.decode("ascii", "replace").split(" ")
             if name in NAMES: return KEY, ("".join(long for short, long in HELD if short in held) + NAMES[name]).encode()
-        return None                # on, off, signs of life; and the mouse, which Chalk OS has no use for
+        return None                # on, off, signs of life; and the mouse, which InkOS has no use for
 
 
 class Way:
@@ -43,7 +43,7 @@ class Way:
         self.ssh, self.state = ssh, state
         self.door, self.door_in, self.door_again = None, bytearray(), 0
         self.p, self.p_in, self.p_out, self.p_ready, self.p_again = None, b"", bytearray(), False, 0
-        self.ours = False          # Chalk OS takes the keys now
+        self.ours = False          # InkOS takes the keys now
         self.ready, self.asked, self.over, self.messages, self.half = False, [], [], Messages(), b""
 
     # ---- both ways: opened, and opened again

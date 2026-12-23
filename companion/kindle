@@ -6,7 +6,7 @@
   kindle watch           a live window of the Kindle's screen; close the window to end it
   kindle shot [NAME]     saves a picture of its screen in ~/Pictures/Kindle
   kindle send WHAT...    a file, an address, a text in quotes, or --clipboard
-  kindle copy [TEXT]     Chalk OS only: TEXT, or what is on this Mac's clipboard, can be pasted on the Kindle now
+  kindle copy [TEXT]     InkOS only: TEXT, or what is on this Mac's clipboard, can be pasted on the Kindle now
   kindle video [URL]     adds a film (address or file); without one: the list of films
   kindle log [N]         the newest N messages of the Kindle and of the Mac half (default 12)
 """

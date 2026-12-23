@@ -137,6 +137,6 @@ typedef struct { const char *time, *date, *net; int battery, charging, level; in
 enum { PANEL_LIGHT = 8, PANEL_SHEET = 9 };
 void kit_panel_draw(paper *, const kit_panel *);
 int  kit_panel_hit(const kit_panel *, int x, int y, box *dark);/* 0 to 7 the symbols, PANEL_LIGHT, PANEL_SHEET on it but on nothing; -1 outside: close */
-box  kit_panel_box(void);
+box  kit_panel_box(void);                                     /* with the shadow below it */
 kit_slide kit_panel_light(const kit_panel *);
 #endif

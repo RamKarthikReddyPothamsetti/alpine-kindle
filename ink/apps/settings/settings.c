@@ -1,4 +1,4 @@
-/* settings.c: Settings of Chalk OS: three pages (Settings, Battery, This Kindle), the entries, order and words of today's app (apps/ports/settings.patch).
+/* settings.c: Settings of InkOS: three pages (Settings, Battery, This Kindle), the entries, order and words of today's app (apps/ports/settings.patch).
  * All drawing is the kit's. What needs the outside lies in world.h. Restart, Power off, the original Kindle screen and Inkwell are for Ink to do: it asks him
  * first. An Ink that is only on trial cannot (no_power): then they are pale and never hit. */
 #include "app.h"
@@ -34,7 +34,7 @@ static void rows_of(const settings *s, enum page page, rows *r) {
         r->n = 3;
     } else if (page == P_KINDLE) {
         char a[16], b[16];
-        if (w->alpine[0]) snprintf(r->t[0], sizeof r->t[0], "Chalk OS on Alpine %s", w->alpine); else snprintf(r->t[0], sizeof r->t[0], "Chalk OS on Alpine");
+        if (w->alpine[0]) snprintf(r->t[0], sizeof r->t[0], "InkOS on Alpine %s", w->alpine); else snprintf(r->t[0], sizeof r->t[0], "InkOS on Alpine");
         size_text(a, sizeof a, w->storage_all - w->storage_free, ""), size_text(b, sizeof b, w->storage_all, "");
         snprintf(r->t[1], sizeof r->t[1], "%s of %s used", a, b);
         snprintf(r->t[2], sizeof r->t[2], "%ld of %ld MB used", w->memory_used, w->memory_all);

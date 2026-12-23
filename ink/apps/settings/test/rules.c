@@ -26,10 +26,10 @@ int main(void) {
     world_read(&s.w);
     rows_of(&s, P_KINDLE, &r);
     check(r.n == 5 && same(r.row[0].name, "System") && same(r.row[1].name, "Storage") && same(r.row[2].name, "Memory") && same(r.row[3].name, "Running for") && same(r.row[4].name, "Charge cycles"), "This Kindle: the five rows of today");
-    check(same(r.row[0].right, "Chalk OS on Alpine 3.21") && same(r.row[1].right, "1.7 GB of 3.1 GB used") && same(r.row[2].right, "144 of 512 MB used") && same(r.row[3].right, "1 day 22 h") && same(r.row[4].right, "42"), "their values");
+    check(same(r.row[0].right, "InkOS on Alpine 3.21") && same(r.row[1].right, "1.7 GB of 3.1 GB used") && same(r.row[2].right, "144 of 512 MB used") && same(r.row[3].right, "1 day 22 h") && same(r.row[4].right, "42"), "their values");
     s.w.up = 3 * 3600 + 5 * 60, s.w.cycles = -1, s.w.alpine[0] = 0;
     rows_of(&s, P_KINDLE, &r);
-    check(same(r.row[3].right, "3h 05m") && same(r.row[4].right, "Unknown") && same(r.row[0].right, "Chalk OS on Alpine"), "under a day; no cycles; no version");
+    check(same(r.row[3].right, "3h 05m") && same(r.row[4].right, "Unknown") && same(r.row[0].right, "InkOS on Alpine"), "under a day; no cycles; no version");
     check(buttons(P_KINDLE, &r, b, label, does) == 2 && same(label[0], "Open the original Kindle screen once") && same(label[1], "Open Inkwell") && does[0] == INK_STOCK && does[1] == INK_INKWELL && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle");
     check(buttons(P_BATTERY, &r, b, label, does) == 0, "the Battery page has no buttons");
     check(b[1].y + b[1].h < WIRE_H, "all of it fits on one screen");

@@ -15,7 +15,7 @@
   alpine airun               the link and the service for the AI app; in the foreground, beside `run`; Ctrl-C ends it
   alpine sharerun            takes what the Kindle sends (passages, notes, files) to ~/Kindle/From the Kindle; in the foreground, beside `run`; Ctrl-C ends it
   alpine shared [N]          prints the path and the content of the newest N things shared from the Kindle (default 1)
-  alpine line                the one line of Chalk OS (ink/line): copied texts and what is shared, both ways; in the foreground; Ctrl-C ends it
+  alpine line                the one line of InkOS (ink/line): copied texts and what is shared, both ways; in the foreground; Ctrl-C ends it
   alpine on                  keeps run, videorun, airun, sharerun, keys and line up (each restarts by itself) and syncs while the Kindle is reachable
   alpine off                 ends a running `alpine on` and its children
   alpine login on|off        starts `alpine on` at login (a LaunchAgent) or stops doing so
