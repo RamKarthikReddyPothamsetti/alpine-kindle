@@ -1,7 +1,7 @@
 /* A page is ground, things that stand on it, and photos.
  *  - An area is all that runs together without a step in colour (a colour gradient, too, is one area).
  *  - It is GROUND when words stand on it, when it is wide, or when it is the largest of all. Ground is white. Where two grounds meet there is a thin line.
- *  - What stands on the ground is black, by its distance in colour from the ground nearest to it; pale things are a pattern of dots. Letters are always black.
+ *  - What stands on the ground is black, or a pattern of dots, by how much it stands out from the ground nearest to it. Letters are always black.
  *  - A picture is a photo when much of what stands on its ground is neither one flat colour nor the edge of one. Photos keep their shades.
  * No size of the window and no place in it plays a part, so the same rows of a page give the same dots again. */
 #include "dots.h"
@@ -13,11 +13,13 @@
 enum { STEP = 3,          /* neighbours that differ by no more belong to one area */
        WIDE = 40, STRIP = 20, LONG = 32000,  /* dots: an area that holds a square of this size is wide; or of half of it, when it is a long strip */
        SEEN = 10,         /* a smaller distance from the ground is nothing */
-       FAINT = 40, PALE = 110,  /* below: one dot in four, one in two; above: black */
-       EDGE = 16 };       /* two grounds that differ by more get a line between them */
+       FAINT = 40, PALE = 110, DEEP = 160,  /* below: one dot in four, two in four, three in four; above: black */
+       EDGE = 16,         /* two grounds that differ by more get a line between them */
+       PHOTO = 50 };      /* of 100: when so many of the calm neighbours in a picture are not exactly alike, it is a photo */
 
-typedef struct { int32_t n, in, calm, still; uint8_t ground; } area;   /* in: so many of its n dots lie within lines of words; calm: so many have a neighbour on the left and above in it; still: exactly like both */
-typedef struct { int w, h, row; const uint8_t *px; int32_t *of, *near; uint8_t *photo, *d, *most; area *a; } sheet;
+typedef struct { int32_t n, in; uint8_t ground; } area;   /* in: so many of its n dots lie within lines of words */
+typedef struct { int w, h, row; const uint8_t *px; int32_t *of, *near; uint8_t *photo, *d, *most;   /* photo: how many photos lie there */
+    area *a; } sheet;
 
 static int far_from(const uint8_t *a, const uint8_t *b) {
     int r = abs(a[0] - b[0]), g = abs(a[1] - b[1]), c = abs(a[2] - b[2]);
@@ -27,17 +29,22 @@ static int far_from(const uint8_t *a, const uint8_t *b) {
 
 static int shade(const uint8_t *q) { return (q[0] * 54 + q[1] * 183 + q[2] * 19) >> 8; }
 
+/* How much darker or lighter a thing is than its ground. Colour alone counts for something, too: a yellow line on white is a line. */
+static int stands_out(const uint8_t *q, const uint8_t *ground) {
+    const int light = abs(shade(q) - shade(ground)), colour = far_from(q, ground) * 3 / 5;
+    return light > colour ? light : colour;
+}
+
 static int32_t root(int32_t *up, int32_t i) {
     while (up[i] != i) i = up[i] = up[up[i]];
     return i;
 }
 
-/* Which dots of a row are like the one before them (in memory, by back bytes): 2 exactly, 1 nearly, 0 not. */
+/* Which dots of a row are nearly like the one before them (in memory, by back bytes). */
 static void alike(const uint8_t *q, int back, int w, uint8_t *to) {
     for (int x = 0; x < w; x++) {
-        const uint8_t *a = q + x * 3, *b = a - back;
-        const int d = far_from(a, b);
-        to[x] = (d <= STEP) + (d == 0);
+        const uint8_t *a = q + x * 3;
+        to[x] = far_from(a, a - back) <= STEP;
     }
 }
 
@@ -54,25 +61,20 @@ static void areas(sheet *s) {
         for (int x = 0; x < w; x++) {
             if (!left[x]) up[runs] = runs, runs++, joined = -1;
             const int32_t me = runs - 1;
-            area *a = s->a + me;
-            of[x] = me, a->n++;
+            of[x] = me, s->a[me].n++;
             if (!above[x]) continue;
             if (top[x] != joined) {
                 int32_t p = root(up, joined = top[x]), q = root(up, me);
                 if (p < q) up[q] = p; else up[p] = q;
             }
-            if (left[x]) a->calm++, a->still += left[x] + above[x] == 4;
         }
     }
     for (int32_t r = 0; r < runs; r++) {
         const int32_t t = up[r] = root(up, r);
-        if (t != r) s->a[t].n += s->a[r].n, s->a[t].calm += s->a[r].calm, s->a[t].still += s->a[r].still;
+        if (t != r) s->a[t].n += s->a[r].n;
     }
     for (int i = 0; i < w * s->h; i++) s->of[i] = up[s->of[i]];
 }
-
-/* Painted, not photographed: neighbours are exactly alike (99 in 100 in drawings and pictures of text, at most 20 in 100 in photos). */
-static int painted(const area *a) { return a->n >= 64 && a->still * 10 > a->calm * 7; }
 
 typedef struct { int x0, y0, x1, y1; } part;
 static part cut(const sheet *s, int x, int y, int w, int h) {
@@ -150,26 +152,27 @@ static void nearest(sheet *s) {
     free(way);
 }
 
-/* What of a picture is not its ground: is it flat areas of one colour with their edges (a drawing), or more than 3 dots away from any such (a photo)? */
-static int is_photo(const sheet *s, part p) {
-    const int w = s->w, reach = 3;
-    int all = 0, rough = 0, ground = 0;
-    const int32_t under_it = under(s, p);
-    const int has = under_it >= 0 && painted(s->a + under_it);
-    for (int y = p.y0; y < p.y1; y += 2)
-        for (int x = p.x0; x < p.x1; x += 2) {
-            int flat = 0;
-            if (s->photo[y * w + x]) continue;      /* a smaller picture in it, or under it, that is one */
-            for (int dy = -reach; dy <= reach && !flat; dy += reach)
-                for (int dx = -reach; dx <= reach && !flat; dx += reach) {
-                    const int u = x + dx, v = y + dy;
-                    if (u >= p.x0 && u < p.x1 && v >= p.y0 && v < p.y1) flat = painted(s->a + s->of[v * w + u]);
-                }
-            all++, rough += !flat, ground += has && s->of[y * w + x] == under_it;
-        }
-    return rough > 100 && rough * 100 > (all - ground) * 30;
+/* Is it a photo? Neighbours that are nearly alike are exactly alike in a drawing or a picture of text: it is painted. In a photo they drift. The picture's ground does not count
+ * (a photo may have a black one), nor what lies in other photos: only what this picture alone shows. */
+static int is_photo(const sheet *s, part p, int counted) {
+    const int w = s->w;
+    const uint8_t *most = 0;
+    int all = 0, calm = 0, drift = 0, votes = 0;
+    for (int turn = 0; turn < 2; turn++)       /* the commonest colour is the ground, if any is common */
+        for (int y = p.y0 + 1; y < p.y1; y += 2)
+            for (int x = p.x0 + 1; x < p.x1; x += 2) {
+                const size_t i = (size_t)y * w + x;
+                const uint8_t *q = s->px + i * 3, *a = q - 3, *b = q - w * 3;
+                if (s->photo[i] > counted) continue;
+                const int exact = !memcmp(q, a, 3) && !memcmp(q, b, 3);
+                if (!turn) { if (exact) { if (!votes) most = q, votes = 1; else votes += far_from(q, most) <= STEP ? 1 : -1; } continue; }
+                all++;
+                if (most && far_from(q, most) <= STEP) continue;
+                if (exact) calm++;
+                else if (far_from(q, a) <= STEP && far_from(q, b) <= STEP) calm++, drift++;
+            }
+    return drift * 25 > all && drift * 100 > calm * PHOTO;
 }
-
 
 /* A photo's shades as dots: each dot against its own threshold, which hangs on its place in the page, so that a photo never changes when the window moves. */
 static void photo_dots(const sheet *s, part p, uint8_t *out) {
@@ -224,6 +227,10 @@ static void words(const sheet *s, const letters *l, uint8_t *out) {
         }
 }
 
+static void cover(sheet *s, part p, int more) {
+    for (int y = p.y0; y < p.y1; y++) for (int x = p.x0; x < p.x1; x++) { uint8_t *k = s->photo + (size_t)y * s->w + x; if (more > 0 ? *k < 255 : *k > 0) *k += more; }
+}
+
 static int smaller(const void *a, const void *b) {
     const part *p = (const part *)a, *q = (const part *)b;
     return (p->x1 - p->x0) * (p->y1 - p->y0) - (q->x1 - q->x0) * (q->y1 - q->y0);
@@ -237,16 +244,18 @@ int dots_make(const uint8_t *px, int w, int h, const letters *l, int nl, const p
     if (!s.of || !s.near || !s.a || !s.photo || !by_size) { free(s.of), free(s.near), free(s.a), free(s.photo), free(by_size); return -1; }
     s.d = s.photo + n, s.most = s.d + n;
     areas(&s);
-    int np_photos = 0;
+    /* The photos: the small pictures first, so that a layer over the whole page is not one because of a photo below it. Then each once more: is it one without the others? */
+    int photos = 0, kept = 0;
     for (int i = 0; i < np; i++) by_size[i] = cut(&s, p[i].x, p[i].y, p[i].w, p[i].h);
     qsort(by_size, np, sizeof *by_size, smaller);
-    for (int i = 0; i < np; i++) {
-        const part r = by_size[i];
-        if (is_photo(&s, r)) for (int y = (by_size[np_photos++] = r).y0; y < r.y1; y++) memset(s.photo + y * w + r.x0, 1, r.x1 - r.x0);
+    for (int i = 0; i < np; i++) if (is_photo(&s, by_size[i], 0)) cover(&s, by_size[photos++] = by_size[i], 1);
+    for (int i = 0; i < photos; i++) {
+        if (is_photo(&s, by_size[i], 1)) by_size[kept++] = by_size[i];
+        else cover(&s, by_size[i], -1);
     }
     grounds(&s, l, nl);
     nearest(&s);
-    for (int i = 0; i < n; i++) s.d[i] = s.near[i] < 0 || s.photo[i] ? 0 : far_from(px + i * 3, px + s.near[i] * 3);
+    for (int i = 0; i < n; i++) s.d[i] = s.near[i] < 0 || s.photo[i] ? 0 : stands_out(px + i * 3, px + s.near[i] * 3);
     /* the darkest within two dots: the soft edge of a letter belongs to the letter, whatever its colour */
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
@@ -260,7 +269,10 @@ int dots_make(const uint8_t *px, int w, int h, const letters *l, int nl, const p
         for (int x = 0; x < w; x++, i++) {
             const int m = s.most[i];
             int on = s.d[i] * 2 >= m && m >= SEEN;
-            if (on && m < PALE) on = m < FAINT ? !(x & 1) && !((y + row) & 1) : (x + y + row) & 1;
+            if (on && m < DEEP) {
+                const int v = (y + row) & 1, u = x & 1;
+                on = m < FAINT ? !u && !v : m < PALE ? u ^ v : u || v;
+            }
             out[i] = on;
         }
     for (int i = 0; i < nl; i++) words(&s, l + i, out);
@@ -273,7 +285,7 @@ int dots_make(const uint8_t *px, int w, int h, const letters *l, int nl, const p
             if (down) out[i] = out[i + w] = 1;
         }
     if (dark) for (int i = 0; i < n; i++) if (!s.photo[i]) out[i] = !out[i];
-    while (np_photos) photo_dots(&s, by_size[--np_photos], out);     /* the large ones first, the smaller ones lie in them */
+    while (kept) photo_dots(&s, by_size[--kept], out);     /* the large ones first, the smaller ones lie in them */
     free(s.of), free(s.near), free(s.a), free(s.photo), free(by_size);
     return 0;
 }
