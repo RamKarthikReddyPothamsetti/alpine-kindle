@@ -38,7 +38,10 @@ void ink_send(ink_app *a, int id, const ink_seen *s) { (void)a, (void)id, (void)
 int  ink_open_file(ink_app *a, const char *name, const char *path) { (void)a, (void)name; return strlen(path) > 3; }
 void ink_leave(ink_app *a) { (void)a; }
 void ink_timer(ink_app *a, int ms) { a->alarm = ms < 0 ? 0 : clock_ms + ms; }
-void ink_film(ink_app *a, int id, box b, int fields) { (void)id, (void)fields, a->film = b; }
+void ink_film(ink_app *a, int id, box b, int fields) { (void)fields, a->film = b; if (id < 0 || id > 255 || memcmp(&b, &(box){0, 0, 0, 0}, sizeof b) * (b.w < 64 || b.h < 64) || memcmp(&b, &(box[]){box_cut(b, ink_all(a))}[0], sizeof b)) ok(0, "a place for a film that is none"); }
+void ink_film_stands(ink_app *a) { (void)a; }
+void ink_can_double(ink_app *a, box b, box c) { a->twice[0] = b, a->twice[1] = c; }
+void ink_turn_to(ink_app *a, int turned) { a->turned = turned && a->can && !a->window.h && !a->keys; }
 int  ink_run(ink_app *a, const ink_calls *on, void *me) { (void)a, (void)on, (void)me; return 0; }
 
 /* ---- messages ---- */
@@ -76,8 +79,8 @@ static int right(void) { /* a row that the app has is the row of the page; two p
 }
 static void hears(int type) { uint8_t *copy = malloc((size_t)n + 1); memcpy(copy, m, (size_t)n), copy[n] = 0, asked_got += type == 17 && n >= 15, web_calls.talked(&a, type, (char *)copy, n), free(copy), n = 0; } /* a copy of just that size: reading beyond it is noticed */
 static void message(void) {
-    static const int types[] = {16, 17, 17, 17, 17, 18, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 34, 17, 99};
-    int type = types[any(24)], spoilt = !any(6);
+    static const int types[] = {16, 17, 17, 17, 17, 18, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 35, 35, 99};
+    int type = types[any(27)], spoilt = !any(6);
     if (type == 16) page(!any(3));
     else if (type == 17 && any(4)) { put(); int first = m[9] | m[10] << 8; for (int i = 0; spoilt && i < 64 && first + i < ROWS_MOST; i++) look[first + i] = 0; } /* spoilt: whatever it is, it may be there or not */
     else if (type == 17) { int many = 1 + (int)any(90), bytes = 1 + (int)any(134); num(any(1 << 20), 4), num(any(5) ? edition : any(99), 4), num(1 + any(6), 1), num(any(60), 4), num((uint32_t)many, 2); for (int i = 0; i < many; i++) pack_row(any(3) && w.s.layers ? layer_bytes(&w.s.layer[any((unsigned)w.s.layers)]) : bytes, (uint8_t)any(256)); }
@@ -86,9 +89,10 @@ static void message(void) {
     else if (type == 20) words(9000), words(3000), words(3000);
     else if (type == 21) num(any(7), 1), num(any(2), 1), num(any(3) ? (uint32_t)w.sent : any(99), 4), a_box(), a_box(), words(60), words(60);
     else if (type == 23) a_box();
-    else if (type == 25) num(any(9), 4), num(any(900), 2), num(any(9000), 4), num(any(1072), 2), num(any(900), 2);
+    else if (type == 32) num(any(4000), 4), num(any(9000), 4), words(90);
     else if (type == 33) num(any(90000), 4), num(any(3) ? 0 : any(200000), 4);
     else if (type == 34) num(any(2), 1), words(9000);
+    else if (type == 35) { const int k = (int)any(any(9) ? 4 : 60); num(any(3), 4); if (any(5)) num(any(9) ? 0 : any(5), 1), num(any(900), 2), num(any(2) ? (uint32_t)(w.y + (int)any(1200)) : any(9000), 4), num(any(1072), 2), num(any(900), 2); else num(0, 4), num(0, 4), num(0, 3); num(any(512), 2), num(any(300), 2), num(any(2) * any(4000), 4), num((uint32_t)k, 1); for (int i = 0; i < k; i++) a_box(), n -= 3; num(any(2) ? (uint32_t)w.film.count : any(256), 1); }
     else if (type == 26) { int k = (int)any(9); num((uint32_t)k, 1); while (k--) num(any(900), 2), num(any(9000), 4), num(any(1100), 2), num(any(3000), 4), num(any(5), 1); }
     else if (type == 28) { moved(); if (!spoilt) { hears(28); if (any(5)) { edition++, memcpy(look, after, sizeof look), type = 16, page(0); } else return; } }
     else if (type == 22 || type == 30) num(any(2) * any(120), 1), words(40);
@@ -110,7 +114,7 @@ static void he_does(void) {
     case 8: { int what = (int)any(7); web_calls.typed(&a, what, (int)any(5), (int)any(5) - 2, (int)any(3) - 1, what == TYPED_KEY ? keys[any(9)] : typed[any(7)]); break; }
     case 9: if (!any(9)) web_calls.back(&a); break;
     case 10: if (!any(12)) { web_calls.hide(&a, out), a.visible = 0; if (!any(3)) a.dark = !a.dark, kit_use(a.dark ? KIT_DARK : KIT_DAY); if (!any(3)) a.turned = a.can && !a.window.h && !a.keys && !a.turned; a.visible = 1, web_calls.show(&a, out, any(9) ? WIRE_AGAIN : WIRE_NIGHT); } break;
-    default: if (!any(4)) web_calls.talked(&a, (int)any(3), "", 0); else if (!any(9)) web_calls.send(&a, 1 + (int)any(9));
+    default: if (!any(4)) web_calls.talked(&a, (int)any(3), "", 0); else if (!any(9)) web_calls.send(&a, 1 + (int)any(9)); else if (!box_empty(a.film)) web_calls.clock(&a, (int)any(2), (int)any(5000), 100, any(4) ? a.film : box_cut(a.film, (box){0, 0, 640, 480}));
     }
 }
 static int draws(void) { /* a part of the page, and a strip; what lies beside the part stays as it was */
@@ -133,7 +137,7 @@ static int draws(void) { /* a part of the page, and a strip; what lies beside th
 int main(int argc, char **argv) {
     seed = argc > 1 ? (unsigned)atoi(argv[1]) : 1;
     const int rounds = argc > 2 ? atoi(argv[2]) : 60000;
-    int mixed = 0, spilt = 0, late = 0;
+    int mixed = 0, spilt = 0, late = 0, held = 0;
     if (kit_open(getenv("INK_FONTS"))) { puts("FAILED: no fonts\n1 checks, 1 failed"); return 1; }
     w.a = &a, a.me = &w, a.visible = 1, a.on = &web_calls, web_calls.show(&a, "", WIRE_NEW), web_calls.talked(&a, 1, "", 0);
     for (int i = 0; i < rounds; i++) {
@@ -142,8 +146,9 @@ int main(int argc, char **argv) {
         if (a.alarm && clock_ms >= a.alarm) { a.alarm = 0, web_calls.timer(&a); if (a.alarm && a.alarm <= clock_ms) late++; }
         if (!any(40)) spilt += !draws();
         if (!any(200)) mixed += !right();
+        held += !box_empty(a.film) && (w.moving ? !w.film.is.at.where && !w.film.full : a.window.h);
     }
-    ok(!mixed, "a row that is not that of the page"), ok(!spilt, "something is drawn beside its place"), ok(got == asked_got, "a ROWS without an answer"), ok(late < 3, "the clock goes round and round");
+    ok(!mixed, "a row that is not that of the page"), ok(!spilt, "something is drawn beside its place"), ok(got == asked_got, "a ROWS without an answer"), ok(late < 3, "the clock goes round and round"), ok(!held, "a film stays where it is while its page moves");
     if (failed) printf("mixed %d, spilt %d, got %d of %d, late %d\n", mixed, spilt, got, asked_got, late);
     printf("%d checks, %d failed\n", checks, failed);
     return failed > 0;

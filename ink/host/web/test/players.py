@@ -76,6 +76,7 @@ def moving():
     yield "film-ad", "", "<h2>Something else comes first</h2>" + player("ad") + words() + "<script>v.onended=()=>{v.onended=null;v.src='films/wide.mp4';v.play()}</script>"
     yield "film-said", "", "<h2>Words that the page has not</h2>" + player("ad") + words() + "<script>v.onended=()=>{v.onended=null;v.src='films/long.mp4';v.play()}</script>"
     yield "film-grows", "", "<h2>Something comes in above</h2><div id=top></div>" + player("wide") + words() + "<script>setTimeout(()=>{top_=document.getElementById('top');top_.innerHTML='<p style=\"height:101px\">It has come later.</p>'},3000)</script>"
+    yield "film-away", "", "<h2>He scrolls it away</h2>" + player("wide", "autoplay playsinline loop") + words(60)
     yield "film-goes", "", "<h2>It is taken away</h2>" + player("wide") + words() + "<script>setTimeout(()=>v.remove(),3500)</script>"
     yield "film-insists", "", "<h2>A page that sets its film going again and again</h2>" + player("wide") + "<p><button id=b onclick='v.play()'>Play</button></p>" + words() + "<script>v.onpause=()=>{globalThis.pauses=(globalThis.pauses||0)+1;pauses%3?v.play():setTimeout(()=>v.play(),300)}</script>"
     yield "film-shorts", "margin:0;padding:0", "<style>html{scroll-snap-type:y mandatory}section{height:100vh;scroll-snap-align:start;position:relative;background:#000}video{width:100%%;height:100%%;object-fit:contain;display:block}p{position:absolute;left:16px;bottom:10px;color:#fff;margin:0}</style>%s<script>const o=new IntersectionObserver(all=>all.forEach(e=>{const v=e.target;if(e.isIntersecting){v.currentTime=0;v.play()}else v.pause()}),{threshold:.6});document.querySelectorAll('video').forEach(v=>o.observe(v))</script>" % "".join("<section><video src='films/%s.mp4' playsinline loop></video><p>Short film %d</p></section>" % (f, i + 1) for i, f in enumerate(("upright", "round", "at24", "wide")))
@@ -83,6 +84,19 @@ def moving():
     yield "film-slow", "", "<h2>It comes slowly</h2>" + player("drip", "playsinline").replace("films/drip", "drip/drip") + words() + "<script>v.play()</script>"
     yield "film-black", "background:#0f0f0f;color:#eee", "<h2>On a dark page</h2>" + player("wide") + words()
     for rate in (5, 24, 50, 60): yield "film-at%d" % rate, "", "<h2>%d pictures a second</h2>" % rate + player("at%d" % rate, "autoplay playsinline loop") + words()
+
+
+def tube():
+    """Three pages as a large site of films has them for a telephone: a start page (a head that hides when he goes down and comes back when he goes up, a bar at the bottom, tall pictures), the page of a film (first an advertisement, then the film, a list under it), and short films on a blurred ground."""
+    names = "spring tetons earth pearl walk".split(); photo = lambda n, style: "<img src='photos/%s.jpg' loading=lazy style='%s;object-fit:cover;display:block'>" % (n, style)
+    bar = "<nav style='position:fixed;left:0;right:0;bottom:0;height:48px;background:#fff;border-top:1px solid #ddd;display:flex;justify-content:space-around;align-items:center;z-index:9'><a href='tube.html'>Home</a><a href='tube-short.html'>Shorts</a><span>You</span></nav>"
+    head = "<header id=head style='position:fixed;left:0;right:0;top:0;background:#fff;z-index:9;transition:transform .2s'><div style='height:44px;padding:10px;box-sizing:border-box'><b>Tube</b></div><div style='height:44px;overflow:hidden;white-space:nowrap'>%s</div></header>" % "".join("<button style='margin:4px 6px;height:32px;border-radius:8px'>%s</button>" % w for w in ("All", "Podcasts", "Gaming", "Music", "Pencils"))
+    hides = "<script>let was=0;addEventListener('scroll',()=>{const y=scrollY;if(y>was+4&&y>100)head.style.transform='translateY(-100%)';else if(y<was-4)head.style.transform='';was=y},{passive:true})</script>"
+    card = lambda i: "<a href='tube-watch.html' style='display:block;color:#000;text-decoration:none;margin-bottom:14px'>%s<div style='padding:8px'><b>Film %d and what happens in it</b><br><small>Somebody, %d thousand views</small></div></a>" % (photo(names[i % 5], "width:100%;aspect-ratio:16/9"), i, i * 7)
+    short = lambda i: "<a href='tube-short.html'>%s</a>" % photo(names[(i + 2) % 5], "width:100%;aspect-ratio:9/16;border-radius:10px"); grid = lambda k: "<h3 style='margin:8px'>Shorts</h3><div style='display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px'>%s</div>" % "".join(short(k + i) for i in range(4))
+    yield "tube", "margin:0;padding:88px 0 48px", head + "".join(card(i) + (grid(i) if i % 5 == 1 else "") for i in range(20)) + bar + hides
+    yield "tube-watch", "margin:0;padding:0 0 20px", "<header style='position:sticky;top:0;height:44px;background:#fff;z-index:3'><a href='tube.html'>Tube</a></header><div id=box style='position:relative;background:#000;aspect-ratio:16/9'><video id=v src='films/ad.mp4' autoplay playsinline style='width:100%%;height:100%%'></video><button id=skip style='position:absolute;right:8px;bottom:30px;height:36px' onclick='on()'>Skip</button></div><h3 id=title style='margin:8px'>What happened to the library?</h3>%s<script>const on=()=>{v.onended=null;skip.remove();v.src='films/long.mp4';v.play()};v.onended=on</script>" % "".join(card(i) for i in range(12))
+    yield "tube-short", "margin:0;padding:0", "<style>html{scroll-snap-type:y mandatory}section{height:100vh;scroll-snap-align:start;position:relative;overflow:hidden;background:#111}section>img{position:absolute;width:100%%;height:100%%;object-fit:cover;filter:blur(30px)}video{position:absolute;left:0;top:0;width:78%%;height:100%%;object-fit:contain}aside{position:absolute;right:8px;bottom:60px;color:#fff;display:grid;gap:26px}p{position:absolute;left:12px;bottom:6px;color:#fff;margin:0}</style>%s<script>const o=new IntersectionObserver(all=>all.forEach(e=>{const v=e.target;if(e.isIntersecting){v.currentTime=0;v.play()}else v.pause()}),{threshold:.6});document.querySelectorAll('video').forEach(v=>o.observe(v))</script>" % "".join("<section><img src='photos/%s.jpg'><video src='films/%s.mp4' playsinline loop></video><aside><span>Like</span><span>Share</span></aside><p>Short film %d</p></section>" % (names[i % 5], f, i) for i, f in enumerate(("upright", "round", "at24", "upright", "wide")))
 
 
 def restless():
@@ -104,5 +118,7 @@ def write(folder):
     for name, style, body in (*moving(), *restless()):
         with open("%s/%s.html" % (folder, name), "w") as f: f.write(pages.FRAME % (name, style, body))
         names.append(name)
+    for name, style, body in tube():
+        with open("%s/%s.html" % (folder, name), "w") as f: f.write(pages.FRAME % (name, style, body))
     with open(folder + "/only-film.html", "w") as f: f.write(pages.FRAME % ("only-film", "margin:0;padding:0", player("wide")))
     return names

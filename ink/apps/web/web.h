@@ -2,11 +2,11 @@
  *   web.c    what he does, coming and going, the clock      says.c   what the computer says
  *   page.c   how the page lies on the glass, and moves      hand.c   fingers on what Ink does not move for us
  *   field.c  typing                                         draw.c   what he sees, and where things are
- *   store.c  the rows of the page    favs.c  the favourites    shelf.c  what is there without a computer
+ *   film.c   a film in the page      store.c  the rows of the page    favs.c  the favourites    shelf.c  what is there without a computer
  *
  * The page is a paper of rows, as wide as the glass or wider. `y` is its row at the top of the glass and `x` its dot at the left, always; what stands in front of it does not count.
  * Most pages are Ink's paper, so they move as everywhere else: then `laid` is the part of the glass where it scrolls, and row r of the page is row r - laid.y - shift there (shift: what came in above
- * while he was on the way, and Ink does not know yet). What Ink cannot do we do ourselves (hand.c): a page that lies sideways or is wider than the glass, something small that stands in front of it, a list in it. */
+ * while he was on the way, and Ink does not know yet). What Ink cannot do we do ourselves (hand.c): a page that lies sideways or is wider than the glass, something small that stands in front of it, a list in it, a film. */
 #ifndef WEB_H
 #define WEB_H
 #include "app.h"
@@ -17,7 +17,7 @@
 enum { BAR_H = 104, STRIP = 40, FOLD = 60,          /* our bar, over the page; a tap in its first rows puts it away; hidden, a tap in the first 60 rows, in the middle third, brings it */
        EDGE = 120, OVERLAP = 80,                    /* a tap so near to the upper or lower edge is a page up or down; so much of the page stays in sight */
        STEP = 143,                                  /* ms from one picture to the next while the page moves: as Ink's own paper */
-       BOXES = 80, URL = 4096, NAME = 256, SHELF = 200, WORDS_MOST = 60000, READS_MOST = 100000,
+       BOXES = 80, URL = 4096, NAME = 256, SHELF = 200, WORDS_MOST = 60000, READS_MOST = 100000, OVERS = 32, SAID_MOST = 400, NOTE_LINES = 4,
        MARGIN = 56 };
 enum { RETRY = 5000, SILENT = 10000,                /* ms: he is told nothing for so long: we ask again; there is nobody */
        AGAIN = 1000,                                /* rows that he sees and that do not come are asked for again */
@@ -32,7 +32,7 @@ enum { PAGE, FAVS, OFFLINE, SAYS };                 /* what he sees. SAYS: a sen
 enum { KEYS_NONE, KEYS_ADDRESS, KEYS_FIELD };       /* what he types: an address, or into a field of the page */
 enum { SEL_NONE, SEL_HOLDS, SEL_MENU };             /* words or a link he chose: his finger still holds; the menu is open */
 enum { DO_COPY, DO_ASK, DO_SHARE, DO_OPEN, DO_COPY_LINK, DO_PASTE, DOINGS };
-enum { SAY_HERE = 16, SAY_AWAY, SAY_AT, SAY_WANT, SAY_TOUCH, SAY_TAP, SAY_HOLD, SAY_HOLD_TO, SAY_HOLD_OFF, SAY_WORDS, SAY_GO, SAY_DO, SAY_TYPE, SAY_KEY, SAY_REPLACE, SAY_MOVE, SAY_GRAB, SAY_LARGER, SAY_GOT };
+enum { SAY_HERE = 16, SAY_AWAY, SAY_AT, SAY_WANT, SAY_TOUCH, SAY_TAP, SAY_HOLD, SAY_HOLD_TO, SAY_HOLD_OFF, SAY_WORDS, SAY_GO, SAY_DO, SAY_TYPE, SAY_KEY, SAY_REPLACE, SAY_MOVE, SAY_GRAB, SAY_LARGER, SAY_GOT, SAY_PART, SAY_PLAYER };
 enum { TO_BACK = 1, TO_FORWARD, TO_AGAIN, TO_STOP, TO_SAVE, TO_BLUR, TO_FOLDER, TO_READ }; /* SAY_DO */
 enum { CAN_BACK = 1, CAN_FORWARD = 2, IS_LOADING = 4, CAN_SAVE = 8, IS_FLAT = 16, IS_ALONG = 32 }; /* of PAGE */
 
@@ -42,11 +42,25 @@ typedef struct { int kind; spot cursor, box; char before[804], after[804]; } fie
 
 typedef struct { spot wipe, cursor; int x, px, black; char s[256]; } echo; /* our own letters: wipe: their ground; x: where they begin; black: on a dark field */
 
+typedef struct { uint32_t number; spot at; int flags, speed, length, last, overs; box over[OVERS]; } film_news; /* FILM. last: the last thing he did that the computer had heard of; over: what of the page lies over it, from its corner */
+typedef struct { int from, to; char words[SAID_MOST]; } caption;
+typedef struct {
+    film_news is;                                   /* as the computer says; but whether it plays, is silent, its words are written, and how fast it is, as he wants it */
+    int count, told;                                /* his last message; the computer knows where it lies */
+    int full;                                       /* as large as the glass. 2: since he turned the Kindle */
+    double wished, sought;                          /* when he did something last; when he jumped */
+    box said, picture;                              /* its place on the glass, as Ink was told; the picture in it, as Ink says */
+    int runs, ms; double ms_at;                     /* the clock */
+    caption said_there[2]; const char *painted;     /* what is said now, and next; what of it he sees */
+    int controls, slides, slide_ms, painted_s; double hide_at;
+    char word[40]; int side, jumped, paces, pace_from; double word_until; /* over the film: "+10 s" at its left (-1) or right (1), a speed in the middle while he holds it */
+} film;
+
 typedef struct {
     ink_app *a;
     store s;
 
-    int there;                                      /* the computer answers */
+    int there, away;                                /* the computer answers; it knows that he is not here */
     double silent, next_ask;                        /* since then something waits for an answer (0: nothing); then we ask whether it is there */
     struct { int dark, size, w, h; } shape;         /* what it was told last */
     int size;                                       /* of the letters, %: 200, or 250 with "Aa" */
@@ -68,10 +82,12 @@ typedef struct {
 
     struct { int is, axis, x, y, x0, y0, n, runs, caught; double at, landed; spot from; struct { double t; int x, y; } way[24]; coast cx, cy; } hand; /* hand.c */
     struct { int on, is, edge; double landed; spot at; } tap; /* on: his finger lies on the page, there; is: something under it has turned dark; edge: he has lifted, and we wait to hear that. 1: else it is a page down, -1: up */
+    film film;
 
     int bar;
     int keys, kind;                                 /* what he types into; which keyboard */
     text address; char typed[2048];                 /* his own, whatever the page does meanwhile */
+    struct { double finger, answer, rows; } load;   /* for the log: when he wanted another page, when it answered, when its first rows were here */
     char goes[WIRE_TEXT];                           /* he wants to go there, and the computer has not answered yet: it may never have heard it. Only an answer, or another address, ends that */
     text line;                                      /* what stands in the field when all he has typed has arrived there */
     field seen, coming; double comes;               /* the field as the rows here show it; as it will look when its rows have come, or at that time */
@@ -114,6 +130,7 @@ extern const ink_calls web_calls;
 
 /* page.c */
 int    within(int v, int lo, int hi);
+box    page_glass(const web *);                     /* the glass as the page has it, also while a film takes all of it */
 box    page_window(const web *);                    /* the part of the glass in which the page scrolls, between bars */
 int    page_last(const web *);                      /* the largest y */
 box    glass_of(const web *, spot);                 /* where that lies on the glass */
@@ -128,6 +145,24 @@ void   page_reveal(web *);                          /* he shall see the cursor, 
 void   page_moves(web *, int y, int end);           /* it is on its way */
 void   page_rests(web *);
 void   page_wants(web *);                           /* rows that he sees and that are not here */
+
+/* film.c */
+int    film_here(const web *);                      /* he can see enough of it, where the page lies now */
+void   film_is(web *, const film_news *);
+void   film_said(web *, int from, int to, const char *words);
+void   film_clock(web *, int runs, int ms, box picture);
+void   film_lies(web *);                            /* the page has moved, or something lies elsewhere */
+void   film_full(web *, int on);
+void   film_leaves(web *);                          /* out of the full screen */
+void   film_away(web *);
+double film_next(const web *);
+void   film_turn(web *, double now);
+int    film_has(const web *, int x, int y, box *dark);
+void   film_tapped(web *, int x, int y), film_twice(web *, int x), film_held(web *, int x, int y);
+int    film_drag(web *, const wire *);
+box    film_covers(const web *), film_picture(const web *); /* what we lay over it; the picture */
+void   film_draw(const web *, paper *);
+char  *film_time(const film *, char out[40], int longest);
 
 /* hand.c */
 void   hand_drag(web *, const wire *);
@@ -154,9 +189,11 @@ void   web_hears(web *, int type, const uint8_t *, int n);
 void   web_draw(ink_app *, paper *, box part);
 void   web_strip(ink_app *, paper *, int from, int to);
 void   page_paint(const web *, paper *, int row);   /* what he sees of the page itself, and nothing of ours. row: of the glass, that is row 0 of this paper */
-enum { HIT_NONE, HIT_PAGE, HIT_FOLD, HIT_BACK, HIT_FORWARD, HIT_ADDRESS, HIT_RELOAD, HIT_SAVE, HIT_ZOOM, HIT_COMPUTER, HIT_MENU, HIT_FAV, HIT_TRY, HIT_ROW, HIT_LEAVE };
+enum { HIT_NONE, HIT_PAGE, HIT_FOLD, HIT_BACK, HIT_FORWARD, HIT_ADDRESS, HIT_RELOAD, HIT_SAVE, HIT_ZOOM, HIT_COMPUTER, HIT_MENU, HIT_FAV, HIT_TRY, HIT_ROW, HIT_LEAVE, HIT_FILM };
 int    web_hit(web *, int x, int y, int row, box *dark, int *which);
 box    note_box(const web *);
+int    lines_of(const char *, int px, int room, int from[NOTE_LINES + 1], int most); /* where each line begins; from[their number]: the end */
+void   line_draw(paper *, const char *, const int *from, int px, int x, int align, int y, uint8_t ink); /* one of them. align: as in kit.h */
 kit_field address_field(const web *);
 box    menu_covers(const web *);
 box    loading_box(const web *);

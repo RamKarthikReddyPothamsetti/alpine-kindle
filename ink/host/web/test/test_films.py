@@ -85,7 +85,7 @@ def players_all(r, names):
         t = time.time()
         if not r.goes(name): continue
         note("a film's first picture after its page, ms", (next(s[0] for s in g.shown if s[0] > t) - next((e[0] for e in k.log if e[0] > t and e[1] == "rows"), t)) * 1000, r.name)
-        f = g.film; ok(f["steers"] and f["wants"] and not f["full"] and f["round"] == (name in ("film-noise", "film-upright", "film-shorts", "film-round", "film-at5", "film-at24", "film-at50", "film-at60")), "%s: what it is: %s" % (r.name, f))
+        f = g.film; ok(f["steers"] and f["wants"] and not f["full"] and f["round"] == (name in ("film-noise", "film-upright", "film-shorts", "film-round", "film-away", "film-at5", "film-at24", "film-at50", "film-at60")), "%s: what it is: %s" % (r.name, f))
         ok(f["live"] == (name == "film-live") and f["sound"] == (name != "film-silent") and not f["silent"] and f["texts"] == (name == "film-words"), "%s: what it has: %s" % (r.name, f))
         if name in HIDDEN: r.runs()
         else: r.right(4 if r.rate > 30 else 3); r.runs(least=LEAST.get(name, 19.5)); r.right(4 if r.rate > 30 else 3)
@@ -109,6 +109,19 @@ def page_said(r):
     ok(r.pair.until(lambda: any(c[3] for c in g.captions[n:]), 12) is not None, r.name + ": words come"); time.sleep(4); got = [c for c in g.captions[n:] if c[3]]; ok(len(got) >= 2 and all(c[3] == "Line %d of what is said." % (c[1] // 2000 + 1) for c in got), "%s: those that belong there: %s" % (r.name, got)); ok(all(c[1] - c[4] >= 100 for c in got[1:]), "%s: before their time: %s" % (r.name, [round(c[1] - c[4]) for c in got])); ok(g.film["texts"], r.name + ": it has words now")
     said = r.film().said_in; address, (length, lines) = next((a, f) for a, f in said.known.items() if f[1]); ok(said.lines(address, length + 1500) == lines and not said.lines(address, length + 5000) and not said.lines(address, length - 5000), r.name + ": words only for a film of the same length, so none for a long advertisement")
 def page_plain(r): ok(r.g.runs and r.k.has(1448, 4000), r.name + ": while it runs, what comes below it is there already")
+def page_away(r):
+    """He scrolls it away, or the page moves under his finger: it stands, in Chrome too, and the page keeps its last picture. When he sees it again it goes on, and is not heard before its picture is there."""
+    g, k = r.g, r.k; stands = lambda: r.js("v.paused"); at = lambda: r.js("v.currentTime"); row, engine = g.film["row"], r.pair.web.engine; r.pair.calm(3)
+    for his in (False, True):                # he has stopped it himself before, or not
+        if his: r.does(2); time.sleep(.4)
+        w, h, _ = g.rows(); x, y = g.film["x"] + (g.box[2] - w) // 2, row + (g.box[3] - h) // 2; seen = next((n for n in (g.number() for _ in range(9) if time.sleep(.03) is None) if n is not None), None); his_place = g.at(time.time()) / 1000; k.jump(2600)
+        ok(r.pair.until(stands, 2.5) is not None, r.name + ": he sees nothing of it, and it stands"); there = at(); time.sleep(1); ok(stands() and abs(at() - there) < .05, r.name + ": and stays there"); pad = -w % 8; k.jump(1000); r.pair.calm(2)      # nearer again, but not yet there
+        rows = [(((int.from_bytes(k.store[i % 16384][1], "big") >> k.row * 8 - x - w) & (1 << w) - 1) << pad).to_bytes((w + 7) // 8, "big") for i in range(y, y + h) if k.has(i, i + 1)]; kept = players.number(rows, w, h / 12) if len(rows) == h else None
+        ok(seen is None or kept is None or 0 <= (kept - seen) % 600 <= (2 if his else 12), "%s: the page keeps what he saw last: picture %s, he saw %s" % (r.name, kept, seen)); n, m, t = len(g.shown), len(g.clocks), time.time(); k.jump(0)
+        if his: time.sleep(1.2); ok(stands() and not g.runs, r.name + ": he had stopped it himself, so it still stands"); r.does(1)
+        ok(r.pair.until(lambda: g.runs and len(g.shown) > n + 6, 5) is not None, r.name + ": he sees it again, and it goes on"); picture, sound = next((s[0] for s in g.shown[n:] if s[2]), t + 9), next((c for c in g.clocks[m:] if c[1]), (t + 9, 0, 0, 0)); note("back in sight: its first whole picture, ms", (picture - t) * 1000, r.name)
+        ok(abs(sound[3] / 1000 - his_place) < .5, "%s: from where it stood, %.2f: %.2f" % (r.name, his_place, sound[3] / 1000)); ok(his or picture <= sound[0] + .02, "%s: its picture is there before it runs: by %.0f ms" % (r.name, (sound[0] - picture) * 1000)); time.sleep(.6); r.right(5)
+    ok(r.pair.web.engine is engine, r.name + ": Chrome has not begun anew")
 def page_insists(r):
     """He stops it, and the page does not want that. A button of the page is his, too."""
     g = r.g; r.does(2); time.sleep(.5); n, runs = len(g.shown), []
@@ -137,7 +150,7 @@ def page_beeps(r):
 def page_two(r):
     g, k = r.g, r.k; n = g.film["number"]; top = r.js("u.getBoundingClientRect().top + scrollY") * r.pair.web.page.tab.scale; k.jump(int(top) - 200); r.pair.calm(2); k.tap(500, int(top) + 250)
     ok(r.pair.until(lambda: g.film["number"] != n and g.runs, 4) is not None, r.name + ": the one that he begins takes its place"); ok(abs(g.film["row"] - top) < 3, "%s: it is there: %s, %.0f" % (r.name, g.film, top)); time.sleep(.6); r.rate = 24; r.right(); r.rate = 30
-    ok(r.js("[v.muted, u.muted]") == [True, False], r.name + ": only that one is heard")
+    ok(r.js("[v.muted || v.paused, u.muted]") == [True, False], r.name + ": only that one is heard")
     r.does(2); time.sleep(.3); k.jump(0); time.sleep(.5)
 def page_bar(r):
     g, k = r.g, r.k; top = g.film["row"]; k.jump(top + 100); time.sleep(.8); _, y, _, h, _, gy = g.box; ok(gy == k.bars()[0] and y == 100 + gy, "%s: the bar covers its upper part: %s" % (r.name, g.box)); r.runs(1.5); k.jump(0); time.sleep(.6)

@@ -18,6 +18,7 @@ PACE = .05                                              # the lag changes by so 
 ON_WAY = 48 << 10, 128 << 10                            # bytes that Ink has not confirmed (it does so every 16 KB): a tenth of a second on this line, between these
 WAITS, AGAIN = 1.5, 30                                  # seconds: when Chrome has waited so long for more of the film, he is told; and not again for so long
 BACK = .3                                               # seconds: the page has stopped it because it looked as if he had gone; if it does not go on by itself so soon after, we do that
+GLASS = 3                                               # seconds: when it goes on in another place, its sound waits for the first picture there, but no longer than this
 STANDS = 1                                              # seconds that a film may stand without his doing before he sees the page itself
 BEAT = .5                                               # seconds from one CLOCK to the next
 BACKWARDS = 60                                          # ms: so far back does the clock not go by itself; it is another speed, or a longer lag
@@ -59,7 +60,7 @@ class Stream:
     """Pictures of one size on their way to Ink, one after the other. send(type, message)."""
     def __init__(self, send, w, h, fields, length):
         self.send, self.fields, self.number, self.dots, self.sent, self.way, self.on_way = send, fields, next(NUMBERS) % 256, Dots(w, h, fields), 0, collections.deque(), 0
-        self.line, self.busy, self.taken = 0, 0, 0                                            # line: bytes a second that it has carried, at least; taken: when the last one was
+        self.line, self.busy, self.taken, self.seen = 0, 0, 0, False                          # line: bytes a second that it has carried, at least; taken: when the last one was; seen: a whole picture of it is on the glass
         send(FILM, struct.pack("<BBBBHHI", self.number, fields, 0, 0, w, h, length))
     def full(self): return self.on_way >= min(ON_WAY[1], max(ON_WAY[0], int(self.line / 10)))
     def take(self, grey, ms):
@@ -93,6 +94,7 @@ class Shown:
 
 
 APART = [[bytes(int("".join(b + "0" for b in format(i, "08b")), 2) >> odd >> shift & 255 for i in range(256)) for shift in (8, 0)] for odd in (0, 1)]      # eight dots of a field are every second one of sixteen: the first and the second byte of those
+def inside(a, b): return b[0] <= a[0] and b[1] <= a[1] and a[0] + a[2] <= b[0] + b[2] and a[1] + a[3] <= b[1] + b[3]
 def rows_of(grey, w, h, fields):
     """The rows of dots that Ink shows of one picture. (Where each field lies: ink/core/film.c.)"""
     dots = Dots(w, h, fields); dots.take(grey, 1000, AUTO); all = []
@@ -144,7 +146,7 @@ class Films:
         self.ring, self.last, self.anew = collections.deque(), None, False                     # ring: the last pictures; last: (place, moment) of the newest that Chrome told; anew: it has jumped, the next one begins a stream
         self.left, self.first, self.early, self.shown = 0, 0, None, None                       # left: the place it has jumped from; first: when the first picture after that was there; early: one of the window from before we knew that; shown: whose turn it was last
         self.lacks, self.again = 0, 0                                                          # in so many fields the last picture has not been yet; when it gets into the next
-        self.held, self.due, self.still = None, False, None                                    # held: (moment, place) when he stopped it; due: he shall get a whole picture of that; still: the rows of the page that show it as it stands
+        self.held, self.due, self.still, self.starts = None, False, None, None                 # held: (moment, place) when he stopped it; due: he shall get a whole picture of that; still: the rows of the page that show it as it stands; starts: since when it waits for its first picture on the glass, to go on
         self.said, self.said_at, self.beat = None, 0, 0                                        # the last CLOCK: (runs, speed), the place, and when that was
 
     # ---- which one ----
@@ -202,7 +204,7 @@ class Films:
         """So many dots of it does he see."""
         page = self.page(); box, _ = self.boxes.get(key, ((1, 0, 0, 0, 0), None)) if key else (self.now.box, None); return box[3] * (box[4] if box[0] else max(0, min(box[2] + box[4], page.paper.place + page.h) - max(box[2], page.paper.place)))
     def chooses(self):
-        """What he has begun last; before that the largest in his sight. One that runs stays."""
+        """What he has begun last; before that the largest in his sight. One that runs stays, but when he has gone where he sees nothing of it, one that he sees there takes its place."""
         page = self.page(); films, now, t = page.tab.films if page else {}, self.now, time.monotonic()
         going = [k for k, s in films.items() if s["wants"] and s["steers"] and not s["locked"] and self.sight(k)]; best = max(going, key=lambda k: (films[k]["his"], self.sight(k)), default=None)
         if now and not now.key:
@@ -210,7 +212,7 @@ class Films:
             self.ends()
         elif now:
             s = now.state = films.get(now.key, now.state); by_itself = now.wants and not s["wants"] and not self.held; ends = by_itself and (now.stood and t > now.stood + STANDS or best); now.stood = (now.stood or t) if by_itself else None
-            if now.key in films and not ends and not (best and films[best]["his"] > s["his"]): return
+            if now.key in films and not ends and not (best and (films[best]["his"] > s["his"] or now.box and not self.sight(now.key))): return
             if best == now.key: return
             self.ends()
         if best: self.begins(best, films[best], *self.boxes[best])
@@ -221,11 +223,11 @@ class Films:
         f = self.now; return bool(self.shy and f and f.state["wants"] and not self.held and self.sight(f.key))
     def ends(self):
         if not self.now: return
-        self.tells_tab("rests"); self.takes_window(False); self.stops(); page, box, self.now, self.part = self.page(), self.now.box, None, None
+        self.tells_tab("rests"); self.tells_tab("does", "free", 0, self.now.done); self.takes_window(False); self.stops(); page, box, self.now, self.part = self.page(), self.now.box, None, None
         if page and box: page.again_at(box)                                                  # now he sees what the page itself shows there
 
     # ---- the page and the player ----
-    def tells_tab(self, what, *values): page = self.page(); page and self.now.key and page.tab.film(self.now.key, what, *values)
+    def tells_tab(self, what, *values): page = self.page(); page and self.now and self.now.key and page.tab.film(self.now.key, what, *values)
     def takes_window(self, on): self.page() and self.page().tab.shows_window(on)
     def listens(self, at_once=False):
         """The sound comes as late as the pictures."""
@@ -250,7 +252,9 @@ class Films:
         if was["wants"] and not s["wants"] and not self.held and self.page().elsewhere(): self.shy, f.stopped = True, time.monotonic()
         if was["wants"] != s["wants"]: self.page().looks_soon(); self.chooses()
         if self.now is not f: return
-        if self.held and s["wants"]: f.wants = True; self.holds()                              # he has set it going with a button of the page. (Without him the page can't: films.js, `stands`)
+        if self.held and s["wants"]:
+            f.wants = True; self.holds()
+            if self.held: self.does("pause")                                                 # he has set it going with a button of the page. (Without him the page can't: films.js, `stands`)
         if s["shut"] and not was["shut"]: self.takes_window(bool(self.shape))
         if s["own"] and not was["own"] and s["sound"]: f.lag.to(SHORT, when, True)
         self.turn()
@@ -287,29 +291,41 @@ class Films:
         elif what == SMALL: self.does("small")
         self.turn()
     def holds(self, at=None):
-        """It stands when he has stopped it, when something lies over it or Web is not in front; else it goes on where it stood. at: where Ink says it stands."""
-        f, now, stands = self.now, time.time(), not self.now.wants or self.covered or self.away
+        """It stands when he has stopped it, when he sees nothing of it, when something lies over it or Web is not in front; else it goes on where it stood. at: where Ink says it stands."""
+        f, now, stands = self.now, time.time(), not self.now.wants or self.unseen() or self.covered or self.away
         if stands:
+            self.starts = None
             mine = self.at(now); at = at if at and abs(at - mine) < JUMP else mine
             if not self.held: self.held, self.due = (now, at), True; self.does("pause")
             elif at != mine: self.held, self.due = (self.held[0], at), True                  # Ink has told that he stopped it, and now the app tells where
-        elif self.held:
-            f.clock.later(now - self.held[0]); self.held = self.still = None; self.due = False; self.does("play")
+        elif self.held and self.place and not self.on_glass(): self.starts = self.starts or time.monotonic()      # it has a new place: first the picture, then the sound
+        elif self.held: self.goes_on()
         page = self.page(); page and page.looks_soon()
+    def goes_on(self): self.now.clock.later(time.time() - self.held[0]); self.held = self.still = self.starts = None; self.due = False; self.does("play")
+    def unseen(self):
+        """The app says that nothing of it is in his sight: he has scrolled it away, or the page is moving under his finger."""
+        return bool(self.part and self.part[0] == self.now.number and not self.part[3])
+    def on_glass(self): return bool(self.stream and self.stream.seen)
     def whole(self, at):
         """What stands on the glass would have its four fields from four moments: he gets one whole picture, and behind it those that he has not seen yet."""
         self.due = False
         if not self.stream or not self.ring: return
         first = max((i for i, (ms, _) in enumerate(self.ring) if ms <= at + 25), default=0); self.opens()
         for i in range(first, len(self.ring)): self.stream.take(bytes(self.ring[i][1]), self.ring[i][0])
+        self.into_page(self.ring[first][1])
+    def into_page(self, grey):
+        """The same dots into the page, for when he scrolls or the film goes."""
         w, h, _, turned, _, corner = self.shape; box = self.now.box
-        if corner and not turned and not box[0]:                                             # the same dots into the page, for when he scrolls or the film goes
-            self.still = (box[1] + corner[0], box[2] + corner[1], w, h), rows_of(bytes(self.ring[first][1]), w, h, self.shape[4]); self.page().again_at(box)
+        if not corner or turned or not box or box[0]: return
+        self.still = (box[1] + corner[0], box[2] + corner[1], w, h), rows_of(bytes(grey), w, h, self.shape[4]); page, paper = self.page(), self.page().paper; page.again_at(box)
+        for r in range(box[2], box[2] + box[4]):                                             # at once: he may be far away before Chrome is looked at there again
+            if r in paper.painted: paper.painted[r] = page.with_film(paper.painted[r], r, 1)
+        paper.plan = None
 
     # ---- its place on the glass ----
-    def sees(self, number, x, y, w, h, full): self.part = (number, x, y, w, h, full); self.asks()
-    def asks(self):
-        """The pictures that fit the place, if there is one."""
+    def sees(self, number, x, y, w, h, full): self.part = (number, x, y, w, h, full); self.asks(); self.now and self.holds()
+    def asks(self, anew=False):
+        """The pictures that fit the place, if there is one. anew: also if they were on their way already."""
         f, part, p = self.now, self.part, self.place; new = None
         if f and f.box and part and p and part[0] == f.number and p.id == f.number % 256 and (part[5] or part[3:5] == (p.wide, p.high)):
             _, x, y, w, h, full = part; fw, fh = f.box[3:]
@@ -319,8 +335,10 @@ class Films:
                 cut = cx + cw * x / fw, cy + ch * y / fh, cw * a / fw, ch * b / fh; w, h = (b, a) if p.turned else (a, b)
             if min(w, h) >= 16: new = w, h, tuple(round(c, 5) for c in cut), p.turned, p.fields, None if full else (x, y)
             piece = (0, 0, fw, fh) if full else (x, y, x + a, y + b)
-        if new == self.shape: return
-        held = self.held; self.stops(); self.held, self.shape = held, new                    # (it may stand, and is only somewhere else now)
+        if new == self.shape and not anew: return
+        if not new and self.shape and self.ring and f:
+            at = self.at(time.time()) + 25; self.into_page(max((r for r in self.ring if r[0] <= at), default=self.ring[0], key=lambda r: r[0])[1])      # it leaves the glass: the page shows it as he saw it last
+        held, starts, still = self.held, self.starts, self.still if self.still and f and f.box and inside(self.still[0], f.box[1:]) else None; self.stops(); self.held, self.shape, self.still, self.starts = held, new, still, starts      # (it may stand, and is only somewhere else now)
         self.takes_window(bool(new and f.state["shut"]))
         if not new: self.tells_tab("rests"); return
         self.piece = piece; self.id = next(self.ids); self.tells_tab("shoots", self.id, *new[:4], 1000 / p.rate)
@@ -389,6 +407,7 @@ class Films:
         if not f: return math.inf
         self.waits()
         if self.due: self.whole(self.held[1])
+        if self.starts and time.monotonic() > self.starts + GLASS: self.goes_on()
         if f.stopped and not self.page().elsewhere() and time.monotonic() > f.stopped + BACK:
             f.stopped = None
             if not f.state["wants"]: self.does("play")
@@ -420,7 +439,7 @@ class Films:
         try:
             if type == PLACE:
                 p = Place(*struct.unpack_from("<HHBBHHB", m)); self.place = p._replace(rate=p.rate / 10) if p.wide and p.fields in (1, 4) and 10 <= p.rate <= 300 else None
-                self.shape = None; self.asks()                          # it says so whenever it needs all anew, also in the same place
+                self.asks(True)                                         # it says so whenever it needs all anew, also in the same place
             elif type == GOT: self.got(*struct.unpack_from("<BI", m))
             elif type == LOST and self.stream and m[0] == self.stream.number: self.whole(self.at(time.time()))
             elif type == COVER: self.covered = bool(m[0]); self.now and self.holds()
@@ -431,7 +450,8 @@ class Films:
     def got(self, number, last):
         f, stream, now = self.now, self.stream, time.time()
         if not stream or number != stream.number: return
-        ms = stream.got(last)
+        ms = stream.got(last); stream.seen |= last >= stream.fields - 1
+        if self.starts and stream.seen: self.holds()
         if ms is None or self.held or not f.clock.piece(now - f.lag.at(now) / 1e3)[2]: return      # it stands, or has not begun for him
         early = (ms - self.at(now)) / f.state["speed"] - LEAD; least, since = f.spare; f.spare = min(least, early), since or now       # so many ms before its time it was there
         if early < LOST_ONE or early < SPARE[0] and f.lag.at(now) == f.lag.b: f.lag.to(min(MOST, f.lag.at(now) + SPARE[0] - early + 20), now, early < LOST_ONE); f.spare = math.inf, 0; self.listens(early < LOST_ONE)

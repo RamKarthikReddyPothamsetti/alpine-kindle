@@ -4,7 +4,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { PAGE_IS = 16, ROWS, LAYERS_ARE, MARKED, WORDS, FIELD, SAY, PRESSED_IS, SAVED, GRABS = 26, WHO, MOVED, LEAVE, LOADING, SHARED, SCREENS = 33, READS };
+enum { PAGE_IS = 16, ROWS, LAYERS_ARE, MARKED, WORDS, FIELD, SAY, PRESSED_IS, SAVED, GRABS = 26, WHO, MOVED, LEAVE, LOADING, SHARED, CAPTION, SCREENS, READS, FILM };
 
 /* What is left of a message; short: it had less than was read from it. */
 typedef struct { const uint8_t *at; int n, is_short; } bytes;
@@ -60,7 +60,7 @@ static void page_says(web *w, bytes *b) {
     const int was = w->y, new = (other && !along) || w->shows != PAGE || w->waits;
     if (aside != 65535) w->x = aside;
     w->y = flags & IS_ALONG ? w->y + by : place, w->s.near = w->y, w->shows = PAGE, w->have = 1;
-    if (new) { if (!w->waits) page_waits(w, READY); page_comes(w); return; }
+    if (new) { if (!w->load.answer) w->load.answer = now_ms(); if (!w->waits) page_waits(w, READY); page_comes(w); return; }
     if (along && w->moving) { /* under his finger, or on its way: it goes on from there */
         if (w->laid.h) w->shift += by;
         w->hand.y += by, w->hand.y0 += by, w->hand.cy.from += by, w->hand.cy.end += by;
@@ -77,6 +77,7 @@ static void rows_say(web *w, bytes *b) {
     if (b->is_short) return;
     tell(w, SAY_GOT, "%u", number);
     if (!edition || edition != w->s.edition || first >= ROW_MOST) return;
+    if (w->load.answer && !w->load.rows) w->load.rows = now_ms();
     if (!where) { if (store_put(&w->s, (int)first, many, b->at, b->n, &from, &to)) page_change(w, (spot){0, {0, from, w->s.wide, to - from}}); }
     else {
         int i = layer_put(&w->s, where, (int)first, many, b->at, b->n, &from, &to);
@@ -162,6 +163,23 @@ static void saved_says(web *w, bytes *b) {
     if (!name[0] || name[0] == '.' || strchr(name, '/')) return;
     shelf_add(w, name), shelf_title(name, line + 16, NAME), note(w, line, NOTE);
 }
+static void film_says(web *w, bytes *b) {
+    film_news n;
+    memset(&n, 0, sizeof n), n.number = take(b, 4), n.at = take_spot(b), n.flags = (int)take(b, 2), n.speed = (int)take(b, 2), n.length = (int)(take(b, 4) & 0x7FFFFFFF);
+    for (int left = (int)take(b, 1); left > 0; left--) {
+        box o;
+        o.x = (int)take(b, 2), o.y = (int)take(b, 2), o.w = (int)take(b, 2), o.h = (int)take(b, 2);
+        if (n.overs < OVERS) n.over[n.overs++] = o;
+    }
+    n.last = (int)take(b, 1);
+    if (!b->is_short) film_is(w, &n);
+}
+static void caption_says(web *w, bytes *b) {
+    char words[SAID_MOST];
+    const int from = (int)(take(b, 4) & 0x7FFFFFFF), to = (int)(take(b, 4) & 0x7FFFFFFF);
+    if (b->is_short) return;
+    text_to(b, words, sizeof words, 0), film_said(w, from, to, words);
+}
 static void screens_say(web *w, bytes *b) {
     const double first = take(b, 4) / 100., step = take(b, 4) / 100.;
     if (!b->is_short) w->screens.first = first, w->screens.step = step, page_lay(w, 0);
@@ -204,8 +222,10 @@ void web_hears(web *w, int type, const uint8_t *at, int n) {
         break;
     }
     case SAVED: saved_says(w, &b); break;
+    case CAPTION: caption_says(w, &b); break;
     case SCREENS: screens_say(w, &b); break;
     case READS: reads_say(w, &b); break;
+    case FILM: film_says(w, &b); break;
     case WHO: here(w); break;
     case LEAVE: if (w->keys != KEYS_ADDRESS) ink_leave(w->a); break; /* else he wants to go somewhere else by now */
     case LOADING: w->loading = within((int)take(&b, 1), 0, 100), ink_change(w->a, loading_box(w)); break;

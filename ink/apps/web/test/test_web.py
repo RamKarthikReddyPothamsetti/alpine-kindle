@@ -334,6 +334,62 @@ def test_send():
     ok(words.strip() in note.replace('\r', ''), 'and all words of the page: %d of %d' % (len(note), len(words))); h.say(SHARED, b'Example\0'); s.settled()
     h.answer = lambda h, name, v: name == 'do'; note, picture = h.computer.sent(s); ok('The text of the page is not here.' in note, 'the computer does not answer: it says so: %r' % note[-200:]); over(s)
 
+# ---- films ----
+
+def film(s, h, **k):
+    """A film that plays, and that he sees."""
+    f = Film(h, **k); until(lambda: s.film()['whole'] == 15, 'its picture is on the glass'); return f
+def black(s, x, y, w, high): p = s.page(); d = b''.join(p[(y + r) * W + x:(y + r) * W + x + w] for r in range(0, high, 7)); return sum(v < 128 for v in d) / len(d)
+def parts(h): return [list(m[2:]) for m in h.said if m[0] == 'part']
+def quick(s, *at):
+    time.sleep(.3)
+    for x, y in at: s.say('down %d %d' % (x, y)); time.sleep(.06); s.say('up'); time.sleep(.1)
+    time.sleep(.5)
+
+def test_film():
+    """57, 58, 60: his finger on a film"""
+    h = Half(Page(1, 6 * H)); s = web(h); f = film(s, h); same(parts(h)[-1], [0, 0, W, 600, 0], 'the computer hears where it is seen'); until(lambda: black(s, 0, 300, W, 600) > .99, 'and he sees it'); same(wrong(s, h, 0, y1=300) + wrong(s, h, 0, y0=900), [], 'in the page')
+    s.tap(500, 500); x = s.film(); same(x['runs'], 0, 'a tap: it stands at once'); until(lambda: f.happened, 'the computer hears it'); what, at = f.happened[-1]; same(what, 2, 'stop'); ok(abs(at - x['ms']) < 60, 'where it stands on the glass: %d, %d' % (at, x['ms']))
+    f.flags |= WANTS; f.tells(last=0); time.sleep(.3); f.flags &= ~WANTS; s.tap(500, 500); until(lambda: f.happened[-1] == (1, 0), 'a word from before his finger changes nothing: the next tap sets it going: %s' % f.happened); until(lambda: s.film()['runs'], 'and it goes')
+    f.flags &= ~WANTS; f.goes(); f.tells(); time.sleep(.3); s.tap(500, 500); until(lambda: f.happened[-1] == (1, 0) and len(f.happened) == 3, 'the page itself had stopped it, and he sees that: %s' % f.happened); same(h.heard('tap', 'touch'), [], 'nothing of that is a tap on the page')
+    n = f.now(); quick(s, (950, 500), (950, 500), (950, 500)); got = [(a, round(b - n, -4)) for a, b in f.happened[3:]]; same(got, [(3, 10000), (3, 20000)], 'two quick taps at the right: ten seconds on, and another tap ten more'); quick(s, (90, 500), (90, 500)); ok(f.happened[-1][0] == 3 and f.now() < n + 17000, 'at the left: back')
+    k = len(f.happened); s.say('down 500 500'); time.sleep(.8); a = black(s, 400, 540, 272, 120); s.say('move 675 500'); time.sleep(.2); s.say('up'); same(f.happened[k:], [(4, 150)] if len(f.happened) == k + 1 else [(4, 125), (4, 150)], 'he holds it, and his finger goes to the right: faster'); ok(a < .97, 'the speed stands over the film: %.2f' % a); time.sleep(1.2); ok(black(s, 0, 300, W, 600) > .99, 'and goes')
+    over(s)
+
+def test_buttons():
+    """58"""
+    h = Half(Page(1, 6 * H)); s = web(h); f = film(s, h); strip = lambda: black(s, 0, 810, W, 88) < .5; ok(not strip(), 'no buttons without his finger'); s.tap(500, 880); until(strip, 'a tap at its lower edge brings them'); same(f.happened, [], 'and does nothing else'); time.sleep(4.2); ok(not strip(), 'after four seconds they go')
+    s.tap(500, 880); s.tap(844, 854); s.tap(932, 854); same(f.happened, [(5, 1), (6, 0)], 'silent; without the words'); s.tap(400, 854); what, at = f.happened[-1]; ok(what == 3 and 200000 < at < 400000, 'a tap on the line goes there: %s' % f.happened)
+    s.swipe(300, 854, 600, 854); what, at2 = f.happened[-1]; same(len(f.happened), 4, 'his finger on the line: only where it lifts'); ok(what == 3 and at2 > at, 'goes there: %s' % f.happened); s.tap(52, 854); same(f.happened[-1][0], 2, 'stop'); time.sleep(4.5); ok(strip(), 'while it stands they stay'); s.tap(52, 854); same(f.happened[-1], (1, 0), 'on'); time.sleep(4.5); ok(not strip(), 'and go')
+    f.box = [0, 100, 300, 260, 160]; f.tells(); until(lambda: s.film()['wide'] == 256, 'a small film'); s.tap(230, 450); time.sleep(.3); same([m for m in f.happened[6:]], [], 'has no room for them'); s.tap(230, 340); same(f.happened[-1][0], 2, 'and stops as any other'); over(s)
+
+def test_film_away():
+    """59: what he does not see stands, and his place in the page is never changed by it"""
+    h = Half(Page(1, 8 * H)); s = web(h); f = film(s, h); s.swipe(500, 1200, 500, 1000); same([bool(p[2]) for p in parts(h)], [True, False, True], 'he moves the page: nothing of it is seen, so the computer lets it stand, and then it is there again: %s' % parts(h)); until(lambda: s.film()['runs'], 'and goes on')
+    y = place(h); ok(180 <= y <= 260, 'as far as his finger: %d' % y); same(parts(h)[-1], [0, max(0, y - 300), W, 600 - max(0, y - 300), 0], 'the part that he sees'); until(lambda: s.film()['whole'] == 15 and black(s, 0, 300 - y, W, 600) > .99, 'is on the glass'); same(wrong(s, h, y, y1=max(0, 300 - y)) + wrong(s, h, y, y0=900 - y), [], 'and the page around it')
+    s.swipe(500, 1300, 500, 300); time.sleep(.6); same((f.since, s.film()['runs']), (None, 0), 'he scrolls it away: it stands'); same(parts(h)[-1], [0, 0, 0, 0, 0], 'nothing of it is seen'); y = place(h); s.settled(); same(wrong(s, h, y), [], 'the page is there'); time.sleep(1); same((place(h), top(s)), (y, y), 'at its place')
+    s.swift(500, 300, 500, 1400); s.swift(500, 300, 500, 1400); until(lambda: s.film()['runs'], 'back again: it goes on', 8); same(f.happened, [], 'all that was not his doing, and we do not say that it was'); s.tap(500, 500); k = len(f.happened); s.swipe(500, 1300, 500, 200); s.settled(); s.swift(500, 300, 500, 1400); s.swift(500, 300, 500, 1400); s.settled(); time.sleep(.5); same((f.happened[k:], s.film()['runs']), ([], 0), 'he had stopped it himself: then it stays so')
+    s.tap(500, 500); until(lambda: s.film()['runs'], 'on'); k = len(f.happened); s.swipe(900, 30, 900, 400); until(lambda: f.covered and not s.film()['runs'], 'a sheet: Ink says it'); s.tap(1000, 1300); until(lambda: not f.covered and s.film()['runs'], 'and that it is gone'); same(f.happened[k:], [], 'we say nothing of it')
+    s.bar(); until(lambda: parts(h)[-1][1] == 0 and s.film()['runs'], 'our bar'); s.home(); until(lambda: h.said[-1][0] == 'away', 'he goes elsewhere'); time.sleep(.3); same(s.film()['runs'], 0, 'it stands'); s.open(); time.sleep(.5); same((s.film()['runs'], f.happened[k:]), (0, []), 'and stands still when he comes back'); s.tap(500, 500); same(f.happened[-1], (1, 0), 'until he lets it go'); over(s)
+
+def test_large():
+    """61: as large as the glass"""
+    h = Half(Page(1, 8 * H)); s = web(h); s.swipe(500, 900, 500, 800); y = place(h); f = film(s, h, row=y + 300); n = len(h.heard('here')); s.tap(500, 880); s.tap(1020, 854); until(lambda: parts(h)[-1] == [0, 0, W, H, 1], 'the button'); until(lambda: s.film()['whole'] == 15 and black(s, 0, 424, W, 600) > .99, 'it stands in the middle'); same(black(s, 0, 0, W, 400) + black(s, 0, 1150, W, 290), 0, 'on nothing')
+    s.swipe(500, 1200, 500, 600); s.tap(500, 700); same(f.happened[-1][0], 2, 'a tap stops it'); s.tap(500, 700); s.back(); until(lambda: parts(h)[-1] == [0, 0, W, 600, 0], 'back: it lies in the page again: %s' % parts(h)[-1]); s.settled(); same((place(h), wrong(s, h, y, y1=300) + wrong(s, h, y, y0=900)), (y, []), 'which is as it was'); same([a for a, b in f.happened], [2, 1], 'the page need not hear of that')
+    f.flags |= LARGE; f.tells(); until(lambda: parts(h)[-1] == [0, 0, W, H, 1], 'the page shows it large: so do we'); s.back(); until(lambda: f.happened[-1] == (7, 0), 'back: the page has to do it, too'); until(lambda: parts(h)[-1] == [0, 0, W, 600, 0], 'and it lies in it')
+    s.swipe(900, 30, 900, 400); s.tap(404, 330); until(lambda: s.film()['turned'] and parts(h)[-1] == [0, 0, H, W, 1], 'Rotate turns the film, and it is large: %s' % parts(h)[-1]); until(lambda: s.film()['whole'] == 15, 'its picture'); same(len(h.heard('here')), n, 'the page has not changed its shape'); s.swipe(536, 5, 536, 420); until(lambda: not s.film()['turned'], 'back, from the left edge as he holds it now'); s.settled(); same((place(h), wrong(s, h, y, y1=300) + wrong(s, h, y, y0=900)), (y, []), 'the page as it was'); same(len(h.heard('here')), n, 'and nothing to lay out anew'); over(s)
+
+def test_said():
+    """62: what is said in it"""
+    h = Half(Page(1, 6 * H)); s = web(h); f = film(s, h); t = int(f.now()); low = lambda: black(s, 0, 845, W, 55); f.says(t + 1000, t + 3000, 'The first words.'); time.sleep(.3); ok(low() > .99, 'it came early'); until(lambda: low() < .98, 'at its time it is there', 1.4); f.says(t + 3000, t + 60000, 'And now others, which are longer.'); a = low(); until(lambda: low() < a - .02, 'then the next', 3); ok(black(s, 0, 300, W, 540) > .99, 'only at the lower edge')
+    f.flags &= ~SAID; f.tells(); until(lambda: low() > .99, 'he does not want them'); f.flags |= SAID; f.tells(); until(lambda: low() < .98, 'he does'); s.tap(500, 880); s.tap(1020, 854); until(lambda: parts(h)[-1][4] == 1 and s.film()['whole'] == 15 and black(s, 0, 424, W, 600) > .99, 'large: they do not lie on it'); s.settled(); ok(black(s, 0, 1026, W, 60) > .005, 'but below'); over(s)
+
+def test_over():
+    """63, 64: what is not the film's; a film in a bar"""
+    h = Half(Page(1, 6 * H)); s = web(h); h.answer = lambda h, name, v: name == 'tap'; f = film(s, h, over=[(800, 40, 200, 80)]); s.tap(900, 380); until(lambda: h.heard('tap')[-1:] == [('tap', h.edition, 900, 380, 0)], '"Skip" is the page\'s'); same(f.happened, [], 'and not the film\'s'); s.tap(700, 380); same(f.happened[-1][0], 2, 'beside it is the film')
+    f.number += 1; f.flags = WANTS; f.tells(); until(lambda: s.film()['stream'] == 2 and s.film()['whole'] == 15, 'a picture that only moves'); k = len(f.happened); s.tap(500, 500); same((h.heard('tap')[-1][2:], len(f.happened)), ((500, 500, 0), k), 'a tap on it is the page\'s'); s.swipe(500, 1200, 500, 1000); s.settled(); same(len(f.happened), k, 'and it is never told to stand'); f.lives = False
+    h.layers = [Layer(1, 0, 0, 0, W, 700)]; h.new(Page(2, 8 * H)); s.settled(); f = film(s, h, where=1, row=60, high=600, number=90); s.swipe(500, 1300, 500, 900, hold=0, rest=.5); s.settled(); same((f.happened, s.film()['runs']), ([], 1), 'in a bar it plays on while the page moves'); ok(place(h) > 300, 'and that moves: %d' % place(h)); same(wrong(s, h, place(h), y0=700), [], 'below it'); over(s)
+
 def test_screens():
     """66: a page that goes from screen to screen"""
     h = Half(Page(1, 9 * H)); s = web(h); h.say(SCREENS, struct.pack('<II', 5000, 140050)); time.sleep(.2); goes = [round(50 + i * 1400.5) for i in range(6)]; near = lambda y, what: until(lambda: abs(place(h) - y) <= 1 and h.heard('at')[-1][4] == 0, '%s: %d, not %d' % (what, place(h), y), 3)
@@ -359,7 +415,7 @@ def test_chance():
 
 if __name__ == '__main__':
     BIN, only = os.path.abspath(sys.argv[1]), sys.argv[2:]; tests = [n for n in globals() if n.startswith('test_')]
-    if only: tests = [n for n in tests if any(o in n for o in only)]
+    if only: tests = [n for n in tests if n[5:] in only]
     if only == ['names']: print('\n'.join(n[5:] for n in globals() if n.startswith('test_'))); sys.exit()
     for name in tests:
         t, bad = time.time(), failed

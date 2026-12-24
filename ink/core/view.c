@@ -172,6 +172,8 @@ void view_show(ink *k, box b, int how) {
     if (k->turned != lies(k)) k->turned = !k->turned, k->cards_page = 0; /* the pages of cards were those of the other shape */
     b = box_cut(b, wire_page(k->turned));
     if (box_empty(b)) return;
+    const box begins = film_begins(k), in = box_cut(b, begins);
+    if (!box_empty(begins) && !memcmp(&in, &b, sizeof b)) return; /* its first pictures bring what lies over them; shown alone, that would begin the wait of the place for its rest again, and a film with words never comes */
     together(k, b.y, b.y + b.h);
     paper p = ink_paper(k, k->screen);
     p.clip = b;

@@ -10,7 +10,7 @@ enum { PART_MS = 100, SPEED_MS = 90, SPEED_BACK = 150, QUICK = 250, WAY = sizeof
 
 /* ---- what moves ---- */
 
-static int right(const web *w) { return within(w->s.wide - ink_all(w->a).w, 0, WIDEST); } /* the largest x */
+static int right(const web *w) { return within(w->s.wide - page_glass(w).w, 0, WIDEST); } /* the largest x */
 static void page_to(web *w, int x, int y, int end) { w->x = x, page_moves(w, y, end), ink_change(w->a, ink_all(w->a)), w->hand.at = now_ms(); }
 static void comes_to_rest(web *w) { w->hand.runs = w->hand.is = 0, page_rests(w), ink_change(w->a, ink_all(w->a)); }
 static void part_told(web *w, int goes_on) {
@@ -72,7 +72,7 @@ static void begins(web *w, const wire *m) {
     const int wide = abs(m->at.w), high = abs(m->at.h), flat = w->flags & IS_FLAT && !right(w); /* flat: the page itself takes every finger */
     const spot from = spot_at(w, m->at.x - m->at.w, m->at.y - m->at.h);
     w->hand.is = NOTHING, w->hand.n = 0, w->hand.at = 0;
-    if (w->shows != PAGE || w->waits || w->keys == KEYS_ADDRESS) return;
+    if (w->shows != PAGE || w->waits || w->film.full || w->keys == KEYS_ADDRESS) return;
     if (!from.where && w->there && w->s.edition && (flat || grab_at(w, from, wide > high ? 2 : 1) >= 0)) w->hand.is = PART_MOVES, w->hand.from = from, w->hand.x0 = w->hand.y0 = 0;
     else if (!w->laid.h && !flat) w->hand.is = PAGE_MOVES, w->hand.x0 = w->x, w->hand.y0 = w->y, w->hand.axis = high >= 2 * wide ? 1 : wide >= 2 * high ? 2 : 0; /* 1: only up and down, so it does not sway while he reads */
 }
@@ -98,7 +98,7 @@ void hand_drag(web *w, const wire *m) {
 
 /* Two fingers have made the page larger or smaller. Ink shows the dots it has until the sharp ones are here, and those are the answer to this. */
 void hand_pinch(web *w, const wire *m) {
-    if (w->shows != PAGE || !w->there || !w->s.edition || w->keys || w->waits) { ink_change(w->a, ink_all(w->a)); return; }
+    if (w->shows != PAGE || !w->there || !w->s.edition || w->keys || w->waits || w->film.full) { ink_change(w->a, ink_all(w->a)); return; }
     tell(w, SAY_LARGER, "%u %d %d %d %d", w->s.edition, within(m->at.x - m->at.w + w->x, 0, WIDEST), within(m->at.y - m->at.h + w->y, 0, ROW_MOST), within(m->more, 1, 99999), w->x);
     w->hand.runs = w->hand.is = NOTHING, w->pinched = 1, page_waits(w, PINCH);
 }

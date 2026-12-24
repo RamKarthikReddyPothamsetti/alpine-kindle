@@ -15,6 +15,7 @@ SEARCH = system.settings().get("search", "")                            # his ch
 FAULTS, AGAIN = 60, 5                                                   # seconds: when it falls a second time so soon, we begin with an empty page; so long between two tries when Chrome does not even start
 SLOW = 10                                                               # seconds without an answer until he hears of it
 KEEP = 2                                                                # seconds between two notes of his place
+LONG_AGO = 5                    # seconds: a page that begins so long after his finger has nothing to do with it
 DEEDS = {"touch", "tap", "hold", "hold_to", "hold_off", "words", "do", "type", "key", "replace", "move", "grab", "larger"}      # what the page does in its turn
 
 
@@ -34,6 +35,7 @@ class Web:
         self.state, self.line, self.log, self.door, self.b, self.next_try = state, line, log, None, bytearray(), 0
         self.engine = self.page = self.shape = self.open = None         # shape: (w, h, scale, dark) of the Kindle; open: is the app in front there?
         self.talk, self.kept, self.kept_at, self.share_at, self.begun, self.slow_at = talk.Talk(self.send), self.saved(), 0, 0, 0, math.inf
+        self.finger, self.load = -math.inf, None                       # when he did something last; for the log: {what of the next page was when}
         self.forgets()
         self.fell, self.next_start = -FAULTS, 0; self.films = Films(lambda type, m: self.send(type, m, FILM), self.talk, lambda: self.page, with_films)
 
@@ -72,6 +74,7 @@ class Web:
     # ---- what the Kindle says: about the paper at once, also while Chrome thinks; what he does in its turn ----
     def said(self, name, v):
         page = self.page
+        if name in ("tap", "go", "do"): self.finger = time.monotonic()
         if name == "here": self.here(*v)
         elif name == "away": self.open = False; self.films.here(False, for_good=True)
         elif not page:
@@ -104,6 +107,7 @@ class Web:
         for s in self.engine.says + page.tab.says: self.talk.say(s)
         self.engine.says.clear(); page.tab.says.clear()
         paper, T, share = page.paper, self.talk, page.tab.progress()
+        if page.tab.begun != self.begun: self.load = {"begun": time.monotonic()} if time.monotonic() < self.finger + LONG_AGO else None
         if page.tab.begun != self.begun: self.begun, self.share, self.slow_at = page.tab.begun, False, time.monotonic() + SLOW       # he waits for the end of this one, however soon it comes
         if share != self.share and (share == 100 or time.monotonic() > self.share_at + .2): self.share, self.share_at = share, time.monotonic(); T.loading(share)
         if page.tab.loading and not page.tab.answered and time.monotonic() > self.slow_at: self.slow_at = math.inf; self.talk.say("The website has not answered yet.")
@@ -121,7 +125,15 @@ class Web:
                 m = paper.next()
                 if not m: break
                 T.rows(paper.edition, 0, *m)
+                if self.load and page.tab.answered: self.load.setdefault("first rows", time.monotonic())
+            if self.load: self.logs_load(page)
         elif self.told and self.told[-1] != page.tab.loading: self.sends_page((*self.told[:-1], page.tab.loading), "by", 0)
+    def logs_load(self, page):
+        """How long he waits for a page, in one line: ms after his finger."""
+        l, p = self.load, page.paper
+        if page.tab.answered: l.setdefault("answer", time.monotonic())
+        if "first rows" in l and all(r in p.painted and not p.due(r) for r in range(p.place, min(p.place + p.view, p.rows))):
+            l["all in sight"] = time.monotonic(); self.load = None; self.log("a page, ms after his finger: " + ", ".join("%s %d" % (k, (t - self.finger) * 1000) for k, t in l.items()))
     def sends_page(self, now, how, much):
         page = self.page; self.told = now; aside, page.aside = page.aside, None; edition, rows, size, flags, address, title, loading = now; self.talk.page(edition, rows, much, page.w, self.talk.STAYS if aside is None else aside, size, flags | loading * self.talk.UNDER_WAY | (how == "by") * self.talk.ALONG, address, title); self.standing = None
         if page.seen and page.tab.failed: self.talk.say(page.tab.failed, stays=True)

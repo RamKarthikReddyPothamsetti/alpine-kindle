@@ -122,6 +122,7 @@ if (!ink.films) ink.films = (() => {
   const does = {
     play: v => { stands.delete(v); ctx?.resume(); if (v.ended) v.currentTime = 0; v.play().catch(() => { }); his.set(v, wall(now())); },
     pause: v => { stands.set(v, now()); v.pause(); ctx?.suspend(); },                  // what is on its way to the loudspeaker waits there
+    free: v => stands.delete(v),                                                        // another one is watched now: this one does again what the page wants
     seek: (v, ms) => { const end = Number.isFinite(v.duration) ? v.duration : v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0; v.currentTime = Math.max(0, Math.min(ms / 1000, end - .1)); },
     speed: (v, k) => { v.preservesPitch = true; v.playbackRate = k; },
     mute: (v, on) => { v.muted = !!on; if (!on && !v.volume) v.volume = 1; },

@@ -1,16 +1,18 @@
 /* page.c: how the page lies on the glass, how it moves, and what the computer hears of that. */
 #include "web.h"
+#include <stdio.h>
 #include <math.h>
 #include <string.h>
 
 int within(int v, int lo, int hi) { return v > hi ? (hi < lo ? lo : hi) : v < lo ? lo : v; }
+box page_glass(const web *w) { return w->film.full ? (box){0, 0, w->shape.w, w->shape.h} : ink_all(w->a); }
 
 /* ---- what stands in front of the page ---- */
 
 int layer_y(const web *w, const layer *l) { return l->y - (w->keys == KEYS_FIELD && w->seen.cursor.where == l->number ? w->lift : 0); }
 /* Between which rows of the glass the page is free of bars. A bar goes from side to side, and lies at the edge or beside another one. 1: nothing else stands in front of it */
 static int between(const web *w, box *free) {
-    const int high = ink_all(w->a).h;
+    const int high = page_glass(w).h;
     int top = 0, low = high, only = 1;
     for (int again = 0; again < w->s.layers; again++) for (int i = 0; i < w->s.layers; i++) {
         const layer *l = &w->s.layer[i];
@@ -22,14 +24,14 @@ static int between(const web *w, box *free) {
     if (w->bar && top < BAR_H) top = BAR_H;
     if (w->keys && low > WIRE_KEYS_TOP) low = WIRE_KEYS_TOP;
     for (int i = 0; i < w->s.layers; i++) { const layer *l = &w->s.layer[i]; int y = layer_y(w, l); only &= !layer_here(l) || y >= low || y + l->h <= top; }
-    *free = (box){0, top, ink_all(w->a).w, low - top > 64 ? low - top : 64};
+    *free = (box){0, top, page_glass(w).w, low - top > 64 ? low - top : 64};
     return only;
 }
 box page_window(const web *w) { box b; between(w, &b); return b; }
 static int shut(const web *w) { /* so many rows at the end of the page stay behind the bars at the bottom */
-    int low = ink_all(w->a).h;
+    int low = page_glass(w).h;
     for (int i = 0; i < w->s.layers; i++) { const layer *l = &w->s.layer[i]; if (layer_here(l) && l->kind == 1 && !l->x && l->w >= w->s.wide && l->y < low) low = l->y; }
-    return within(ink_all(w->a).h - low, 0, ink_all(w->a).h / 2);
+    return within(page_glass(w).h - low, 0, page_glass(w).h / 2);
 }
 int page_last(const web *w) { box b = page_window(w); return within(w->rows - shut(w) - b.y - b.h, 0, ROW_MOST); }
 
@@ -50,7 +52,7 @@ spot spot_at(const web *w, int x, int y) {
     return (spot){0, {x + w->x, y + w->y, 1, 1}};
 }
 void page_change(web *w, spot s) {
-    if (w->shows != PAGE || w->waits || box_empty(s.b)) return;
+    if (w->shows != PAGE || w->waits || w->film.full || box_empty(s.b)) return;
     if (s.where || !w->laid.h) { ink_change(w->a, glass_of(w, s)); return; }
     int from = s.b.y - w->laid.y - w->shift, to = from + s.b.h;
     if (to > 0 && from < w->laid_rows) ink_rows(w->a, within(from, 0, from), within(to, 0, w->laid_rows));
@@ -58,22 +60,24 @@ void page_change(web *w, spot s) {
 
 /* ---- what Ink knows of it ---- */
 
-/* Ink moves a page that is just as wide as the glass, between bars, runs freely, and has nothing in sight that his finger moves up and down by itself: such a finger would be Ink's. */
+/* Ink moves a page that is just as wide as the glass, between bars, runs freely, and has nothing in sight that his finger moves up and down by itself: such a finger would be Ink's. Nor a film: what we write
+ * over it would hold the paper fast. */
 static int is_inks(const web *w, box *free) {
     int only = between(w, free);
-    if (w->shows != PAGE || w->a->turned || w->s.wide != WIRE_W || w->flags & IS_FLAT || !only || free->h < 200 || w->screens.step >= 1) return 0;
+    if (w->shows != PAGE || w->a->turned || w->s.wide != WIRE_W || w->flags & IS_FLAT || !only || free->h < 200 || w->screens.step >= 1 || film_here(w)) return 0;
     for (int i = 0; i < w->many_grabs; i++) if (w->grabs[i].ways & 1 && box_cut(glass_of(w, w->grabs[i].at), *free).h > 24) return 0;
     return 1;
 }
 void page_lay(web *w, int all) {
     box free, old = w->laid;
     if (w->shows != PAGE || w->waits) return;
-    int inks = is_inks(w, &free), same = inks ? !memcmp(&free, &old, sizeof old) : !old.h;
+    const int x = within(w->x, 0, w->s.wide - page_window(w).w), y = within(w->y, 0, page_last(w)), was_x = w->x, was_y = w->y;
+    if (!w->moving) w->x = x, w->y = y;             /* first: what is in sight hangs on it */
+    const int inks = is_inks(w, &free), same = inks ? !memcmp(&free, &old, sizeof old) : !old.h;
     if (w->moving && !same) { w->lay_later = 1; return; } /* another paper would tear it from his finger */
     if (!w->moving) {
-        const int x = within(w->x, 0, w->s.wide - free.w), y = within(w->y, 0, page_last(w));
-        if (w->shift || x != w->x || (y != w->y && !inks)) all = 1;
-        w->x = x, w->y = y, w->shift = w->lay_later = 0;
+        if (w->shift || x != was_x || (y != was_y && !inks)) all = 1;
+        w->shift = w->lay_later = 0;
     }
     if (!inks) {
         if (old.h) w->laid = (box){0, 0, 0, 0}, ink_paper(w->a, w->laid, 0, 0);
@@ -86,6 +90,7 @@ void page_lay(web *w, int all) {
         w->laid_rows = rows;
         if (!same) ink_change(w->a, ink_all(w->a));
     }
+    film_lies(w);
 }
 
 /* ---- where he is, and rows that he needs ---- */
@@ -117,7 +122,7 @@ void page_moves(web *w, int y, int end) {
     const box free = page_window(w);
     w->y = y, w->moving = 1, w->moved_at = now, w->s.near = end;
     const double speed = runs ? 1e3 * (end - y) / COAST_T : w->moving && since >= 1 ? 1e3 * by / since : 0;
-    at(w, (int)fmax(-1e6, fmin(speed, 1e6)), runs ? 2 : 1), wants(w, (runs && !down ? end : y) + free.y, (runs && down ? end : y) + free.y + free.h, down);
+    at(w, (int)fmax(-1e6, fmin(speed, 1e6)), runs ? 2 : 1), wants(w, (runs && !down ? end : y) + free.y, (runs && down ? end : y) + free.y + free.h, down), film_lies(w);
 }
 void page_wants(web *w) {
     const box free = page_window(w);
@@ -130,8 +135,10 @@ void page_rests(web *w) {
 
 /* ---- a new page ---- */
 
-void page_waits(web *w, int ms) { w->waits = now_ms() + ms, w->want.at = 0; }
+void page_waits(web *w, int ms) { w->waits = now_ms() + ms, w->want.at = 0, film_lies(w); }
 void page_comes(web *w) {
+    enum { OLD = 30000 };
+    const double now = now_ms(), t = w->load.finger;
     int a, b, here = !w->pinched;
     if (!w->waits) return;
     if (now_ms() < w->waits) {
@@ -140,7 +147,8 @@ void page_comes(web *w) {
         for (int i = 0; i < w->s.layers; i++) here &= w->s.layer[i].at < 0 || layer_here(&w->s.layer[i]);
         if (!here || page_missing(w, y + free.y, y + free.y + free.h, 1, &a, &b)) return;
     }
-    w->waits = w->pinched = w->moving = 0;
+    if (t && w->load.answer && now < t + OLD) fprintf(stderr, "web: a page, ms after his finger: answer %.0f, first rows %.0f, shown %.0f%s\n", w->load.answer - t, w->load.rows ? w->load.rows - t : 0, now - t, now < w->waits ? "" : ", not whole");
+    w->load.finger = 0, w->waits = w->pinched = w->moving = 0;
     page_lay(w, 1), ink_change(w->a, ink_all(w->a)), page_rests(w);
 }
 void page_reveal(web *w) {

@@ -6,9 +6,9 @@ from computer import Computer, free_port
 sys.set_int_max_str_digits(0) if hasattr(sys, 'set_int_max_str_digits') else None
 ROW, KEYS, BAR, STORE = W // 8, 846, 104, 16384
 files_open = open
-HERE_, AWAY, AT, WANT, TOUCH, TAP, HOLD, HOLD_TO, HOLD_OFF, WORDS_, GO, DO, TYPE, KEY, REPLACE, MOVE, GRAB, LARGER, GOT = range(16, 35)
-NAMES = 'here away at want touch tap hold hold_to hold_off words go do type key replace move grab larger got'.split()
-PAGE, ROWS, LAYERS, MARKED, WORDS, FIELD, SAY, PRESSED, SAVED, _, GRABS, WHO, MOVED, LEAVE, LOADING, SHARED, _, SCREENS, READS = range(16, 35)
+HERE_, AWAY, AT, WANT, TOUCH, TAP, HOLD, HOLD_TO, HOLD_OFF, WORDS_, GO, DO, TYPE, KEY, REPLACE, MOVE, GRAB, LARGER, GOT, PART, PLAYER = range(16, 37)
+NAMES = 'here away at want touch tap hold hold_to hold_off words go do type key replace move grab larger got part player'.split()
+PAGE, ROWS, LAYERS, MARKED, WORDS, FIELD, SAY, PRESSED, SAVED, _, GRABS, WHO, MOVED, LEAVE, LOADING, SHARED, CAPTION, SCREENS, READS, FILM = range(16, 36)
 CAN_BACK, FORWARD, LOADS, BOOK, FLAT, ALONG = 1, 2, 4, 8, 16, 32
 
 def pack(data):
@@ -48,13 +48,66 @@ class Layer:
     def __init__(self, number, kind, x, y, w, h, pattern=0xF0): self.number, self.kind, self.x, self.y, self.w, self.h, self.pattern = number, kind, x, y, w, h, pattern
     def rows(self): return [bytes([self.pattern]) * ((self.w + 7) // 8)] * self.h
 
+STEERS, WANTS, SOUND, SILENT, TEXTS, SAID, LARGE, LIVE, ROUND = [1 << i for i in range(9)]
+class Film:
+    """A film in the page, and its pictures and clock on channel 6, as host/web/films.py has them; but its pictures are all black. told: every FILM, with the time; happened: what it was asked."""
+    def __init__(self, h, x=0, row=300, w=W, high=600, where=0, number=77, flags=STEERS | WANTS | SOUND | TEXTS | SAID, length=600000, ms=60000, over=()):
+        self.h, self.box, self.number, self.flags, self.length, self.over, self.speed, self.last = h, [where, x, row, w, high], number, flags, length, over, 100, 0
+        self.ms, self.since, self.stops, self.covered, self.place, self.part, self.stream, self.n, self.at_ink, self.away, self.happened, self.lives = ms, None, 0, False, None, None, 0, 0, None, False, [], True
+        h.film = self; self.tells(); threading.Thread(target=self.plays, daemon=True).start()
+    def now(self): return self.ms + ((time.time() - self.since) * 10 * self.speed if self.since else 0)
+    def tells(self, last=None, gone=False, flags=None):
+        self.h.say(FILM, struct.pack('<IBHIHHHHIB', self.number, *((0,) * 5 if gone else self.box), self.flags if flags is None else flags, self.speed, self.length, len(self.over)) + b''.join(struct.pack('<HHHH', *o) for o in self.over) + bytes([self.last if last is None else last]))
+    def says(self, from_, to, words): self.h.say(CAPTION, struct.pack('<II', from_, to) + words.encode() + b'\0')
+    def goes(self, on=None):
+        """Whether it runs follows from what he wants, what he sees of it, and what lies over it."""
+        self.ms = self.now(); self.since = time.time() if self.flags & WANTS and not self.covered and not self.away and not self.unseen() else None; self.clock()
+    def unseen(self): return bool(self.part and self.part[0] == self.number and not self.part[3])
+    def clock(self): self.at_ink and self.h.computer and self.h.computer.line.say(6, 3, struct.pack('<BBHIB', self.stream % 256, bool(self.since), self.speed, int(self.now()), self.stops))
+    def player(self, v):
+        number, what, value, self.last = v; self.happened.append((what, value))
+        if number != self.number: return
+        if what in (1, 2): self.flags = self.flags & ~WANTS | WANTS * (what == 1); self.goes()
+        if what == 2: self.ms = value
+        if what == 3: self.ms, self.since = value, self.since and time.time(); self.begins()
+        if what == 4: self.ms, self.since, self.speed = self.now(), self.since and time.time(), value; self.clock()
+        if what in (5, 6): bit = SILENT if what == 5 else SAID; self.flags = self.flags & ~bit | bit * value
+        if what == 7: self.flags &= ~LARGE
+        self.tells()
+    def asked(self, type, m):
+        if type == 1: w, high, turned, fields = struct.unpack_from('<HHBB', m); self.place = (w, high, turned, fields, m[10]) if w else None; self.at_ink = None; self.begins()
+        if type == 4: self.covered = bool(m[0]); self.goes()
+        if type == 5: self.stops = m[0]; self.flags &= ~WANTS; self.goes()
+    def parts(self, v):
+        was, self.part = self.unseen(), v; self.at_ink or self.begins()
+        if self.unseen() != was: self.goes()
+    def begins(self):
+        """The pictures begin when the app and Ink name the same place."""
+        p, q = self.place, self.part
+        if not p or not q or q[0] != self.number or p[4] != self.number % 256 or not (q[5] or q[3:5] == list(p[:2])): self.at_ink = None; return
+        w, high = p[:2]; sw, sh = (w, w * self.box[4] // self.box[3]) if q[5] else (w, high)
+        if sh > high: sw, sh = high * self.box[3] // self.box[4], high
+        w, high = (sh // 16 * 16, sw // 2 * 2) if p[2] else (sw // 16 * 16, sh // 2 * 2); self.stream += 1; self.n = 0; self.at_ink = w, high, p[3]; self.last_field = {}
+        self.h.computer.line.say(6, 1, struct.pack('<BBBBHHI', self.stream % 256, p[3], 0, 0, w, high, self.length)); [self.picture() for _ in range(p[3])]; self.goes()
+    def picture(self):
+        w, high, fields = self.at_ink; k = self.n % fields; size = w * high // 8 // fields; left, d = size, b''
+        while left: n = min(left, 128); d += bytes([n - 1]) + b'\xff' * n if k not in self.last_field else bytes([127 + n]); left -= n
+        self.last_field[k] = 1; self.h.computer.line.say(6, 2, struct.pack('<BBHII', self.stream % 256, k, 0, self.n, int(self.now()) + 150) + d); self.n += 1
+    def plays(self):
+        last = 0
+        while self.lives and self.h.computer:
+            time.sleep(.048)
+            with self.h.lock:
+                if self.since and self.at_ink and self.h.computer: self.picture()
+                if self.at_ink and time.time() > last + .5: last = time.time(); self.clock()
+
 class Half:
     """answer(half, name, values) -> True when a test has dealt with a message itself. deaf: it hears, and answers nothing. slow: seconds before each answer."""
     def __init__(self, page=None, answer=None, ahead=True, slow=0, address='https://www.example.com/page', connect=True):
         self.page, self.answer, self.ahead, self.slow, self.address = page or Page(1), answer, ahead, slow, address
         self.port, self.edition, self.number, self.has, self.place, self.said, self.open, self.under_way = free_port(), 7, 1000, {}, 0, [], False, {}
         self.layers, self.grabs, self.flags, self.field, self.written, self.back, self.forward, self.next, self.deaf, self.size, self.bytes, self.times, self.w, self.h, self.loses = [], [], BOOK, None, 0, [], [], 1, False, 200, 0, [], W, H, False
-        self.lock, self.computer = threading.RLock(), None
+        self.lock, self.computer, self.film = threading.RLock(), None, None
         if connect: self.connect()
     def connect(self): self.computer = Computer(self.port); self.computer.line.got = self.hears; self.computer.line.event = self.happens
     def cut(self): c, self.computer = self.computer, None; c and c.end()
@@ -111,8 +164,10 @@ class Half:
     def go(self, page): self.back.append((self.page, self.place)); self.forward = []; self.new(page)
     # ---- what it hears ----
     def hears(self, channel, type, m):
+        if channel == 6 and type < 16 and self.film:
+            with self.lock: self.film.asked(type, m)
         if channel != 5 or type < 16: return
-        name, t = NAMES[type - 16], m.decode(); n = {HERE_: 7, AT: 4, WANT: 3, TOUCH: 4, TAP: 4, HOLD: 4, HOLD_TO: 4, DO: 1, MOVE: 3, GRAB: 6, LARGER: 5, GOT: 1, TYPE: 1, KEY: 1, REPLACE: 2}.get(type, 0)
+        name, t = NAMES[type - 16], m.decode(); n = {HERE_: 7, AT: 4, WANT: 3, TOUCH: 4, TAP: 4, HOLD: 4, HOLD_TO: 4, DO: 1, MOVE: 3, GRAB: 6, LARGER: 5, GOT: 1, TYPE: 1, KEY: 1, REPLACE: 2, PART: 6, PLAYER: 4}.get(type, 0)
         v = t.split(' ', n) if n else [t]; v = [int(x) for x in v[:n]] + v[n:] if n else ([t] if t else [])
         self.said.append((name, *v)); self.times.append((time.time(), name, *v))
         if type == GOT: self.under_way.pop(v[0], None); return
@@ -130,6 +185,10 @@ class Half:
             if v[5] != self.edition: self.has = {}
             elif v[5]: self.place = v[6]
             self.all(self.place, False)
+            if self.film: self.film.away = False; self.film.tells()
+        elif name == 'part' and self.film: self.film.parts(v)
+        elif name == 'player' and self.film: self.film.player(v)
+        elif name == 'away' and self.film: self.film.flags &= ~WANTS; self.film.away = True; self.film.goes()
         elif name == 'at' and v[0] == self.edition: self.place = max(0, min(v[1], max(0, self.page.rows - 1))); self.rows_due(v[2] or 1)
         elif name == 'want' and self.loses: pass # as the real one: what is under way is not sent twice
         elif name == 'want' and v[0] == self.edition:
@@ -141,7 +200,7 @@ class Half:
             else: self.say(LEAVE)
         elif name == 'do' and v[0] == 2 and self.forward: self.back.append((self.page, self.place)); page, place = self.forward.pop(); self.new(page, place)
         elif name == 'do' and v[0] == 3: self.new()
-    def heard(self, *names): return [m for m in list(self.said) if m[0] in names] if names else [m for m in list(self.said) if m[0] not in ('here', 'at', 'want', 'got', 'touch')]
+    def heard(self, *names): return [m for m in list(self.said) if m[0] in names] if names else [m for m in list(self.said) if m[0] not in ('here', 'at', 'want', 'got', 'touch', 'part')]
 
 class Web(Sim):
     def __init__(self, bin, half=None, dark=False, saved=(), env={}, open=True):
@@ -179,6 +238,7 @@ class Web(Sim):
         """What he sees as the computer packs it: one bit a dot, 1 is black."""
         p = (page or self.page())[y0 * W:y1 * W].translate(BITS); return int(p, 2).to_bytes(len(p) // 8, 'big') if p else b''
     def bar(self): self.tap(536, 30); return self.settled()
+    def film(self): self.say('film'); return {k: int(v) for k, v in (x.split('=') for x in self.p.stdout.readline().split())} # as Ink has it
     def two(self, a, b, steps=12, ms=360):
         """Two fingers: a and b are ((x0, y0), (x1, y1))."""
         time.sleep(.2); self.say('down %d %d 0' % a[0]); self.say('down %d %d 1' % b[0]); time.sleep(.05)

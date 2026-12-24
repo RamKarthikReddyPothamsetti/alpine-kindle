@@ -424,6 +424,6 @@ if __name__ == "__main__":
     elif args == ["keys"]: import keys; sys.exit(keys.main())
     elif args == ["line"]: sys.path.insert(0, os.path.join(HERE, "..", "ink", "line")); import line; sys.exit(line.main(["serve"]))
     elif args == ["film"]: sys.path.insert(0, os.path.join(HERE, "..", "ink", "host", "film")); import film; sys.exit(film.main(["serve"]))
-    elif args[:1] == ["web"]: sys.path.insert(0, os.path.join(HERE, "..", "ink", "host", "web")); import web; sys.exit(web.main(args[1:] or ["serve"]))
+    elif args[:1] == ["web"]: sys.path.insert(0, os.path.join(HERE, "..", "ink", "host", "web")); import web; sys.exit(web.main(args[1:] or ["serve", "films"]))
     elif args[:1] == ["selftest"]: import selftest; sys.exit(selftest.main(args[1:]))
     else: print(__doc__); sys.exit(0 if args in ([], ["help"], ["--help"]) else 2)
