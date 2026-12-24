@@ -341,9 +341,11 @@ static void sh_host_sleep(int going) {
          * refresh, and the copy goes back at the wake. */
         if (!sh_sheet_up()) ink_keep(ink_base(), ink_real_h - 1);
         ink_whole(); /* Inkwell's night picture covers the bar too: a sleeping screen shows no status */
-        if (ink_house()) {}
-        else if (ink_night) ink_night();
-        else fill(0, 0, W, H, BLACK);
+        if (ink_night) ink_night(); /* also when another picture covers its own: here the app ends what does not outlast the night (Web: its connection, a film) */
+        if (!ink_house()) {
+            if (ink_night) ink_night(); /* half a picture may lie there */
+            else fill(0, 0, W, H, BLACK);
+        }
         sh_bar_off();
         int was_off = sh_dark_off;
         sh_dark_off = 1; /* the night picture stays as it is */

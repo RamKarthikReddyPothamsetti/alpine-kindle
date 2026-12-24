@@ -22,7 +22,10 @@
 
 /* The "keys" script line: prints each key currently on screen (real px, both ends included). */
 static void sim_app_keys(void) {
-#ifdef UI_H
+#ifdef INKKEYS_H /* an app with InkOS's keyboard: ink_kb_top is set while it is open */
+    const char *name;
+    for (int i = 0, b[4]; ink_kb_top && (name = inkkeys_spot(i, b)); i++) sim_out("key %s %d %d %d %d", name, b[0], b[1], b[0] + b[2] - 1, b[1] + b[3] - 1);
+#elif defined UI_H
 #ifdef NEXTRA
     if (!show_kb) return;
     for (int i = 0; i < NEXTRA; i++) {
@@ -51,6 +54,10 @@ int main(int argc, char **argv) {
     (void)INK_APP_NAME;
     sim_keys = sim_app_keys;
     sim_start();
+#ifdef INKKEYS_H /* its word list is read by InkOS's own files, which do not know SIM_ROOT */
+    char words[PATH_MAX];
+    if (getenv("SIM_ROOT")) snprintf(words, sizeof words, "%s/root/apps", getenv("SIM_ROOT")), setenv("INK_WORDS", words, 0);
+#endif
     int rc = _Generic(&app_main,
         int (*)(void): sim_call_main_0,
         int (*)(int, char **): sim_call_main_2

@@ -2,7 +2,7 @@
  * sends touches and typing back. Without the Mac it lists the articles that were saved as books.
  *
  * Nothing here waits but poll(), over touch, power button and socket (link.h). Everything on the page is pure black and
- * white, so that the fast A2 refresh shows it exactly; only the keys and the offline page have Inkwell's greys.
+ * white, so that the fast A2 refresh shows it exactly; only the keys have InkOS's four greys, and the offline page Inkwell's.
  * Never in the log: addresses, titles, anything typed. */
 #include "ui.h"
 #include "hand.h"
@@ -11,7 +11,7 @@
 #include "filmhand.h"
 #include "kbd.h"
 #include "web/link.h"
-#include "suggest.h"
+#include "web/inkkeys.h"
 #include "coast.h"
 #include "web/favs.h"
 #include <limits.h>
@@ -66,7 +66,7 @@ static struct { int back, forward, canread, video, zoom25, loading, scale; } pag
 static char url[LINK_LINE], title[LINK_LINE];
 static int focus;              /* the Mac says that a text field of the page has the focus */
 static int focus_news;         /* "field" lines of this read: 1 a field got it, -1 none has it, 0 no news */
-static int focus_secret, focus_area, focus_sugg, focus_sugg_news, focus_set;
+static int focus_secret, focus_area, focus_kind; /* focus_kind: which keyboard that field gets, INKKEYS_... */
 
 static enum { KEYS_OFF, KEYS_ADDRESS, KEYS_FIELD } keys;
 static int offline;            /* the offline page shows, not the view */
@@ -80,13 +80,11 @@ static double say_until;
 
 static char typed[1024];       /* the line over the keys. In a password field: a * for each letter but the one at clear_at */
 static int cur, secret, area, clear_at = -1, line_dirty;
-static suggest sug;
 static double clear_until, line_busy;
 
 static double last_try, next_try, heard, looked, asked; /* looked: an answer to "look" (or to our hello) is due; asked: to a touch */
 static int slept;
 
-static kbd_finger held;
 enum { Z_NONE, Z_VIEW, Z_FILM, Z_TOOLS, Z_KEYS, Z_OFFLINE };
 static int zone, screens, zone_screen; /* where the finger landed, and on which screen: what it meant is gone with that screen */
 static film_hand eye = {.rate = 100};
@@ -148,7 +146,7 @@ static void side_change(int on);
 static void turn_tell(void);
 static void side_reset(void) { ink_side(0), side = 0, side_wait = 0; }
 
-static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), kbd_stop(&held), quick_stop(), sug_path_stop(&sug), still.w = 0, still_tones = 0, rest_tones = 0, screens++, screen_when = sh_dev_wall_ms(); }
+static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), still.w = 0, still_tones = 0, rest_tones = 0, screens++, screen_when = sh_dev_wall_ms(); }
 
 /* ---- drawing --------------------------------------------------------------------------------------------------- */
 
@@ -163,11 +161,15 @@ static int lift;                  /* so many rows the view stands higher, for a 
 static struct { int n, code; } due[256]; /* what he typed last; code 0: something that only the Mac can show */
 static int ndue, keys_sent;
 static rect echo;                 /* where our own letters stand */
-static int keys_top(void) { return sug_keys_top(&sug) - (boxed ? LINE_H : 0) - (keys == KEYS_ADDRESS ? INFO_H : 0); } /* the keys and what belongs to them */
-static int line_y(void) { return sug_keys_top(&sug) - LINE_H + 14; }
+enum { WF_DU4 = 7 };              /* the display's mode for four greys; it takes no longer than DU */
+static int board_top(void) { return inkkeys_top() - ink_off; } /* the keyboard itself: from here down */
+static int keys_top(void) { return board_top() - (boxed ? LINE_H : 0) - (keys == KEYS_ADDRESS ? INFO_H : 0); } /* the keys and what belongs to them */
+static int line_y(void) { return board_top() - LINE_H + 14; }
 static int say_top(void) { return (keys ? keys_top() : H) - SAY_H; }
 static int view_end(void) { return (say[0] ? say_top() : keys ? keys_top() : H) - VIEW_Y; }
 
+static int min(int a, int b) { return a < b ? a : b; }
+static int max(int a, int b) { return a > b ? a : b; }
 static int clamp(int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; }
 static int land_vx, land_vy; /* the landing, in the view */
 __attribute__((format(printf, 1, 2))) static void tell(const char *fmt, ...);
@@ -990,19 +992,30 @@ static void line_show(void) {
     refresh(0, line_y(), W, LINE_H - 26, WF_A2, 0, 0);
     line_dirty = 0, line_busy = now_ms() + A2_MS;
 }
+/* Brings the picture of the keyboard up to date and copies what changed, or all of it, to the screen. board_new: what the display has not been sent yet. */
+static rect board_new;
+static void board_draw(int all) {
+    int b[4], whole[4] = {0, inkkeys_top(), W, H + ink_off - inkkeys_top()}, changed = inkkeys_draw(b);
+    if (changed && board_new.w) { /* one box around both */
+        int right = max(board_new.x + board_new.w, b[0] + b[2]), low = max(board_new.y + board_new.h, b[1] + b[3]);
+        b[0] = min(b[0], board_new.x), b[1] = min(b[1], board_new.y), b[2] = right - b[0], b[3] = low - b[1];
+    }
+    if (changed) board_new = (rect){b[0], b[1], b[2], b[3]};
+    if (!changed && !all) return;
+    const int *c = all ? whole : b;
+    inkkeys_copy(fb + (size_t)(c[1] - ink_off) * PITCH + c[0], PITCH, c);
+}
 static void keys_draw(void) {
     int top = keys_top();
     char fit[200], part[200];
-    fill(0, top, W, KB_BORDER - top, WHITE);
+    fill(0, top, W, board_top() - top, WHITE);
     fill(0, top, W, 3, BLACK);
     if (keys == KEYS_ADDRESS) { /* where he is now */
         keep(part, sizeof part, title), text_fit(&f_ui_bold, 30, part, W - 44, fit, sizeof fit), kbd_ink(&f_ui_bold, 30, 22, top + 14, fit, BLACK, 0);
         keep(part, sizeof part, url), text_fit(&f_ui, 28, part, W - 44, fit, sizeof fit), kbd_ink(&f_ui, 28, 22, top + 54, fit, BLACK, 0);
     }
     if (boxed) line_draw();
-    if (sug_active(&sug)) sug_draw_full(&sug);
-    quick_draw();
-    kb_draw();
+    board_draw(1);
 }
 static void page_draw(void) {
     view_draw(0, 0, link_w, link_h);
@@ -1072,9 +1085,15 @@ static void load_again(void) { if (url[0] && link_st == LINK_ON && !offline) tel
 
 static undo_hist line_undo; /* Cmd+Z in the address line. A page's field has Chrome's own */
 static void line_seen(void) { if (keys == KEYS_ADDRESS) undo_see(&line_undo, typed, (int)strlen(typed), cur, (long long)now_ms()); }
-static void line_clear(void) { memset(typed, 0, sizeof typed), cur = 0, clear_at = -1, line_dirty = 1; sug_clear_buffer(&sug); }
+static void line_clear(void) { memset(typed, 0, sizeof typed), cur = 0, clear_at = -1, line_dirty = 1; }
 static void letter_hide(void) { if (clear_at >= 0) typed[clear_at] = '*', clear_at = -1, line_dirty = 1; }
 
+/* The keyboard is told what stands around the cursor, as far as we know it. Of a password it is told nothing. */
+static void board_text(void) {
+    char before[sizeof typed];
+    memcpy(before, typed, cur), before[cur] = 0;
+    inkkeys_show(keys == KEYS_ADDRESS ? INKKEYS_ADDRESS : focus_kind, secret ? "" : before, secret ? "" : typed + cur);
+}
 static void keys_open(int which) {
     if (side) return;
     film_cancel();
@@ -1083,18 +1102,17 @@ static void keys_open(int which) {
     keys = which, secret = which == KEYS_FIELD && focus_secret, area = which == KEYS_FIELD && focus_area;
     line_clear();
     if (which == KEYS_ADDRESS) undo_reset(&line_undo, typed, 0, 0);
-    kb_shift = kb_sym = 0, kb_enter_label = which == KEYS_ADDRESS ? "go" : "enter";
-    sug_kb_open(&sug, which == KEYS_ADDRESS ? QUICK_ADDRESS : focus_set, which == KEYS_ADDRESS ? SUG_LITERAL : focus_sugg, typed, 0, 0); /* before lift_for: keys_top includes the strip */
+    board_text(), ink_keyboard(1, board_top());
     boxed = which == KEYS_ADDRESS || secret || !spot.ok, lift = 0, lift = lift_for(), ndue = echo.w = 0;
     if (lift || bar != bar_on) view_draw(0, 0, link_w, link_h);
     say_draw(), keys_draw();
-    /* Two refreshes, so that the line shows what he types while the keys still come up in grey. */
+    /* Two refreshes, so that the line shows what he types while the keys still come up. */
     int top = lift || bar != bar_on ? VIEW_Y : say[0] ? say_top() : keys_top();
-    if (top < KB_BORDER) refresh(0, top, W, KB_BORDER - top, WF_A2, 0, 0);
-    kb_refresh();
+    if (top < board_top()) refresh(0, top, W, board_top() - top, WF_A2, 0, 0);
+    refresh(0, board_top(), W, H - board_top(), WF_DU4, 0, 0), board_new.w = 0;
     line_dirty = 0, line_busy = now_ms() + A2_MS;
 }
-static void keys_gone(void) { keys = KEYS_OFF, lift = ndue = echo.w = 0, boxed = 1, line_clear(), line_dirty = 0, sug_kb_close(&sug); }
+static void keys_gone(void) { keys = KEYS_OFF, lift = ndue = echo.w = 0, boxed = 1, line_clear(), line_dirty = 0, board_new.w = 0, inkkeys_hide(), ink_keyboard(0, 0); }
 static void keys_close(void) {
     busy_rest(), screen_new();
     keys_gone();
@@ -1116,62 +1134,25 @@ static void go(void) {
     if (*s) tell("go %s\n", s);
     keys_close();
 }
-/* One `type` or `key` line counts as 1 in the Mac's `caret N` (companion/service.py): every char of `ins` shares that one count. */
-static void send_change(const sug_change *c) {
-    for (int i = 0; i < c->old_len; i++) tell("key delete\n"), key_sent(K_BACK, 1);
-    if (c->ins[0]) {
-        tell("type %s\n", c->ins);
-        for (int i = 0; c->ins[i]; i++) key_sent((unsigned char)c->ins[i], i == 0);
-    }
-    if (c->ins_char) tell("type %c\n", c->ins_char), key_sent(c->ins_char, 1);
-}
-/* A key of the page's field goes out at once; the line keeps what he types, for his eyes only. */
-static void key_typed(int code, int tx, int ty) {
-    if (quick_edit_key(code)) return;
+/* Takes n letters away before the cursor and puts text in. In a field of the page it goes out at once, and the line keeps what he types, for his eyes only.
+ * One `type` or `key` line counts as 1 in the Mac's `caret N` (companion/service.py): all letters of a text share that one count. */
+static void line_put(int n, const char *text) {
     letter_hide();
     line_dirty = 1;
-    if (code == K_ENTER) {
-        if (keys == KEYS_ADDRESS) { go(); return; }
-        tell("key enter\n"), key_sent(0, 1);
-        line_clear(); /* a new line, or the page has taken it */
-    } else if (code == K_BACK) {
-        if (sug_active(&sug)) {
-            sug_change ch;
-            int len = (int)strlen(typed);
-            sug_back(&sug, typed, &len, &cur, sizeof typed, &ch);
-            if (keys == KEYS_ADDRESS) return;
-            if (ch.undo) send_change(&ch);
-            else tell("key delete\n"), key_sent(K_BACK, 1); /* also at the line's start: the field may hold more than he typed now */
-        } else {
-            if (keys == KEYS_FIELD) tell("key delete\n"), key_sent(K_BACK, 1); /* also at the line's start: the field may hold more than he typed now */
-            kbd_del(typed, &cur);
-        }
-    } else if (code > 0) {
-        if (sug_active(&sug)) {
-            if (keys == KEYS_FIELD && strlen(typed) + 2 > sizeof typed) line_clear(); /* only the line starts afresh */
-            sug_change ch;
-            int len = (int)strlen(typed);
-            sug_type(&sug, typed, &len, &cur, sizeof typed, code, tx, ty, &ch);
-            if (keys == KEYS_FIELD) send_change(&ch);
-        } else {
-            if (keys == KEYS_FIELD) {
-                tell("type %c\n", code), key_sent(code, 1);
-                if (strlen(typed) + 2 > sizeof typed) line_clear(); /* only the line starts afresh */
-            }
-            if (kbd_put(typed, sizeof typed, &cur, (char)code) && secret) clear_at = cur - 1, clear_until = now_ms() + CLEAR_MS;
-        }
+    if (keys == KEYS_FIELD) {
+        for (int i = 0; i < n; i++) tell("key delete\n"), key_sent(K_BACK, 1); /* also at the line's start: the field may hold more than he typed now */
+        if (*text) tell("type %s\n", text);
+        for (int i = 0; text[i]; i++) key_sent((unsigned char)text[i], i == 0);
+        if (strlen(typed) + strlen(text) + 1 > sizeof typed) line_clear(); /* only the line starts afresh */
     }
+    while (n-- > 0) kbd_del(typed, &cur);
+    for (; *text; text++) if (kbd_put(typed, sizeof typed, &cur, *text) && secret) letter_hide(), clear_at = cur - 1, clear_until = now_ms() + CLEAR_MS;
 }
-static void quick_typed(void) {
-    const char *t = quick_text(typed[0] != 0);
-    int len = (int)strlen(typed);
-    if (keys == KEYS_FIELD && len + strlen(t) >= sizeof typed) line_clear(), len = 0;
-    sug_change ch;
-    if (!sug_quick(&sug, typed, &len, &cur, sizeof typed, t, &ch)) return;
-    if (keys == KEYS_FIELD) send_change(&ch);
-    if (secret) clear_at = -1, memset(typed, '*', len);
-    line_dirty = 1;
-    if (quick_enter()) go();
+static void line_enter(void) {
+    if (keys == KEYS_ADDRESS) { go(); return; }
+    letter_hide();
+    tell("key enter\n"), key_sent(0, 1);
+    line_clear(); /* a new line, or the page has taken it */
 }
 /* The space bar moved by n characters, or by n lines. */
 static void cursor_by(int n, int horizontal) {
@@ -1186,7 +1167,36 @@ static void cursor_by(int n, int horizontal) {
     if (horizontal) kbd_go(typed, &cur, n);
     else if (area) line_clear(); /* another line of the field: what stands there is not known here */
     else cur = n > 0 ? (int)strlen(typed) : 0;
-    if (sug_active(&sug)) sug_cursor(&sug, typed, (int)strlen(typed), cur);
+}
+static void board_says(const inkkeys_out *o, int n) {
+    for (int i = 0; i < n && keys; i++) {
+        if (o[i].what == INKKEYS_PUT) line_put(o[i].n, o[i].text);
+        else if (o[i].what == INKKEYS_ENTER) line_enter();
+        else cursor_by(o[i].dx ? o[i].dx : o[i].dy, o[i].dx != 0);
+    }
+}
+/* When a queued event really happened, by our clock: a busy loop hears of it late, and the keyboard tells two quick taps from one slide by their times.
+ * The shell keeps the last places of the finger with the panel's times (inkshell.h, ink_way). Not there any more: now. */
+static double event_ms(const event *e) {
+    double now = now_ms();
+    for (int i = ink_ways - 1; ink_on && i >= 0; i--) {
+        if (ink_way[i].x != e->ux || ink_way[i].y != e->uy + ink_off) continue;
+        double age = sh_dev_wall_ms() - (e->type == EV_TAP ? sh_at.when + ink_held_ms : e->type == EV_DOWN ? sh_at.when : ink_way[i].t);
+        return age > 0 && age < 3000 ? now - age : now;
+    }
+    return now;
+}
+static void board_finger(const event *e) {
+    inkkeys_out o[INKKEYS_MOST];
+    int how = e->type == EV_DOWN ? INKKEYS_LANDS : e->type == EV_MOVE ? INKKEYS_MOVES : e->x < 0 ? INKKEYS_GONE : INKKEYS_LIFTS;
+    board_says(o, inkkeys_finger(event_ms(e), how, e->ux, e->uy + ink_off, o));
+}
+static void board_turn(double now) {
+    inkkeys_out o[INKKEYS_MOST];
+    if (keys && evq_head == evq_tail) board_says(o, inkkeys_time(now, o));
+    if (!keys) return;
+    board_text(), board_draw(0);
+    if (board_new.w) refresh(board_new.x, board_new.y - ink_off, board_new.w, board_new.h, WF_DU4, 0, 0), board_new.w = 0;
 }
 
 /* ---- the saved articles -------------------------------------------------------------------------------------------- */
@@ -1334,7 +1344,7 @@ enum { L_END, L_SLEPT, L_SILENT };
 static void lost(int how) {
     if (link_st == LINK_ON) fprintf(stderr, how == L_SILENT ? "web: the Mac does not answer\n" : "web: the connection ended\n");
     side_reset(), video_close(), link_close();
-    frame_waits = focus = focus_news = focus_sugg = focus_sugg_news = rest.w = spot_came = 0;
+    frame_waits = focus = focus_news = rest.w = spot_came = 0;
     memset(&page, 0, sizeof page), page.scale = 100, memset(&stand, 0, sizeof stand);
     memset(&ah, 0, sizeof ah), link_ahead = 0, tall_wipe(); /* a new connection starts with nothing */
     if (how == L_SILENT) next_try = now_ms() + RETRY;
@@ -1485,8 +1495,8 @@ static void film_run(void) {
     if (pressed.px) unsnap(&pressed);
     if (keys) keys_gone();
     last_save(); /* should it all end while the film runs */
-    frame_waits = focus = focus_news = focus_sugg = focus_sugg_news = rest.w = spot_came = 0, say[0] = 0;
-    kbd_stop(&held), zone = Z_NONE;
+    frame_waits = focus = focus_news = rest.w = spot_came = 0, say[0] = 0;
+    zone = Z_NONE;
     app_run(VIDEO, 0, "video", id);
     screen_new();
     fill(0, 0, W, H, WHITE), page_draw();
@@ -1566,8 +1576,7 @@ static void mac_says(const char *s) {
         if (!strcmp(t, "0")) focus_news = -1;
         else if ((t = after(t, "1"))) {
             focus_news = 1, focus_secret = !strcmp(t, "password"), focus_area = !strcmp(t, "area");
-            focus_set = focus_secret ? QUICK_NET : (!strcmp(t, "email") || !strcmp(t, "url")) ? QUICK_FIELD : QUICK_TEXT;
-            focus_sugg_news = focus_secret ? SUG_SECRET : (!strcmp(t, "text") || focus_area || !strcmp(t, "search")) ? SUG_PROSE : SUG_LITERAL;
+            focus_kind = focus_secret ? INKKEYS_PASSWORD : (!strcmp(t, "text") || focus_area || !strcmp(t, "search")) ? INKKEYS_PROSE : INKKEYS_FIELD;
         }
     } else if ((t = after(s, "saved")) && shelf_name(t)) {
         char line[sizeof shelf[0] + 32] = "Saved in Books: ";
@@ -1589,7 +1598,7 @@ static int spot_commit(void) {
     if (!spot.ok && !boxed && !secret) { /* it is not known any more: the box, so that he sees what he types */
         boxed = 1, lift = echo.w = 0;
         int top = say[0] ? say_top() : keys_top();
-        say_draw(), keys_draw(), refresh(0, top, W, KB_BORDER - top, WF_A2, 0, 0);
+        say_draw(), keys_draw(), refresh(0, top, W, board_top() - top, WF_A2, 0, 0);
         return 1;
     }
     lift = lift_for();
@@ -1607,23 +1616,21 @@ static void focus_turn(void) {
     focus_news = 0;
     if (!news) return;
     focus = news > 0;
-    if (side) { focus_sugg = 0; if (keys) keys_gone(); return; } /* no keys while the page lies sideways */
+    if (side) { if (keys) keys_gone(); return; } /* no keys while the page lies sideways */
     if (spot_came) spot = spot_new, spot_came = 0; /* the caret sent for this field before its box and lift are found */
-    if (news < 0) { focus_sugg = 0; if (keys == KEYS_FIELD) keys_close(); return; } /* no "blur": it might hit the next field */
+    if (news < 0) { if (keys == KEYS_FIELD) keys_close(); return; } /* no "blur": it might hit the next field */
     if (keys == KEYS_FIELD) {
         busy_rest();
-        int old_top = keys_top(), old_act = sug_active(&sug), was = boxed, high = lift, bar = bar_on;
-        secret = focus_secret, area = focus_area, focus_sugg = focus_sugg_news;
+        int was = boxed, high = lift, bar = bar_on;
+        secret = focus_secret, area = focus_area;
         ndue = 0, line_clear();
-        int old_n = quick_n, editing = quick_editing();
-        sug_kb_open(&sug, focus_set, focus_sugg, typed, 0, 0);
         boxed = secret || !spot.ok, lift = lift_for();
-        if (editing || old_n != quick_n || boxed != was || lift != high || bar != bar_on || keys_top() != old_top || sug_active(&sug) != old_act) {
+        if (boxed != was || lift != high || bar != bar_on) {
             ink_before_draw(), echo.w = 0, page_draw();
-            view_refresh(0, 0, W, KB_BORDER, WF_A2, 0);
+            view_refresh(0, 0, W, board_top(), WF_A2, 0);
             line_dirty = 0, line_busy = now_ms() + A2_MS;
         } else if (echo.w) line_dirty = 1;
-    } else if (keys == KEYS_OFF && !rk_here()) focus_sugg = focus_sugg_news, keys_open(KEYS_FIELD); /* never over an address he is typing; not while the Mac's keys come */
+    } else if (keys == KEYS_OFF && !rk_here()) keys_open(KEYS_FIELD); /* never over an address he is typing; not while the Mac's keys come */
 }
 
 static void frame_show(void) {
@@ -1726,7 +1733,7 @@ static void last_load(void) {
 
 /* The connection closes before the Kindle sleeps. Called by every way to sleep: the panel's button gets here through the
  * night picture. */
-static void night(void) { video_close(), link_close(), kbd_stop(&held), quick_stop(), sug_path_stop(&sug), coast_stop(&run.c), drag.on = drag.glide = 0, carry = 0, zone = Z_NONE, slept = 1; }
+static void night(void) { video_close(), link_close(), inkkeys_hide(), coast_stop(&run.c), drag.on = drag.glide = 0, carry = 0, zone = Z_NONE, slept = 1; }
 static void night_draw(void) { night(), draw_night(); }
 static void sleep_web(void) {
     if (pressed.px) unsnap(&pressed); /* a pressed look would still be there after the wake */
@@ -1841,7 +1848,6 @@ static int web_gesture(const event *e) {
 }
 static void on_event(const event *e) {
     touched = now_ms();
-    const char *q = NULL;
     if (e->type == EV_POWER) {
         if (!ink_on) exit(0); /* without the bar this is the only way out, as in Inkwell's apps */
         sleep_web();
@@ -1882,12 +1888,7 @@ static void on_event(const event *e) {
                 if (mark.h > 0) mark_on(); else memset(&mark, 0, sizeof mark);
             }
         } else if (zone == Z_VIEW && !keys && have && link_st == LINK_ON && !stopped && (on_controls || !hit(vid, e->x, e->y - VIEW_Y))) mark.down = 1, mark.land = now_ms(), link_send("touch %d %d\n", clamp(e->x, link_w), clamp(e->y - VIEW_Y, link_h));
-        if (zone != Z_NONE && quick_event(e, &q)) {
-            zone = Z_KEYS;
-            kbd_stop(&held), sug_path_stop(&sug);
-            return;
-        }
-        if (zone == Z_KEYS) kbd_down(&held, e, now_ms()), sug_path_down(&sug, e->x, e->y, e->ux, e->uy, !quick_editing() && sug_letter_at(e->x, e->y), now_ms());
+        if (zone == Z_KEYS) board_finger(e);
         if (zone == Z_TOOLS && e->y >= STRIP && tool_can(tool_at(e->x))) press_on(tool_rect(tool_at(e->x)));
         if (zone == Z_OFFLINE) {
             int i = shelf_at(e->x, e->y);
@@ -1910,13 +1911,8 @@ static void on_event(const event *e) {
         /* Keep the landing and this move for the ordinary drag, even if the lift is already here. */
         fh_forget(&eye), zone = Z_VIEW, stopped = 1;
     }
-    if (zone == Z_KEYS && quick_event(e, &q)) {
-        if (e->type == EV_TAP) zone = Z_NONE;
-        if (q) quick_typed();
-    }
-    else if (e->type == EV_MOVE) {
-        int horizontal = 0;
-        if (zone == Z_KEYS) { int n = kbd_move(&held, e, &horizontal); cursor_by(n, horizontal); sug_path_move(&sug, e->ux, e->uy, now_ms()); }
+    if (e->type == EV_MOVE) {
+        if (zone == Z_KEYS) board_finger(e);
         else if (abs(e->ux - land_x) >= GEST_DEAD || abs(e->uy - land_y) >= GEST_DEAD) press_off(); /* no tap on a button any more */
         if (mark.down && (abs(e->ux - land_x) >= GEST_DEAD || abs(e->uy - land_y) >= GEST_DEAD)) mark_off(1);
         if (!side && zone == Z_VIEW && !keys && have && !favs_on && link_st == LINK_ON) {
@@ -1930,32 +1926,7 @@ static void on_event(const event *e) {
             if (e->x < 0 || gest_moved(e)) mark_off(1);
             else mark_on(), mark.down = 0, mark.off = now_ms() + MARK_STAYS;
         }
-        if (was == Z_KEYS && e->x >= 0 && sug.path_on) {
-            sug_change ch;
-            int len = (int)strlen(typed);
-            if (sug_slide(&sug, typed, &len, &cur, sizeof typed, e->ux, e->uy, now_ms(), &ch)) { /* a slide over the letters: the word, not the key he landed on */
-                kbd_stop(&held), press_off(), letter_hide(), line_dirty = 1;
-                if (keys == KEYS_FIELD) send_change(&ch);
-                if (secret) memset(typed, '*', len);
-                zone = Z_NONE;
-                return;
-            }
-        }
-        if (was == Z_KEYS) {
-            if (e->x < 0) sug_path_stop(&sug);
-            int shift = kb_shift, sym = kb_sym;
-            int code = kbd_up(&held, e);
-            if (shift != kb_shift || sym != kb_sym) quick_draw(), quick_refresh();
-            if (code != K_NONE) key_typed(code, e->x, e->y);
-            else if (e->x >= 0 && !gest_moved(e) && sug_in_strip(&sug, e->y)) {
-                sug_change ch;
-                int len = (int)strlen(typed);
-                if (sug_active(&sug) && sug_tap(&sug, typed, &len, &cur, sizeof typed, sug_cell_at(e->x), &ch)) {
-                    letter_hide(), line_dirty = 1;
-                    if (keys == KEYS_FIELD) send_change(&ch);
-                }
-            }
-        }
+        if (was == Z_KEYS) board_finger(e);
         else if (drag.on && e->x < 0) coast_stop(&run.c), carry = 0, drag_lift(0, 0); /* cancelled (a screenshot): the page goes back */
         else if (drag.on) drag_up((e->uy - land_y) * (page.scale > 100 ? 100 : GAIN) / 100, drag.straight ? 0 : e->ux - land_x);
         else if (e->x < 0) press_off(); /* cancelled */
@@ -2024,7 +1995,7 @@ static void side_change(int on) {
         memset(&mark, 0, sizeof mark);
         ink_pinch.on = ink_pinch.two = ink_pinch.ended = pinched = 0;
         if (keys) {
-            keys_gone(), kbd_stop(&held), quick_stop(), sug_path_stop(&sug);
+            keys_gone();
             echo.w = 0, line_dirty = 0;
         }
         rest.w = 0, rest_tones = 0, still.w = 0, still_tones = 0, vid_restore_on = 0;
@@ -2085,7 +2056,7 @@ static int web_key(const rk_event *ev) {
     if (keys == KEYS_FIELD) keys_close(); /* the Mac's keys came: ours go (the field keeps its focus) */
     int field = focus && keys == KEYS_OFF, page_h = link_h * 85 / 100;
     if (ev->type == RK_TEXT) {
-        if (keys == KEYS_ADDRESS) for (const char *c = ev->text; *c; c++) key_typed((unsigned char)*c, INT_MIN, INT_MIN);
+        if (keys == KEYS_ADDRESS) line_put(0, ev->text);
         else if (field) tell("type %s\n", ev->text);
         else if (!strcmp(ev->text, " ")) scroll_by(page_h, link_w / 2, link_h / 2);
         return 1;
@@ -2104,8 +2075,8 @@ static int web_key(const rk_event *ev) {
     }
     if (keys == KEYS_ADDRESS) {
         if (k == RK_K_ESC) keys_leave();
-        else if (op == EK_ENTER) key_typed(K_ENTER, INT_MIN, INT_MIN);
-        else if (op == EK_BACK) key_typed(K_BACK, INT_MIN, INT_MIN);
+        else if (op == EK_ENTER) line_enter();
+        else if (op == EK_BACK) line_put(1, "");
         else line_edit(op);
     } else if (field) {
         if (k == RK_K_ESC) tell("blur\n"), focus = 0;
@@ -2149,8 +2120,8 @@ static void turn(void) {
     if (again.on) wait = sooner(wait, again.due && !drag.on && !ink_pinch.on && !offline && keys != KEYS_ADDRESS ? fmin(view_free(), again.since + SIGN_MS) : again.ended ? again.end + SIGN_LATE : again.since + SIGN_MS, now);
     if (clear_at >= 0) wait = sooner(wait, clear_until, now);
     if (line_dirty) wait = sooner(wait, line_busy, now);
-    { int sm = sug_next_ms(&sug); if (sm >= 0) wait = sooner(wait, now + sm, now); }
-    wait = evq_head != evq_tail ? 0 : quick_wait(now, kbd_wait(&held, now, wait));
+    if (keys) wait = sooner(wait, inkkeys_next(), now);
+    if (evq_head != evq_tail) wait = 0;
     int sock = link_fd >= 0 && !frame_waits;
     if (playing() || (sh_dark && (still.w || vid.w || rest.w))) panel_hold(now); /* in dark, a finishing update must not paint the old page over a film or a box that keeps its true tones */
     if (!playing() && video_fits()) wait = sooner(wait, film_when(now), now);
@@ -2189,13 +2160,11 @@ static void turn(void) {
     if (frame_waits && (drag.on || now >= view_busy)) frame_show(); /* on the way it only goes into the rows */
     else if (now >= clean_when()) clean_show(); /* a new picture goes first: it can be the answer to a touch */
     drag_turn(now), pinch_turn(now), mark_turn(now), sign_turn(now);
-    if (evq_head == evq_tail) quick_due(now);
     line_seen();
-    if (evq_head == evq_tail && kbd_due(&held, now)) key_typed(K_BACK, INT_MIN, INT_MIN);
+    board_turn(now);
     if (clear_at >= 0 && now >= clear_until) letter_hide();
     if (wheel.on && now >= wheel.last + WHEEL_END) wheel_lift();
     if (say[0] && now >= say_until) say_show("");
-    sug_tick(&sug);
     if (line_dirty && now >= line_busy) line_show();
     if (!keys && bar_on && link_st != LINK_CONNECTING && link_st != LINK_HELLO && (bar_dirty || tools_look() != tools_drawn)) bar_dirty = 0, tools_show();
     if (!sh_sheet_up() && !side_wait) {
@@ -2219,7 +2188,9 @@ int main(int argc, char **argv) {
     input_open();
     ink_can_turn(1);
     ink_set_gesture_handler(web_gesture);
-    sug_init(&sug, (int)sizeof typed);
+    const char *words = getenv("INK_WORDS"); /* for the tests on the Mac */
+    inkkeys_open(words ? words : !access("/root/chalk/words/words.txt", R_OK) ? "/root/chalk/words" : "/root/apps"); /* InkOS's own, so that both know what he has taught either */
+    atexit(inkkeys_hide);
     want_moves = ink_want_pinch = 1, page.scale = 100; /* for the space bar, and for a press that becomes a swipe */
     signal(SIGPIPE, SIG_IGN);
     if (link_view(W / 8 * 8, (ink_on && !ink_stays ? ink_real_h : H)) || !(view = calloc(link_w / 8, link_h)) || !(favs = calloc(link_w / 8, link_h)) || !(tall.rows = malloc(TALL * (link_w / 8)))) return 1;

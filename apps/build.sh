@@ -51,14 +51,16 @@ if [ "$1" = app ] || [ "$1" = simapp ]; then
     fi
     [ -f "$B/src/ui/$NAME.c" ] || { echo "unknown app: $NAME" >&2; exit 2; }
     INC="-I. -I../desk -Ibooks -I$B/src/ui -I$B/third_party/stb"
+    KEYS="" # an app with an inkkeys.c has InkOS's keyboard instead of Inkwell's: InkOS's own files, as they are
+    [ ! -f "$NAME/inkkeys.c" ] || KEYS="-D_GNU_SOURCE= $NAME/inkkeys.c $(ls ../ink/keys/*.c ../ink/kit/*.c | tr '\n' ' ')"
     if [ "$1" = app ]; then
         "$ZIG" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -s -Wall -Wno-unused-function \
-            $INC -o "out/$NAME" "$B/src/ui/$NAME.c"
+            $INC -o "out/$NAME" "$B/src/ui/$NAME.c" $KEYS -lm
         ls -l "out/$NAME"
     else
         cc -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wno-unused-function \
             -DINK_SIM_FONT_DIR="\"$UP/fonts\"" -DINK_APP="\"$NAME.c\"" -DINK_APP_NAME="\"$NAME\"" \
-            -Isim/shim $INC -o "out/sim-$NAME" sim/sim-app.c -lm
+            -Isim/shim $INC -o "out/sim-$NAME" sim/sim-app.c $KEYS -lm
         ls -l "out/sim-$NAME"
     fi
     exit 0

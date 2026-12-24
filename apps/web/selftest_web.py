@@ -137,7 +137,7 @@ KEYS = {}
 def learn_keys():
     """Where the keys are, on both layers, from the stand-in's own "keys" line."""
     mac = FakeMac(lambda c, l: l.startswith("tap") and c.line("field 1 text"))
-    r = Run("keys", "wait 900\ntap 500 500\nwait 900\nkeys\ntap 117 1370\nwait 900\nkeys", mac)
+    r = Run("keys", "wait 900\ntap 500 500\nwait 900\nkeys\ntap 110 1266\nwait 900\nkeys", mac)
     layer = 0
     for l in r.out:
         if l == "keys end":
@@ -145,21 +145,22 @@ def learn_keys():
         m = re.match(r"key (\S+) (\d+) (\d+) (\d+) (\d+)$", l)
         if m:
             KEYS.setdefault(layer, {})[m[1]] = tuple(map(int, m.groups()[1:]))
-    check("keys: both layers known", len(KEYS.get(0, {})) == 41 and len(KEYS.get(1, {})) > 41 and {"del", "space", "?123", "a"} <= set(KEYS[0]), None,
+    check("keys: both layers known", len(KEYS.get(0, {})) == 41 and len(KEYS.get(1, {})) == 30 and {"del", "space", "?123", "a"} <= set(KEYS[0]), None,
           {k: len(v) for k, v in KEYS.items()})
     r.done()
 
 
-def row_top(kind="text"):
-    return min(t for _, t, _, _ in KEYS[0].values()) - 22 - (0 if kind == "password" else 74)
+def row_top():
+    """The first row of the keyboard: the quick row lies 10 px below it."""
+    return min(t for _, t, _, _ in KEYS[0].values()) - 10
 
 
-def line_rows(kind="text"):
-    return row_top(kind) - 96 + 14, row_top(kind) - 96 + 83
+def line_rows():
+    return row_top() - 96 + 14, row_top() - 96 + 83
 
 
 def mid(key, layer=0):
-    l, t, r, b = KEYS[layer]["enter" if key == "go" else key]
+    l, t, r, b = KEYS[layer]["return" if key == "go" else key]
     return (l + r) // 2, (t + b) // 2
 
 
@@ -170,7 +171,7 @@ def tap_key(key, layer=0):
 def slide(dx, dy):
     """A finger on the space bar: one place dx, dy from its landing, then the lift."""
     x, y = mid("space")
-    return f"down {x} {y}\nwait 20\nmove {x + dx} {y + dy}\nwait 20\nup\nwait 60\n"
+    return f"down {x} {y}\nwait 20\nmove {x + dx} {y + dy}\nwait 40\nup\nwait 60\n"
 
 
 def type_text(s):
@@ -190,6 +191,10 @@ TOOL = {n: i * 1072 // 7 + 76 for i, n in enumerate(("back", "forward", "address
 
 def tool(name):
     return f"tap {TOOL[name]} 1416\n"
+
+
+BUTTON = "tap 300 110\n"  # the address in our bar
+ADDRESS = "tap 500 60\nwait 300\n" + BUTTON
 
 
 def field_mac(kind="text", more=None):
@@ -359,7 +364,7 @@ def flow():
         return l.startswith("shown")
     mac = FakeMac(answer)
     # Without the sensor nothing is finished (finish() tests that): a finishing refresh in between would hide the wait from this list.
-    r = Run("flow", "wait 4000\ndump\n" + tool("address") + "wait 900\ndump", mac, env={"SIM_TEMP": "junk"})
+    r = Run("flow", "wait 4000\ndump\n" + ADDRESS + "wait 900\ndump", mac, env={"SIM_TEMP": "junk"})
     same("flow: five confirmed in order", [l for _, l in mac.said if l.startswith("shown")], [f"shown {n}" for n in range(1, 6)])
     same("flow: each refresh is waited for before the next", [l[-1] for l in r.out if l.startswith("refresh ") and l.split()[2] in ("bottom=87", "bottom=103", "bottom=119")], ["1"] * 3)
     check("flow: all drawn", r.view(0, 16, 96) == b"".join(box(W, 16, n) for n in range(1, 6)))
@@ -447,7 +452,7 @@ def toolbar():
 def before_ok():
     """Nothing is said before "ok"; a Mac that never says it is no Mac after 10 s."""
     mac = FakeMac(lambda c, l: True)
-    r = Run("before ok", "wait 1500\n" + tool("zoom") + tool("address") + "tap 500 500\nwait 7000\ndump\nwait 2500\ndump", mac)
+    r = Run("before ok", "wait 1500\n" + tool("zoom") + ADDRESS + "tap 500 500\nwait 7000\ndump\nwait 2500\ndump", mac)
     same("before ok: only the hello (and that it reads ahead)", mac.said[:3] + [x for x in mac.said if not x[1].startswith(("alpine", "ahead", "live"))], [(1, "alpine 1 web 1072 1344"), (1, "ahead 1"), (1, "live 1")])
     check("before ok: then the offline page", CALM_APP in r.refreshes()[2:] and r.shots[0] != r.shots[1])
     r.done()
@@ -459,7 +464,7 @@ def before_ok():
 @test
 def address():
     mac = FakeMac()
-    r = Run("address", "wait 1500\n" + tool("address") + "wait 900\ndump\n" + type_text("example.com/a b") + "wait 300\ndump\n" + tap_key("go") + "wait 1500\ndump", mac)
+    r = Run("address", "wait 1500\n" + ADDRESS + "wait 900\ndump\n" + type_text("example") + f"tap 70 {row_top() + 39}\nwait 40\n" + type_text("/a b") + "wait 300\ndump\n" + tap_key("go") + "wait 1500\ndump", mac)
     same("address: one line, at Enter", mac.lines(), ["go example.com/a b"])
     got = r.refreshes()
     same("address: one flash when the keys close", got.count(FLASH_APP), 1)
@@ -469,9 +474,9 @@ def address():
     mac = FakeMac()
     top = row_top() - 96 - 92
     up, inside = top - 25, top - 24
-    s = "wait 1500\n" + tool("address") + "wait 900\n" + type_text("abc") + f"tap 500 {inside}\nwait 300\ntap 500 740\nwait 300\nswipe 500 600 500 400 80\nwait 300\n"
-    s += tap_key("del") + f"wait 300\nkeys\ntap 500 {up}\nwait 900\nkeys\n" + tool("address") + "wait 900\n" + tap_key("go") + "wait 900\nkeys\n"
-    s += tool("address") + "wait 900\nswipe 60 400 360 400 80\nwait 900\nkeys"
+    s = "wait 1500\n" + ADDRESS + "wait 900\n" + type_text("abc") + f"tap 500 {inside}\nwait 300\ntap 500 740\nwait 300\nswipe 500 600 500 400 80\nwait 300\n"
+    s += tap_key("del") + f"wait 300\nkeys\ntap 500 {up}\nwait 900\nkeys\n" + BUTTON + "wait 900\n" + tap_key("go") + "wait 900\nkeys\n"
+    s += BUTTON + "wait 900\nswipe 200 400 500 400 80\nwait 900\nkeys"
     r = Run("address closes", s, mac)
     same("address closes: nothing goes to the Mac", mac.lines(), [])
     same("address closes: 25 px above, with an empty Enter, with a swipe right", [sum(l.startswith("key ") for l in part) for part in split(r.out, "keys end")][:4], [41, 0, 0, 0])
@@ -479,10 +484,10 @@ def address():
     r.done()
     # The cursor: ab, one left, c, over both ends, letters there.
     mac = FakeMac()
-    s = "wait 1500\n" + tool("address") + "wait 900\n" + type_text("ab") + slide(-24, 0) + type_text("c") + slide(-200, 0) + type_text("d") + slide(0, 36)
-    s += type_text("e") + slide(0, -36) + type_text("f") + slide(23, 35) + type_text("g") + tap_key("go") + "wait 900"
+    s = "wait 1500\n" + ADDRESS + "wait 900\n" + type_text("ab") + slide(-24, 0) + type_text("c") + slide(-200, 0) + type_text("d") + slide(0, 36)
+    s += type_text("e") + slide(0, -36) + type_text("f") + slide(23, 27) + type_text("g") + tap_key("go") + "wait 900"
     r = Run("address cursor", s, mac)
-    same("address cursor: letters go where it stands", mac.lines(), ["go f gdacbe"])
+    same("address cursor: letters go where it stands", mac.lines(), ["go fgdacbe"])
     r.done()
 
 
@@ -500,7 +505,7 @@ def split(lines, mark):
 def long_line():
     """A long address: the line follows the cursor, to its end and back to its start."""
     mac = FakeMac()
-    s = "wait 1500\n" + tool("address") + "wait 900\n" + type_text("wide") * 25 + "wait 300\ndump\n" + slide(-1200, 0) + "wait 300\ndump\n" + slide(-1200, 0) + "wait 300\ndump\n"
+    s = "wait 1500\n" + ADDRESS + "wait 900\n" + type_text("wide") * 25 + "wait 300\ndump\n" + slide(-1200, 0) + "wait 300\ndump\n" + slide(-1200, 0) + "wait 300\ndump\n"
     r = Run("long line", s + type_text("x") + tap_key("go") + "wait 900", mac)
     cursor = [max((x for x in range(30, 1040) if all(r.rows(i, *line_rows())[y * SW + x] == 0 for y in range(12, 58))), default=None) for i in range(3)]
     check("long line: the cursor stands at the right, inside, at the start", all(cursor) and cursor[0] > 1000 and 700 < cursor[1] < 800 and cursor[2] < 60, None, cursor)
@@ -513,7 +518,7 @@ def long_line():
 def field():
     mac = field_mac()
     s = OPEN_FIELD + "dump\n" + type_text("i .") + slide(-72, 10) + tap_key("del") + tap_key("del")
-    s += slide(0, 72) + tap_key("enter") + "tap 500 800\nwait 300\nswipe 500 600 500 300 60\nwait 300\ntap 500 180\nwait 900\nkeys\ndump"
+    s += slide(0, 72) + tap_key("return") + "tap 500 800\nwait 300\nswipe 500 600 500 300 60\nwait 300\ntap 500 180\nwait 900\nkeys\ndump"
     r = Run("field", s, mac)
     same("field: every change at once", mac.lines(), ["tap 500 460", "type i", "type  ", "type ."] + ["key left"] * 3 + ["key delete"] * 2 + ["key down"] * 2
          + ["key enter", "swipe 500 560 500 110", "blur", "tap 500 140"])
@@ -523,8 +528,8 @@ def field():
     # Top and bottom zones do not exist while the keys are open: the tap goes as it is.
     mac = field_mac()
     edge = row_top() - 96 - 25
-    r = Run("field edges", OPEN_FIELD + "tap 500 60\nwait 900\n" + f"tap 500 500\nwait 900\ntap 5 {edge - 1}\nwait 900\nkeys\ntap 5 {edge}\nwait 900", mac)
-    same("field edges: taps as they are", mac.lines(), ["tap 500 460", "blur", "tap 500 20", "tap 500 460", "blur", f"tap 5 {edge - 1 - BAR}", f"tap 5 {edge - BAR}"])
+    r = Run("field edges", OPEN_FIELD + "tap 500 200\nwait 900\n" + f"tap 500 500\nwait 900\ntap 5 {edge - 1}\nwait 900\nkeys\ntap 5 {edge}\nwait 900", mac)
+    same("field edges: taps as they are", mac.lines(), ["tap 500 460", "blur", "tap 500 160", "tap 500 460", "blur", f"tap 5 {edge - 1 - BAR}", f"tap 5 {edge - BAR}"])
     r.done()
 
 
@@ -544,7 +549,7 @@ def field_focus():
     focus_at_start = [False]
     mac = field_mac(more=more)
     r = Run("focus", OPEN_FIELD + type_text("a") + "wait 300\nkeys\n" + type_text("b") + "wait 900\nkeys", mac)
-    same("focus: open, then closed", [sum(l.startswith("key ") for l in p) for p in split(r.out, "keys end")][:2], [41, 0])
+    same("focus: open, then closed", [sum(l.startswith("key ") for l in p) for p in split(r.out, "keys end")][:2], [39, 0])
     same("focus: no blur", mac.lines(), ["tap 500 460", "type a", "type b"])
     same("focus: one flash", r.refreshes().count(FLASH_APP), 1)
     r.done()
@@ -561,7 +566,7 @@ def field_focus():
             late[-1].start()
             return True
     mac = FakeMac(slow)
-    r = Run("focus and address", "wait 1500\n" + tool("zoom") + tool("address") + "wait 900\n" + type_text("ab") + tap_key("go") + "wait 900\nkeys", mac, env={"SIM_SOCK_MS": "40"})
+    r = Run("focus and address", "wait 1500\n" + tool("zoom") + ADDRESS + "wait 900\n" + type_text("ab") + tap_key("go") + "wait 900\nkeys", mac, env={"SIM_SOCK_MS": "40"})
     check("focus and address: the address is typed to its end", mac.lines() in (["zoom 2.5", "blur", "go ab"], ["zoom 2.5", "blur", "tap 383 1376"], ["zoom 2.5", "type a", "type b", "key enter"]), None, mac.lines())
     r.done()
 
@@ -571,18 +576,18 @@ def delete_held():
     x, y = mid("del")
     l, t, rr, b = KEYS[0]["del"]
     cases = [("399 ms", f"down {x} {y}\nwait 399\nup\n", 1), ("401 ms", f"down {x} {y}\nwait 401\nup\n", 1), ("479 ms", f"down {x} {y}\nwait 479\nup\n", 1), ("481 ms", f"down {x} {y}\nwait 481\nup\n", 2),
-             ("1000 ms", f"down {x} {y}\nwait 1000\nup\n", 8), ("rolls 23 px out", f"down {x} {y}\nwait 100\nmove {l - 23} {t - 23}\nwait 901\nup\n", 8),
-             ("rolls 24 px out, before", f"down {x} {y}\nwait 100\nmove {l - 24} {y}\nwait 20\nmove {x} {y}\nwait 900\nup\n", 1),
-             ("rolls 24 px out, after", f"down {x} {y}\nwait 500\nmove {x} {b + 24}\nwait 20\nmove {x} {y}\nwait 900\nup\n", 2),
+             ("1000 ms", f"down {x} {y}\nwait 1000\nup\n", 8), ("rolls 24 px out", f"down {x} {y}\nwait 100\nmove {l - 24} {t - 24}\nwait 901\nup\n", 8),
+             ("rolls 25 px out, before", f"down {x} {y}\nwait 100\nmove {l - 25} {y}\nwait 20\nmove {x} {y}\nwait 900\nup\n", 1),
+             ("rolls 25 px out, after", f"down {x} {y}\nwait 500\nmove {x} {b + 25}\nwait 20\nmove {x} {y}\nwait 900\nup\n", 2),
              ("lift lost", f"down {x} {y}\nwait 500\nlost\nwait 900\n", 2), ("sheet", f"down {x} {y}\nwait 500\nup\nswipe 900 20 900 320 60\nwait 900\n", 2),
-             ("second finger", f"down {x} {y}\nwait 500\nslot 1\ndown 300 1100\nwait 300\nup\nslot 0\nwait 300\nup\n", 2)]   # its own key counts too (SPEC-keys 6)
+             ("second finger", f"down {x} {y}\nwait 500\nslot 1\ndown 270 984\nwait 300\nup\nslot 0\nwait 300\nup\n", 2)]   # its own key counts too (SPEC-keys 6)
     for name, script, want in cases:
         mac = field_mac()
         r = Run("del " + name, OPEN_FIELD + script + "wait 900", mac)
         same(f"del {name}", mac.lines()[1:], ["key delete"] * want + ["type e"] * (name == "second finger"))
         r.done()
     mac = FakeMac()
-    r = Run("del address", "wait 1500\n" + tool("address") + "wait 900\n" + type_text("abcdefgh") + f"down {x} {y}\nwait 641\nup\nwait 300\n" + tap_key("go") + "wait 900", mac)
+    r = Run("del address", "wait 1500\n" + ADDRESS + "wait 900\n" + type_text("abcdefgh") + f"down {x} {y}\nwait 641\nup\nwait 300\n" + tap_key("go") + "wait 900", mac)
     same("del address: four letters at 400, 480, 560 and 640 ms", mac.lines(), ["go abcd"])
     strip = [l for l in r.refreshes() if l.startswith(f"refresh top={line_rows()[0]} ")]
     check("del address: several share a refresh", len(strip) < 12, None, len(strip))
@@ -598,7 +603,7 @@ def password():
     def shots(kind, text, waits):
         mac = field_mac(kind)
         r = Run(f"password {kind} {text}", OPEN_FIELD + type_text(text) + "".join(f"wait {w}\ndump\n" for w in waits), mac)
-        out = [r.rows(i, *line_rows(kind)) for i in range(len(waits))]
+        out = [r.rows(i, *line_rows()) for i in range(len(waits))]
         same(f"password {kind} {text}: typed at once", mac.lines()[1:], [f"type {c}" for c in text])
         r.done()
         return out
@@ -728,7 +733,7 @@ def in_field():
     r.done()
     for name, spot, kind in (("password", "", "password"), ("not known", "", "text"), ("not even numbers", " 5 x", "text"), ("too far right", " 5000 1 40 0 90 40", "text")):
         r = Run("in field, " + name, open_ + type_text("ab") + "wait 400\ndump", mac_with(spot, kind))
-        bottom = row_top(kind)
+        bottom = row_top()
         check(f"in field: {name}: the box over the keys", crop(r, 1, 0, SW, bottom - 96, bottom) != crop(r, 0, 0, SW, bottom - 96, bottom) and crop(r, 2, 0, SW, bottom - 96, bottom) != crop(r, 1, 0, SW, bottom - 96, bottom))
         r.done()
     r = Run("in field, lost", open_ + type_text("ab") + "wait 400\ndump", mac_with(" 100 300 44 90 900 40", more=lambda c, l: (c.line(f"caret {c.mac.typed - 1}"), True)[1]))
@@ -738,11 +743,10 @@ def in_field():
 
 @test
 def in_field_suggest():
-    """Suggestions and slide typing with in-field echo: key_sent matches companion/service.py line-for-line, strip geometry, lift and field switch."""
-    TOP = min(t for _, t, _, _ in KEYS[0].values()) - 22
-    STRIP = row_top() - 64
-    CELL1 = f"tap {SW // 2} {STRIP + 32}\nwait 300\n"
-    WFILES = {"root/apps/words.txt": b"the\t100000\nhello\t90000\nhelp\t40000\nhero\t30000\nwater\t80000\n"}
+    """Suggestions and slide typing with in-field echo: key_sent matches companion/service.py line-for-line, lift and field switch."""
+    TOP = row_top()
+    CELL1 = f"tap 453 {TOP + 39}\nwait 300\n"  # the middle one of the three words in the quick row
+    WFILES = {"root/apps/words.txt": open(os.path.join(APPS, "words", "words.txt"), "rb").read()}
     crop = lambda r, i, x0, x1, y0, y1: [r.shots[i][2][y * SW + x0:y * SW + x1] for y in range(y0, y1)]
     black = lambda rows: sum(row.count(0) for row in rows)
     max_col = lambda a, b: max((x for r0, r1 in zip(a, b) for x in range(len(r0)) if r0[x] != r1[x]), default=-1)
@@ -801,41 +805,40 @@ def in_field_suggest():
 
     # Letter + delete with suggestions active
     verify_caret("letter+del", type_text("ab"), tap_key("del"), ["type a", "type b", "key delete"],
-                 lambda r, f0, f1, f2: (check("field+letter+del: no box above strip", crop(r, 1, 0, SW, BAR, STRIP) == crop(r, 0, 0, SW, BAR, STRIP)),
+                 lambda r, f0, f1, f2: (check("field+letter+del: no box above the keys", crop(r, 1, 0, SW, BAR, TOP) == crop(r, 0, 0, SW, BAR, TOP)),
                                         check("field+letter+del: delete shrinks echo", f2 != f0 and max_col(f0, f2) < max_col(f0, f1))))
-    # Chosen word: type "helo", tap "hello" in strip -> field shows "hello " at once; caret 10 clears it
-    verify_caret("choose", type_text("helo"), CELL1, [f"type {c}" for c in "helo"] + ["key delete"] * 4 + ["type hello", "type  "],
+    # Chosen word: type "helo", tap "hello" in the quick row -> field shows "hello " at once; caret 9 clears it
+    verify_caret("choose", type_text("helo"), CELL1, [f"type {c}" for c in "helo"] + ["key delete"] * 4 + ["type hello "],
                  lambda r, f0, f1, f2: check("field+choose: field shows whole word at once", f2 != f1 and max_col(f0, f2) > max_col(f0, f1) + 15, None, (max_col(f0, f1), max_col(f0, f2))))
-    # Corrected word: "teh" + space -> "the " at once; caret 8 clears it
-    verify_caret("correct", type_text("teh"), type_text(" "), ["type t", "type e", "type h", "key delete", "key delete", "key delete", "type the", "type  "],
+    # Corrected word: "teh" + space -> "the " at once; caret 7 clears it
+    verify_caret("correct", type_text("teh"), type_text(" "), ["type t", "type e", "type h", "key delete", "key delete", "key delete", "type the "],
                  lambda r, f0, f1, f2: check("field+correct: corrected word shows at once", f2 != f1 and max_col(f0, f2) > max_col(f0, f1) + 5, None, (max_col(f0, f1), max_col(f0, f2))))
-    # Undo: "teh " then del -> "teh " back at once; caret 14 clears it
-    verify_caret("undo", type_text("teh "), tap_key("del"),
-                 ["type t", "type e", "type h", "key delete", "key delete", "key delete", "type the", "type  ",
-                  "key delete", "key delete", "key delete", "key delete", "type teh", "type  "],
+    # Undo: "teh " then del -> the corrected word goes as a whole, and the first word of the quick row brings back what he typed; caret 12 clears it
+    verify_caret("undo", type_text("teh "), tap_key("del") + f"tap 163 {TOP + 39}\nwait 300\n",
+                 ["type t", "type e", "type h", "key delete", "key delete", "key delete", "type the "] + ["key delete"] * 4 + ["type teh "],
                  lambda r, f0, f1, f2: check("field+undo: undone word shows at once", f2 != f1 and f2 != f0 and max_col(f0, f2) > 50, None, max_col(f0, f2)))
-    # Slid word: slide "hello" -> "hello " at once; caret 2 clears it
-    verify_caret("slide", "", slide_word_script("hello"), ["type hello", "type  "],
+    # Slid word: slide "hello" -> "hello " at once; caret 1 clears it
+    verify_caret("slide", "", slide_word_script("hello"), ["type hello "],
                  lambda r, f0, f1, f2: check("field+slide: slid word shows at once", f2 != f0 and max_col(f0, f2) > 80, None, max_col(f0, f2)))
-    # Swapped slid word: slide "hello", tap "help" in strip -> "help " at once; caret 10 clears it
+    # Swapped slid word: slide "hello", tap the second word -> it is there at once; caret 8 clears it
     verify_caret("swap", slide_word_script("hello"), CELL1,
-                 ["type hello", "type  "] + ["key delete"] * 6 + ["type help", "type  "],
-                 lambda r, f0, f1, f2: check("field+swap: swapped word shows at once", f2 != f1 and f2 != f0 and max_col(f0, f2) < max_col(f0, f1), None, (max_col(f0, f1), max_col(f0, f2))))
+                 ["type hello "] + ["key delete"] * 6 + ["type help "],
+                 lambda r, f0, f1, f2: check("field+swap: swapped word shows at once", f2 != f1 and f2 != f0, None, (max_col(f0, f1), max_col(f0, f2))))
 
-    # Field behind the strip lifts above the strip (lift_for uses keys_top including SUG_H)
-    r = Run("field+strip lift", open_ + type_text("w") + "wait 400\ndump", mac_with(" 100 780 44 90 900 40"), files=WFILES)
-    up = 780 + 44 + 48 - (STRIP - BAR)
-    check("field+strip: field under strip lifts above it", crop(r, 1, 0, SW, BAR, STRIP) == [r.shots[0][2][(y + up) * SW:(y + up + 1) * SW] for y in range(BAR, STRIP)])
-    check("field+strip: typed letter shows at lifted place", black(crop(r, 2, 100, 160, BAR + 780 - up, BAR + 824 - up)) != black(crop(r, 1, 100, 160, BAR + 780 - up, BAR + 824 - up)))
+    # A field behind the quick row lifts above it
+    r = Run("field+row lift", open_ + type_text("w") + "wait 400\ndump", mac_with(" 100 780 44 90 900 40"), files=WFILES)
+    up = 780 + 44 + 48 - (TOP - BAR)
+    check("field+row: it lifts above it", crop(r, 1, 0, SW, BAR, TOP) == [r.shots[0][2][(y + up) * SW:(y + up + 1) * SW] for y in range(BAR, TOP)])
+    check("field+row: typed letter shows at lifted place", black(crop(r, 2, 100, 160, BAR + 780 - up, BAR + 824 - up)) != black(crop(r, 1, 100, 160, BAR + 780 - up, BAR + 824 - up)))
     r.done()
 
-    # Boxed field with suggestions: box lies directly above the strip
-    r = Run("field+strip boxed", open_ + type_text("helo") + "wait 400\ndump", mac_with("", "text"), files=WFILES)
-    check("field+strip boxed: box sits above strip", crop(r, 2, 0, SW, STRIP - 96, STRIP) != crop(r, 1, 0, SW, STRIP - 96, STRIP))
-    check("field+strip boxed: strip sits above keys", crop(r, 2, 0, SW, STRIP, row_top()) != crop(r, 1, 0, SW, STRIP, row_top()))
+    # Boxed field with suggestions: the box lies directly above the quick row, and the words in it
+    r = Run("field+row boxed", open_ + type_text("helo") + "wait 400\ndump", mac_with("", "text"), files=WFILES)
+    check("field+row boxed: the box above the row", crop(r, 2, 0, SW, TOP - 96, TOP) != crop(r, 1, 0, SW, TOP - 96, TOP))
+    check("field+row boxed: the words in the row", crop(r, 2, 0, SW, TOP, TOP + 74) != crop(r, 1, 0, SW, TOP, TOP + 74))
     r.done()
 
-    # New field while keys are open: strip closes/opens, boxed and lift recomputed together in one A2 refresh
+    # New field while keys are open: boxed and lift recomputed together in one A2 refresh
     def switch_field(c, l):
         if l == "type a":
             c.line("caret 1", "field 1 password")
@@ -845,10 +848,10 @@ def in_field_suggest():
     r = Run("field+switch", open_ + type_text("a") + "wait 500\ndump\n" + type_text("b") + "wait 500\ndump", mac_with(" 100 300 44 90 900 40", more=switch_field), files=WFILES)
     big = [l for l in r.refreshes() if l == f"refresh top={BAR} bottom={TOP - 1} left=0 right=1071 wf=A2 full=0"]
     same("field+switch: one A2 refresh per field switch, not two", len(big), 2)
-    check("field+switch: password has box and no strip",
+    check("field+switch: password has a box",
           crop(r, 2, 0, SW, BAR, TOP - 96) == crop(r, 0, 0, SW, BAR, TOP - 96) and crop(r, 2, 0, SW, TOP - 96, TOP) != crop(r, 0, 0, SW, TOP - 96, TOP))
-    up2 = 1200 + 44 + 48 - (STRIP - BAR)
-    check("field+switch: back to low text lifts above strip", crop(r, 3, 0, SW, BAR, STRIP) == [r.shots[0][2][(y + up2) * SW:(y + up2 + 1) * SW] for y in range(BAR, STRIP)])
+    up2 = 1200 + 44 + 48 - (TOP - BAR)
+    check("field+switch: back to low text lifts above the keys", crop(r, 3, 0, SW, BAR, TOP) == [r.shots[0][2][(y + up2) * SW:(y + up2 + 1) * SW] for y in range(BAR, TOP)])
     r.done()
 
 

@@ -21,11 +21,11 @@ trap 'trap - INT TERM; kill 0' INT TERM
 # 1. One frozen copy. The tests themselves always come from this project.
 (cd "$CODE" && tar -cf - --exclude 'apps/out' --exclude 'apps/build' --exclude 'apps/tests' --exclude 'desk/ref' \
     --exclude '*.dSYM' --exclude '__pycache__' apps desk) | tar -xf - -C "$RUN/code" || exit 2
-for d in design third_party tools term-small; do ln -s "$CODE/$d" "$RUN/code/$d"; done
+for d in design third_party tools term-small ink; do ln -s "$CODE/$d" "$RUN/code/$d"; done
 cp "$ROOT/desk/test_logic.c" "$ROOT/desk/test_v2.c" "$RUN/code/desk/"
 # A second copy of apps/ for the key height that is on the Kindle (its build needs a build/ folder of its own).
 mkdir "$RUN/code88" && cp -R "$RUN/code/apps" "$RUN/code88/apps" || exit 2
-for d in desk design third_party tools term-small; do ln -s "$RUN/code/$d" "$RUN/code88/$d"; done
+for d in desk design third_party tools term-small ink; do ln -s "$RUN/code/$d" "$RUN/code88/$d"; done
 export CODE_ROOT="$RUN/code" SIM_DIR="$RUN/code/apps/out" VIDEO_SIM="$RUN/code/apps/out/sim-video" DESK_SIM="$RUN/desk-sim" PYTHONDONTWRITEBYTECODE=1
 
 # job NAME COMMAND...: runs the command in the background; its output goes to NAME.log, its result to NAME.res.

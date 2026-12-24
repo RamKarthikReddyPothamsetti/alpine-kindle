@@ -722,7 +722,7 @@ def t_no_pinch(S):
     # Two thumbs on the open keyboard type both keys, no pinch.
     root = new_root()
     try:
-        script = ('wait 700\nslot 0\ndown 638 1177\nwait 20\nslot 1\ndown 793 1081\nwait 20\n'
+        script = ('wait 700\nslot 0\ndown 634 1078\nwait 20\nslot 1\ndown 789 984\nwait 20\n'
                   'slot 0\nup\nwait 30\nslot 1\nup\nwait 250\n')
         lines = []
         def srv(listener, rootp, res, stop):

@@ -52,7 +52,7 @@ TYPE, KEY, REPLACE and MOVE count up by one, together.
 | 27 WHO | the computer has just come to the line and knows nothing: is Web open? Then HERE, else nothing | |
 | 28 MOVED | right before a PAGE with a new edition: these rows are still right, only elsewhere | the edition before (4), the new one (4), how many pieces (2), for each: from (4), how many rows (4), where they are now (4) |
 | 29 LEAVE | back, but there is no page before: Web closes | |
-| 30 LOADING | so much of the page is here, in % | (1), 100: done, also when it did not come |
+| 30 LOADING | so much of the page is here, in % | (1), 100: done, also when it did not come. With each HERE the app begins at 100: a half whose page is still on its way says so again |
 | 31 SHARED | the page is in the computer's folder: now "Sent" is true | title |
 | 32 CAPTION | what is said in the film. It can come a moment before its time; until then the one before stands | from, to (4 each, ms of the film); the words, empty: nothing is said |
 | 33 SCREENS | the page goes from screen to screen (short films, one below the other): a swipe ends on the next screen, a slow finger moves the paper as ever, and lifted it goes to the nearest one | the first place, from one to the next (4 each, hundredths of a row); 0, 0: it runs freely |

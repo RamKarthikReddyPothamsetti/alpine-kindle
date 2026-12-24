@@ -859,9 +859,9 @@ def t_toolbar_actions(S):
         refs = app_refreshes(x['out'])
         border = kb_keys()[1]
         S.check('address button opens the address overlay and keyboard',
-                any(r['top'] == border - 74 - 96 - 92 and r['bottom'] == border - 1 for r in refs) and 'key go ' in x['out'])
+                any(r['top'] == border - 74 - 96 - 92 and r['bottom'] == border - 74 - 1 for r in refs) and 'key go ' in x['out'])
         S.check('address keyboard shows go, page keyboard shows enter, closed has neither',
-                'key go ' in x['out'] and 'key enter' not in x['out'])
+                'key go ' in x['out'] and 'key return ' not in x['out'])
         ok, d = S.case_ok(x)
         S.check('toolbar session exits cleanly', ok, d)
     finally:
@@ -1050,7 +1050,7 @@ def kb_keys():
                 boxes[m[1]] = tuple(map(int, m.groups()[1:]))
         assert boxes, x['err'][-300:]
         mid = {k: ((l + r) // 2, (t + b) // 2) for k, (l, t, r, b) in boxes.items()}
-        border = min(t for _, t, _, _ in boxes.values()) - 22
+        border = boxes['q'][1] - 22  # above the letters; the quick row, 74 px, lies above it
         _KEYS = (mid, border, boxes)
         return _KEYS
     finally:
@@ -1264,7 +1264,7 @@ def t_keyboard_text(S):
         d2 = os.path.join(root, 'dumps', 'k1.pgm')
         # h, i, space, a, b, delete, enter
         pts = [k['h'], k['i'], k['space'], k['a'], k['b'], k['del']]
-        ex, ey = k['enter']
+        ex, ey = k['return']
         script = f'wait 350\nkeys\nwait 50\ndump {d1}\nwait 50\n'
         script += ''.join(f'tap {x} {y}\nwait 180\n' for x, y in pts)
         script += f'wait 200\ndump {d2}\nwait 50\ntap {ex} {ey}\nwait 200\n'
@@ -1292,7 +1292,7 @@ def t_keyboard_text(S):
             p = l.split()
             if len(p) == 6 and p[0] == 'key' and p[2].isdigit():
                 kh.append(int(p[5]) - int(p[3]) + 1)
-        S.check('keyboard keys are 96 px high', bool(kh) and all(h == 96 for h in kh), kh[:5])
+        S.check('the keys are 84 px high, the quick row 58', sorted(set(kh)) == [58, 84], kh[:5])
         S.check('the keyboard text line visibly changes as text is typed',
                 pgm(d1)[ov_top * SW:border * SW] != pgm(d2)[ov_top * SW:border * SW])
         ok, d = S.case_ok(x)
@@ -1325,7 +1325,7 @@ def t_keyboard_types(S):
                 r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
             x = run_sim(script, srv, root=root)
             S.check(f'field 1 {typ} opens the page keyboard and types',
-                    'key enter' in x['out'] and x.get('lines') == ['type a'], x.get('lines'))
+                    'key %s ' % {'text': 'return', 'search': 'return', 'area': 'return', 'password': 'done'}.get(typ, 'go') in x['out'] and x.get('lines') == ['type a'], x.get('lines'))
         finally:
             drop_roots([root])
 
@@ -1337,13 +1337,13 @@ def t_keyboard_arrows(S):
     root = new_root()
     try:
         steps = (f'tap {sx} {sy}\nwait 160\n'
-                 f'down {sx - 80} {sy}\nwait 10\nmove {sx - 80 + 23} {sy}\nwait 10\nup\nwait 160\n'
-                 f'down {sx - 80} {sy}\nwait 10\nmove {sx - 80 + 24} {sy}\nwait 10\nup\nwait 160\n'
-                 f'down {sx - 80} {sy}\nwait 10\nmove {sx - 80 + 48} {sy}\nwait 10\nup\nwait 160\n'
-                 f'down {sx + 80} {sy}\nwait 10\nmove {sx + 80 - 24} {sy}\nwait 10\nup\nwait 160\n'
-                 f'down {sx} {sy + 15}\nwait 10\nmove {sx} {sy - 21}\nwait 10\nup\nwait 160\n'
-                 f'down {sx} {sy - 25}\nwait 10\nmove {sx} {sy + 11}\nwait 10\nup\nwait 160\n'
-                 f'down {sx} {sy + 15}\nwait 10\nmove {sx} {sy - 20}\nwait 10\nup\nwait 160\n')
+                 f'down {sx - 80} {sy}\nwait 10\nmove {sx - 80 + 23} {sy}\nwait 40\nup\nwait 160\n'
+                 f'down {sx - 80} {sy}\nwait 10\nmove {sx - 80 + 24} {sy}\nwait 40\nup\nwait 160\n'
+                 f'down {sx - 80} {sy}\nwait 10\nmove {sx - 80 + 48} {sy}\nwait 40\nup\nwait 160\n'
+                 f'down {sx + 80} {sy}\nwait 10\nmove {sx + 80 - 24} {sy}\nwait 40\nup\nwait 160\n'
+                 f'down {sx} {sy + 15}\nwait 10\nmove {sx} {sy - 13}\nwait 40\nup\nwait 160\n'
+                 f'down {sx} {sy - 25}\nwait 10\nmove {sx} {sy + 3}\nwait 40\nup\nwait 160\n'
+                 f'down {sx} {sy + 15}\nwait 10\nmove {sx} {sy - 12}\nwait 40\nup\nwait 160\n')
         script = 'wait 300\n' + steps
         def srv(listener, rootp, r, stop):
             c = accept_conn(listener, 2, stop)
@@ -1360,8 +1360,8 @@ def t_keyboard_arrows(S):
                 pass
             r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
         x = run_sim(script, srv, root=root)
-        want = ['type  ', 'type  ', 'key right', 'key right', 'key right', 'key left', 'key up', 'key down', 'type  ']
-        S.check('space bar tap, 23/24 px x, 24 px y, 48 px x and 35/36 px y limits',
+        want = ['type  ', 'type  ', 'key right', 'key right', 'key right', 'key left', 'key up', 'key down']
+        S.check('space bar tap, 23/24 px x, 24 px y, 48 px x and 27/28 px y limits',
                 x.get('lines') == want, x.get('lines'))
         ok, d = S.case_ok(x)
         S.check('space bar session exits cleanly', ok, d)
@@ -1373,7 +1373,7 @@ def t_keyboard_arrows(S):
         shx, shy = k['shift']
         ax, ay = k['a']
         symx, symy = k['?123']
-        k1x, k1y = k['1']
+        k1x, k1y = k['q']  # 1 lies in its place
         script = (f'wait 300\nkeys\ntap {shx} {shy}\nwait 200\nkeys\ntap {ax} {ay}\nwait 200\n'
                   f'tap {symx} {symy}\nwait 200\nkeys\ntap {k1x} {k1y}\nwait 200\n')
         def srv(listener, rootp, r, stop):
@@ -1457,7 +1457,7 @@ def t_keyboard_close(S):
                     pass
                 r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
             x = run_sim(script, srv, root=root)
-            closed = 'key enter' not in x['out']
+            closed = 'key return ' not in x['out']
             got = x.get('lines')
             if should_close:
                 S.check(label, closed and got == ['blur', f'tap 500 {y - VY}'], got)
@@ -1491,7 +1491,7 @@ def t_keyboard_close(S):
                 pass
             r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
         x = run_sim(script, srv, root=root)
-        S.check('field 0 closes the keys', 'key enter' not in x['out'] and x.get('lines') == [],
+        S.check('field 0 closes the keys', 'key return ' not in x['out'] and x.get('lines') == [],
                 x.get('lines'))
     finally:
         drop_roots([root])
@@ -1515,7 +1515,7 @@ def t_keyboard_close(S):
             r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
         x = run_sim(script, srv, root=root)
         S.check('a tap where the keys would be opens nothing (view page down instead)',
-                'key enter' not in x['out'] and x.get('lines') == ['page down 488 %d' % (1330 - VY)], x.get('lines'))
+                'key return ' not in x['out'] and x.get('lines') == ['page down 488 %d' % (1330 - VY)], x.get('lines'))
     finally:
         drop_roots([root])
 
@@ -1569,7 +1569,7 @@ def t_address(S):
     bx, by = k['b']
     dx, dy = k['del']
     cx, cy = k['c']
-    ex, ey = k['enter']
+    ex, ey = k['return']
     root = new_root()
     try:
         de = os.path.join(root, 'dumps', 'a0.pgm')
