@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static const box all_of_it = {0, 0, WIRE_W, WIRE_H};
 static const kit_head heads[] = {[FAVS] = {.title = "Favourites", .who = &who, .who_x = 900}, [OFFLINE] = {.title = "Web", .who = &who, .who_x = 900}};
 static const box try_button = {WIRE_W - MARGIN - 250, 262, 250, 84};
 /* The bar: where each tool begins, and what it looks like. */
@@ -15,83 +14,43 @@ enum { TOOLS = sizeof tools / sizeof *tools, ADDRESS_X = 190, ADDRESS_END = 788,
 
 static int can(const web *w, int hit) {
     if (hit == HIT_BACK) return 1; /* with nothing left to go back to it leaves the app */
-    if (w->l.state != LINK_ON || w->shows == OFFLINE) return 0;
+    if (!w->there || w->shows == OFFLINE) return 0;
     if (hit == HIT_RELOAD || hit == HIT_ZOOM || hit == HIT_COMPUTER) return w->shows == PAGE;
-    return hit == HIT_FORWARD ? w->forward : hit == HIT_SAVE ? w->canread || w->video : 1;
+    return hit == HIT_FORWARD ? w->flags & CAN_FORWARD : hit == HIT_SAVE ? w->shows == PAGE && w->flags & CAN_SAVE : 1;
 }
 
-/* ---- the rows of the page ---- */
+/* ---- the page ---- */
 
-typedef struct { uint8_t eight[256][8], ground, mark; } inks;
-static void inks_of(inks *k) {
-    const kit_look *l = kit_now();
-    k->ground = l->board, k->mark = l->mark;
-    for (int b = 0; b < 256; b++) for (int i = 0; i < 8; i++) k->eight[b][i] = b & 0x80 >> i ? l->text : l->board;
-}
-static void dots(const inks *k, uint8_t *to, const uint8_t *row, int aside) { /* aside: so many bytes to the right */
-    for (int i = 0; i < ROW_BYTES; i++, to += 8) if (row && i >= aside && i - aside < ROW_BYTES) memcpy(to, k->eight[row[i - aside]], 8); else memset(to, k->ground, 8);
-}
-static const uint8_t *row_of(const web *w, int row, int *aside) {
-    if (scrolls(w)) return page_row(w, row);
-    int down = w->drag.d - w->drag.base_d;
-    if (!w->drag.on || page_stands(w, row)) return row < VIEW_H ? w->view + row * ROW_BYTES : 0;
-    row -= down, *aside = (int)lroundf((w->drag.a - w->drag.base_a) / 8.f);
-    return row < 0 || row >= VIEW_H || page_stands(w, row) ? 0 : w->view + row * ROW_BYTES;
-}
-static int echo_text(const web *w, char *s, int room) { /* what he has typed and the picture does not show yet */
-    int n = 0;
-    for (int i = 0; i < w->dues && w->due[i].s[0] && n + 8 < room; i++) n += snprintf(s + n, (size_t)(room - n), "%s", w->due[i].s);
-    return s[n] = 0, n;
-}
-static int echo_fit(const web *w, char *s, int room, int *px, int *x) { /* the part of it that has room in the field; its size, and where it begins */
-    int n = echo_text(w, s, room);
-    if (!n || !w->spot.ok || w->keys != KEYS_FIELD || w->kind == INK_PASSWORD) return 0;
-    *px = w->spot.px * 6 / 5, *x = w->spot.x; /* kit counts from the highest to the lowest letter, a page by the size of its type */
-    int over = 0, most = w->spot.r - w->spot.l - 4;
-    while (s[over] && kit_width(KIT_PLAIN, *px, s + over) > most) do over++; while ((s[over] & 0xC0) == 0x80);
-    memmove(s, s + over, (size_t)(n - over + 1));
-    int wide = kit_width(KIT_PLAIN, *px, s);
-    if (*x + wide + 4 > w->spot.r) *x = w->spot.r - wide - 4;
-    if (*x < 0) *x = 0;
-    return wide;
-}
-box echo_box(web *w) {
-    char s[sizeof w->due];
-    int px, x, wide = echo_fit(w, s, sizeof s, &px, &x);
-    if (!wide) return (box){0, 0, 0, 0};
-    int high = w->spot.h > px ? w->spot.h : px;
-    return (box){x > 0 ? x - 1 : 0, w->spot.y + (w->spot.h - high) / 2 + page_place(w), wide + 7, high};
-}
-static void echo_draw(const web *w, paper *p, int first) {
-    char s[sizeof w->due];
-    int px, x, wide = echo_fit(w, s, sizeof s, &px, &x), black = 0;
-    if (!wide || box_empty(w->echo)) return;
-    for (int y = w->spot.y; y < w->spot.y + w->spot.h; y++) for (int i = w->spot.x / 8; i < w->spot.x / 8 + 6 && i < ROW_BYTES; i++) if (y >= 0 && y < VIEW_H) black += __builtin_popcount(w->view[y * ROW_BYTES + i]);
-    const kit_look *l = kit_now();
-    int turned = black * 2 > w->spot.h * 48; /* white letters on a dark field */
-    uint8_t ink = turned ? l->board : l->text, ground = turned ? l->text : l->board;
-    box b = w->echo;
-    b.y -= first;
-    kit_fill(p, b, ground), kit_text(p, KIT_PLAIN, px, x, b.y + (b.h - px) / 2, s, ink);
-    kit_fill(p, (box){x + wide + 1, w->spot.y + page_place(w) - first, 3, w->spot.h}, ink);
-}
-/* The rows of the paper that lie in its clip; its row 0 is this row of the page. */
-static void rows_draw(web *w, paper *p, int first) {
-    inks k;
+/* The rows of the page (l 0) or of a layer, its corner at gx, gy. A dot of the computer's is one bit, 1 is black, in either look. Rows that are not here have the colour of the board. */
+static void surface(const web *w, paper *p, const layer *l, int gx, int gy) {
+    const uint8_t board = kit_now()->board, mark = kit_now()->mark, turn = w->inside_out ? 0xFF : 0;
+    const int wide = l ? l->w : w->s.wide, where = l ? l->number : 0;
+    uint8_t eight[256][8], line[WIRE_H + 16];
     box c = box_cut(p->clip, (box){0, 0, p->w, p->h});
-    inks_of(&k);
+    if (!l && (gx > c.x || gx + wide < c.x + c.w)) kit_fill(p, c, board);
+    c = box_cut(c, l ? (box){gx, gy, wide, l->h} : (box){gx, c.y, wide, c.h});
+    if (box_empty(c)) return;
+    for (int b = 0; b < 256; b++) for (int i = 0; i < 8; i++) eight[b ^ turn][i] = b & 0x80 >> i ? 0 : 255;
+    const int first = (c.x - gx) / 8, skip = (c.x - gx) % 8;
     for (int y = c.y; y < c.y + c.h; y++) {
-        uint8_t line[VIEW_W];
-        int aside = 0;
-        dots(&k, line, row_of(w, first + y, &aside), aside);
-        memcpy(p->px + (long)y * p->stride + c.x, line + c.x, (size_t)c.w);
+        uint8_t *to = p->px + (long)y * p->stride + c.x;
+        const uint8_t *row = l ? layer_row(&w->s, l, y - gy) : store_row(&w->s, y - gy);
+        if (!row) { memset(to, board, (size_t)c.w); continue; }
+        row += first;
+        for (int i = 0; i < c.w + skip; i += 8) memcpy(line + i, eight[*row++], 8);
+        memcpy(to, line + skip, (size_t)c.w);
     }
-    for (int i = 0; i < w->sel.boxes; i++) { /* the marker lies under the words */
-        box b = w->sel.box[i];
-        b.y -= first, b = box_cut(b, c);
-        for (int y = b.y; y < b.y + b.h; y++) { uint8_t *to = p->px + (long)y * p->stride; for (int x = b.x; x < b.x + b.w; x++) if (to[x] == k.ground) to[x] = k.mark; }
+    for (int i = 0; i < w->sel.n; i++) { /* the marker lies under the words */
+        box b = w->sel.box[i].b;
+        if (w->sel.box[i].where != where) continue;
+        b.x += gx, b.y += gy, b = box_cut(b, c);
+        for (int y = b.y; y < b.y + b.h; y++) { uint8_t *to = p->px + (long)y * p->stride; for (int x = b.x; x < b.x + b.w; x++) if (to[x] == board) to[x] = mark; }
     }
-    echo_draw(w, p, first);
+    echo_draw(w, p, where, gx, gy);
+}
+void page_paint(const web *w, paper *p, int row) {
+    surface(w, p, 0, -w->x, -w->y - row);
+    for (int i = 0; i < w->s.layers; i++) if (layer_here(&w->s.layer[i])) surface(w, p, &w->s.layer[i], w->s.layer[i].x - w->x, layer_y(w, &w->s.layer[i]) - row);
 }
 static void shelf_rows(const web *w, paper *p, int from, int to) {
     if (!w->saved) kit_empty(p, (box){0, -from, WIRE_W, 600}, "Articles you save appear here.", 0);
@@ -103,14 +62,14 @@ static void shelf_rows(const web *w, paper *p, int from, int to) {
 void web_strip(ink_app *a, paper *p, int from, int to) {
     web *w = a->me;
     if (w->shows == OFFLINE) { shelf_rows(w, p, from, to); return; }
-    int top = w->laid.y;
-    rows_draw(w, p, from + top);
-    if (a->under) return;
-    if (page_has(w, from + top, to + top)) return;
-    int first = from, end;                          /* the first rows of it that are here; the others are white until the computer has sent them */
-    while (first < to && !page_row(w, first + top)) first++;
-    for (end = first; end < to && page_row(w, end + top); end++) {}
-    ink_part(a, first, end);
+    const int top = w->laid.y + w->shift;           /* this row of the page is row 0 there */
+    int here = from, end = to, a1, b1;
+    if (w->waits) { ink_part(a, from, from); return; } /* the page of before is gone, and nobody shall see half of the new one */
+    surface(w, p, 0, 0, -from - top);
+    if (!page_missing(w, from + top, to + top, 1, &a1, &b1)) return;
+    if (a1 > from + top) end = a1 - top;            /* the first rows of it that are here; the others are white until the computer has sent them */
+    else { here = b1 - top; if (page_missing(w, b1, to + top, 1, &a1, &b1)) end = a1 - top; }
+    ink_part(a, here, end);
 }
 
 /* ---- the bar ---- */
@@ -126,14 +85,20 @@ static void host_of(const web *w, char *out, int room) { /* the site's name; wit
 kit_field address_field(const web *w) {
     int types = w->keys == KEYS_ADDRESS;
     return (kit_field){.at = types ? (box){WIDE_X, STRIP + 4, WIDE_END - WIDE_X, 56} : (box){ADDRESS_X, STRIP + 4, ADDRESS_END - ADDRESS_X, 56}, .text = types ? w->typed : "", .hint = types ? w->shows == PAGE && w->url[0] ? w->url : "Address or search" : 0,
-                       .cursor = types ? w->line.cur : -1, .state = can(w, HIT_ADDRESS) || types ? KIT_FREE : KIT_NOT};
+                       .cursor = types ? w->address.cur : -1, .state = can(w, HIT_ADDRESS) || types ? KIT_FREE : KIT_NOT};
+}
+/* The line under the bar, or under the title of the favourites, gets thick from the left while a page comes. */
+static int loading_y(const web *w) { return w->bar ? BAR_H - 5 : w->shows == FAVS ? KIT.top + 147 : -1; }
+box loading_box(const web *w) { int y = loading_y(w); return y < 0 ? (box){0, 0, 0, 0} : (box){0, y - 10, WIRE_H, 20}; }
+static void loading_draw(const web *w, paper *p) {
+    if (w->there && w->loading < 100) kit_rule(p, 0, p->w * (w->loading < 5 ? 5 : w->loading) / 100, loading_y(w), 9, 32);
 }
 static void bar_draw(web *w, paper *whole) {
     paper q = *whole, *p = &q;
     float cy = STRIP + 32;
-    q.clip = box_cut(whole->clip, (box){0, 0, WIRE_W, BAR_H});
+    q.clip = box_cut(whole->clip, (box){0, 0, p->w, BAR_H});
     if (box_empty(q.clip)) return;
-    kit_bare(p, (box){0, 0, WIRE_W, BAR_H});
+    kit_bare(p, (box){0, 0, p->w, BAR_H});
     kit_pen k = kit_take(p, 20);
     kit_line(&k, KIT_P({508, 27}, {536, 13}, {536, 13}, {564, 26}), 5, 1, 1); /* a tap up here folds it away */
     kit_field f = address_field(w);
@@ -144,7 +109,7 @@ static void bar_draw(web *w, paper *whole) {
         k.seed = 21 + (unsigned)i, k.pale = !can(w, tools[i].hit);
         if (tools[i].sign) kit_sign(&k, tools[i].sign, tools[i].hit == HIT_RELOAD ? 748 : (float)x, cy);
         else if (tools[i].hit == HIT_ZOOM) {
-            int on = w->zoom25 && !k.pale;
+            int on = w->size > 200 && !k.pale;
             if (on) kit_shape(&k, KIT_P({x - 38.f, STRIP + 6}, {x + 38.f, STRIP + 5}, {x + 39.f, BAR_H - 8}, {x - 39.f, BAR_H - 8}), 4, 1);
             k.turned = on, kit_write(&k, "Aa", (float)x, STRIP + 47, 32, KIT_MIDDLE, 0, 1), k.turned = 0;
         }
@@ -154,13 +119,13 @@ static void bar_draw(web *w, paper *whole) {
         host_of(w, host, sizeof host), kit_fit(KIT_PLAIN, 28, host[0] ? host : "Address or search", 500, fit, sizeof fit);
         kit_text(p, KIT_PLAIN, 28, ADDRESS_X + 22, STRIP + 17, fit, host[0] && can(w, HIT_ADDRESS) ? kit_now()->text : kit_now()->hint);
     }
-    kit_rule(p, 0, WIRE_W, BAR_H - 3, 4.5f, 31);
-    if (w->loading && w->l.state == LINK_ON) kit_rule(p, 0, WIRE_W / 3, BAR_H - 5, 9, 32); /* the page is still coming */
+    kit_rule(p, 0, p->w, BAR_H - 3, 4.5f, 31), loading_draw(w, p);
 }
 
 /* ---- what lies over the page ---- */
 
-box menu_covers(const web *w) { return kit_menu_changed(&(paper){.w = WIRE_W, .h = WIRE_H}, &w->menu); }
+static paper sheet(const web *w) { const box all = ink_all(w->a); return (paper){.w = all.w, .h = all.h, .clip = all}; } /* only to reckon with */
+box menu_covers(const web *w) { paper p = sheet(w); return kit_menu_changed(&p, &w->menu); }
 static void menu_draw(const web *w, paper *p) { /* without the ring: the marker shows already what it is about */
     paper q = *p;
     box b = kit_menu_box(p, &w->menu), t = w->menu.thing;
@@ -170,10 +135,10 @@ static void menu_draw(const web *w, paper *p) { /* without the ring: the marker 
 }
 /* A short word is a small dark box, as everywhere; a sentence that has no room in it gets a sheet of its own, in plain type. */
 enum { NOTE_LINES = 4, NOTE_W = 900, NOTE_PX = 31, NOTE_H = 44 };
-static int note_lines(const char *s, int from[NOTE_LINES + 1]) {
+static int lines_of(const char *s, int px, int room, int from[NOTE_LINES + 1]) { /* where each line begins; from[their number]: the end */
     int n = 0, at = 0;
     while (s[at] && n < NOTE_LINES) {
-        int k = kit_count(KIT_PLAIN, NOTE_PX, s + at, NOTE_W - 72), end = at + k;
+        int k = kit_count(KIT_PLAIN, px, s + at, room), end = at + k;
         if (s[end]) { while (end > at && s[end] != ' ') end--; if (end == at) end = at + k; }
         if (end == at) break;
         from[n++] = at, at = end;
@@ -182,52 +147,52 @@ static int note_lines(const char *s, int from[NOTE_LINES + 1]) {
     from[n] = at;
     return n;
 }
+static void line_draw(paper *p, const char *s, const int *from, int px, int x, int y, uint8_t ink) { /* x -1: in the middle */
+    char one[400];
+    snprintf(one, sizeof one, "%.*s", from[1] - from[0], s + from[0]);
+    kit_text(p, KIT_PLAIN, px, x < 0 ? (p->w - kit_width(KIT_PLAIN, px, one)) / 2 : x, y, one, ink);
+}
 static int short_note(const web *w) { return kit_hand_width(w->note, KIT.label) < WIRE_W - 200; }
 box note_box(const web *w) {
-    int low = (w->keys ? WIRE_KEYS_TOP : WIRE_H) - 20, from[NOTE_LINES + 1];
-    if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(WIRE_W - n) / 2, low - 84, n, 88}; }
-    int h = note_lines(w->note, from) * NOTE_H + 56;
-    return (box){(WIRE_W - NOTE_W) / 2, low - h, NOTE_W, h};
+    const box all = ink_all(w->a);
+    int low = (w->keys ? WIRE_KEYS_TOP : all.h) - 20, from[NOTE_LINES + 1];
+    if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(all.w - n) / 2, low - 84, n, 88}; }
+    int h = lines_of(w->note, NOTE_PX, NOTE_W - 72, from) * NOTE_H + 56;
+    return (box){(all.w - NOTE_W) / 2, low - h, NOTE_W, h};
 }
 static void note_draw(const web *w, paper *p) {
     box b = note_box(w);
     int from[NOTE_LINES + 1];
-    if (short_note(w)) { kit_words(p, w->note, WIRE_W / 2, b.y + 44); return; }
+    if (short_note(w)) { kit_words(p, w->note, p->w / 2, b.y + 44); return; }
     kit_sheet(p, b);
-    for (int i = 0, n = note_lines(w->note, from); i < n; i++) {
-        char s[sizeof w->note];
-        snprintf(s, sizeof s, "%.*s", from[i + 1] - from[i], w->note + from[i]), kit_text(p, KIT_PLAIN, NOTE_PX, b.x + 36, b.y + 28 + i * NOTE_H, s, kit_now()->text);
-    }
+    for (int i = 0, n = lines_of(w->note, NOTE_PX, NOTE_W - 72, from); i < n; i++) line_draw(p, w->note, from + i, NOTE_PX, b.x + 36, b.y + 28 + i * NOTE_H, kit_now()->text);
 }
 
 /* ---- all of it ---- */
 
-static void middle(paper *p, const char *s, int y) { kit_text(p, KIT_PLAIN, 34, (p->w - kit_width(KIT_PLAIN, 34, s)) / 2, y, s, kit_now()->hint); }
-static void offline_draw(const web *w, paper *p) {
-    char s[300], fit[300];
+static void middle(paper *p, const char *s) { /* where the page would be */
+    int from[NOTE_LINES + 1];
+    for (int i = 0, n = lines_of(s, 34, NOTE_W, from); i < n; i++) line_draw(p, s, from + i, 34, -1, p->h * 44 / 100 + i * 48, kit_now()->hint);
+}
+static void offline_draw(paper *p) {
     kit_header(p, &heads[OFFLINE]);
     kit_text(p, KIT_BOLD, 40, MARGIN, 256, "Your computer isn't connected.", kit_now()->text);
-    snprintf(s, sizeof s, "It says: %s", w->reason);
-    kit_fit(KIT_PLAIN, 31, w->reason[0] ? s : "Web tries again every few seconds.", try_button.x - MARGIN - 24, fit, sizeof fit), kit_text(p, KIT_PLAIN, 31, MARGIN, 312, fit, kit_now()->hint);
+    kit_text(p, KIT_PLAIN, 31, MARGIN, 312, "Web tries again every few seconds.", kit_now()->hint);
     kit_button(p, try_button, "Try again", KIT_FREE), kit_rule(p, 0, WIRE_W, SHELF_TOP - 6, KIT.pen_carry, 95);
 }
 void web_draw(ink_app *a, paper *p, box part) {
     web *w = a->me;
-    if (w->shows == OFFLINE) offline_draw(w, p);
-    else if (w->shows == FAVS) kit_header(p, &heads[FAVS]), favs_draw(p);
-    else if (!w->have) kit_fill(p, part, kit_now()->board), middle(p, "Waiting for your computer", 640);
-    else {
+    if (w->shows == OFFLINE) offline_draw(p);
+    else if (w->shows == FAVS) kit_header(p, &heads[FAVS]), loading_draw(w, p), favs_draw(p);
+    else if (w->shows == SAYS || !w->have) kit_fill(p, part, kit_now()->board), middle(p, w->shows == SAYS ? w->says : "Waiting for your computer");
+    else if (w->laid.h) for (int i = 0; i < 2; i++) { /* bars that stay above and below Ink's paper */
         paper q = *p;
-        box above = {0, 0, WIRE_W, w->laid.y}, below = {0, w->laid.y + w->laid.h, WIRE_W, WIRE_H};
-        if (!scrolls(w)) rows_draw(w, p, w->lift);
-        else { /* bars that stay: always from the newest picture */
-            inks k;
-            inks_of(&k);
-            for (int i = 0; i < 2; i++) {
-                q.clip = box_cut(p->clip, box_cut(i ? below : above, all_of_it));
-                for (int y = q.clip.y; y < q.clip.y + q.clip.h; y++) { uint8_t line[VIEW_W]; dots(&k, line, w->view + y * ROW_BYTES, 0), memcpy(p->px + (long)y * p->stride + q.clip.x, line + q.clip.x, (size_t)q.clip.w); }
-            }
-        }
+        q.clip = box_cut(p->clip, i ? (box){0, w->laid.y + w->laid.h, p->w, p->h} : (box){0, 0, p->w, w->laid.y});
+        if (!box_empty(q.clip)) page_paint(w, &q, 0);
+    } else {
+        const box free = page_window(w);
+        page_paint(w, p, 0), kit_bar(p, free, w->y, page_last(w) + free.h);
+        if (w->moving) ink_look(a, INK_FILM, part); /* the display moves it fast and settles it when it rests */
     }
     if (w->bar) bar_draw(w, p);
     if (w->sel.is == SEL_MENU) menu_draw(w, p);
@@ -237,9 +202,10 @@ void web_draw(ink_app *a, paper *p, box part) {
 /* ---- where his finger is ---- */
 
 int web_hit(web *w, int x, int y, int row, box *dark, int *which) {
+    const paper all = sheet(w);
     *dark = (box){0, 0, 0, 0}, *which = 0;
-    if (w->sel.is == SEL_MENU) return (*which = kit_menu_hit(&(paper){.w = WIRE_W, .h = WIRE_H, .clip = all_of_it}, &w->menu, x, y, dark)) >= 0 ? HIT_MENU : HIT_NONE;
-    if (w->bar ? y < STRIP : y < FOLD && x >= WIRE_W / 3 && x < WIRE_W * 2 / 3) return HIT_FOLD;
+    if (w->sel.is == SEL_MENU) return (*which = kit_menu_hit(&all, &w->menu, x, y, dark)) >= 0 ? HIT_MENU : HIT_NONE;
+    if (w->bar ? y < STRIP : y < FOLD && x >= all.w / 3 && x < all.w * 2 / 3) return HIT_FOLD;
     if (w->bar && y < BAR_H + 16) {
         int i = 0;
         while (i < TOOLS - 1 && x >= tools[i].end) i++;
@@ -248,7 +214,7 @@ int web_hit(web *w, int x, int y, int row, box *dark, int *which) {
         *dark = (box){tools[i].x + 4, STRIP + 4, tools[i].end - tools[i].x - 8, BAR_H - STRIP - 10};
         return tools[i].hit;
     }
-    if (w->shows == PAGE) return w->have ? HIT_PAGE : HIT_NONE;
+    if (w->shows == PAGE || w->shows == SAYS) return w->shows == PAGE && w->have ? HIT_PAGE : HIT_NONE;
     if (row < 0 && !kit_header_hit(&heads[w->shows], x, y, dark)) return HIT_LEAVE;
     if (w->shows == FAVS) return favs_at(x, y, dark) ? HIT_FAV : HIT_NONE;
     if (row < 0) { if (kit_hit(try_button, x, y)) return HIT_NONE; *dark = try_button; return HIT_TRY; }

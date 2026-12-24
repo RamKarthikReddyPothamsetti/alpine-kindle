@@ -1,162 +1,161 @@
-/* page.c: the rows of the page, and how the page lies on the glass (web.h explains the ways to count). */
+/* page.c: how the page lies on the glass, how it moves, and what the computer hears of that. */
 #include "web.h"
+#include <math.h>
 #include <string.h>
 
-static int within(int v, int lo, int hi) { return v > hi ? (hi < lo ? lo : hi) : v < lo ? lo : v; }
-static int last_place(const place *p) { return p->l > VIEW_H ? p->l - VIEW_H : 0; }
-int scrolls(const web *w) { return w->shows == PAGE && w->have && w->at.l > 0 && w->scale <= 100; }
-int page_top(const web *w) { return scrolls(w) ? w->laid.y : w->bar ? BAR_H : 0; }
-int page_low(const web *w) { return scrolls(w) ? w->laid.y + w->laid.h : w->keys ? WIRE_KEYS_TOP : VIEW_H; }
-int page_first(const web *w) { return scrolls(w) ? w->a->place : w->lift; }
-int page_place(const web *w) { return scrolls(w) ? within(w->a->place, 0, last_place(&w->at)) : 0; }
-int page_y(const web *w, int y) { return within(y + page_first(w) - page_place(w), 0, VIEW_H - 1); }
-int page_stands(const web *w, int y) { return w->scale <= 100 && (y < w->stand_t || y >= VIEW_H - w->stand_b); }
+int within(int v, int lo, int hi) { return v > hi ? (hi < lo ? lo : hi) : v < lo ? lo : v; }
 
-/* ---- the rows ---- */
+/* ---- what stands in front of the page ---- */
 
-const uint8_t *page_row(const web *w, int row) { return row >= 0 && w->row_is[row % STORE] == row ? w->row[row % STORE] : 0; }
-int page_has(const web *w, int from, int to) { for (; from < to; from++) if (!page_row(w, from)) return 0; return 1; }
-void page_forget(web *w) { memset(w->row_is, -1, sizeof w->row_is); }
-/* Keeps so many rows of the page from here on, and tells Ink which of them look different now. */
-static void keep(web *w, int row, const uint8_t *dots, int many) {
-    int from = 0, to = 0;
-    for (int i = 0; i < many; i++, dots += ROW_BYTES) {
-        const uint8_t *was = page_row(w, row + i);
-        if (was && !memcmp(was, dots, ROW_BYTES)) continue;
-        if (!to) from = row + i;
-        to = row + i + 1;
-        memcpy(w->row[(row + i) % STORE], dots, ROW_BYTES), w->row_is[(row + i) % STORE] = row + i;
+int layer_y(const web *w, const layer *l) { return l->y - (w->keys == KEYS_FIELD && w->seen.cursor.where == l->number ? w->lift : 0); }
+/* Between which rows of the glass the page is free of bars. A bar goes from side to side, and lies at the edge or beside another one. 1: nothing else stands in front of it */
+static int between(const web *w, box *free) {
+    const int high = ink_all(w->a).h;
+    int top = 0, low = high, only = 1;
+    for (int again = 0; again < w->s.layers; again++) for (int i = 0; i < w->s.layers; i++) {
+        const layer *l = &w->s.layer[i];
+        int y = layer_y(w, l), end = y + l->h;
+        if (!layer_here(l) || l->x || l->w < w->s.wide) continue;
+        if (l->kind == 0 && y <= top && end > top) top = end;
+        if (l->kind == 1 && end >= low && y < low) low = y;
     }
-    if (to && w->laid.h && to > w->laid.y) ink_rows(w->a, within(from - w->laid.y, 0, from), to - w->laid.y);
+    if (w->bar && top < BAR_H) top = BAR_H;
+    if (w->keys && low > WIRE_KEYS_TOP) low = WIRE_KEYS_TOP;
+    for (int i = 0; i < w->s.layers; i++) { const layer *l = &w->s.layer[i]; int y = layer_y(w, l); only &= !layer_here(l) || y >= low || y + l->h <= top; }
+    *free = (box){0, top, ink_all(w->a).w, low - top > 64 ? low - top : 64};
+    return only;
 }
-static void keep_view(web *w) { keep(w, w->at.p + w->at.t, w->view + w->at.t * ROW_BYTES, VIEW_H - w->at.t - w->at.b); } /* what bars cover is not known */
-
-/* ---- the paper ---- */
-
-static box window(const web *w) {
-    int top = w->bar && w->at.t < BAR_H ? BAR_H : w->at.t, low = w->keys ? WIRE_KEYS_TOP : VIEW_H - w->at.b;
-    return (box){0, top, WIRE_W, low - top > 64 ? low - top : 64};
+box page_window(const web *w) { box b; between(w, &b); return b; }
+static int shut(const web *w) { /* so many rows at the end of the page stay behind the bars at the bottom */
+    int low = ink_all(w->a).h;
+    for (int i = 0; i < w->s.layers; i++) { const layer *l = &w->s.layer[i]; if (layer_here(l) && l->kind == 1 && !l->x && l->w >= w->s.wide && l->y < low) low = l->y; }
+    return within(ink_all(w->a).h - low, 0, ink_all(w->a).h / 2);
 }
-void page_lay(web *w, int go, int all) {
-    if (w->shows == OFFLINE) return; /* its paper is that of shelf.c */
-    if (!scrolls(w)) {
-        if (w->laid.h) ink_paper(w->a, (box){0, 0, 0, 0}, 0, 0), ink_change(w->a, ink_all(w->a));
-        w->laid = (box){0, 0, 0, 0}, w->lay_later = 0;
-        return;
+int page_last(const web *w) { box b = page_window(w); return within(w->rows - shut(w) - b.y - b.h, 0, ROW_MOST); }
+
+/* ---- places ---- */
+
+box glass_of(const web *w, spot s) {
+    s.b.x -= w->x;
+    if (!s.where) { s.b.y -= w->y; return s.b; }
+    for (int i = 0; i < w->s.layers; i++) if (w->s.layer[i].number == s.where) { s.b.x += w->s.layer[i].x, s.b.y += layer_y(w, &w->s.layer[i]); return s.b; }
+    return (box){0, 0, 0, 0};
+}
+spot spot_at(const web *w, int x, int y) {
+    for (int i = w->s.layers; i-- > 0;) {
+        const layer *l = &w->s.layer[i];
+        box b = {l->x - w->x, layer_y(w, l), l->w, l->h};
+        if (layer_here(l) && box_has(b, x, y)) return (spot){l->number, {x - b.x, y - b.y, 1, 1}};
     }
-    box b = window(w), old = w->laid;
-    int same = !memcmp(&b, &old, sizeof b), rows = w->at.l - b.y - w->at.b;
-    if (!all && !same && w->moving) { w->lay_later = 1; return; } /* a new paper would tear it from his finger */
-    if (rows < b.h) rows = b.h;
-    if (go != INK_STAY) go = within(go, 0, rows - b.h);
-    w->laid = b;
-    if (all || !same) ink_paper(w->a, b, rows, go), w->lay_later = 0;
-    else {
-        if (rows != w->laid_rows) ink_grow(w->a, rows);
-        if (go != INK_STAY && go != w->a->place && !w->moving) ink_go(w->a, go);
+    return (spot){0, {x + w->x, y + w->y, 1, 1}};
+}
+void page_change(web *w, spot s) {
+    if (w->shows != PAGE || w->waits || box_empty(s.b)) return;
+    if (s.where || !w->laid.h) { ink_change(w->a, glass_of(w, s)); return; }
+    int from = s.b.y - w->laid.y - w->shift, to = from + s.b.h;
+    if (to > 0 && from < w->laid_rows) ink_rows(w->a, within(from, 0, from), within(to, 0, w->laid_rows));
+}
+
+/* ---- what Ink knows of it ---- */
+
+/* Ink moves a page that is just as wide as the glass, between bars, runs freely, and has nothing in sight that his finger moves up and down by itself: such a finger would be Ink's. */
+static int is_inks(const web *w, box *free) {
+    int only = between(w, free);
+    if (w->shows != PAGE || w->a->turned || w->s.wide != WIRE_W || w->flags & IS_FLAT || !only || free->h < 200 || w->screens.step >= 1) return 0;
+    for (int i = 0; i < w->many_grabs; i++) if (w->grabs[i].ways & 1 && box_cut(glass_of(w, w->grabs[i].at), *free).h > 24) return 0;
+    return 1;
+}
+void page_lay(web *w, int all) {
+    box free, old = w->laid;
+    if (w->shows != PAGE || w->waits) return;
+    int inks = is_inks(w, &free), same = inks ? !memcmp(&free, &old, sizeof old) : !old.h;
+    if (w->moving && !same) { w->lay_later = 1; return; } /* another paper would tear it from his finger */
+    if (!w->moving) {
+        const int x = within(w->x, 0, w->s.wide - free.w), y = within(w->y, 0, page_last(w));
+        if (w->shift || x != w->x || (y != w->y && !inks)) all = 1;
+        w->x = x, w->y = y, w->shift = w->lay_later = 0;
     }
-    w->laid_rows = rows;
-    if (!same) ink_change(w->a, ink_all(w->a));
-}
-void page_new(web *w) { page_lay(w, INK_STAY, 1), ink_change(w->a, ink_all(w->a)); }
-void page_change(web *w, box b) {
-    if (box_empty(b)) return;
-    if (scrolls(w)) { if (b.y + b.h > w->laid.y) ink_rows(w->a, within(b.y - w->laid.y, 0, b.y), b.y + b.h - w->laid.y); }
-    else b.y -= w->lift, ink_change(w->a, b);
-}
-void page_reveal(web *w, int row, int h) {
-    enum { ABOVE = 16, BELOW = 24, ROOM = 48 };
-    int first = page_first(w), top = page_top(w), low = page_low(w);
-    if (row - ABOVE >= first + top && row + h + BELOW <= first + low) return;
-    if (w->moving) return;
-    int to = row - ABOVE < first + top ? row - ABOVE - top : row + h + ROOM - low;
-    if (scrolls(w)) { page_lay(w, within(to, 0, 1 << 28), 0); return; }
-    w->lift = within(to, 0, VIEW_H - low), ink_change(w->a, ink_all(w->a));
-}
-
-/* ---- where the computer stands ---- */
-
-static void go_to(web *w, int p) { link_send(&w->l, "scroll %d %d\n", w->at.v, p), w->told = w->waits = p, w->waits_since = now_ms(); }
-void page_settle(web *w) {
-    if (scrolls(w) && !w->moving && w->l.state == LINK_ON && page_place(w) != w->told) go_to(w, page_place(w));
-}
-/* While the page is on its way the computer goes ahead of him: to the first row that is missing between here and where he will come to rest, and half a screen more. One place
- * at a time, so that a slow line never has pictures under way that he has passed already. */
-void page_fetch(web *w) {
-    if (!w->moving || w->waits >= 0 || !scrolls(w) || w->l.state != LINK_ON) return;
-    const int down = w->way > 0, first = down ? w->sees : w->goal, last = (down ? w->goal : w->sees) + w->laid.y + w->laid.h, more = VIEW_H / 2;
-    int from = first + w->laid.y - (down ? 0 : more), to = last + (down ? more : 0);
-    from = within(from, w->at.t, w->at.l), to = within(to, 0, w->at.l - w->at.b);
-    if (down) while (from < to && page_row(w, from)) from++; else while (from < to && page_row(w, to - 1)) to--;
-    if (from >= to) return;
-    const int p = within(down ? from - w->at.t : to - VIEW_H + w->at.b, 0, last_place(&w->at));
-    if (p != w->told) go_to(w, p); /* it stands there already: they are not in its picture, and stay white until one brings them */
-}
-
-/* ---- what comes ---- */
-
-/* The page has a new number (`v`), for its length has changed or something in it. Is it still the page whose rows are here? Empty rows say nothing. */
-static int agrees(const web *w, const place *n) {
-    static const uint8_t white[ROW_BYTES];
-    int all = 0, other = 0;
-    for (int y = n->t; y < VIEW_H - n->b; y++) {
-        const uint8_t *was = page_row(w, n->p + y), *now = w->view + y * ROW_BYTES;
-        if (!was || (!memcmp(was, white, ROW_BYTES) && !memcmp(now, white, ROW_BYTES))) continue;
-        all++, other += memcmp(was, now, ROW_BYTES) != 0;
-    }
-    return all >= 40 && other * 10 <= all;
-}
-void page_place_came(web *w) {
-    place old = w->at, n = w->next;
-    int was = scrolls(w), same;
-    if (!w->next_is) return;
-    w->next_is = 0;
-    if (!n.l || w->scale > 100) {
-        w->at = (place){.v = n.v}, w->waits = -1, page_forget(w);
-        w->moving = 0;
-        w->laid.h ? page_lay(w, 0, 1) : (void)0;
-        return;
-    }
-    same = was && w->laid.h && (n.v == old.v || agrees(w, &n));
-    if (!same) page_forget(w), w->lift = w->moving = 0;
-    w->at = n;
-    int late = same && n.v == old.v && n.p == old.p && n.p != w->waits, by_itself = !late && n.p != w->waits; /* late: a picture from before our `scroll` */
-    if (!same || (by_itself && n.p != old.p)) sel_off(w); /* what he chose is not there any more */
-    if (!late) w->told = n.p, w->waits = -1;
-    keep_view(w);
-    page_lay(w, !same || (by_itself && n.p != old.p) ? n.p : INK_STAY, !same);
-    page_fetch(w), page_settle(w);
-}
-void page_rows_came(web *w, int v, int row) {
-    if (!scrolls(w) || v != w->at.v) return;
-    keep(w, row, w->l.dots, w->l.pic.h);
-    page_fetch(w);
-}
-/* The rows of the view that differ, from .. to. */
-static void into_view(web *w, int *from, int *to) {
-    int x = w->l.pic.x / 8, n = w->l.pic.w / 8;
-    *from = *to = 0;
-    for (int i = 0; i < w->l.pic.h; i++) {
-        uint8_t *row = w->view + (w->l.pic.y + i) * ROW_BYTES + x, *new = w->l.dots + i * n;
-        if (!memcmp(row, new, (size_t)n)) continue;
-        if (!*to) *from = w->l.pic.y + i;
-        *to = w->l.pic.y + i + 1, memcpy(row, new, (size_t)n);
+    if (!inks) {
+        if (old.h) w->laid = (box){0, 0, 0, 0}, ink_paper(w->a, w->laid, 0, 0);
+        if (old.h || all) ink_change(w->a, ink_all(w->a));
+    } else {
+        int rows = within(w->rows - shut(w) - free.y - w->shift, free.h, ROW_MOST), go = w->moving || w->y == w->a->place ? INK_STAY : w->y;
+        w->laid = free;
+        if (all || !same) ink_paper(w->a, free, rows, go);
+        else { if (rows != w->laid_rows) ink_grow(w->a, rows); if (go != INK_STAY) ink_go(w->a, go); }
+        w->laid_rows = rows;
+        if (!same) ink_change(w->a, ink_all(w->a));
     }
 }
-void page_picture(web *w) {
-    int from, to, first = !w->have, what = strcmp(w->url, START) ? PAGE : FAVS;
-    into_view(w, &from, &to);
-    w->have = w->fresh = 1, w->owes = w->l.pic.n;
-    if (w->pinch && !w->drag.ends) return; /* one from before his two fingers: he sees nothing of it */
-    if (w->shows != what) shows(w, what), first = 1;
-    if (w->pinch) first = 1, w->pinch = 0;
-    if (w->drag.came) w->drag.base_d = w->drag.next_d, w->drag.base_a = w->drag.next_a, w->drag.came = w->drag.waits = 0, first = 1;
-    if (w->drag.ends) w->drag.ends = w->drag.on = 0, first = 1;
-    int laid = w->laid.h;
-    if (w->next_is) page_place_came(w);
-    else if (scrolls(w)) keep_view(w);
-    if (first || laid != w->laid.h) { ink_change(w->a, ink_all(w->a)); return; }
-    box b = {w->l.pic.x, from, w->l.pic.w, to - from};
-    if (!scrolls(w)) b.y -= w->lift, ink_change(w->a, b);
-    else ink_change(w->a, box_cut(b, (box){0, 0, WIRE_W, w->laid.y})), ink_change(w->a, box_cut(b, (box){0, w->laid.y + w->laid.h, WIRE_W, WIRE_H})); /* the bars; the rest is paper */
+
+/* ---- where he is, and rows that he needs ---- */
+
+int page_missing(const web *w, int from, int to, int down, int *a, int *b) {
+    from = within(from, 0, ROW_MOST), to = within(to, 0, w->rows);
+    if (down) { while (from < to && store_row(&w->s, from)) from++; *a = *b = from; while (*b < to && !store_row(&w->s, *b)) ++*b; }
+    else { while (from < to && store_row(&w->s, to - 1)) to--; *a = *b = to; while (*a > from && !store_row(&w->s, *a - 1)) --*a; }
+    return *a < *b;
+}
+static void at(web *w, int speed, int how) {
+    if (!how && w->told.edition == w->s.edition && w->told.y == w->y && !w->told.how) return;
+    if (w->s.edition) tell(w, SAY_AT, "%u %d %d %d", w->s.edition, w->y, speed, how);
+    w->told.edition = w->s.edition, w->told.y = w->y, w->told.how = how;
+}
+static void wants(web *w, int from, int to, int down) {
+    int a, b;
+    if (!w->there || !w->s.edition || !page_missing(w, from, to, down, &a, &b)) { w->want.at = 0; return; }
+    if (w->want.at && a >= w->want.from && b <= w->want.to && now_ms() < w->want.at + AGAIN) return;
+    w->want.times = w->want.at && a == w->want.from && b == w->want.to ? w->want.times + 1 : 0;
+    if (w->want.times == LOST) { w->want.times = 0, here(w); return; } /* they were lost on the way, and the computer waits for word of them: it hears what he has */
+    tell(w, SAY_WANT, "%u %d %d", w->s.edition, a, b), w->want.from = a, w->want.to = b, w->want.at = now_ms();
+}
+/* `end` is where it comes to rest, as far as that is known: the rows on the way there are asked for before he arrives. */
+void page_moves(web *w, int y, int end) {
+    if (w->waits) return;
+    const double now = now_ms(), since = now - w->moved_at;
+    const int runs = end != y, by = y - w->y, down = runs ? end > y : by >= 0;
+    const box free = page_window(w);
+    w->y = y, w->moving = 1, w->moved_at = now, w->s.near = end;
+    const double speed = runs ? 1e3 * (end - y) / COAST_T : w->moving && since >= 1 ? 1e3 * by / since : 0;
+    at(w, (int)fmax(-1e6, fmin(speed, 1e6)), runs ? 2 : 1), wants(w, (runs && !down ? end : y) + free.y, (runs && down ? end : y) + free.y + free.h, down);
+}
+void page_wants(web *w) {
+    const box free = page_window(w);
+    if (!w->moving && !w->waits) wants(w, w->y + free.y, w->y + free.y + free.h, 1);
+}
+void page_rests(web *w) {
+    if (w->waits) return;
+    w->moving = 0, page_lay(w, 0), w->s.near = w->y, at(w, 0, 0), page_wants(w);
+}
+
+/* ---- a new page ---- */
+
+void page_waits(web *w, int ms) { w->waits = now_ms() + ms, w->want.at = 0; }
+void page_comes(web *w) {
+    int a, b, here = !w->pinched;
+    if (!w->waits) return;
+    if (now_ms() < w->waits) {
+        const box free = page_window(w);
+        const int y = within(w->y, 0, page_last(w));
+        for (int i = 0; i < w->s.layers; i++) here &= w->s.layer[i].at < 0 || layer_here(&w->s.layer[i]);
+        if (!here || page_missing(w, y + free.y, y + free.y + free.h, 1, &a, &b)) return;
+    }
+    w->waits = w->pinched = w->moving = 0;
+    page_lay(w, 1), ink_change(w->a, ink_all(w->a)), page_rests(w);
+}
+void page_reveal(web *w) {
+    enum { ABOVE = 16, BELOW = 24, ROOM = 48, SMALL = 200 };
+    const field *f = w->comes ? &w->coming : &w->seen;
+    spot c = f->cursor.b.h ? f->cursor : f->box;
+    if (w->keys != KEYS_FIELD || w->shows != PAGE || w->moving || w->waits || !c.b.h) return;
+    if (c.b.h > 100) c.b.h = 100;
+    int was = w->lift, y = w->y;
+    w->lift = 0;
+    const box b = glass_of(w, c), whole = glass_of(w, f->box), free = page_window(w);
+    int low = b.y + b.h, end = whole.h <= SMALL && whole.y + whole.h > low ? whole.y + whole.h : low; /* a small field is seen whole */
+    if (c.where) w->lift = within(end + BELOW - WIRE_KEYS_TOP, 0, WIRE_H);
+    else if (b.y - ABOVE < free.y) y += b.y - ABOVE - free.y;
+    else if (low + BELOW > free.y + free.h) y += low + ROOM - free.y - free.h;
+    if (w->lift == was && y == w->y) return;
+    w->y = y, page_lay(w, 0), page_rests(w), ink_change(w->a, ink_all(w->a));
 }

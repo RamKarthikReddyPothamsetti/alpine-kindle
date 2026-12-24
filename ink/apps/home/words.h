@@ -9,7 +9,7 @@ void words_rooms(uint8_t *page);                 /* without house.bin: plain roo
 
 /* "More": the drawn ones have a row each, the others share the line at the bottom. */
 typedef struct { const char *says, *app; int scene; } more_row;
-enum { MORE_ROWS = 9, MORE_BACK = MORE_ROWS };
+enum { MORE_ROWS = 7, MORE_BACK = MORE_ROWS };
 extern const more_row more_rows[MORE_ROWS];
 typedef struct { int n, drawn, row[MORE_ROWS]; } more; /* which of them are on this Kindle, the drawn ones first */
 void more_find(more *, const char *list);        /* list: apps.txt. What is not in it, or whose program is missing, has no row */

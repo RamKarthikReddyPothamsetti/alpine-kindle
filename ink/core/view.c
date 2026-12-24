@@ -132,9 +132,10 @@ static void to_glass(ink *k, box b, int how) {
         for (end = y + 1; end < b.y + b.h && look_at(k, end) == look; end++) {}
         box one = {b.x, y, b.w, end - y};
         if (k->turned) one = turn_page(k->screen, k->on_glass, one);
+        if (how == VIEW_COMES && look == LOOK_FILM) look = LOOK_TEXT;
         part[n++] = (glass_part){one, how == VIEW_PRESS ? LOOK_PRESS : how == VIEW_ARROW ? LOOK_ARROW : (enum look)look};
     }
-    glass_show_parts(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, n, how != VIEW_RESTS);
+    glass_show_parts(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, n, how >= VIEW_MOVES);
 }
 /* A film that plays shows itself, and what lies over it. So of this part of the page there remain at most four others. */
 enum { BEGINS_MS = 50 }; /* so often it looks whether a film has begun */

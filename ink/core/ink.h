@@ -182,7 +182,7 @@ void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 
 /* view.c */
 #define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */
-enum { VIEW_RESTS, VIEW_MOVES, VIEW_PRESS, VIEW_ARROW };
+enum { VIEW_RESTS, VIEW_COMES, VIEW_MOVES, VIEW_PRESS, VIEW_ARROW }; /* COMES: the whole screen, new. What will move on it moves after that */
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
 void view_again(ink *, box);                      /* the same once more, because the arrow of the mouse has come or gone */
 double view_stands(const ink *, box);             /* when everything the display does here may be done; 0: it is */

@@ -1,287 +1,370 @@
-"""Web as a whole: the real program in the real Ink on a pretend screen, with a made-up computer (rig.py). Tests what he can rely on, not how it looks today.
-   python3 test_web.py FOLDER_WITH_THE_PROGRAMS [only THIS]      ends with "N checks, M failed" """
+"""Web as a whole: the real program in the real Ink on a pretend screen, with a pretended half of the computer (rig.py). What he can rely on, by the numbers of SITUATIONS.md; not how it looks today.
+   python3 test_web.py FOLDER_WITH_THE_PROGRAMS [NAME ...]      only those tests; `names`: which there are      ends with "N checks, M failed" """
 import random
 from rig import *
-BIN = os.path.abspath(sys.argv[1]); ONLY = sys.argv[2] if len(sys.argv) > 2 else ''
-checks = failed = 0
+checks = failed = 0; OUT = os.environ.get('OUT') # a folder for a few pictures, to look at
+class Enough(BaseException): """ONE=1, for broken copies: the first thing that fails proves it"""
+opened = []
 def ok(good, what):
     global checks, failed
     checks += 1
-    if not good: failed += 1; print('FAILED:', what[:500], flush=True)
-def same(got, want, what): ok(got == want, '%s: %r, not %r' % (what, got, want))
+    if not good: failed += 1; print('FAILED:', what[:600], flush=True)
+    if not good and os.environ.get('ONE'): raise Enough
+    return good
+def same(got, want, what): return ok(got == want, '%s: %.250r, not %.250r' % (what, got, want))
 def until(good, what, seconds=5):
     end = time.time() + seconds
-    while not good() and time.time() < end: time.sleep(.03)
-    ok(good(), what)
+    while not good() and time.time() < end: time.sleep(.02)
+    return ok(good(), what)
 def over(s): code, err = s.end(); ok(code == 0 and 'ERROR' not in err and 'runtime error' not in err, 'everything ends well: %s %s' % (code, err))
-def top(s): return int(s.state()['top'])
-def whole(s, what):
-    """What was painted bit by bit is the same as the page painted anew (the look goes to dark and back, that paints everything)."""
-    s.rests(); a = s.page(); s.dark(); s.dark(); s.settled(); b = s.page(); bad = [y for y in range(H) if a[y * W:y * W + 1040] != b[y * W:y * W + 1040]]; ok(not bad, 'painted whole, %s: rows %s to %s differ' % (what, bad[:1], bad[-1:]))
-def last(c, *words): l = c.lines(*words); return l[-1] if l else None
-def web(c, **k): return Web(BIN, c, **k)
+def web(h, **k): opened.append(Web(BIN, h, **k)); return opened[-1]
 BACK, FORWARD, ADDRESS, RELOAD, SAVE, ZOOM, TO = [(x, 76) for x in (46, 138, 440, 746, 838, 930, 1024)]
 
-# ---- the page as Ink's paper ----
+def crop(d, x, w):
+    """w dots of a row from dot x on, as bytes; what lies outside is white."""
+    n = len(d) * 8; v = int.from_bytes(d, 'big')
+    if x < 0: w0 = w; d2 = crop(d, 0, w + x); return (int.from_bytes(d2, 'big')).to_bytes((w + 7) // 8, 'big') if w % 8 == 0 else d2
+    v = v >> (n - x - w) if x + w <= n else v << (x + w - n); return (v & (1 << w) - 1).to_bytes((w + 7) // 8, 'big')
+def glass(h, y, x=0, w=W, high=H, lift={}):
+    """What he should see when the page's row y and dot x are at the corner of the glass: its rows, and what stands above them."""
+    out = [crop(h.page.row(y + i), x, w) for i in range(high)]
+    for l in h.layers:
+        for i, d in enumerate(l.rows()):
+            r, at = l.y - lift.get(l.number, 0) + i, l.x - x
+            if not 0 <= r < high: continue
+            a, b = max(0, at), min(w, at + l.w)
+            if a < b: v, m = int.from_bytes(out[r], 'big'), (1 << b - a) - 1 << w - b; out[r] = (v & ~m | int.from_bytes(crop(d, a - at, b - a), 'big') << w - b).to_bytes(w // 8, 'big')
+    return out
+def wrong(s, h, y, x=0, y0=0, y1=H, page=None, lift={}):
+    """The rows of the glass that are not as they should be. Beside them Ink draws how far he is; so the last dots do not count."""
+    got, want = s.bits(0, H, page), glass(h, y, x, lift=lift); return [r for r in range(y0, y1) if got[r * ROW:r * ROW + ROW - 4] != want[r][:ROW - 4]]
+def flick(s, y0=1200, y1=300, x=500):
+    s.say('down %d %d' % (x, y0))
+    for i in range(1, 7): time.sleep(.01); s.say('move %d %d' % (x, y0 + (y1 - y0) * i // 6))
+    s.say('up')
+def top(s): return int(s.state()['top'])
+def place(h): return (h.heard('at') or [(0, 0, 0)])[-1][2]
+def whole(s, what):
+    """What was painted bit by bit is the same as all of it painted anew."""
+    s.settled(); a = s.page(); s.home(); s.open(); s.bar(); s.bar(); b = s.settled() and s.page(); bad = [y for y in range(H) if a[y * W:y * W + 1040] != b[y * W:y * W + 1040]]; ok(not bad, 'painted whole, %s: rows %s to %s differ' % (what, bad[:1], bad[-1:]))
+def calm(s, h, what):
+    """All that was sent has been taken (54), and the display is given nothing more."""
+    s.settled(); until(lambda: not h.under_way, '%s: every ROWS is answered: %s' % (what, list(h.under_way)[:3])); time.sleep(.5)
+    def rests(): a = s.state()['shows']; time.sleep(1.2); return s.state()['shows'] == a # its last cleaning may come late when much runs at once
+    until(rests, what + ': nothing is refreshed while nothing changes', 5)
+
+# ---- coming and going ----
+
+def test_begins():
+    """1, 6, 13"""
+    h = Half(); s = web(h); same(h.said[0], ('here', 1, 0, 200, W, H, 0, 0), 'it says that it is open, and what it has'); same(wrong(s, h, 0), [], 'the page is there'); same(h.heard(), [], 'nothing is said without him'); calm(s, h, 'at rest')
+    s.swipe(500, 1100, 500, 700); s.settled(); y = place(h); a = s.page(); n = s.state()['shows']; s.home(); until(lambda: h.said[-1][0] == 'away', 'he leaves: the computer may rest'); h.deaf = True; k = len(h.said)
+    s.tap(400, 620); t = time.time()
+    while s.state()['front'] != 'web' and time.time() < t + 5: pass
+    until(lambda: s.page() == a, 'the page as he left it, before the computer has said a word', .5); same(h.said[k][0], 'here', 'and the computer hears of it'); same(h.said[k][6:], (h.edition, y), 'with what is here'); over(s)
+
+def test_nobody():
+    """2, 8, 9"""
+    h = Half(connect=False); s = web(h, saved=['An article.epub', 'gone.epub']); s.tap(500, 470); until(lambda: s.state()['front'] == 'books', 'nobody is there: he can read what he has saved'); s.home(); s.open()
+    h.connect(); until(lambda: h.open, 'the computer comes', 8); s.settled(); same(wrong(s, h, 0), [], 'and the page with it'); s.swipe(500, 1100, 500, 700); s.settled(); y = place(h); a = s.page()
+    h.cut(); time.sleep(6.5); s.settled(); same(s.page(), a, 'the line breaks: he reads on'); s.swipe(500, 1100, 500, 700); s.settled(); y2 = y + 400; same(wrong(s, h, top(s)), [], 'also the rows that are here already'); ok(y2 - 150 < top(s) <= y2, 'he goes on: %d' % top(s))
+    y = top(s); k = len(h.said); h.connect(); until(lambda: len(h.said) > k and h.said[k][0] == 'here', 'and it comes back', 8); same(h.said[k][6:], (h.edition, y), 'it hears where he is'); h.happens = None; s.settled(); same(top(s), y, 'he stays there')
+    h.say(WHO); k = len(h.said); until(lambda: len(h.said) > k and h.said[k][0] == 'here', 'a half that has just started asks, and is told'); over(s)
+
+def test_silence():
+    """3, 7"""
+    h = Half(); s = web(h); s.swipe(500, 1100, 500, 700); y = place(h); s.settled(); a = s.bits(0, H); s.home(); [os.kill(p, signal.SIGKILL) for p in s.pid()]; time.sleep(.5); h.deaf = True; k = len(h.said); s.open(); got = s.bits(0, H); same([r for r in range(H) if a[r * ROW:r * ROW + ROW - 4] != got[r * ROW:r * ROW + ROW - 4]], [], 'the app was ended: the last picture is there at once'); same(h.said[k], ('here', 1, 0, 200, W, H, 0, 0), 'it has no rows of any edition')
+    until(lambda: len(h.heard('here')) > 2, 'nobody answers: it asks again', 7); h.deaf = False; h.all(y, False); s.settled(); same(wrong(s, h, y), [], 'and the page is there, when he has started'); over(s)
+
+def test_sentence():
+    """4, 5, 48"""
+    h = Half(); s = web(h); a = s.page(); h.sentence('Chrome is starting on your computer ...', 1); time.sleep(.3); s.settled(); b = s.page(); ok(a != b, 'a sentence stands where the page would be'); same(s.bits(1000, H), b'\0' * ROW * 448, 'and nothing else'); time.sleep(5.5); same(s.page(), b, 'it stays')
+    h.new(Page(3)); s.settled(); same(wrong(s, h, 0), [], 'then the page comes'); h.sentence('The website has not answered yet.'); time.sleep(.3); s.settled(); ok(wrong(s, h, 0), 'a word for a moment'); s.swipe(500, 1100, 500, 700); s.settled(); same(wrong(s, h, place(h)), [], 'goes with his next touch')
+    h.page = Page(9, 0); h.address = ''; h.new(); s.settled(); h.address = 'https://b.example/'; s.tap(216, 326); s.settled(); same(h.heard('go')[-1:], [('go', 'https://www.google.com')], 'the start page: his favourites')
+    same(wrong(s, h, 0), [], 'and from there to a page'); h.back = []; s.back(); until(lambda: s.state()['front'] != 'web', 'back, and no page is before: Web closes'); over(s)
+
+# ---- the page moves ----
 
 def test_scroll():
-    """The page goes with his finger, one to one, also over rows no picture showed yet; at rest the computer stands where he is."""
-    c = Computer(); s = web(c); same(s.shows(c.page, 0), [], 'the page is there'); same(c.lines(), [], 'nothing is said without him'); ok(c.shown >= 1, 'the picture is confirmed')
-    s.say('down 500 1100'); [(time.sleep(.02), s.say('move 500 %d' % y)) for y in range(1080, 480, -20)]; time.sleep(.4); mid = s.page(); s.say('up'); s.settled()
-    t = top(s); ok(500 <= t <= 600, 'as far as his finger: %d' % t); same(s.shows(c.page, t, seen=mid), [], 'under his finger too'); same(s.shows(c.page, t), [], 'at rest'); same(last(c), 'scroll 1 %d' % t, 'the computer goes there'); same(c.page.y, t, 'and stands there')
-    s.swift(500, 1200, 500, 600); s.settled(); t2 = top(s); ok(t2 > t + 900, 'a flick runs on: %d' % (t2 - t)); same(s.shows(c.page, t2), [], 'after the run-out'); same(c.page.y, t2, 'the computer has followed')
-    for i in range(5): s.swift(500, 1200, 500, 300, 60)
-    s.settled(); same(top(s), c.page.most(), 'at the end'); same(s.shows(c.page, c.page.most()), [], 'the last rows'); whole(s, 'at the end'); over(s)
+    """10, 11, 13"""
+    h = Half(Page(1, 40 * H)); s = web(h); n = int(s.state()['flashes']); s.say('down 500 1100'); [(time.sleep(.02), s.say('move 500 %d' % y)) for y in range(1080, 480, -20)]; time.sleep(.4); mid = s.page(); s.say('up'); s.settled()
+    t = top(s); ok(500 <= t <= 600, 'as far as his finger: %d' % t); same(wrong(s, h, t, page=mid), [], 'under his finger too'); same(wrong(s, h, t), [], 'at rest'); same(place(h), t, 'the computer knows where he is'); same(h.heard('at')[-1][3:], (0, 0), 'and that he rests')
+    s.swift(500, 1200, 500, 600); s.settled(); t2 = top(s); ok(t2 > t + 900, 'a flick runs on: %d' % (t2 - t)); same(wrong(s, h, t2), [], 'after the run-out'); ok(any(m[3] > 1500 and m[4] == 2 for m in h.heard('at')), 'the computer hears how fast it runs'); same(h.heard('want'), [], 'nothing was missing')
+    for i in range(10): s.swift(500, 1200, 500, 300, 60)
+    s.settled(); t = top(s); ok(t > 10000, 'ten quick swipes: %d' % t); same(wrong(s, h, t), [], 'and all is there'); same(int(s.state()['flashes']), n, 'without a flash'); calm(s, h, 'after them'); same(len(set(m[1] for m in h.heard('got'))), len(h.heard('got')), 'nothing is confirmed twice'); over(s)
 
-def test_no_ahead():
-    """A slow computer that sends nothing ahead: the page goes with his finger all the same. What is not here yet is empty, and never something else."""
-    c = Computer(); s = web(c); c.ahead, c.slow = False, .12; c.go(Page(6)); s.settled(); s.say('down 500 1300'); wrong = 0
-    for y in range(1290, 300, -15):
-        time.sleep(.02); s.say('move 500 %d' % y)
-        if y % 105 == 0: wrong += len(s.strange(c.page))
-    s.say('up'); s.settled(.6); t = top(s); same(wrong, 0, 'never a wrong row on the way'); ok(t > 900, 'he gets there: %d' % t); same(s.shows(c.page, t), [], 'and all of it is there'); same(c.page.y, t, 'with the computer'); over(s)
+def test_missing():
+    """12, 55, 56: a slow computer that sends nothing ahead; then one whose rows are lost on the way"""
+    h = Half(Page(1, 40 * H), ahead=False, slow=.15); s = web(h); s.settled(.6); s.say('down 500 1300'); stuck = strange = 0; was = 0
+    for y in range(1290, 300, -15): time.sleep(.02); s.say('move 500 %d' % y)
+    time.sleep(.2); t = top(s); ok(t > 850, 'the page goes with his finger all the same: %d' % t); got, want = s.bits(), glass(h, t)
+    if top(s) == t: same([r for r in range(H) if any(got[r * ROW:r * ROW + ROW - 4]) and got[r * ROW:r * ROW + ROW - 4] != want[r][:ROW - 4]], [], 'what is not here is empty, and never something else')
+    s.say('up'); s.settled(.8); ok(h.heard('want'), 'it is asked for'); y = top(s); until(lambda: not wrong(s, h, y), 'and then it is there'); n = len(h.heard('want')); ok(n < 40, 'not again and again: %d' % n)
+    h.deaf = True; s.swipe(500, 1200, 500, 300); k = len(h.heard('want')); time.sleep(2.5); ok(1 <= len(h.heard('want')) - k + 1 <= 4, 'no answer: once a second it asks again: %d' % (len(h.heard('want')) - k)); h.deaf = False; time.sleep(1.3); s.settled(); same(wrong(s, h, top(s)), [], 'until it comes')
+    n = len(h.heard('here')); h.loses = True; s.swipe(500, 1200, 500, 300); s.settled(); y = top(s); ok(wrong(s, h, y), 'rows are lost on the way'); until(lambda: not wrong(s, h, y), 'the computer hears what he has, and they come', 6); same((len(h.heard('here')) - n, top(s)), (1, y), 'once, and he stays where he is')
+    p = s.pid(); h.loses = True; h.new(place=9000); time.sleep(2); same(s.pid(), p, 'far down in a page of which nothing is here: the app lives on'); until(lambda: not wrong(s, h, 9000), 'and the page comes', 6); over(s)
 
-def test_quick():
-    """Swipe after swipe, the computer needs 0.3 s for an answer, and the page grows meanwhile: the page never sticks, nothing flashes, and what he comes to is soon there."""
-    r = random.Random(7); c = Computer(page=Page(2, 40 * H)); s = web(c); s.settled(); c.slow = .3; stuck = empty = 0; f = s.state()['flashes']
-    for i in range(10):
-        a = top(s); s.say('down 500 1150'); [(time.sleep(.012), s.say('move 500 %d' % (1150 - 70 * k))) for k in range(1, 10)]; s.say('up'); time.sleep(.12); went = top(s) - a; os.environ.get('SAY') and print('went', went, 'empty', empty); stuck += went < 60
-        if i % 4 == 2: c.page.rows += 3000; c.v += 1; c.show()
-        time.sleep(r.uniform(.25, .5)); empty += len(s.shows(c.page, top(s)))
-        ok(not s.strange(c.page), 'nothing that is not of the page')
-    ok(not stuck, 'it goes with every swipe: %d times not' % stuck); same(s.state()['flashes'], f, 'no flash while he moves it')
-    ok(empty < 4 * H, 'he seldom sees empty rows: %d' % empty); s.settled(.8); same(s.shows(c.page, top(s)), [], 'and in the end all is there'); over(s)
+def test_length():
+    """14, 53"""
+    h = Half(Page(1, 3 * H)); s = web(h); s.swipe(500, 1100, 500, 600); s.settled(); t = top(s); h.page.rows += 9000; h.page.moved = [(0, h.page.rows, 0)]; h.tell_page(); h.rows_due(); s.settled(); same(top(s), t, 'it grows: he stays'); same(wrong(s, h, t), [], 'with what he sees')
+    for i in range(4): s.swift(500, 1200, 500, 300, 60)
+    s.settled(); t = top(s); ok(t > 2 * H + 200, 'and goes on into the new part: %d' % t); same(wrong(s, h, t), [], 'which is there'); h.page.rows = 2 * H; h.page.moved = [(0, 2 * H, 0)]; h.tell_page(); s.settled(); same(top(s), H, 'shorter than where he stands: its end'); same(wrong(s, h, H), [], 'and that is right')
+    for r in range(H + 200, H + 260): h.page.new[r] = b'\x3c' * ROW
+    a = int(s.state()['shows']); h.changes(); time.sleep(.3); s.settled(); same(wrong(s, h, H), [], 'a part of it is new'); same(top(s), H, 'he stays'); h.new(Page(2, 900)); s.settled(); same(wrong(s, h, 0), [], 'shorter than the glass'); s.swipe(500, 1100, 500, 600); s.settled(); same(wrong(s, h, 0), [], 'it does not move')
+    h.new(Page(3, 1)); s.settled(); same(wrong(s, h, 0), [], 'one row'); h.new(Page(4, 0)); s.settled(); same(wrong(s, h, 0), [], 'none'); h.new(Page(5, 1000000), 998000); s.settled(); same(wrong(s, h, 998000), [], 'a million, near the end'); s.swift(500, 300, 500, 1200); s.settled(); same(wrong(s, h, place(h)), [], 'and up from there'); over(s)
+
+def test_moved():
+    """15"""
+    h = Half(Page(1, 30 * H)); s = web(h); s.swipe(500, 1200, 500, 300); s.settled(); t = top(s); n = h.bytes; h.inserts(100, 700); s.settled(); same(wrong(s, h, t + 700), [], 'something comes in above: he sees what he saw'); ok(h.bytes - n < 80000, 'with few bytes: %d' % (h.bytes - n)); same(h.heard('want'), [], 'no row is lost')
+    until(lambda: place(h) == t + 700, 'and the computer knows: %d, not %d' % (place(h), t + 700), 2); h.inserts(place(h) + 300, 333); s.settled(); same(wrong(s, h, t + 700), [], 'in the middle of what he sees'); same([m for m in h.heard('want') if m[2] < t + 1000 or m[3] > t + 1000 + 333], [], 'and nothing is lost')
+    with h.lock: h.inserts(0, 48, edition=1); h.inserts(5000, 96); h.inserts(20, 10)
+    s.settled(); y = t + 700 + 58; same(wrong(s, h, y), [], 'three times at once')
+    s.swipe(500, 300, 500, 1000); s.settled(); same(wrong(s, h, place(h)), [], 'up again, over the new rows'); y = place(h); n = int(s.state()['top']) # and now while he scrolls
+    s.say('down 500 1200'); seen = []
+    for i in range(60):
+        time.sleep(.02); s.say('move 500 %d' % (1200 - 14 * i))
+        if i == 25: h.inserts(10, 500)
+    time.sleep(.5); s.say('up'); s.settled(); ok(abs(place(h) - (y + 500 + 14 * 59)) < 60, 'he scrolls on under his finger: %d, not %d' % (place(h), y + 500 + 14 * 59)); same(wrong(s, h, place(h)), [], 'and all is right'); y = place(h)
+    s.swift(500, 1200, 500, 400, 80); time.sleep(.2); h.inserts(10, 96); s.settled(); ok(place(h) > y + 96 + 1000, 'and while it runs: %d' % (place(h) - y)); same(wrong(s, h, place(h)), [], 'the same'); s.swift(500, 300, 500, 1300, 80); [s.swift(500, 300, 500, 1300, 50) for i in range(9)]; s.settled(1.8); same((place(h), wrong(s, h, 0)), (0, []), 'back to the first row'); whole(s, 'after all that'); over(s)
+
+def test_pages():
+    """16, 17"""
+    h = Half(); s = web(h); s.swipe(500, 1100, 500, 500); s.settled(); h.new(Page(2)); s.settled(); same(wrong(s, h, 0), [], 'another page begins at its top'); s.swipe(500, 1100, 500, 700); s.settled(); y = place(h)
+    a = s.page(); h.edition += 1; h.page = Page(3); h.has = {}; h.deaf = True; h.tell_page(0, False); time.sleep(.2); ok(s.page() == a, 'a page of which nothing is here yet: he sees the one before'); time.sleep(.5); s.settled(); b = s.bits(); same([r for r in range(H) if any(b[r * ROW:r * ROW + ROW - 4])][:3], [], 'but not for long')
+    h.deaf = False; h.place = 0; h.has = {}; h.rows_due(); s.settled(); same(wrong(s, h, 0), [], 'and then it is there'); s.swipe(500, 1100, 500, 700); s.settled(); y = place(h); a = s.page(); n = int(s.state()['shows']); h.new(place=0, along=True); s.settled(); same(s.page(), a, 'the same page, made anew: he stays'); same(int(s.state()['shows']), n, 'and the display has nothing to do')
+    h.place = 5000; h.tell_page(5000, False); h.rows_due(); s.settled(); same(place(h), 5000, 'a place in the page: there it goes'); same(wrong(s, h, 5000), [], 'with all of it'); h.place = 600; h.tell_page(600, False); h.rows_due(); s.settled(); same(wrong(s, h, 600), [], 'and back'); over(s)
+
+def test_edges():
+    """18, 19"""
+    h = Half(Page(1, 5 * H)); s = web(h); s.tap(500, 1400); s.settled(); same((place(h), h.heard()), (H - 80, []), 'a tap near the lower edge is a page down'); same(wrong(s, h, H - 80), [], 'as it should'); s.tap(500, 90); s.settled(); same((place(h), h.heard()), (0, []), 'and up'); s.tap(500, 90); s.settled(); same(h.heard()[-1][:1], ('tap',), 'at the first row it is a tap')
+    h.answer = lambda h, name, v: name == 'tap' or (name == 'touch' and v[2] - h.place > 1300 and h.pressed(0, 300, v[2] - 20, 200, 40)) or name == 'touch'; h.new(Page(1, 5 * H)); s.settled(); n = len(h.heard('tap')); s.tap(500, 1400); s.settled(); same((place(h), len(h.heard('tap')) - n), (0, 1), 'something lies there: it is a tap')
+    def late(h, name, v): return name == 'tap' or name == 'touch' and (time.sleep(.05) or h.pressed(0, 300, v[2] - 20, 200, 40) or True)
+    h.answer = late; n = len(h.heard('tap')); time.sleep(.3); s.say('down 500 1400'); time.sleep(.02); s.say('up'); s.settled(); same((place(h), len(h.heard('tap')) - n), (0, 1), 'also when that is heard only after he has let go'); h.answer = None
+    s.swift(500, 300, 500, 900); s.settled(); same(h.heard('do'), [], 'a small pull is nothing'); s.swipe(500, 200, 500, 1200); s.settled(); same(h.heard('do'), [('do', 3)], 'pulled down at its top: loaded again'); over(s)
+
+# ---- what stands on the glass ----
 
 def test_bars():
-    """Bars of the page stay, the rows between them go."""
-    c = Computer(page=Page(1, top=88, bottom=120)); s = web(c); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); p = s.bits(); same(p[:88 * ROW], b'\xf0' * 88 * ROW, 'the bar on top stays'); same(p[(H - 120) * ROW:], b'\x0f' * 120 * ROW, 'the lower one, too')
-    ok(300 < t <= 400, 'the page went: %d' % t); same(s.shows(c.page, t, 88, H - 120), [], 'between them the page'); s.swift(500, 1100, 500, 300); s.swift(500, 1100, 500, 300); [s.swift(500, 1100, 500, 200, 60) for i in range(4)]; s.settled(); same(top(s), c.page.most(), 'down to its end'); same(s.shows(c.page, c.page.most(), 88, H - 120), [], 'the last rows are above the lower bar')
-    c.page.top = 0; c.show(); s.settled(); same(s.shows(c.page, c.page.most(), 0, H - 120), [], 'the upper bar goes: its place is page again'); whole(s, 'with a bar'); over(s)
+    """20, 21, 23, 24"""
+    h = Half(Page(1, 6 * H)); h.layers = [Layer(1, 0, 0, 0, W, 88), Layer(2, 1, 0, H - 120, W, 120, 0x0F)]; s = web(h); same(wrong(s, h, 0), [], 'bars and page'); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); ok(300 < t <= 400, 'the page goes between them: %d' % t); same(wrong(s, h, t), [], 'they stay')
+    [s.swift(500, 1100, 500, 200, 60) for i in range(8)]; s.settled(); same(place(h), h.page.most(), 'down to its end'); same(wrong(s, h, h.page.most()), [], 'the last rows are above the lower bar'); t = place(h)
+    h.layers[0].pattern = 0xF1; k = h.bytes; h.tell_rows(20, [b'\xF1' * ROW] * 30, 1); h.layers[0].rows = lambda: [b'\xF0' * ROW] * 20 + [b'\xF1' * ROW] * 30 + [b'\xF0' * ROW] * 38; s.settled(); same(wrong(s, h, t), [], 'a word in a bar changes'); h.tell_rows(80, [b'\xAA' * ROW] * 30, 1); h.tell_rows(0, [b'\xAA' * 10] * 3, 1); h.tell_rows(0, [b'\xAA' * ROW], 9); s.settled(); same(wrong(s, h, t), [], 'rows that do not fit it are thrown away'); calm(s, h, 'bars')
+    h.layers = h.layers[1:]; h.tell_layers(); s.settled(); same(wrong(s, h, t), [], 'the upper one goes: its place is page again'); h.layers = [Layer(1, 0, 0, 0, W, 60), Layer(3, 0, 0, 60, W, 50, 0x81)] + h.layers; h.tell_layers(); s.settled(); same(wrong(s, h, t), [], 'two, one below the other'); s.swipe(500, 500, 500, 900); s.settled(); same(wrong(s, h, place(h)), [], 'and he can go on')
+    whole(s, 'bars'); over(s)
 
-def test_bar_goes(): # the site's own bar goes away just when he swipes on: the page gets a new window, and stays in his hand
-    c = Computer(page=Page(1, 60 * H, top=100)); s = web(c); lost = []
-    for i in range(12): # the news comes before, while and after he puts his finger down (swift() waits .2 s first)
-        was, wait = top(s), .15 + i * .015; c.page.top = 0 if c.page.top else 100; c.v += 1; threading.Timer(wait, c.show).start(); s.swift(500, 1100, 500, 500); s.settled()
-        if top(s) < was + 550: lost.append((round(wait, 3), top(s) - was))
-    same(lost, [], 'no swipe is lost when the window changes'); over(s)
-def test_live():
-    """The page changes by itself: longer, another bit of it, another place, another page."""
-    c = Computer(); s = web(c); s.swipe(500, 1100, 500, 600); s.settled(); t = top(s)
-    c.page.rows += 3000; c.v += 1; c.show(); s.settled(); same(top(s), t, 'it grows below: he stays'); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); same(s.shows(c.page, t), [], 'and can go on')
-    for r in range(t + 200, t + 260): c.page.new[r] = b'\x3c' * ROW
-    c.v += 1; c.show(); s.settled(); same(s.shows(c.page, t), [], 'a part of it is new'); same(top(s), t, 'he stays')
-    c.page.y = 4000; c.show(); s.settled(); same(top(s), 4000, 'the page went somewhere by itself'); same(s.shows(c.page, 4000), [], 'he sees that place')
-    c.go(Page(5)); s.settled(); same(top(s), 0, 'another page begins at its top'); same(s.shows(c.page, 0), [], 'and nothing of the old one is left'); s.swipe(500, 1100, 500, 500); s.settled(); same(s.shows(c.page, top(s)), [], 'below either')
-    c.page.rows = 900; c.page.y = 0; c.v += 1; c.show(); s.settled(); same((top(s), s.shows(c.page, 0)), (0, []), 'a page shorter than the glass'); whole(s, 'short'); over(s)
+def test_bar_goes():
+    """21"""
+    lost = []; h = Half(Page(1, 60 * H)); s = web(h)
+    for i in range(6): # the page's own bar goes away just when he swipes on
+        was, h.layers = place(h), [] if h.layers else [Layer(1, 0, 0, 0, W, 100)]; threading.Timer(.15 + i * .03, h.tell_layers).start(); s.swift(500, 1100, 500, 500); s.settled()
+        if place(h) < was + 550 or wrong(s, h, place(h)): lost.append((i, place(h) - was, wrong(s, h, place(h))[:2]))
+    same(lost, [], 'no swipe is lost when a bar comes or goes'); whole(s, 'a bar that goes'); over(s)
 
-def test_late():
-    """A picture from before the last `scroll` comes late: it does not pull him back. And a `scroll` that got lost is said again."""
-    lost = []
-    def answer(c, l):
-        if l.startswith('scroll') and not lost: lost.append(l); c.frame(head=c.place()); return True
-    c = Computer(answer); s = web(c); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); ok(300 < t <= 400, 'he is not pulled back: %d' % t); until(lambda: len(c.lines('scroll')) == 2, 'it is said again', 4); s.settled(); same((c.page.y, top(s), s.shows(c.page, t)), (t, t, []), 'and then all is one'); over(s)
+def test_sticker():
+    """22, 52"""
+    h = Half(Page(1, 20 * H)); h.layers = [Layer(1, 0, 0, 0, W, 88), Layer(2, 2, 800, 1100, 200, 160, 0x99)]; s = web(h); same(wrong(s, h, 0), [], 'something small in front of the page'); s.say('down 500 1100'); [(time.sleep(.02), s.say('move 500 %d' % y)) for y in range(1080, 480, -20)]; time.sleep(.5); mid = s.page(); s.say('up'); s.settled()
+    t = place(h); ok(500 <= t <= 620, 'the page goes with his finger: %d' % t); same(wrong(s, h, t, page=mid), [], 'under it'); same(wrong(s, h, t), [], 'at rest, too'); s.swift(500, 1200, 500, 500); s.settled(); t2 = place(h); ok(t2 > t + 900, 'a flick runs on: %d' % (t2 - t)); same(wrong(s, h, t2), [], 'and stops as it should')
+    flick(s); time.sleep(.15); s.say('down 500 700'); time.sleep(.3); a = place(h); s.say('up'); s.settled(); ok(t2 + 300 < a and abs(place(h) - a) < 5 and not h.heard('tap'), 'a finger stops it, and presses nothing: %d, %d' % (a, place(h))); s.tap(500, 1400); s.settled(); same(place(h), a + H - 88 - 80, 'a page down')
+    h.has, h.ahead = {}, False; h.edition += 1; h.new(); s.settled(); h.layers.append(Layer(3, 2, 100, 300, 333, 77, 0x55)); h.tell_layers(); s.settled(); same(wrong(s, h, 0), [], 'one more, of any width'); h.layers.pop(); h.tell_layers(); s.settled(); same(wrong(s, h, 0), [], 'it goes: there is the page again'); h.layers = []; h.tell_layers(); s.settled(); same(wrong(s, h, 0), [], 'they go'); s.swipe(500, 1100, 500, 700); same(wrong(s, h, top(s)), [], "and it is Ink's paper again: %d" % top(s)); ok(top(s) > 300, 'which moves')
+    h.layers = [Layer(i + 1, 2, 50 * i, 60 * i, 40, 50, 0xAA) for i in range(20)]; h.tell_layers(); s.settled(); h.layers = h.layers[:16]; same(wrong(s, h, place(h)), [], 'more than there is room for: the first ones'); h.layers = [Layer(1, 2, 0, 0, W, H), Layer(2, 2, 0, 0, W, H // 4, 0x33), Layer(3, 2, 10, 10, W - 20, H)]; h.tell_layers(); s.settled(); h.layers = h.layers[:2]; same(wrong(s, h, place(h)), [], 'and more dots, too'); over(s)
 
-def test_other_pages():
-    """Where nothing scrolls (a map), the page takes his finger; a page that he has zoomed into, too."""
-    def answer(c, l):
-        w = l.split()
-        if w[0] == 'drag': c.page.y -= int(w[3]) - moved[0]; moved[0] = int(w[3]); c.line('at %d 1%s' % (moved[0], ' ' + w[4] if len(w) > 4 else '')); c.frame(head=c.place()); return True
-        if w[0] == 'swipe': moved[0] = 0; c.line('at end 1'); c.frame(head=c.place()); return True
-    moved = [0]; c = Computer(answer, page=Page(1, scrolls=False)); c.page.y = 2000; s = web(c); s.say('down 500 1000'); [(time.sleep(.02), s.say('move 500 %d' % y)) for y in range(990, 590, -10)]; s.settled(); mid = s.page(); s.say('up'); s.settled(); y = c.page.y
-    ok(2370 < y <= 2420, 'the computer moved it with his finger: %d' % y); ok(any(not s.shows(c.page, 2000 + k, 200, 900, mid) for k in range(385, 416)), 'he saw it move, all the way'); same(s.shows(c.page, y), [], 'and it stays'); ok(last(c).startswith('swipe 500 10'), 'the lift is told: ' + last(c)); same(top(s), 0, 'no paper of ours')
-    n = len(c.lines('swipe')); c.page = Page(2); c.v += 1; c.show(); s.settled(); s.swipe(800, 700, 300, 710, 200); s.settled(); ok(last(c, 'swipe').startswith('swipe 800 70') and len(c.lines('swipe')) == n + 1, 'to the side on a page that scrolls: ' + last(c, 'swipe')); over(s)
+def test_grabs():
+    """25 to 28"""
+    h = Half(Page(1, 8 * H)); h.grabs = [(0, 600, W, 300, 2), (100, 2 * H, 600, 700, 1)]; s = web(h); s.swipe(800, 700, 400, 720); s.settled(); g = h.heard('grab'); ok(g and (sum(m[4] for m in g), g[0][1:4], g[-1][6]) == (-400, (h.edition, 800, 700), 0) and all(m[6] for m in g[:-1]), 'a table to the side: %s' % g[-3:]); same(place(h), 0, 'and the page stays')
+    s.swipe(500, 700, 500, 400); s.settled(); t = place(h); ok(200 < t <= 300 and len(h.heard('grab')) == len(g), 'up and down there it is the page: %d' % t); s.swipe(500, 1300, 100, 1300); s.settled(); same(len(h.heard('grab')), len(g), 'beside it nothing goes to the side')
+    h.tell_page(2 * H - 300, False); h.place = 2 * H - 300; h.rows_due(); s.settled(); k = len(h.heard('grab')); s.swipe(300, 800, 300, 500); s.settled(); g = h.heard('grab')[k:]; ok(g and sum(m[5] for m in g) == -300 and g[0][2:4] == (300, 2 * H + 500) and sum(m[4] for m in g) == 0, 'a list up and down: %s' % g[-2:]); same(place(h), 2 * H - 300, 'and the page stays')
+    s.swipe(900, 800, 900, 500); s.settled(); same(place(h), 2 * H, 'beside it he moves the page'); same(wrong(s, h, 2 * H), [], 'and all is right'); s.swipe(900, 1200, 900, 200); s.settled(); s.swipe(900, 1200, 900, 1000); s.settled(); same(wrong(s, h, place(h)), [], 'when it is out of sight, too')
+    h.flags, h.grabs = FLAT, []; h.new(Page(6, H)); s.settled(); k = len(h.heard('grab')); s.swipe(300, 300, 700, 900); s.settled(); g = h.heard('grab')[k:]; same((sum(m[4] for m in g), sum(m[5] for m in g)), (400, 600), 'a flat page: every finger'); same(wrong(s, h, 0), [], 'which stays'); ok(len(g) < 9, 'and not a word for each dot: %d' % len(g)); over(s)
 
-def test_pinch():
-    def answer(c, l):
-        if l.startswith('pinch'): c.page.number += 1; c.state['scale'] = 200; c.tell(); c.line('at end 1'); c.frame(head=c.place()); return True
-    c = Computer(answer); s = web(c); s.two(((450, 700), (300, 700)), ((620, 700), (770, 700))); s.settled(); l = last(c, 'pinch').split(); ok(2300 < int(l[3]) < 3000, 'how much larger: %s' % l); same(s.shows(c.page, 0), [], 'the sharp picture'); same(last(c), ' '.join(l), 'no tap comes of it')
-    s.swipe(500, 1000, 500, 700); s.settled(); same(len(c.lines('drag')[-1].split()), 5, 'and then it goes with his finger to all sides'); over(s)
+# ---- another shape ----
 
-def test_marks():
-    """What he touches turns dark, from the computer's answer; nothing outside of the page does."""
-    def answer(c, l):
-        if l.startswith('touch'): c.line('mark 300 480 200 60'); return True
-    c = Computer(answer); s = web(c); a = s.page(); s.say('down 400 500'); time.sleep(.3); b = s.page('glass'); s.say('up'); d = sum(a[y * W + x] != b[y * W + x] for y in range(490, 530) for x in range(310, 490)); ok(d > 5000, 'dark: %d' % d); s.settled(); same(last(c), 'tap 400 500', 'and it is a tap'); over(s)
+def test_larger():
+    """29"""
+    h = Half(Page(1, 8 * H)); wide = []
+    def answer(h, name, v):
+        if name != 'larger': return False
+        wide.append(v); time.sleep(.2); p = Page(1, 16 * H, 2 * W, dark=h.page.dark) if v[3] > 1080 else Page(1, 8 * H, dark=h.page.dark) if v[3] < 920 else h.page
+        if p is not h.page: h.edition += 1; h.has = {}
+        h.page, h.place = p, 1000; h.tell_page(1000, False, 300 if p.wide > W else 0); h.tell_layers(); h.rows_due(); return True
+    h.answer = answer; s = web(h); s.two(((500, 600), (500, 300)), ((560, 800), (560, 1100))); s.settled(.7); same(len(wide), 1, 'two fingers are told once'); ok(wide and abs(wide[0][1] - 530) < 40 and abs(wide[0][2] - 700) < 40 and wide[0][3] > 2000, 'where and how much: %s' % wide); same(wrong(s, h, 1000, 300), [], 'the larger page, where the computer says')
+    s.swipe(800, 700, 400, 700, 400); s.settled(); ok(h.heard('at')[-1][2] == 1000, 'to the side: its rows stay'); x = [x for x in range(600, 760) if not wrong(s, h, 1000, x, 0, 200)]; ok(x, 'he sees more of it to the right'); s.swipe(500, 1100, 506, 700, 400); s.settled(); y = place(h); ok(1300 < y <= 1400, 'down: %d' % y); ok(x and not wrong(s, h, y, x[0]), 'and it does not sway'); s.swipe(200, 300, 600, 900, 400); s.settled(); y = place(h); ok(700 < y < 900, 'across: %d' % y); ok(any(not wrong(s, h, y, k) for k in range(x[0] - 420 if x else 0, x[0] - 330 if x else 1)), 'both at once')
+    s.swift(500, 1200, 500, 500); s.settled(); ok(place(h) > y + 900, 'a flick runs on'); n = len(wide); s.two(((500, 600), (500, 580)), ((560, 800), (560, 820)), ms=250); s.settled(.7)
+    s.two(((500, 200), (500, 500)), ((560, 1200), (560, 900))); s.settled(.7); ok(len(wide) > n, 'smaller'); same(wrong(s, h, 1000), [], 'the page as wide as the glass'); s.swipe(500, 1100, 500, 700); same(wrong(s, h, top(s)), [], "and Ink's paper"); h.answer = lambda h, name, v: name == 'larger'; s.two(((500, 600), (500, 300)), ((560, 800), (560, 1100))); time.sleep(3); s.settled(); same(wrong(s, h, place(h)), [], 'no answer: as before'); over(s)
 
-# ---- taps, the bar, ways through pages ----
+def test_looks():
+    """30, 31, 32"""
+    h = Half(Page(1, 8 * H)); h.layers = [Layer(1, 0, 0, 0, W, 88)]; s = web(h); s.swipe(500, 1100, 500, 700); s.settled(); y = place(h); s.bar(); k = len(h.said); h.slow = .4; s.tap(*ZOOM); t = time.time(); until(lambda: any(m[0] == 'here' and m[3] == 250 for m in h.said[k:]), 'larger letters are asked for'); time.sleep(.1); same(wrong(s, h, y, y0=BAR + 6), [], 'meanwhile he sees the page as it was'); h.slow = 0; time.sleep(.6); s.bar(); s.settled(); same(wrong(s, h, place(h)), [], 'and then the new one')
+    s.dark(); s.settled(.6); same(h.said and [m for m in h.said if m[0] == 'here'][-1][2:4], (1, 250), 'dark: told'); same(h.page.dark, 1, 'the page is black'); same(wrong(s, h, place(h)), [], 'as the computer has made it'); s.swipe(500, 1100, 500, 700); s.settled(); same(wrong(s, h, place(h)), [], 'and it moves')
+    s.home(); k = len(h.said); [os.kill(p, signal.SIGKILL) for p in s.pid()]; time.sleep(.4); s.open(); same(h.said[k:] and [m for m in h.said[k:] if m[0] == 'here'][0][3], 250, 'the size of the letters stays, also when the app was ended'); s.settled(); same(wrong(s, h, place(h)), [], 'and the page'); over(s)
 
-def test_taps():
-    c = Computer(); s = web(c); p = c.page
-    for (x, y), l in (((500, 700), 'tap 500 700'), ((500, 121), 'tap 500 121'), ((500, 1320), 'tap 500 1320'), ((30, 700), 'tap 30 700')): s.tap(x, y); same(last(c), l, 'tap'); s.settled(.15)
-    s.tap(500, 1400); s.settled(); same(last(c), 'page down 500 1400', 'near the lower edge'); same(top(s), H - 80, 'a page down'); s.tap(200, 60); s.settled(); same(last(c), 'page up 200 60', 'near the upper edge'); same(top(s), 0, 'and up')
-    s.tap(500, 700); s.settled(); n = c.page.number; s.back(); s.settled(); same((last(c), c.page.number), ('back', n - 1), 'the edge goes back'); same(s.shows(c.page, 0), [], 'the page of before'); s.swipe(1068, 700, 600, 700, 120); s.settled(); same((last(c), c.page.number), ('forward', n), 'and the other edge on')
-    c.back = []; c.tell(); s.back(); until(lambda: s.state()['front'] != 'web', 'with nothing left it leaves'); over(s)
+def test_turned():
+    """32: Rotate, on a page that we move ourselves"""
+    h = Half(Page(1, 8 * H)); h.layers = [Layer(1, 0, 0, 0, W, 88), Layer(2, 2, 800, 1100, 200, 160, 0x99)]; s = web(h); s.swipe(900, 30, 900, 400); s.tap(404, 330); s.tap(1000, 700); s.settled(.6); same(s.state()['turned'], '1', 'Rotate turns the page'); same([m for m in h.said if m[0] == 'here'][-1][4:6], (H, W), 'the computer hears of the new shape'); a = s.page()
+    s.swipe(300, 700, 700, 700); s.settled(); ok(place(h) > 300, 'he scrolls it as he holds it: %d' % place(h)); s.swipe(1040, 900, 640, 900); time.sleep(.3); over(s)
 
-def test_bar():
-    c = Computer(); s = web(c); a = s.still(); s.bar(); same(c.lines(), [], 'the bar is no matter of the page'); b = s.still(); ok(b[:104 * W] != a[:104 * W] and b[104 * W:] == a[104 * W:], 'it lies over the page')
-    for (x, l) in ((SAVE, 'save'), (ZOOM, 'zoom 2.5'), (TO, 'share'), (RELOAD, 'go https://www.example.com/page/1?q=1')): s.tap(*x); same(last(c), l, 'its tools')
-    s.settled(); n = len(c.lines()); s.tap(*FORWARD); same(len(c.lines()), n + 0, 'what is pale does nothing'); s.tap(*BACK); s.settled(); same(last(c), 'back', 'back'); s.tap(*FORWARD); s.settled(); same(last(c), 'forward', 'forward')
-    s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); same(s.shows(c.page, t, 104), [], 'the page scrolls under it'); s.bar(); same(s.shows(c.page, t), [], 'away again: the page has not moved')
-    c.state['loading'] = 1; s.bar(); a = s.page(); c.tell(); s.settled(); ok(a != s.page(), 'it shows that a page is coming'); over(s)
+# ---- what he taps and holds ----
 
-def test_address():
-    c = Computer(); s = web(c); s.bar(); s.tap(*ADDRESS); s.settled(); n = c.page.number; s.type('example.org'); s.type('/ and more'); s.key(DELETE); s.rests(); same(c.lines(), [], 'nothing is said while he types'); s.key(ENTER); s.settled(); same(last(c), 'go example.org/ and mor', 'and then all of it'); same(s.shows(c.page, 0, 104), [], 'the new page, the keyboard has gone')
-    s.tap(*ADDRESS); s.type('no'); n = len(c.lines()); s.tap(500, 500); s.settled(); same(len(c.lines()), n, 'a tap beside it: he does not want to'); s.tap(*ADDRESS); s.key(ENTER); s.settled(); same(len(c.lines()), n, 'an empty one goes nowhere')
-    s.tap(*ADDRESS); s.type('x'); s.back(); s.settled(); same((len(c.lines()), s.state()['front']), (n, 'web'), 'back only closes the keyboard'); same(s.shows(c.page, 0, 104), [], 'the page stands as before'); over(s)
-
-def test_favourites():
-    c = Computer(start=True); s = web(c); a = s.page(); s.swipe(500, 1100, 500, 600); same(s.page(), a, 'they do not move'); s.tap(220, 380); same(last(c), 'go https://www.google.com', 'the first'); s.settled(); same(s.shows(c.page, 0), [], 'its page')
-    c.start = True; c.show(); s.settled(); ok(s.page() == a, 'and here again'); s.tap(860, 1210); s.settled(); n = len(c.lines()); same(n, 1, 'where none is: nothing'); s.tap(80, 130); same(last(c), 'back', 'the arrow'); over(s)
-
-def test_pull():
-    c = Computer(); s = web(c); s.swipe(500, 300, 500, 700, 300, rest=.3); s.settled(); same(c.lines('go'), [], 'a short pull at the top does nothing'); s.swipe(500, 200, 500, 1300, 500, rest=.3); s.settled(.5); same(c.lines('go'), ['go https://www.example.com/page/1?q=1'], 'a long one loads the page again'); over(s)
-
-# ---- typing into a page ----
-
-def fields(c, l, kind='field 1 text', at=(300, 500)):
-    """A page with one field, which remembers what is typed into it."""
-    if l.startswith('tap') and int(l.split()[2]) in range(at[1] - 40 - c.page.y, at[1] + 80 - c.page.y): c.line(kind); c.n_keys = 0; c.text = ''; caret(c, at); c.show(); return True
-    if l.startswith('blur'): c.line('field 0'); return True
-    if l.startswith('type ') or l.startswith('key '):
-        c.n_keys += 1; k = l[4:]; c.text = c.text + l[5:] if l.startswith('type ') else c.text[:-1] if k == 'delete' else c.text + '\n' if k == 'enter' else c.text
-        if not getattr(c, 'mute', 0): caret(c, at); c.frame((0, at[1] - c.page.y, W, 40) if 0 <= at[1] - c.page.y < H - 40 else (0, 0, W, 8))
-        return True
-def caret(c, at): c.line('caret %d %d %d 40 %d 900 28' % (c.n_keys, at[0] + 14 * len(c.text), at[1] - c.page.y, at[0]))
-
-def test_field():
-    c = Computer(fields); s = web(c); s.tap(500, 510); s.settled(); same(last(c), 'tap 500 510', 'he taps a field'); a = s.page(); ok(s.shows(c.page, 0, 0, 840) == [], 'the page stays above the keyboard')
-    s.type('hello'); s.key(DELETE, DELETE); s.type('p me'); s.settled(); same(c.text, 'help me', 'what he types arrives'); s.key(ENTER); s.settled(); same((c.text, last(c)), ('help me\n', 'key enter'), 'Enter, too'); ok(all(l.split()[0] in ('type', 'key') for l in c.lines()[1:]), 'nothing else is said')
-    s.tap(500, 200); s.settled(); same(c.lines()[-2:], ['blur', 'tap 500 200'], 'a tap beside it closes the keyboard, and is a tap'); same(s.shows(c.page, 0), [], 'all of the page again'); whole(s, 'after typing'); over(s)
-
-def test_field_low():
-    """A field that the keyboard would hide is brought up, on a page that scrolls and on one that does not; and back."""
-    c = Computer(lambda c, l: fields(c, l, at=(300, 1200))); s = web(c); s.tap(500, 1210); s.settled(); t = top(s); ok(1200 - t + 40 <= 846 and t < 1200, 'it is above the keyboard: %d' % (1200 - t)); same(s.shows(c.page, t, 0, 840), [], 'with the page around it'); until(lambda: c.page.y == t, 'the computer knows')
-    s.type('ab'); s.settled(); same(c.text, 'ab', 'it is the field'); over(s)
-    c = Computer(lambda c, l: fields(c, l, at=(300, 1200)), page=Page(3, scrolls=False)); s = web(c); a = s.page(); s.tap(500, 1210); s.settled(); b = s.page(); b = s.bits(0, 240, b); up = next((u for u in range(H) if all(b[y * ROW:y * ROW + 130] == c.page.row(u + y)[:130] for y in range(240))), None); ok(up is not None and 1240 - up <= 846, 'also where nothing scrolls: %s' % up); s.back(); s.settled(); same((last(c), s.page() == a), ('blur', True), 'back closes the keyboard first, and all is as before'); over(s)
-
-def test_echo():
-    """His letters are there before the computer has them; then they give way to its picture. A password is only told, never shown or kept."""
-    c = Computer(fields); s = web(c); s.tap(500, 510); s.settled(); c.mute = 1; a = s.page(); s.type('mmm'); s.rests(); b = s.page(); box = lambda p: b''.join(p[y * W + 300:y * W + 420] for y in range(500, 540)); ok(box(a) != box(b), 'he sees them at once'); c.mute = 0; c.line('caret 9 342 500 40 300 900 28'); c.frame((0, 500, W, 40)); s.settled(); same(s.shows(c.page, 0, 0, 840), [], 'and then the picture'); over(s)
-    c = Computer(lambda c, l: fields(c, l, 'field 1 password')); s = web(c); s.tap(500, 510); s.settled(); c.mute = 1; a = s.page(); s.type('mmm'); s.rests(); ok(a[:846 * W] == s.page()[:846 * W], 'a password shows nothing of ours'); s.settled(); same(c.text, 'mmm', 'but arrives'); over(s)
-
-def test_focus():
-    """The page itself opens and closes a field; from one to the next the keyboard stays."""
-    c = Computer(); s = web(c); a = s.page(); c.line('field 1 email'); s.settled(); b = s.page(); ok(a != b, 'the keyboard comes'); c.line('field 0', 'field 1 text'); s.settled(); ok(s.shows(c.page, 0, 0, 840) == [] and s.page()[1000 * W:] != a[1000 * W:], 'to the next field: it stays'); c.line('field 0'); s.settled(); same(s.page(), a, 'and goes'); same(c.lines(), [], 'without a word from us'); s.bar(); s.tap(*ADDRESS); s.type('abc'); c.line('field 1 text'); s.settled(); s.key(ENTER); same(last(c), 'go abc', 'never over an address he types'); over(s)
-
-def test_computer_keys():
-    """The keyboard of his computer: without a field it moves the page, in a field it does what it does there."""
-    sys.path.insert(0, ROOT + '/ink/line/test'); import computer; port = computer.free_port(); k = computer.Computer(port); c = Computer(fields); s = web(c, env={'INK_LINE_PORT': str(port)}); until(lambda: k.heard[-1:] == [(1, 5, b'\1')], 'the computer is there', 8)
-    k.types(key='End'); s.settled(); same(top(s), c.page.most(), 'End'); k.types(key='Home'); s.settled(); same(top(s), 0, 'Home'); k.types(key='PageDown'); s.settled(); ok(1000 < top(s) < H, 'a page: %d' % top(s)); same(c.page.y, top(s), 'the computer goes along'); k.types(key='Cmd+l'); s.settled(); k.types('some.org'); time.sleep(.3); s.key(ENTER); s.settled(); same(last(c), 'go some.org', 'Cmd+L')
-    s.tap(500, 510); s.settled(); k.types('ab'); k.types(key='Alt+Left'); k.types(key='Cmd+a'); until(lambda: c.lines()[-2:] == ['key left a', 'key all'], 'in a field: %r' % c.lines()[-3:]); k.types(key='Esc'); until(lambda: last(c) == 'blur', 'Esc'); k.end(); over(s)
-
-# ---- choosing words ----
-
-def words(c, l, link=0):
-    if l == 'mark text': c.line('quote words Two words', 'quote before It says: ', 'quote after , and a \\\\ too.\\nNext', 'quote end'); return True
-    if l == 'mark off': return True
-    if l.startswith('mark'): _, *t = l.split(); c.line('link 300 480 200 40 https://www.example.com/there' if link and t[0] != 'to' else 'marked 300 480 %d 40' % (90 if t[0] != 'to' else max(90, int(t[1]) - 300))); return True
-def greys(s, page=None): p = page or s.page(); return sum(p[y * W:y * W + W].count(0xAA) for y in range(440, 540))
+def test_pressed():
+    """33, 34, 42 of the list there"""
+    def answer(h, name, v):
+        if name == 'touch' and v[2] - (h.place if not v[3] else 0) < 700: time.sleep(late[0]); h.pressed(v[3], v[1] - 60, v[2] - 20, 160, 44) if v[3] != 1 else h.pressed(1, 20, 10, 100, 50); return True
+        return name in ('touch', 'tap')
+    late = [0]; h = Half(Page(1, 6 * H), answer); h.layers = [Layer(1, 0, 0, 0, W, 88)]; s = web(h); s.swipe(500, 1100, 500, 700); s.settled(); y = place(h); a = s.bits()
+    for late[0] in (0, .1):
+        s.say('down 500 500'); time.sleep(.35); b = s.bits(); s.say('up'); s.settled(); dark = [r for r in range(H) if a[r * ROW:r * ROW + ROW] != b[r * ROW:r * ROW + ROW]]; same((dark[:1], dark[-1:]), ([480], [523]), 'what lies under his finger turns dark'); same(h.heard()[-1], ('tap', h.edition, 500, y + 500, 0), 'and he taps it'); same(s.bits(), a, 'it is as before')
+    s.say('down 100 30'); time.sleep(.3); b = s.bits(); s.say('up'); s.settled(); dark = [r for r in range(H) if a[r * ROW:r * ROW + ROW] != b[r * ROW:r * ROW + ROW]]; same((dark[:1], dark[-1:]), ([10], [59]), 'in a bar, too'); same(h.heard()[-1], ('tap', h.edition, 100, 30, 1), 'there it counts from the corner of the bar')
+    s.say('down 500 900'); time.sleep(.3); same(s.bits(), a, 'nothing lies there: nothing turns dark'); s.say('up'); s.settled(); same(h.heard()[-1][:1], ('tap',), 'but it is told'); over(s)
 
 def test_words():
-    """Hold, slide, lift: grey, then the menu; Copy and Share take the words with their page."""
-    c = Computer(words); s = web(c); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); a = s.page(); s.say('down 400 500'); time.sleep(.8); same(last(c), 'mark 400 500', 'a held word'); g = greys(s); ok(g > 500, 'it is grey while he holds: %d' % g)
-    s.say('move 600 505'); time.sleep(.05); s.say('move 700 510'); time.sleep(.3); g2 = greys(s); ok(g2 > g * 2, 'more with his finger: %d' % g2); ok(last(c, 'mark').startswith('mark to 700 51'), 'to where he is: ' + last(c, 'mark')); s.say('up'); s.settled(); b = s.page(); ok(a[600 * W:800 * W] != b[600 * W:800 * W] or a[300 * W:470 * W] != b[300 * W:470 * W], 'the menu'); same(last(c), 'mark text', 'the words are asked for'); same(top(s), t, 'the page stood still')
-    s.tap(500, 1000); s.settled(); same((last(c), s.page() == a), ('mark off', True), 'a tap beside it: all as before'); s.swipe(400, 500, 700, 510, 200, hold=.75); s.settled(); y = menu(s, a, 0); s.tap(540, y); s.settled(.3); ok(b'Two words' in clip(s), 'Copy: %r' % clip(s)[-300:]); same(last(c), 'mark off', 'and the grey goes'); same(greys(s), 0, 'from here, too'); over(s)
+    """35, 36"""
+    link = ['']
+    def answer(h, name, v):
+        if name in ('hold', 'hold_to'): # as the real one: after HOLD always an answer, after HOLD TO only when the marks have changed
+            was, boxes[:] = list(boxes), [(v[3], 100, (y + 600) - 20, 400, 40), (v[3], 60, (y + 600) + 28, 300, 40)][:1 + (name == 'hold_to' and v[1] > 400)]; time.sleep(.05)
+            if name == 'hold' or was != boxes: h.tell_marked(*boxes, link=link[0])
+            return True
+        if name == 'words': time.sleep(late[0]); h.tell_words('two words\nand more', 'before them', 'after them'); return True
+    late, boxes, y = [0], [], 0; h = Half(Page(1, 6 * H, new={}), answer); s = web(h); s.swipe(500, 1100, 500, 700); s.settled(); y = place(h); a = s.page(); s.swipe(300, 600, 500, 660, 300, hold=.8); s.settled(); b = s.page()
+    grey = lambda r: 0xAA in b[r * W + 104:r * W + 356]; ok(all(map(grey, [*range(582, 618), *range(630, 650)])) and not any(map(grey, [*range(540, 578), *range(621, 627)])), 'the words he slides over are marked: %s' % h.heard()[-3:]); ok(len(h.heard('hold_to')) < 14 and h.heard('hold_to')[-1][2:4] == (500, y + 660), 'not a question for every dot, and the last one is where he lifts: %s' % h.heard('hold_to')[-2:]); same(len(boxes), 2, 'two lines are marked')
+    late[0] = .6; same(h.heard()[-1][0], 'words', 'the words are fetched when the menu opens')
+    rows = kit_menu(s, a); s.tap(*rows[0]); until(lambda: h.computer.board == b'two words\nand more', 'Copy: %r' % h.computer.board, 4); s.settled(2); same(h.heard()[-1], ('hold_off',), 'and the marks go'); same(s.page(), a, 'all is as before')
+    s.hold(300, 600); s.settled(); s.tap(*kit_menu(s, a)[2]); until(lambda: any('two words' in t for t in h.computer.notes().values()), 'Share: a note on the computer', 8); note = ' '.join(h.computer.notes().values()); ok('Example page 1' in note and 'https://www.example.com/page1' in note, 'with title and address'); s.settled(2.5)
+    link[0] = 'https://c.example/x'; s.hold(300, 600); s.settled(); r = kit_menu(s, a); OUT and s.picture(OUT + '/link.png'); same(len(r), 2, 'a link: Open, Copy address'); s.tap(*r[1]); until(lambda: h.computer.board == b'https://c.example/x', 'its address', 4); s.settled(2); s.hold(300, 600); s.settled(); h.answer = lambda h, name, v: name == 'tap'; s.tap(*kit_menu(s, a)[0]); s.settled(); same([m for m in h.heard() if m[0] == 'tap'][-1:], [('tap', h.edition, 300, y + 600, 0)], 'Open is a tap on it')
+    h.answer = answer; link[0] = ''; s.hold(300, 600); s.settled(); h.new(Page(2)); s.settled(); same(wrong(s, h, 0), [], 'another page: the marks go with the old one'); s.back(); s.settled(); over(s)
+def kit_menu(s, before):
+    """The middle of each row of the menu that has come up, by its upper and its lower edge."""
+    now = s.page(); new = lambda r: [x for x in range(W) if now[r * W + x] < 100 and before[r * W + x] > 200]; edges = [(r, x) for r in range(H) if len(x := new(r)) > 150 and x[-1] - x[0] > 320]
+    (y0, x), (y1, _) = edges[0], edges[-1]; n = round((y1 - y0) / 92); return [((x[0] + x[-1]) // 2, y0 + (y1 - y0) * (2 * i + 1) // (2 * n)) for i in range(n)]
 
-def test_ask():
-    sys.path.insert(0, ROOT + '/ink/line/test'); import computer; port = computer.free_port(); k = computer.Computer(port, claude=True)
-    c = Computer(words); s = web(c, env={'INK_LINE_PORT': str(port)}); s.swipe(500, 1100, 500, 700); s.settled(); a = s.page(); s.swipe(400, 500, 700, 510, 200, hold=.75); s.settled(); y = menu(s, a, 1); s.tap(540, y); s.settled(.6); same(last(c), 'mark off', 'Ask: the grey goes'); s.tap(210, 290)
-    until(lambda: any(t[0] == 'sent' for t in k.told), 'Explain is answered'); t = k.asked()[0]; ok('Two words' in t['text'].split('<passage>')[1] and 'https://www.example.com/' in t['text'] and len(t['pictures']) == 1, 'the words, the address and a picture go along: %r' % t['text'][:300])
-    s.settled(); s.tap(500, 1300); s.settled(); ok(s.page() == a, 'beside it: the same page'); k.end(); over(s)
+# ---- typing ----
+
+class Field:
+    """A field of the page with real letters in it, as the computer draws them: here each letter is a box of its own, so that every row says what stands there."""
+    def __init__(self, h, x=200, row=300, wide=600, where=0, kind=1): self.h, self.x, self.row, self.wide, self.where, self.kind, self.before, self.after, self.on = h, x, row, wide, where, kind, '', '', False
+    def tell(self, tapped=0):
+        f = self; f.h.field = dict(kind=f.kind, cursor=(f.where, f.x + 16 * len(f.before), f.row + 10, 0, 40), box=(f.where, f.x, f.row, f.wide, 60), before='' if f.kind == 5 else f.before, after='' if f.kind == 5 else f.after) if f.on else None; f.h.tell_field(tapped)
+    def draws(self):
+        d = bytearray(ROW)
+        for i, c in enumerate((self.before + self.after)[:40]): d[self.x // 8 + 2 * i] = 0xFF if self.kind == 5 else ord(c) & 255
+        for r in range(self.row + 14, self.row + 44): self.h.page.new[r] = bytes(d)
+        self.h.changes()
+    def answer(self, h, name, v):
+        if name == 'tap': self.on = v[3] == self.where and self.x <= v[1] < self.x + self.wide and self.row <= v[2] < self.row + 60; self.tell(1); return True
+        if name == 'do' and v[0] == 6: self.on = False; self.tell(); return True
+        if name not in ('type', 'key', 'replace', 'move'): return False
+        h.written = v[0]
+        if name == 'type': self.before += v[1]
+        elif name == 'replace': self.before = self.before[:len(self.before) - v[1]] + v[2]
+        elif name == 'move': n = max(0, min(len(self.before + self.after), len(self.before) + v[1])); self.before, self.after = (self.before + self.after)[:n], (self.before + self.after)[n:]
+        elif v[1] == 'Backspace': self.before = self.before[:-1]
+        elif v[1] == 'Enter' and self.kind == 2: self.before += '\n'
+        time.sleep(self.slow); self.tell(); self.draws(); return True
+    slow = 0
+
+def test_typing():
+    """37, 39, 41, 42, 47"""
+    h = Half(Page(1, 6 * H)); f = Field(h); h.answer = f.answer; s = web(h); s.tap(300, 330); s.settled(); same(s.page()[1300 * W:] == b'\xff' * W * 148, False, 'the keyboard is there'); a = s.bits(0, 840)
+    s.type('hello'); until(lambda: f.before == 'hello', 'letters'); s.settled(); same(wrong(s, h, 0, y0=0, y1=300) + wrong(s, h, 0, y0=370, y1=840), [], 'around it nothing changes'); s.key(DELETE); until(lambda: f.before == 'hell', 'Backspace: %r' % f.before); s.type('o wor'); until(lambda: f.before == 'hello wor', 'and on: %r' % f.before); s.settled()
+    cursor = lambda n: [r for r in range(300, 360) if s.page()[r * W + f.x + 16 * n + 1] < 60]; ok(len(cursor(9)) >= 30, 'the cursor stands behind it: %s' % cursor(9)[:2])
+    f.slow = .8; black = lambda: (lambda p: sum(p[r * W + x] < 100 for r in range(312, 348) for x in range(f.x + 148, f.x + 164)))(s.page()); n = black(); s.type('X'); time.sleep(.3); ok(black() > n + 30 and not h.page.new[320][(f.x + 144) // 8], 'a letter is seen before the page has it: %d, %d' % (n, black())); time.sleep(1); s.settled(); b = s.bits(0, 840); want = glass(h, 0); same([r for r in range(840) if not 310 <= r < 350 and b[r * ROW:r * ROW + ROW - 4] != want[r][:ROW - 4]], [], 'then it is the page itself')
+    f.slow = 0; n = len(f.before); h.computer.types(key='Left'); until(lambda: len(f.before) == n - 1, 'the cursor goes'); s.type('Y'); until(lambda: (f.before[-1:], f.after) == ('Y', 'X'), 'and a letter comes in there: %r %r' % (f.before, f.after)); h.computer.types(key='Alt+Left'); until(lambda: h.heard('key')[-1][2] == 'Alt+Left', 'keys of his computer go as they are')
+    x = [m[1] for m in h.heard('type', 'key', 'replace', 'move')]; same(x, list(range(x[0], x[0] + len(x))), 'every message has its number'); s.key(ENTER); until(lambda: h.heard('key')[-1][2] == 'Enter', 'Enter'); h.computer.types(paste='pasted words ' * 90); until(lambda: 'pasted words ' * 90 in f.before, 'a long paste, all of it: %d' % len(f.before), 8)
+    s.tap(300, 700); s.settled(); same(wrong(s, h, 0, y0=370), [], 'a tap beside it: the keyboard goes'); over(s)
+
+def test_low_field():
+    """38: under the keyboard, in the page and in a bar"""
+    h = Half(Page(1, 6 * H)); f = Field(h, row=1200); h.answer = f.answer; s = web(h); s.tap(300, 1230); s.settled(); y = place(h); ok(400 < y < 700, 'the page goes up until he sees the field: %d' % y); same(wrong(s, h, y, y0=0, y1=1190 - y), [], 'as it should'); s.type('seen'); until(lambda: f.before == 'seen', 'and he types'); s.settled(); same(place(h), y, 'it stays there')
+    s.back(); s.settled(); same(h.heard('do')[-1:], [('do', 6)], 'he closes the keyboard: the field loses the cursor'); same(wrong(s, h, place(h)), [], 'and the page is whole')
+    h.layers = [Layer(1, 1, 0, H - 200, W, 200)]; f = Field(h, row=60, where=1); h.answer = f.answer; h.tell_layers(); s.settled(); y = place(h); s.tap(300, H - 110); s.settled(); lift = 200 - 0 + KEYS * 0; got = [k for k in range(300, 700) if not wrong(s, h, y, y0=0, y1=840, lift={1: k})]; ok(got, 'a field in the lower bar: the bar stands above the keyboard, the page above it'); s.tap(300, 300); s.settled(); same(wrong(s, h, place(h)), [], 'and goes back'); over(s)
+
+def test_other_mind():
+    """40: the page makes something else of it. 37: a password, a number, a large field"""
+    h = Half(Page(1, 6 * H)); f = Field(h); h.answer = f.answer; s = web(h); usual = f.answer
+    def shouts(h, name, v):
+        if name == 'type': v = [v[0], v[1].upper()]
+        return usual(h, name, v)
+    h.answer = shouts; s.tap(300, 330); s.settled(); s.type('abc'); until(lambda: f.before == 'ABC', 'it takes capitals'); s.settled(); same(wrong(s, h, 0, y0=0, y1=310) + [r for r in wrong(s, h, 0, y0=310, y1=360) if s.bits(r, r + 1)[:f.x // 8 + 5] != h.page.row(r)[:f.x // 8 + 5]], [], 'and that is what he sees')
+    h.answer = usual; f.on = False; f.tell(); s.settled(); f.kind, f.before = 5, ''; s.tap(300, 330); s.settled(); f.slow = .6; n = s.page()[300 * W:360 * W]; s.type('Q'); time.sleep(.3); same([r for r in range(60) if n[r * W + f.x + 6:r * W + f.x + 40] != s.page()[(300 + r) * W + f.x + 6:(300 + r) * W + f.x + 40]], [], 'a password: we show no letter of it'); time.sleep(.7); f.slow = 0
+    f.on = False; f.tell(); s.settled(); f.kind, f.before = 2, ''; s.tap(300, 330); s.settled(); s.type('ab'); s.key(ENTER); s.type('cd'); until(lambda: f.before == 'ab\ncd', 'a large field: %r' % f.before); s.settled(); over(s)
+
+def test_address():
+    """43, 44, 45, 46"""
+    h = Half(); s = web(h); s.bar(); s.tap(*ADDRESS); s.settled(); s.type('news.example/a b'); s.settled(); s.key(ENTER); until(lambda: h.heard('go') == [('go', 'news.example/a b')], 'an address: %s' % h.heard()); s.settled(); h.answer = lambda h, name, v: name == 'do'
+    s.tap(*BACK); s.tap(*FORWARD); s.tap(*RELOAD); s.tap(*SAVE); s.tap(*TO); same(h.heard('do'), [('do', 1), ('do', 3), ('do', 5), ('do', 7)], 'the tools; Forward is grey'); h.forward = [(Page(1), 0)]; h.tell_page(); s.settled(1.8); s.tap(*FORWARD); same(h.heard('do')[-1], ('do', 2), 'and then it is not')
+    a = s.page()[:120 * W]; h.say(LOADING, b'\x32'); s.settled(); b = s.page()[:120 * W]; line = [x for x in range(W) if a[98 * W + x] > 200 > b[98 * W + x] or a[94 * W + x] > 200 > b[94 * W + x] or a[103 * W + x] > 200 > b[103 * W + x]]; ok(line and 480 < max(line) < 580, 'half of it is here: %s' % line[-1:]); h.say(LOADING, b'\x64'); s.settled(); same(s.page()[:120 * W], a, 'all of it')
+    h.say(SAVED, b'A fine article.epub\0'); s.settled(); same(open(s.dir + '/saved').read(), 'A fine article.epub\n', 'saved: it is in his list'); h.say(SAVED, b'../x.epub\0'); time.sleep(.3); same(open(s.dir + '/saved').read(), 'A fine article.epub\n', 'but no name that leads elsewhere'); over(s)
+
+def test_typed():
+    """57: whatever the page does while he types an address, at any letter: loads itself again, goes on, falls, gets another title, a field, a word, closes, and the line breaks"""
+    c = random.Random(int(os.environ.get('CHANCE', 0)) or 5); h = Half(Page(1, 6 * H)); s = web(h); n = [1]
+    def other(): n[0] += 1; h.new(Page(n[0], c.choice((0, 700, 6 * H, 30 * H)), dark=h.page.dark), c.randrange(300))
+    def field(tapped): h.field = dict(kind=c.choice((1, 2, 5)), cursor=(0, 300, 500, 0, 40), box=(0, 200, 490, 600, 60), before='what the page has', after=' there'); h.tell_field(tapped)
+    def nothing(): h.field = None; h.tell_field()
+    def breaks(): h.cut(); time.sleep(c.random() * .3); h.connect()
+    does = dict(again=h.new, other=other, title=lambda: h.tell_page(0, title='Now it is called so'), above=lambda: h.inserts(0, 48), falls=lambda: h.sentence('The website does not answer.', 1), word=lambda: h.sentence('Still loading.'), start=lambda: h.tell_page(0, False, address=''),
+                field=lambda: field(0), tapped=lambda: field(1), nothing=nothing, closes=lambda: h.say(LEAVE), loads=lambda: h.say(LOADING, bytes([c.randrange(101)])), sticks=lambda: (h.layers.append(Layer(1 + len(h.layers), 2, 700, 300, 200, 100)) if len(h.layers) < 3 else h.layers.clear()) or h.tell_layers(), breaks=breaks)
+    todo = list(does) * 2; c.shuffle(todo)
+    for i in range(0, len(todo), 7):
+        words, now = 'www.example%d.org/a/way?b=%d' % (i, i * i), todo[i:i + 7]; nothing(); h.layers.clear(); h.new(Page(100 + i, 6 * H)); s.settled(); s.bar(); s.tap(*ADDRESS); at = sorted(c.randrange(1, len(words)) for _ in now); k = 0
+        for j, a in enumerate(words):
+            while k < len(now) and at[k] == j: does[now[k]](); k += 1; time.sleep(c.random() * .15)
+            s.type(a if a != 'w' else 'wx'); a == 'w' and s.key(DELETE); time.sleep(c.random() * .03)
+        until(lambda: h.computer and any(w == 'here' for w, _ in h.computer.told), 'the line is there', 8); s.key(ENTER)
+        if not until(lambda: h.heard('go')[-1:] == [('go', words)], 'while %s: %s, not %s' % (now, h.heard('go')[-1:], words), 3): break
+        s.settled(); s.bar()
+    over(s)
+
+def test_goes():
+    """8, 57: an address when the line breaks: before he presses go, and after"""
+    h = Half(); s = web(h); here = lambda: until(lambda: h.computer and any(w == 'here' for w, _ in h.computer.told), 'the line is there', 8)
+    s.bar(); s.tap(*ADDRESS); s.type('www.exam'); h.cut(); s.type('ple.org'); s.key(ENTER); time.sleep(.3); s.tap(500, 700); h.connect(); here(); until(lambda: h.heard('go')[-1:] == [('go', 'www.example.org')], 'he presses go before anybody knows that the line is broken, and taps the page because nothing happens: it goes when it is back: %s' % h.heard('go')[-1:], 4)
+    s.settled(); k = len(h.heard('go')); h.cut(); time.sleep(.3); h.connect(); here(); s.settled(); same(len(h.heard('go')), k, 'but only once')
+    s.tap(*ADDRESS); s.type('news.exam'); k0 = files_open(s.dir + '/ink.log').read().count('no computer'); h.cut(); until(lambda: files_open(s.dir + '/ink.log').read().count('no computer') > k0, 'the line is known to be broken', 40); s.type('ple'); s.key(ENTER); s.settled(); h.connect(); here(); s.settled(); same(len(h.heard('go')), k, 'nobody could hear it')
+    s.key(ENTER); until(lambda: h.heard('go')[-1:] == [('go', 'news.example')], 'but what he has typed is still there: %s' % h.heard('go')[-1:]); over(s)
+
+def test_away():
+    """8: what needs the computer, when it is not there"""
+    h = Half(); s = web(h, saved=['An article.epub']); open(s.dir + '/docs/An article.epub', 'w').close(); s.bar(); s.settled(); h.cut(); time.sleep(6.5); s.settled(); a = s.page(); s.tap(*RELOAD); same(s.page(), a, 'its tools are grey'); s.tap(500, 700); s.settled(); ok(s.page() != a, 'a tap on the page: he is told'); time.sleep(5.2); same(s.page(), a, 'for a moment'); s.back(); s.settled(); s.tap(500, 470); until(lambda: s.state()['front'] == 'books', 'Back leads to what he has saved'); over(s)
 
 def test_send():
-    sys.path.insert(0, ROOT + '/ink/line/test'); import computer; port = computer.free_port(); k = computer.Computer(port); c = Computer(); s = web(c, env={'INK_LINE_PORT': str(port)}); s.swipe(500, 1100, 500, 700); s.settled(); a = s.page(); note, p = k.sent(s)
-    ok(note.startswith('# Example page %d\n' % c.page.number) and '- source: https://www.example.com/page/%d?q=1\n' % c.page.number in note and 'The text of the page is not here' in note, 'title, address, and that the text is not there: %r' % note); ok(p[2] == a, 'and what he saw'); k.end(); over(s)
+    """47: two fingers up: Ink's own way, with the words of the page"""
+    words = 'The first line, with an \u00e9.\n\nAnother paragraph. ' * 1500; d = words.encode(); pieces = [d[i:i + 29999] for i in range(0, len(d), 29999)]
+    def reads(h, name, v): return name == 'do' and v[0] == 8 and ([h.say(READS, bytes([i < len(pieces) - 1]) + x + b'\0') for i, x in enumerate(pieces)] or True)
+    h = Half(answer=reads); s = web(h); note, picture = h.computer.sent(s); ok('Example page 1' in note and 'https://www.example.com/page1' in note, 'title and address are in it: %r' % note[:200]); ok(picture, 'and the picture')
+    ok(words.strip() in note.replace('\r', ''), 'and all words of the page: %d of %d' % (len(note), len(words))); h.say(SHARED, b'Example\0'); s.settled()
+    h.answer = lambda h, name, v: name == 'do'; note, picture = h.computer.sent(s); ok('The text of the page is not here.' in note, 'the computer does not answer: it says so: %r' % note[-200:]); over(s)
 
-def menu(s, before, i): # the middle of its row i
-    p = s.page(); r = [y for y in range(H - 200) if (y < 470 or y > 545) and p[y * W + 330:y * W + 740] != before[y * W + 330:y * W + 740]]; return r[0] + 14 + 44 + 88 * i if r else 700
-def clip(s): # what Ink holds as the copied text
-    out = b''
-    for d, _, f in os.walk(s.dir):
-        for n in f:
-            if n.startswith('clip'): out += open(d + '/' + n, 'rb').read()
-    return out
+def test_screens():
+    """66: a page that goes from screen to screen"""
+    h = Half(Page(1, 9 * H)); s = web(h); h.say(SCREENS, struct.pack('<II', 5000, 140050)); time.sleep(.2); goes = [round(50 + i * 1400.5) for i in range(6)]; near = lambda y, what: until(lambda: abs(place(h) - y) <= 1 and h.heard('at')[-1][4] == 0, '%s: %d, not %d' % (what, place(h), y), 3)
+    s.swipe(500, 900, 500, 840, 600, rest=.4); near(goes[0], 'the first one'); s.swift(500, 1200, 500, 900); near(goes[1], 'a short swipe: the next'); s.swift(500, 1300, 500, 100); near(goes[2], 'a long one: the next, and no more'); s.swipe(500, 1200, 500, 900, 600, rest=.4); near(goes[2], 'a slow finger, not half of the way: it stays'); s.swipe(500, 1300, 500, 400, 700, rest=.4); near(goes[3], 'more than half: the next')
+    s.settled(); same(wrong(s, h, place(h)), [], 'and it is there'); s.swift(500, 500, 500, 900); near(goes[2], 'and back'); s.tap(1000, 1400); near(goes[3], 'a tap at the lower edge'); h.say(SCREENS, struct.pack('<II', 0, 0)); s.swipe(500, 900, 500, 700); s.settled(); ok(abs(place(h) - goes[3] - 200) < 60, 'then it runs freely again: %d' % place(h)); over(s)
 
-def test_link():
-    c = Computer(lambda c, l: words(c, l, 1)); s = web(c); a = s.page(); s.hold(400, 500); s.settled(); y = menu(s, a, 0); s.tap(540, y); s.settled(); same(last(c), 'tap 400 500', 'Open'); s.back(); s.settled(); a = s.page(); s.hold(400, 500); s.settled(); s.tap(540, menu(s, a, 1)); s.settled(.3); ok(b'https://www.example.com/there' in clip(s), 'Copy address'); same(last(c), 'mark off', 'and nothing is opened')
-    s.swipe(400, 500, 700, 500, 200, hold=.75); s.settled(); same(last(c), 'mark text', 'he slides on: words after all'); s.back(); s.settled(); same(last(c), 'mark off', 'back takes them away'); s.hold(400, 500); s.settled(); c.page = Page(9); c.v += 1; c.show(); s.settled(); same(s.shows(c.page, 0), [], 'another page comes: the menu goes'); over(s)
+# ---- what goes wrong ----
 
-def test_no_words():
-    c = Computer(lambda c, l: l.startswith('mark') and (c.line('marked'), True)[1]); s = web(c); a = s.page(); s.hold(400, 500); s.settled(); same((s.page() == a, c.lines()), (True, ['mark 400 500', 'mark off']), 'nothing there: nothing happens'); s.hold(500, 20); same(len(c.lines()), 2, 'the edge is no page'); over(s)
-
-# ---- the line ----
-
-def test_offline():
-    """No computer: he hears it, and has his saved articles. When it comes, Web goes on by itself."""
-    s = Web(BIN, None, saved=('Old one.epub', 'New one.epub')); s.settled(); a = s.page(); ok(sum(a[y * W:y * W + W].count(0) for y in range(420, 700)) > 500, 'the articles are there'); s.tap(400, 500); until(lambda: s.state()['front'] == 'books', 'one opens in Books'); s.back(); until(lambda: s.state()['front'] == 'web', 'and back')
-    s.end(); c = Computer(); p = c.port; c.stop(); s = Web(BIN, port=p); s.settled(); a = s.page(); c = Computer(port=p); until(lambda: s.page() != a, 'it comes by itself', 8); s.settled(); same(s.shows(c.page, 0), [], 'the page'); s.computer = c
-    c.stop(); until(lambda: s.page()[:200 * W] == a[:200 * W], 'and goes', 8); s.back(); until(lambda: s.state()['front'] != 'web', 'back leaves then'); over(s)
-    c = Computer(lambda c, l: l.startswith('alpine') and (c.line('no Another Kindle is connected.'), True)[1]); s = web(c); s.settled(); ok(s.page()[312 * W:350 * W] != a[312 * W:350 * W], 'its reason is told'); over(s)
-
-def test_reconnect():
-    """The computer's side is started again: the page stays, and he can go on. Away from Web there is no line."""
-    c = Computer(); s = web(c); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); time.sleep(5.2); c.drop(); until(lambda: c.conns == 2, 'a new line at once'); s.settled(); same((top(s), s.shows(c.page, t)), (t, []), 'he sees the same'); s.swipe(500, 1100, 500, 700); s.settled(); same(s.shows(c.page, top(s)), [], 'and goes on')
-    s.home(); until(lambda: s.state()['front'] == 'home', 'home'); time.sleep(.3); a = c.conns; c.show(); time.sleep(.3); same(c.conns, a, 'no line while he is away'); s.open(); until(lambda: c.conns == a + 1, 'and one again'); s.settled(); same(s.shows(c.page, top(s)), [], 'with his page'); over(s)
-
-def test_silent():
-    """It takes his touch and never answers: Web asks, and after a while says so."""
-    c = Computer(); s = web(c); c.answer = lambda c, l: True; s.tap(500, 700); a = s.page(); until(lambda: 'look' in c.said[c.said.index('tap 500 700'):], 'it asks', 7); ok(s.page() == a, 'the page is still there'); until(lambda: s.page() != a, 'then it says that nobody is there', 12); over(s)
-
-def test_wrong():
-    """Whatever comes, Web lives, and nothing wrong is shown: the line ends, and a new one begins."""
-    c = Computer(); s = web(c); a = s.page(); c.send(b'frame 1 0 0 1072 1449 pb 10\n'); until(lambda: s.page() != a or c.conns > 1, 'a wrong line ends it', 7); ok(s.pid() != [], 'and Web lives'); over(s) # all kinds of them: link_test.c
-    c = Computer(); s = web(c); a = s.page(); c.line('what is this', 'place 1 2', 'place 1 2 3 4000 9', 'mark 5000 1 1 1', 'marked 1 1', 'caret x', 'state', 'still 9999 9', 'link', 'at', 'at 5', 'saved ../../etc/x', 'saved .x', 'quote words nobody asked', 'quote end', 'linked'); s.settled(); same((s.page() == a, c.conns), (True, 1), 'lines it does not know or cannot use do nothing'); over(s)
-
-def test_cut():
-    """The bytes come in any pieces."""
-    c = Computer(); s = web(c); real = c.send; c.page = Page(7); c.v += 1; got = []; c.send = got.append; c.show(); c.send = real; data = b''.join(got); r = random.Random(4); i = 0
-    while i < len(data): n = r.choice((1, 2, 3, 700, 9000)); c.send(data[i:i + n]); i += n; time.sleep(.0005)
-    s.settled(); same(s.shows(c.page, 0), [], 'the picture is right'); s.swipe(500, 1200, 500, 300); s.settled(); same(s.shows(c.page, top(s)), [], 'and what came ahead'); over(s)
-
-def test_fuzz():
-    """Broken copies of a true stream."""
-    r = random.Random(11); c = Computer(); s = web(c)
-    for i in range(20):
-        got = []; real = c.send; c.send = got.append; c.page = Page(20 + i, 2 * H); c.show(); c.send = real; d = bytearray(b''.join(got))
-        for k in range(r.randint(1, 6)): d[r.randrange(len(d)) if r.random() < .5 else r.randrange(120)] = r.randrange(256)
-        c.send(bytes(d)); time.sleep(.04)
-        if i % 10 == 9: time.sleep(.3); s.swift(500, 1100, 500, 500); ok(s.pid() != [], 'Web lives after %d' % i)
-    time.sleep(.5); ok('ERROR' not in s.err(), s.err()); over(s)
-
-def test_says():
-    c = Computer(); s = web(c); a = s.page(); c.line('say Copied'); s.settled(); ok(s.page() != a, 'a short word'); time.sleep(1.6); s.rests(); same(s.page(), a, 'goes by itself'); c.line('say This is a longer sentence which certainly has no room at all in one single line of the page, so it needs two or three.'); s.settled(); b = s.page(); ok(b != a, 'a sentence'); s.tap(500, 700); s.settled(); same(s.shows(c.page, 0), [], 'goes with his next touch')
-    c.line('saved An article.epub'); s.settled(); until(lambda: 'An article.epub' in open(s.dir + '/saved').read(), 'a saved article is kept in the list'); s.swipe(500, 1100, 500, 700); s.settled(); time.sleep(5); s.settled(); same(s.shows(c.page, top(s)), [], 'the page can move under it'); over(s)
-
-def test_dark():
-    c = Computer(words); s = web(c, dark=True); p = s.bits(); same([y for y in range(H) if any(p[y * ROW + i] ^ 255 != c.page.row(y)[i] for i in range(130))], [], 'ink and ground change places'); s.bar(); s.swipe(500, 1100, 500, 700); s.settled(); t = top(s); p = s.bits(104); same([y for y in range(104, H) if any(p[(y - 104) * ROW + i] ^ 255 != c.page.row(t + y)[i] for i in range(130))], [], 'also after scrolling'); a = s.still(); s.dark(); s.dark(); s.settled(); ok(s.still() == a, 'and back'); over(s)
-
-def test_monkey():
-    """Many quick things in any order: it lives, and in the end he sees the page as it is."""
-    r = random.Random(3); c = Computer(lambda c, l: words(c, l) or fields(c, l)); s = web(c); end = time.time() + 15
-    while time.time() < end:
-        k = r.randrange(8)
+def test_chance():
+    """50 to 54: anything, in any order, cut short, twice, for the wrong edition; and then all is right again"""
+    for seed in (random.randrange(1 << 30),) if os.environ.get('CHANCE') else (7, 8):
+        r = random.Random(seed); h = Half(Page(1, 20 * H)); s = web(h); made = []; say = h.say
+        def keeps(type, data=b''): made.append((type, data)); say(type, data)
+        h.say = keeps; box = lambda: (r.randrange(3), r.randrange(1100), r.choice([r.randrange(9000), 1 << 31]), r.randrange(1100), r.randrange(900))
+        things = [lambda: h.new(Page(r.randrange(9), r.choice([0, 1, 900, 5000, 90000]), dark=h.page.dark), r.choice([0, 700])), lambda: h.inserts(r.randrange(h.page.rows + 1), r.randrange(1, 900)), lambda: h.tell_marked(*[box() for _ in range(r.randrange(200))]), lambda: h.pressed(*box()),
+                  lambda: h.say(r.randrange(256), r.randbytes(r.randrange(600))), lambda: h.say(r.randrange(16, 32), r.randbytes(r.randrange(90))), lambda: made and h.say(*r.choice(made)), lambda: made and (lambda m: h.say(m[0], m[1][:r.randrange(len(m[1]) + 1)]))(r.choice(made)), lambda: h.tell_rows(r.randrange(9000), [r.randbytes(ROW)] * 9, r.randrange(4), r.randrange(20)),
+                  lambda: (h.layers.clear(), h.layers.extend(Layer(i + 1, r.randrange(3), r.randrange(900), r.randrange(1400), r.randrange(1, 300), r.randrange(1, 300)) for i in range(r.randrange(6))), h.tell_layers()), lambda: h.say(FIELD, struct.pack('<BBI', r.randrange(6), r.randrange(2), r.randrange(50)) + r.randbytes(r.randrange(60))),
+                  lambda: h.say(GRABS, bytes([r.randrange(5)]) + r.randbytes(40)), lambda: h.say(MOVED, struct.pack('<IIH', h.edition, h.edition + 1, 3) + r.randbytes(36)), lambda: s.say('down %d %d' % (r.randrange(150, 900), r.randrange(100, 1300))), lambda: s.say('move %d %d' % (r.randrange(150, 900), r.randrange(100, 1300))), lambda: s.say('up')]
+        for i in range(250): r.choice(things)(); time.sleep(r.choice([0, 0, .01, .03]))
+        s.say('up'); h.say = say; h.layers.clear(); h.grabs = []; h.field = None; h.flags = 0; h.address = 'https://www.example.com/page'; time.sleep(.5); s.state()['front'] == 'web' or s.open(); h.under_way.clear(); h.sentence('x'); h.new(Page(3, 20 * H, dark=h.page.dark)); s.settled(1); time.sleep(5); s.settled()
         if s.state()['front'] != 'web': s.open()
-        if k < 3: s.swift(500, r.randint(900, 1300), 500, r.randint(200, 700), r.randint(50, 200))
-        elif k == 3: s.swift(500, 400, 500, 1200, 80)
-        elif k == 4: s.say('down %d %d' % (r.randint(60, 1000), r.randint(10, 1440))); time.sleep(.05); s.say('up')
-        elif k == 5: s.hold(r.randint(100, 900), r.randint(200, 1300))
-        elif k == 6: s.bar()
-        else: c.page.rows = r.choice((900, 3000, 9000)); c.page.y = min(c.page.y, c.page.most()); c.page.top = r.choice((0, 0, 64)); c.v += 1; c.show()
-    s.rests(); c.answer = None; c.start = False; c.page = Page(3); c.v += 1
-    if s.state()['front'] == 'web': s.home()
-    s.open(); s.settled(.6); bad = s.shows(c.page, 0, 104); ok(not bad, 'the page of the end is right: at %d, %d rows from %s' % (top(s), len(bad), bad[:1])); os.environ.get('SHOT') and bad and s.picture(os.environ['SHOT']); over(s)
+        same(wrong(s, h, 0), [], 'after %d: a new page is right' % seed); s.swipe(500, 1100, 500, 700); s.settled(); ok(place(h) > 300 and not wrong(s, h, place(h)), 'and moves: %d' % place(h)); same(list(h.under_way), [], 'every ROWS was answered'); over(s)
 
-few = threading.Semaphore(24)
-def go(name, test):
-    with few:
-        t = time.time()
-        try: test()
-        except Exception as e: import traceback; ok(False, '%s: %r, line %d' % (name, e, next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if 'test_web' in f.filename), 0)))
-        print('%s: %.1f s' % (name[5:], time.time() - t), flush=True)
-all_of_them = [threading.Thread(target=go, args=(n, t), name=n, daemon=True) for n, t in list(globals().items()) if n.startswith('test_') and ONLY in n]
-for t in all_of_them: t.start()
-end = time.time() + 150
-for t in all_of_them:
-    t.join(max(0, end - time.time()))
-    if t.is_alive(): ok(False, 'it hangs: ' + t.name)
-print('%d checks, %d failed' % (checks, failed)); sys.stdout.flush(); os._exit(failed > 0)
+if __name__ == '__main__':
+    BIN, only = os.path.abspath(sys.argv[1]), sys.argv[2:]; tests = [n for n in globals() if n.startswith('test_')]
+    if only: tests = [n for n in tests if any(o in n for o in only)]
+    if only == ['names']: print('\n'.join(n[5:] for n in globals() if n.startswith('test_'))); sys.exit()
+    for name in tests:
+        t, bad = time.time(), failed
+        try: globals()[name]()
+        except Enough: s = opened.pop(); s.p.poll() is None and s.end(); break
+        except Exception as e: failed += 1; checks += 1; import traceback; print('FAILED: %s: %r %s' % (name, e, traceback.format_exc()[-300:]), flush=True)
+        if os.environ.get('SAY') or failed > bad: print('%s: %.1f s, %d failed' % (name, time.time() - t, failed - bad), flush=True)
+    print('%d checks, %d failed' % (checks, failed)); sys.stdout.flush(); os._exit(failed > 0)

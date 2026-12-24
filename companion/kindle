@@ -80,8 +80,12 @@ def status():
 
 
 def web():
-    try: url = json.load(open(os.path.join(HERE, "state.json"))).get("url") or ""
-    except (OSError, ValueError, AttributeError): url = ""
+    sys.path.insert(0, os.path.join(HERE, "..", "ink", "host", "web")); import system      # Web of InkOS keeps its place there; Web of before beside this file. The newer one counts
+    places = [(os.path.join(system.STATE, "place.json"), "address"), (os.path.join(HERE, "state.json"), "url")]
+    url = ""
+    for path, name in sorted((p for p in places if os.path.exists(p[0])), key=lambda p: os.path.getmtime(p[0])):
+        try: url = json.load(open(path)).get(name) or ""
+        except (OSError, ValueError, AttributeError): pass
     if not url.startswith(("http://", "https://")): sys.exit("The Kindle's browser has no web page open.")
     print(url, flush=True); subprocess.run(["open", url], check=False)
 

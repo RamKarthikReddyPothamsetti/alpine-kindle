@@ -54,25 +54,37 @@ void shelf_title(const char *name, char *out, int room) {
     snprintf(out, (size_t)room, "%.*s", n, name);
 }
 
+/* What he sees of the page now, as a page of just that height. Each row is packed as store_put() takes it, in two pieces that stand as they are. */
+enum { PLAIN = 128, REST = WIRE_W / 8 - PLAIN, ROW = 1 + PLAIN + 1 + REST };
 void last_save(web *w) {
     char hidden[1024];
-    if (!w->fresh) return;
+    if (w->shows != PAGE || !w->have || w->waits || w->a->turned) return;
     snprintf(hidden, sizeof hidden, "%s.new", last());
     mode_t mask = umask(077);
     FILE *f = fopen(hidden, "w");
     umask(mask);
     if (!f) return;
-    fprintf(f, "web2 %d %d\n%s\n%s\n", VIEW_W, VIEW_H, w->url, w->title);
-    int bad = fwrite(w->view, ROW_BYTES, VIEW_H, f) != VIEW_H;
-    if (fclose(f) || bad || rename(hidden, last())) unlink(hidden); else w->fresh = 0;
+    fprintf(f, "web3 %d\n%s\n%s\n", w->a->dark != 0, w->url, w->title);
+    for (int y = 0; y < WIRE_H; y++) {
+        uint8_t dots[WIRE_W], row[ROW] = {PLAIN - 1};
+        paper p = {dots, WIRE_W, 1, WIRE_W, {0, 0, WIRE_W, 1}};
+        row[1 + PLAIN] = REST - 1, page_paint(w, &p, y);
+        for (int x = 0; x < WIRE_W; x++) if (dots[x] < 128) row[x / 8 + 1 + (x / 8 >= PLAIN)] |= (uint8_t)(0x80 >> x % 8);
+        fwrite(row, 1, ROW, f);
+    }
+    int bad = ferror(f);
+    if (fclose(f) || bad || rename(hidden, last())) unlink(hidden);
 }
 void last_load(web *w) {
-    char s[LINK_LINE + 2];
+    char s[URL + 2];
+    int from, to;
     FILE *f = fopen(last(), "r");
     if (!f) return;
-    int good = fgets(s, sizeof s, f) && !strcmp(s, "web2 1072 1448\n") && fgets(w->url, sizeof w->url, f) && fgets(w->title, sizeof w->title, f);
+    int good = fgets(s, sizeof s, f) && !strncmp(s, "web3 ", 5), dark = good && s[5] == '1';
+    good = good && fgets(w->url, URL, f) && fgets(w->title, URL, f);
     w->url[strcspn(w->url, "\n")] = w->title[strcspn(w->title, "\n")] = 0;
-    w->have = good && fread(w->view, ROW_BYTES, VIEW_H, f) == VIEW_H;
-    if (!w->have) memset(w->view, 0, sizeof w->view), w->url[0] = w->title[0] = 0;
+    w->have = good && fread(w->work, ROW, WIRE_H, f) == WIRE_H && store_put(&w->s, 0, WIRE_H, (uint8_t *)w->work, ROW * WIRE_H, &from, &to);
+    if (w->have) w->rows = WIRE_H, w->inside_out = dark != (w->a->dark != 0);
+    else w->url[0] = w->title[0] = 0;
     fclose(f);
 }

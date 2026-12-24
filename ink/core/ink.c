@@ -72,7 +72,7 @@ static void present(ink *k, double now) {
     if (a) roll_step(&a->paper, now, &from, &to), a->whole |= whole;
     zoom_off(k), k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->came = now;
     double went = a && !k->cards ? k->went : 0, ready = ink_now(k);
-    view_show(k, WHOLE, VIEW_RESTS);
+    view_show(k, WHOLE, VIEW_COMES);
     if (!went) return;
     ink_log(k, whole ? "is ready after ms:" : "is not ready after ms:", a->name, (long)(ready - went)); /* the app's part, and then ours and glass/'s */
     ink_log(k, "is with the display after ms:", a->name, (long)(ink_now(k) - went));
