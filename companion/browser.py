@@ -501,9 +501,10 @@ class Page:
                 png = base64.b64decode(shot.get()["data"])
                 # Right after a swipe the page still tells its old place, and the picture has the new one already: the places of the pictures
                 # are then one step behind (a light drawing got dark strips at its top and bottom). So: asked again once the picture is there.
-                after = self.js("alpine.there()")
+                after, boxes = self.js("[alpine.there(), alpine.floats(%s)]" % self.zoom)
                 if after[:3] != got["there"][:3] and after[3:] == got["there"][3:]: got = self.js(ask); after = self.js("alpine.there()")
             except ChromeError: time.sleep(0.05); continue
+            if got.get("floats"): got["floats"] = (got["floats"] + [b for b in boxes if b not in got["floats"]])[:12]   # what floats and is just moving may lie at either place in the picture
             if after == got["there"]: break   # else it goes on by itself: another picture
         else: return None
         want = bool(self.turned and got.get("full") and not self.base and not self.lies)
@@ -566,6 +567,7 @@ class Page:
                 got = self.js("alpine.%s(%r, %s, %s)" % (names[1], y, self.zoom, json.dumps(self.inline)))
                 got.setdefault("before", home)
                 got["png"] = base64.b64decode(c.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True}).get()["data"])
+                got["slipped"] = not self.rows and bool(self.js("alpine.slipped()"))   # its lines have moved meanwhile: the picture is of no use
             finally:
                 for _ in range(3 if home else 0):   # exactly the same place; if the page has moved by itself, it is put right once more
                     try: back = self.js("alpine.%s(%r)" % (names[2], home[1]))

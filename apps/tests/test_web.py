@@ -387,7 +387,7 @@ def t_hello_ok(S):
             r['errs'] = ['no connection']
             return
         r['hello'] = c.line(2, stop)
-        r['ahead'] = c.line(2, stop)   # `ahead 1`, right after the hello
+        r['ahead'] = c.line(2, stop)   # `ahead 2`, right after the hello
         r['live'] = c.line(2, stop)    # `live 1`: it can show a video in its page
         c.send(b'ok\n')
         r['look'] = c.line(2, stop)
@@ -819,7 +819,7 @@ def t_tap_zones(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1') and not l.startswith('shown ')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1') and not l.startswith('shown ')]
         x = run_sim(script, srv, root=root)
         S.check('taps at both sides of 40/120 px, at the view edges, and touch at landings',
                 x.get('lines') == expected, x.get('lines'))
@@ -852,7 +852,7 @@ def t_toolbar_actions(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(script, srv, root=root)
         S.check('six toolbar buttons send back, forward, save, zoom, reload and To Mac',
                 x.get('lines') == ['back', 'forward', 'save', 'zoom 2.5', 'go https://example.com/', 'share'], x.get('lines'))
@@ -895,7 +895,7 @@ def t_toolbar_boundaries(S):
                         lines.append(l.decode())
                 except TimeoutError:
                     pass
-                r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+                r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
             y = run_sim(script, srv, root=root)
             lines = y.get('lines', [])
             refs = app_refreshes(y['out'])
@@ -930,7 +930,7 @@ def _run_state_tap(S, label, state, x, want):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         xres = run_sim(script, srv, root=root)
         S.check(label, xres.get('lines') == want, xres.get('lines'))
         return xres
@@ -966,7 +966,7 @@ def t_state_gating(S):
                         lines.append(l.decode())
                 except TimeoutError:
                     pass
-                r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1') and not l.startswith('shown ')]
+                r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1') and not l.startswith('shown ')]
             x = run_sim(script, srv, root=root)
             back_alive[v] = os.path.exists(dump)
             back_imgs[v] = pgm(dump) if back_alive[v] else None
@@ -1201,7 +1201,7 @@ def t_swipes(S):
                         c.send(b'at end 0\n')
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1') and not l.startswith('shown ')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1') and not l.startswith('shown ')]
         x = run_sim(script, srv, root=root)
         lines = x.get('lines', [])
         if os.environ.get('DBG'): print('LINES', lines)
@@ -1282,7 +1282,7 @@ def t_keyboard_text(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(script, srv, root=root)
         want = ['type h', 'type i', 'type  ', 'type a', 'type b', 'key delete', 'key enter']
         S.check('keys type letter by letter, spaces count, delete and enter',
@@ -1322,7 +1322,7 @@ def t_keyboard_types(S):
                         lines.append(l.decode())
                 except TimeoutError:
                     pass
-                r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+                r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
             x = run_sim(script, srv, root=root)
             S.check(f'field 1 {typ} opens the page keyboard and types',
                     'key %s ' % {'text': 'return', 'search': 'return', 'area': 'return', 'password': 'done'}.get(typ, 'go') in x['out'] and x.get('lines') == ['type a'], x.get('lines'))
@@ -1358,7 +1358,7 @@ def t_keyboard_arrows(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(script, srv, root=root)
         want = ['type  ', 'type  ', 'key right', 'key right', 'key right', 'key left', 'key up', 'key down']
         S.check('space bar tap, 23/24 px x, 24 px y, 48 px x and 27/28 px y limits',
@@ -1389,7 +1389,7 @@ def t_keyboard_arrows(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(script, srv, root=root)
         S.check('shift gives a capital and ?123 gives numbers',
                 x.get('lines') == ['type A', 'type 1'] and 'key A ' in x['out'] and 'key 1 ' in x['out'],
@@ -1420,7 +1420,7 @@ def t_keyboard_delete(S):
                         lines.append(l.decode())
                 except TimeoutError:
                     pass
-                r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+                r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
             x = run_sim(script, srv, root=root)
             ds = x.get('lines', []).count('key delete')
             S.check(label, want_min <= ds <= want_max and all(l == 'key delete' for l in x.get('lines', [])),
@@ -1455,7 +1455,7 @@ def t_keyboard_close(S):
                         lines.append(l.decode())
                 except TimeoutError:
                     pass
-                r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+                r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
             x = run_sim(script, srv, root=root)
             closed = 'key return ' not in x['out']
             got = x.get('lines')
@@ -1489,7 +1489,7 @@ def t_keyboard_close(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(script, srv, root=root)
         S.check('field 0 closes the keys', 'key return ' not in x['out'] and x.get('lines') == [],
                 x.get('lines'))
@@ -1512,7 +1512,7 @@ def t_keyboard_close(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(script, srv, root=root)
         S.check('a tap where the keys would be opens nothing (view page down instead)',
                 'key return ' not in x['out'] and x.get('lines') == ['page down 488 %d' % (1330 - VY)], x.get('lines'))
@@ -1591,7 +1591,7 @@ def t_address(S):
                     lines.append(l.decode())
             except TimeoutError:
                 pass
-            r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+            r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
         x = run_sim(steps, srv, root=root)
         S.check('address typing and Enter send go with spaces and delete',
                 x.get('lines') == ['go a c'], x.get('lines'))
@@ -1626,7 +1626,7 @@ def t_address(S):
                         lines.append(l.decode())
                 except TimeoutError:
                     pass
-                r['lines'] = [l for l in lines if l not in ('look', 'ahead 1', 'live 1')]
+                r['lines'] = [l for l in lines if l not in ('look', 'ahead 2', 'live 1')]
             x = run_sim(script, srv, root=root)
             is_open = 'key go ' in x['out']
             S.check(label, (not is_open) == should_close and x.get('lines') == [], x.get('lines'))

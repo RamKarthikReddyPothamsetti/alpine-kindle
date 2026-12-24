@@ -141,6 +141,14 @@ def standing():
     part = lambda p, x0, x1: b"".join(p[y * W + x0:y * W + x1] for y in range(60, H - 10))
     check("standing: a menu at the left and one at the right stay", part(a, 0, 160) == part(b, 0, 160) and part(a, W - 96, W) == part(b, W - 96, W))
     check("standing: the page between them goes along", part(a, 160, W - 96) != part(b, 160, W - 96))
+    def button(c, l):
+        if l.startswith("look"): c.line("floats 800 1000 160 160 0 1300 400 100")
+        return l.startswith("drag")
+    r = Run("floating", "wait 1500\ndump\ndown 500 900\nwait 40\n" + "".join(f"move 500 {900 - 30 * i}\nwait 40\n" for i in range(1, 11)) + "wait 700\ndump\nup\nwait 900", FakeMac(button))
+    a, b = r.px[:2]
+    box = lambda p, x, y, w, h: b"".join(p[r * W + x:r * W + x + w] for r in range(y, y + h))
+    check("floating: a button and a bar with the page beside it stay", box(a, 800, 1000, 160, 160) == box(b, 800, 1000, 160, 160) and box(a, 0, 1300, 400, 100) == box(b, 0, 1300, 400, 100))
+    check("floating: the page beside and above them goes along", box(a, 0, 1000, 800, 160) != box(b, 0, 1000, 800, 160) and box(a, 400, 1300, 600, 100) != box(b, 400, 1300, 600, 100))
 
 
 @test

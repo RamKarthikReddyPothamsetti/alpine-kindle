@@ -118,7 +118,6 @@ static struct {
     double late;            /* a step could not be made, its rows are not here: when to look again */
     double asked;           /* when the Mac was asked last */
     int short_, short_d, short_a; /* the page went less far than it was asked to, and where to */
-    int st, sb;             /* rows at the top and the bottom that stood still when it began: the screen keeps them as they are, a film too */
     int left, end;          /* the finger has lifted and the screen still stands between two places; the next frame is the one that ends it */
 } drag;
 
@@ -391,11 +390,29 @@ static void tall_clear(void) { tall_wipe(), tall.off = 0, tall.paged = 0; }
  * (0: this page does not scroll, keep nothing); the top T and bottom B rows of the view are covered by things that do not scroll. While the page rests the Mac sends
  * the rows above and below (`ahead V P` and a frame 0), and they go into the ring by their row in the page: at rest tall.off = P, so that p = y - d + off is always
  * the page's row. A V that changes means: the rows before are no longer right. */
-static struct { int ok, v, p, l, t, b, in_v, in_p; struct { int set, v, p, l, t, b; } pend; } ah; /* ok: a place is known and the page scrolls; pend: came, but its picture is not here yet */
+static struct { int ok, v, p, l, t, b, f, in_v, in_p; struct { int set, v, p, l, t, b, f; } pend; } ah; /* f: the number of the page's first row, for the Mac numbers the rows by what they show. ok: a place is known and the page scrolls; pend: came, but its picture is not here yet */
 /* `still T B L R`: so many rows at the top and the bottom of the view, and so many of its columns at the left and the right, stay where they are when he scrolls (a site's
  * bar or menu, a player, all that is outside of a list in the page). */
 static struct { int t, b, l, r; } stand;
 static int stands(int j) { return page.scale <= 100 && (j < stand.t || j >= link_h - stand.b); }
+/* `floats X Y W H ...`: boxes that float over the page (a round button, a bar with the page beside it). They stay, and the page goes on under them: what is
+ * there comes in rows of `ahead`. x and w in bytes. */
+static struct { int n; rect at[12]; } floats;
+/* The view's row j into the ring at the page's row p. What a box hides there stays as the ring has it, or is white. 0: nothing is new. */
+static int ring_row(int p, int j, int aside) {
+    static unsigned char one[256];
+    int row = link_w / 8, i = p & (TALL - 1), had = tall.is[i] == p && tall.aside[i] == aside;
+    unsigned char *to = tall.rows + i * row;
+    memcpy(one, view + j * row, row);
+    for (int n = 0; n < floats.n && page.scale <= 100; n++) {
+        rect b = floats.at[n];
+        if (j < b.y || j >= b.y + b.h) continue;
+        if (had) memcpy(one + b.x, to + b.x, b.w); else memset(one + b.x, 0, b.w); /* not known yet: white, or a copy of the box would travel along */
+    }
+    if (had && !memcmp(to, one, row)) return 0;
+    tall.is[i] = p, tall.aside[i] = aside, memcpy(to, one, row);
+    return 1;
+}
 static int film_stands(void) { return vid.w && page.scale <= 100 && (vid.y + vid.h <= stand.t + 4 || vid.y >= link_h - stand.b - 4); }
 static int ah_keep(void) { return ah.ok && page.scale <= 100; }
 static int ah_bar(int j) { return ah.ok && (j < ah.t || j >= link_h - ah.b); } /* a row of the view that a bar covers */
@@ -404,19 +421,20 @@ static int ah_commit(void) {
     if (!ah.pend.set) return 0;
     int moved = !ah.ok || ah.pend.v != ah.v || ah.pend.p != ah.p, ok = ah.pend.l > 0 && page.scale <= 100;
     if (!ok || !ah.ok || ah.pend.v != ah.v) tall_wipe(); /* another page, or none: what was sent before is no use */
-    ah.ok = ok, ah.v = ah.pend.v, ah.p = ah.pend.p, ah.l = ah.pend.l, ah.t = ah.pend.t, ah.b = ah.pend.b, ah.pend.set = 0;
+    ah.ok = ok, ah.v = ah.pend.v, ah.p = ah.pend.p, ah.l = ah.pend.l, ah.t = ah.pend.t, ah.b = ah.pend.b, ah.f = ah.pend.f, ah.pend.set = 0;
     return moved && ok;
 }
+/* `row P`: the first row of the picture that comes next, while the page moves. `at` counts from where the finger began, and an answer can come when the next one is
+ * down already; the row is right for either. */
+static struct { int set, p; } moving;
 static void ah_drop(void) { ah.ok = ah.pend.set = 0, tall_wipe(); }
 /* The view's rows y .. y+h-1 are at the page's rows P + j. Not the rows that a bar covers, when the ring has those already: a site's fixed header is no part of the page. */
 static void ah_rest(int y, int h) {
-    int row = link_w / 8;
     if (!ah.ok) return;
     for (int j = y; j < y + h && j < link_h; j++) {
         if (stands(j)) continue; /* what lies under it is not known */
-        int p = ah.p + j, i = p & (TALL - 1);
-        if (tall.is[i] == p && (ah_bar(j) || !memcmp(tall.rows + i * row, view + j * row, row))) continue;
-        tall.is[i] = p, tall.aside[i] = 0, memcpy(tall.rows + i * row, view + j * row, row);
+        int p = ah.p + j;
+        if (tall.is[p & (TALL - 1)] != p || !ah_bar(j)) ring_row(p, j, 0);
     }
 }
 static void ah_settle(void) { if (ah_commit()) ah_rest(0, link_h); if (sign_over() && ah.v != again.v) sign_off(); } /* a place with no picture: it is for the one that is here */
@@ -433,13 +451,12 @@ static void ah_store(void) {
 }
 
 static void tall_put(void) { /* the view, as drag.base and drag.abase say */
-    int row = link_w / 8, top = tall.off - drag.shown;
+    int top = tall.off - drag.shown;
     for (int j = 0; j < link_h; j++) {
         if (stands(j)) continue;
-        int p = j - drag.base + tall.off, i = p & (TALL - 1);
-        if (tall.is[i] == p && ((tall.aside[i] == drag.abase && !memcmp(tall.rows + i * row, view + j * row, row)) || ah_bar(j))) continue;
-        if (p >= top && p < top + link_h) tall.news = 1;
-        tall.is[i] = p, tall.aside[i] = drag.abase, memcpy(tall.rows + i * row, view + j * row, row);
+        int p = j - drag.base + tall.off;
+        if (tall.is[p & (TALL - 1)] == p && ah_bar(j)) continue;
+        if (ring_row(p, j, drag.abase) && p >= top && p < top + link_h) tall.news = 1;
     }
 }
 /* One line in the log for each swipe: is it as quick and as even as the panel can? */
@@ -463,10 +480,12 @@ static void drag_draw(void) {
     int by = drag.d - drag.base, end = view_end(), white = 0;
     ink_before_draw();
     for (int y = view_top(); y < end; y++) {
-        if (stands(y) && (y < drag.st || y >= link_h - drag.sb)) continue;
-        if (stands(y)) { dots_draw(fb + (y + VIEW_Y) * PITCH, view + y * (link_w / 8), 0, link_w / 8); continue; }
-        int p = y - drag.d + tall.off, i = p & (TALL - 1);
         unsigned char *to = fb + (y + VIEW_Y) * PITCH;
+        if (stands(y)) { /* a bar: as in the newest picture, for it can come and go under his finger. Where a film stands, its dots are only on the screen */
+            if (!film_stands() || y < vid.y || y >= vid.y + vid.h) dots_draw(to, view + y * (link_w / 8), 0, link_w / 8);
+            continue;
+        }
+        int p = y - drag.d + tall.off, i = p & (TALL - 1);
         if (tall.is[i] != p) memset(to, WHITE, W), white++;
         else {
             int aside = (int)lround((drag.a - tall.aside[i]) / 8.0);
@@ -475,6 +494,10 @@ static void drag_draw(void) {
         if (page.scale > 100) continue;
         const unsigned char *there = view + y * (link_w / 8);
         dots_draw(to, there, 0, stand.l), dots_draw(to + link_w - stand.r * 8, there, link_w / 8 - stand.r, link_w / 8);
+        for (int n = 0; n < floats.n; n++) {
+            rect b = floats.at[n];
+            if (y >= b.y && y < b.y + b.h) dots_draw(to + b.x * 8, there, b.x, b.x + b.w);
+        }
     }
     /* The page did not go along and he pulls on: it is at its top, and a lift from here loads it again (the Mac's PULL). */
     if (drag.told && page.scale <= 100 && stand.t < link_h && abs(drag.base) < GEST_DEAD && drag.d * 2 >= link_h) ink_center(&f_ui_bold, 34, W / 2, VIEW_Y + by / 2 - 20, "Let go to load again", BLACK, 0);
@@ -556,7 +579,7 @@ static void drag_up(int d, int a) {
     run.d0 = d, run.a0 = a, run.ud = v / all, run.ua = va / all;
     run.c.T = COAST_PAGE, run.c.end = (run.c.v - run.c.slow) * COAST_PAGE, coast_limit(&run.c, run.c.t0, GLIDE_FAR * link_h);
     if (tall.paged && ah.ok && run.ud) { /* the page's top and end are known */
-        double s = ((run.ud > 0 ? tall.off : tall.off - (ah.l - link_h)) - d) / run.ud;
+        double s = ((run.ud > 0 ? tall.off - ah.f : tall.off - (ah.l - link_h)) - d) / run.ud;
         if (s < COAST_STEP) { snprintf(way.lift + strlen(way.lift), sizeof way.lift - strlen(way.lift), " at the end %d of %d", tall.off, ah.l); drag_lift(d, a); return; }
         coast_limit(&run.c, now_ms(), s);
     }
@@ -572,7 +595,6 @@ static void drag_start(void) {
     if (!playing()) still.w = 0, still_tones = 0; /* the page moves: the old paused box is not where the video is */
     int shown = drag.shown, by = drag.left ? shown - drag.base : 0, aside = drag.left ? drag.ashown - drag.abase : 0; /* the last swipe is not answered yet: go on from what the screen shows */
     memset(&drag, 0, sizeof drag), drag.on = drag.fresh = 1, drag.base = -by, drag.abase = -aside;
-    if (page.scale <= 100) drag.st = stand.t, drag.sb = stand.b;
     if (by || aside) tall.off -= shown; /* the rows that stand there stay */
     else if (ah_keep()) tall.off = ah.p, tall.paged = 1, tall_put(); /* the rows of the page stay, also those that were sent for later */
     else tall_clear(), tall_put();
@@ -1378,7 +1400,7 @@ enum { L_END, L_SLEPT, L_SILENT };
 static void link_forget(void) {
     side_reset(), video_close(), link_close();
     frame_waits = focus = focus_news = rest.w = spot_came = 0;
-    memset(&page, 0, sizeof page), page.scale = 100, memset(&stand, 0, sizeof stand);
+    memset(&page, 0, sizeof page), page.scale = 100, memset(&stand, 0, sizeof stand), floats.n = 0;
     memset(&ah, 0, sizeof ah), link_ahead = 0, tall_wipe(); /* a new connection starts with nothing */
 }
 static void lost(int how) {
@@ -1395,7 +1417,7 @@ static void view_shape(void) {
     int lies = ink_lie(laid && !side ? INKKEYS_PITCH : 0, inkkeys_turn), w = W / 8 * 8, h = ink_on && !ink_stays && !lies ? ink_real_h : H;
     ink_side(side || lies);
     if (w == link_w) return;
-    link_w = w, link_h = h, have = fresh = 0, memset(view, 0, w / 8 * h), ah_drop(), memset(&stand, 0, sizeof stand);
+    link_w = w, link_h = h, have = fresh = 0, memset(view, 0, w / 8 * h), ah_drop(), memset(&stand, 0, sizeof stand), floats.n = 0;
     inkkeys_lie(lies), fill(0, 0, W, H, WHITE);
 }
 /* Rotate: the Mac is told the other view by a new link, so no picture for the old one can come any more. He goes on where he was; an address half typed stays. */
@@ -1442,11 +1464,13 @@ static void at_now(void) {
         drag.end = drag.left = 0;
         if (drag.on) { /* already the next finger: the page stands somewhere else now */
             drag.base = drag.abase = 0;
-            if (ah_keep()) tall.off = ah.p, tall.paged = 1; else tall_clear();
+            if (ah_keep() && tall.paged) drag.base = tall.off - ah.p; /* what the screen shows stays where it is */
+            else if (ah_keep()) tall.off = ah.p, tall.paged = 1; else tall_clear();
             tall_put(), tall.news = 1;
         } else if (was && !ink_pinch.on && have && !keys && kept.w && !lift && !bar_on) view_wait(), around_video(0, 0, link_w, link_h, WF_A2); /* the film's last picture stays */
         else if (was && !ink_pinch.on && have && !keys) view_wait(), view_clear(), view_draw(0, 0, link_w, link_h), view_refresh(0, view_top(), W, view_end() - view_top(), WF_A2, 0);
     } else if (drag.on) {
+        if (moving.set && tall.paged) drag.next = tall.off - moving.p;
         drag.base = drag.next, drag.abase = drag.anext, tall_put();
         /* Less far than asked: the page ends there, or Chrome has not scrolled yet (it says its old place right after). Asked once more: the same place twice is the end. */
         int less = drag.glide && drag.waits && ((run.ud && abs(drag.next - drag.sent) > 24) || (run.ua && abs(drag.anext - drag.asent) > 24));
@@ -1459,7 +1483,8 @@ static void at_now(void) {
         }
         drag.late = 0;
         drag.waits = 0, drag.told = 1;
-    }
+    } else if (drag.left) drag.base = moving.set && tall.paged ? tall.off - moving.p : drag.next, drag.abase = drag.anext; /* the finger has gone: the next one starts from here */
+    moving.set = 0;
 }
 enum { BOX_CLEAN, BOX_LIVE, BOX_EYE };
 static void box_line(const char *s, int kind) {
@@ -1624,10 +1649,23 @@ static void mac_says(const char *s) {
         if (n >= 2 && a >= 0 && b >= 0 && a <= link_h && b <= link_h) stand.t = a, stand.b = b;
         if (n >= 2) stand.l = n == 4 && l > 0 && r >= 0 && l + r < link_w ? (l + 7) / 8 : 0, stand.r = n == 4 && r > 0 && l >= 0 && l + r < link_w ? (r + 7) / 8 : 0; /* bytes */
     }
+    else if ((t = after(s, "floats"))) {
+        int v[4], n = 0, used;
+        for (; n < 12 && sscanf(t, "%d %d %d %d%n", &v[0], &v[1], &v[2], &v[3], &used) == 4; t += used)
+            if (v[0] >= 0 && v[1] >= 0 && v[2] > 0 && v[3] > 0 && v[0] < link_w && v[1] < link_h) {
+                int x = v[0] / 8, end = (min(v[0] + v[2], link_w) + 7) / 8;
+                floats.at[n++] = (rect){x, v[1], min(end, link_w / 8) - x, min(v[3], link_h - v[1])};
+            }
+        floats.n = n;
+    }
+    else if (link_ahead_on && (t = after(s, "row"))) {
+        int p = link_num(&t);
+        if (p >= 0 && !*t) moving.set = 1, moving.p = p;
+    }
     else if (link_ahead_on && (t = after(s, "place"))) {
-        int v[5];
-        for (int i = 0; i < 5; i++) v[i] = link_num(&t);
-        if (v[0] >= 0 && v[1] >= 0 && v[2] >= 0 && v[3] >= 0 && v[4] >= 0 && v[3] + v[4] < link_h && !*t) ah.pend.set = 1, ah.pend.v = v[0], ah.pend.p = v[1], ah.pend.l = v[2], ah.pend.t = v[3], ah.pend.b = v[4];
+        int v[6] = {0}, bad = 0;
+        for (int i = 0; i < 5 || (i == 5 && *t); i++) v[i] = link_num(&t), bad |= v[i] < 0;
+        if (!bad && v[3] + v[4] < link_h && !*t) ah.pend.set = 1, ah.pend.v = v[0], ah.pend.p = v[1], ah.pend.l = v[2], ah.pend.t = v[3], ah.pend.b = v[4], ah.pend.f = v[5], moving.set = 0;
     } else if (link_ahead_on && (t = after(s, "ahead"))) {
         int v = link_num(&t), p = link_num(&t);
         if (v >= 0 && p >= 0 && !*t) ah.in_v = v, ah.in_p = p, link_ahead = 1; /* its frame 0 comes next: link.h sees to that */
@@ -1716,7 +1754,11 @@ static void frame_show(void) {
     if (drag.on || ink_pinch.on || (drag.left && !drag.end)) { /* a step on the way: drawn where the finger is now, or not at all any more */
         frame_waits = 0, fresh = 1;
         if (drag.came) drag.came = 0, at_now();
-        else if (drag.on) tall_put(); /* something in the page has changed by itself */
+        else if (drag.on || drag.left) { /* something in the page has changed by itself */
+            if (moving.set && tall.paged) drag.base = tall.off - moving.p;
+            if (drag.on) tall_put();
+        }
+        moving.set = 0;
         link_send("shown %d\n", link_pic.n);
         return;
     }
@@ -1836,7 +1878,7 @@ static void bar_turn(void) {
     if (bar_on) { tools_show(); return; }
     press_forget();
     if (offline) offline_draw();
-    else if (drag.left && !keys) drag.st = drag.sb = 0, drag_draw(), memset(&way, 0, sizeof way); /* the screen stands between two pictures */
+    else if (drag.left && !keys) drag_draw(), memset(&way, 0, sizeof way); /* the screen stands between two pictures */
     else fill(0, 0, W, BAR_H, WHITE), view_draw(0, lift, link_w, BAR_H), line_dirty |= echo.w != 0;
     view_refresh(0, 0, W, BAR_H, WF_A2, 0);
 }
@@ -2035,7 +2077,7 @@ static void web_wheel(int dy, int x, int y) {
     }
     touched = wheel.last = now_ms();
     wheel.rest += dy * WHEEL_GAIN;
-    int d = drag.d - wheel.rest / 100, top = tall.paged ? tall.off : link_h * 2 / 5; /* not further than the page's top: a long pull there would load the page again */
+    int d = drag.d - wheel.rest / 100, top = tall.paged ? tall.off - ah.f : link_h * 2 / 5; /* not further than the page's top: a long pull there would load the page again */
     wheel.rest %= 100;
     if (top < 0) top = 0;
     if (d > top) d = top;

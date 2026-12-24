@@ -17,7 +17,7 @@
 enum { LINK_OFF, LINK_CONNECTING, LINK_HELLO, LINK_ON }; /* HELLO: our first line is out, "ok" has not come yet */
 static int link_fd = -1, link_st;
 static int link_broken; /* it ended or broke the contract: the caller closes it */
-static int link_ahead_on = 1; /* we say `ahead 1`: the Mac may send `place` and rows for later */
+static int link_ahead_on = 1; /* we say `ahead 2`: the Mac may send `place` and rows for later */
 static int link_ahead;        /* an `ahead V P` line has come: the next thing must be its frame 0 (and a frame 0 must follow such a line) */
 
 enum { LINK_LINE = 4096 };                 /* the longest line, with its \n */
@@ -110,7 +110,7 @@ static void link_opened(void) {
     link_st = LINK_HELLO;
     link_ahead = 0;
     link_send("alpine 1 web %d %d\n", link_w, link_h);
-    if (link_ahead_on) link_send("ahead 1\n");
+    if (link_ahead_on) link_send("ahead 2\n");
     link_send("live 1\n");
 }
 

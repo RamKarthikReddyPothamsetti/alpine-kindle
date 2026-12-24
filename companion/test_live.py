@@ -433,6 +433,20 @@ def part_sides():   # a menu at the side that stands still while the page goes o
         still = tuple(got["still"]) if got else None; ok(still and all(abs(still[i + 2] - want[name][i] * z) <= 1 for i in (0, 1)), name, still)
     mac.end()
 
+def part_floats():   # of what stands still only what is drawn stands still: a see-through holder with a round button and a bar that has grown small, a bar of glass, dark glass with white words, words without any ground
+    text = "words and more words of the page, " * 1500; hold = lambda css, inner: "<div id=h style='position:fixed;left:0;right:0;bottom:0;height:120px;%s'>%s</div>" % (css, inner)
+    icon = "<svg width=30 height=30 style='position:absolute;left:%dpx;top:20px;%s'><rect width=30 height=30 /></svg>"; glass = "<div id=g style='position:absolute;inset:0;%s'>Home and more</div>"
+    pages = {"small": hold("", "<div style='position:absolute;left:0;top:30px;width:60px;height:60px;background:rgba(255,255,255,.2)'>" + icon % (10, "") + icon % (90, "") + icon % (140, "opacity:0") + "</div><div style='position:absolute;right:10px;top:0;width:56px;height:56px;border-radius:50%;background:#000'></div>"),
+             "glass": hold("", glass % "background:rgba(255,255,255,.2);backdrop-filter:blur(9px)"), "dark": hold("", glass % "background:rgba(0,0,0,.6);color:#fff"), "words": hold("", "Home and more words"),
+             "signs": hold("", "<nav style='position:absolute;left:10px;right:10px;top:40px;height:64px'>" + "".join(icon % (x, "") for x in (30, 130, 330, 430)) + "</nav><b style='position:absolute;right:20px;top:0;width:30px;height:30px;background:#000'></b>")}
+    want = {"small": (0, 3), "glass": (120, 0), "dark": (120, 0), "words": (120, 0), "signs": (0, 2)}; mac = Mac(app=False)
+    for name, body in pages.items():
+        mac.go(site("floats-%s.test" % name, "<body style='margin:0;background:#fff'>" + text + body)); got = mac.page.look(); z = mac.page.zoom
+        ok(got and abs(got["still"][1] - want[name][0] * z) <= 1 and len(got["floats"]) == want[name][1], name, got and (got["still"], got["floats"]))
+    ground = lambda: mac.js("getComputedStyle(document.querySelector('#g')).backgroundColor"); mac.go("https://floats-glass.test/"); mac.page.look(); ok(ground() == "rgb(255, 255, 255)", "glass becomes paper", ground())
+    mac.go("https://floats-dark.test/"); mac.page.look(); ok(ground() == "rgb(0, 0, 0)", "white words keep their dark ground", ground())
+    mac.end()
+
 def part_middle():   # a site whose player begins at the top, with words under it, as on X: in full screen the film stands in the middle all the same, and what lay under it still does; one that is there already is left alone
     f = film("mid.mp4", 30); card = "<div id=%s style='background:#000;color:#fff'><div class=in><div style='width:100%%'>" + player("/mid.mp4", "width:100%%;height:auto", id="%s") + "</div><p class=under>words under it</p></div></div>"
     url = site("mid.test", "<body style='margin:0'><div style='width:400px;margin-left:60px'>" + card % ("low", "v") + "</div>", f); mac = Mac(); a = mac.app; mac.go(url)

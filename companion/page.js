@@ -370,8 +370,57 @@ globalThis.alpine ??= (() => {
   // ---- read ahead: what does not scroll with the page ----
   // [top, bottom] in dots: how far down a fixed or stuck element covers the top of the view, and how far up one covers its bottom. Found where such
   // things sit (some points near both edges); one that is higher than 60 % of the view is no bar but a sheet, and left out.
+  // Of a thing that stands still only what one can see of it stands still: many sites lay a see-through box over the page, with a round button and a bar in it (X). Its parts with a
+  // ground of their own, or itself. A bar from edge to edge counts in whole rows (bars); all others are boxes that float over the page (floats): the page goes on under them.
+  const paints = st => { const a = st.backgroundColor.match(/[\d.]+/g); return a && (a[3] === undefined || +a[3] > .05) || st.backgroundImage !== 'none' || !!st.backdropFilter && st.backdropFilter !== 'none'; };
+  // Signs and words without a ground count as well, and so does what sticks out of its ground (a bar that is just growing smaller). What cannot be seen is no part.
+  // Signs that lie over half of the view together are one bar, with a ground or without: what holds them all. Gives [element, has it a ground].
+  const inside = (r, o) => r.left > o.left - 2 && r.right < o.right + 2 && r.top > o.top - 2 && r.bottom < o.bottom + 2;
+  const partsOf = e => {
+    const out = []; let n = 0;
+    const go = (c, over) => {   // over: the ground it lies on
+      const st = getComputedStyle(c);
+      if (++n > 120 || st.display === 'none' || +st.opacity < .1) return;
+      const r = c.getBoundingClientRect(), picture = /^(IMG|VIDEO|CANVAS|svg)$/.test(c.tagName), seen = st.visibility !== 'hidden' && r.width >= 1 && r.height >= 1;
+      const within = over && inside(r, over);
+      const own = seen && !picture && paints(st), words = seen && (picture || [...c.childNodes].some(d => d.nodeType === 3 && d.data.trim()));
+      if ((own || words) && !within) out.push([c, own]);
+      if (!picture) for (const d of c.children) go(d, own && !within ? r : over);
+    };
+    go(e, null);
+    const signs = out.filter(p => !p[1]).map(p => p[0]), at = signs.map(c => c.getBoundingClientRect());
+    if (!signs.length || Math.max(...at.map(r => r.right)) - Math.min(...at.map(r => r.left)) < .5 * innerWidth) return out;
+    let all = signs[0];
+    while (all !== e && !signs.every(c => all.contains(c))) all = all.parentElement;
+    const r = all.getBoundingClientRect();
+    return [[all, true], ...out.filter(([c]) => c !== all && !(all.contains(c) && inside(c.getBoundingClientRect(), r)))];
+  };
+  let floating = [];   // the parts that float over the page in this view
+  // The page's own ground, for a bar through which the page shines: on paper that is only dirt.
+  const ground = () => { for (const e of [document.body, document.documentElement]) { const c = getComputedStyle(e).backgroundColor, a = c.match(/[\d.]+/g); if (a && a[3] === undefined) return c; } return '#fff'; };
+  const solid = e => {
+    const st = getComputedStyle(e), a = st.backgroundColor.match(/[\d.]+/g);
+    if (st.backgroundImage !== 'none' || a && a[3] === undefined) return;
+    const light = c => { const q = c.match(/[\d.]+/g); return q && q.length > 2 ? .3 * q[0] + .59 * q[1] + .11 * q[2] : 255; }, words = [...e.querySelectorAll('*')].find(c => c.tagName === 'svg' || [...c.childNodes].some(d => d.nodeType === 3 && d.data.trim()));
+    const paper = [ground(), a && +a[3] > .05 && `rgb(${a.slice(0, 3)})`].find(c => c && Math.abs(light(c) - light(getComputedStyle(words || e).color)) > 90);
+    if (!paper) return;   // its words could not be read on it
+    e.style.setProperty('background-color', paper, 'important'); e.style.setProperty('backdrop-filter', 'none', 'important');
+  };
+  const floats = z => {
+    const w = innerWidth, vh = innerHeight;
+    return floating.map(e => e.getBoundingClientRect()).filter(r => r.width > 8 && r.height > 8 && r.right > 0 && r.left < w && r.bottom > 0 && r.top < vh).slice(0, 12)
+      .map(r => { const x = Math.max(0, r.left), y = Math.max(0, r.top); return [Math.floor(x * z), Math.floor(y * z), Math.ceil((Math.min(w, r.right) - x) * z), Math.ceil((Math.min(vh, r.bottom) - y) * z)]; });
+  };
+  // For a picture of the page without them. Not `visibility`: what is in them would follow one picture later for each step inwards.
+  const unseen = on => {
+    for (const e of floating) if (on) { e.style.setProperty('transition', 'none', 'important'); e.style.setProperty('opacity', '0', 'important'); }
+      else { e.style.removeProperty('opacity'); getComputedStyle(e).opacity; e.style.removeProperty('transition'); }   // seen again at once
+  };
+  // A list that is built while one scrolls moves its lines once it knows how high they are: then the picture shows another place than the one we asked for. Where some things stood:
+  let stood = { y: 0, at: [] };
+  const lands = () => { stood = { y: scrollY, at: [.2, .4, .6, .8].map(a => under(innerWidth / 2, a * innerHeight)).filter(e => e && e !== document.body && e !== document.documentElement).map(e => [e, e.getBoundingClientRect().top]) }; };
   const bars = z => {
-    const k = visualViewport.scale * z, vh = innerHeight, seen = new Set();
+    const k = visualViewport.scale * z, vh = innerHeight, seen = new Set(), light = new Set();
     let top = 0, bottom = 0;
     for (const a of [.12, .5, .88]) for (const b of [.003, .03, .06, .1, .15, .22, .3]) for (const y of [b * vh, vh - b * vh])
       for (const hit of document.elementsFromPoint(a * innerWidth, y))
@@ -381,10 +430,17 @@ globalThis.alpine ??= (() => {
           if (st.position !== 'fixed' && st.position !== 'sticky') continue;
           const r = e.getBoundingClientRect();
           if (r.height < 1 || r.width < 1 || r.height > .6 * vh) continue;
-          if (st.position === 'sticky' && !(st.top !== 'auto' && Math.abs(r.top - parseFloat(st.top)) < 1.5) && !(st.bottom !== 'auto' && Math.abs(vh - r.bottom - parseFloat(st.bottom)) < 1.5)) continue;   // not stuck
-          if (r.top < .15 * vh && r.bottom < .6 * vh) top = Math.max(top, r.bottom);
-          else if (r.bottom > .85 * vh && r.top > .4 * vh) bottom = Math.max(bottom, vh - r.top);
+          const down = st.transform === 'none' ? 0 : new DOMMatrixReadOnly(st.transform).m42;   // a header that a site pushes out little by little is stuck all the same
+          if (st.position === 'sticky' && !(st.top !== 'auto' && Math.abs(r.top - down - parseFloat(st.top)) < 1.5) && !(st.bottom !== 'auto' && Math.abs(vh - r.bottom + down - parseFloat(st.bottom)) < 1.5)) continue;   // not stuck
+          const parts = partsOf(e);
+          const count = q => { if (q.top < .15 * vh && q.bottom < .6 * vh) top = Math.max(top, q.bottom); else if (q.bottom > .85 * vh && q.top > .4 * vh) bottom = Math.max(bottom, vh - q.top); };
+          for (const [c, own] of parts) {
+            const q = c.getBoundingClientRect();
+            if (own && q.width >= .5 * innerWidth) solid(c);
+            if (q.width > innerWidth - 4) count(q); else if (q.height < .5 * vh) light.add(c);
+          }
         }
+    floating = [...light].filter(e => { const r = e.getBoundingClientRect(); return r.bottom > top + 1 && r.top < vh - bottom - 1 && ![...light].some(o => o !== e && o.contains(e) && inside(r, o.getBoundingClientRect())); });
     // What stands still right under those at the top, like YouTube's row of buttons under its player: else each strip that is read ahead carries it along.
     for (let n = 0, more = top > 0; more && n < 4; n++) {
       more = false;
@@ -414,7 +470,7 @@ globalThis.alpine ??= (() => {
     if (reading() || v.scale > 1.01) return [0, 0, 0, 0];
     if (globalThis.alpineTube.short()) return [Math.round(vh * z), 0, 0, 0];
     const e = list();
-    if (e) { const r = e.getBoundingClientRect(); return [...around(e, z), Math.ceil(Math.max(0, r.left) * z), Math.ceil(Math.max(0, innerWidth - r.right) * z)]; }
+    if (e) { floating = []; const r = e.getBoundingClientRect(); return [...around(e, z), Math.ceil(Math.max(0, r.left) * z), Math.ceil(Math.max(0, innerWidth - r.right) * z)]; }
     return scrolls() ? [...getBars(), ...sides(z)] : [0, 0, 0, 0];
   };
   // The same at the left and at the right: a column that stands still while the page goes on beside it (a site's menu). Only where nothing that moves lies in that column, too.
@@ -927,15 +983,18 @@ globalThis.alpine ??= (() => {
       let gotBars = null; const getBars = () => gotBars || (gotBars = bars(z));
       const film = globalThis.alpineLive?.eye();
       const main = rows ? scroller(z, getBars) : (lane = null);
-      return { main, still: stands(z, getBars), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      const still = stands(z, getBars);
+      return { main, still, floats: still[0] >= innerHeight * z - 1 || visualViewport.scale > 1.01 || reading() || !gotBars ? [] : floats(z), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.
     away: (y, z, live) => { quiet = performance.now() + 3000;
-      try { const before = place(); scrollTo({ top: y, behavior: 'instant' }); const b = bars(z); return { before, at: scrollY, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
+      try { const before = place(); scrollTo({ top: y, behavior: 'instant' }); const b = bars(z); unseen(true); lands(); return { before, at: scrollY, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
       catch (e) { quiet = performance.now() + 150; throw e; } },
     there,
-    back: y => { try { scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150; } },
+    floats: z => floats(z),
+    slipped: () => stood.y !== scrollY || stood.at.some(([e, top]) => !e.isConnected || Math.abs(e.getBoundingClientRect().top - top) > .5),
+    back: y => { try { unseen(false); scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150; } },
     lane: laneAt, laneTo,
     laneAway: (y, z, live) => { quiet = performance.now() + 3000;
       try { const [, at] = laneTo(y), b = lane ? around(lane, z) : bars(z); return { at, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks for companion/ahead.py findings. Run: python3 companion/tests/test_ahead.py [NAME ...]"""
-import os, sys
+import hashlib, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 import ahead
@@ -42,6 +42,33 @@ def b10_bars_decay_when_they_shrink():
     assert place[2] == 0, place   # T over half the view: no read ahead
     place = a.see("doc", 100, 1000, 0, 0, b, [], True)
     assert place[2] == 1000 and a.T <= 50, ("stuck with the old tall bar", place, a.T)
+
+
+def words(first, n, row=10):   # rows of a page: every third is empty, all others differ
+    return b"".join(b"\0" * row if r % 3 == 0 else hashlib.md5(b"%d" % r).digest()[:row] for r in range(first, first + n))
+
+
+@test
+def b11_a_page_that_moves_as_a_whole_keeps_its_rows():
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    a = ahead.Ahead(80, 300, nxt, any=True); N = ahead.FIRST
+    assert a.see("doc", 900, 5000, 0, 0, words(900, 300), [], True) == (1, N + 900, N + 5000, 0, 0, N)
+    side, place, first, stop = a.plan(); assert (side, place, first) == (1, 1200 - ahead.LAP, 1200), (place, first)
+    got = a.cut(side, place, 0, 0, first, stop, words(place, 300)); assert got[0] == 1200 and got[2] == words(1200, got[1] - 1200)
+    # 70 rows have come at the top: the same words lie 70 rows further down
+    assert a.see("doc", 1020, 5070, 0, 0, words(950, 300), [], True) == (1, N + 950, N + 5000, 0, 0, N - 70)
+    side, place, first, stop = a.plan(); got = a.cut(side, place, 0, 0, first, stop, words(place - 70, 300)); assert got and got[2] == words(got[0], got[1] - got[0]), got and got[:2]
+    # on the way to a strip it moves once more, by 25: the strip still gets the numbers of what it shows
+    side, place, first, stop = a.plan(); got = a.cut(side, place, 0, 0, first, stop, words(place - 95, 300)); assert got and got[2] == words(got[0], got[1] - got[0]), got and got[:2]
+
+
+@test
+def b12_another_page_begins_anew():
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    a = ahead.Ahead(80, 300, nxt, any=True); a.see("doc", 900, 5000, 0, 0, words(900, 300), [], True)
+    assert a.see("doc", 900, 5000, 0, 0, words(9000, 300), [], True)[0] == 2
 
 
 def main():

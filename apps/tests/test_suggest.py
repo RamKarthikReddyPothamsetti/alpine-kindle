@@ -659,7 +659,7 @@ def t_web_fields():
     check('web: address has no strip refresh', not strip_refreshes(out), 0, len(strip_refreshes(out)))
     # undo in the web field sends key delete and type only
     out, said, _ = web_session(Typer('web', 'enter').type('teh ').del_key().script())
-    kinds = {l.split(' ', 1)[0] for l in said if l not in ('look', 'ahead 1')}
+    kinds = {l.split(' ', 1)[0] for l in said if l not in ('look', 'ahead 2')}
     check('web: undo uses key delete and type only', kinds - {'live'} <= {'type', 'key'}, {'type', 'key'}, sorted(kinds))
     check('web: undo restored the field', apply_field(said) == 'teh ', 'teh ', apply_field(said))
 

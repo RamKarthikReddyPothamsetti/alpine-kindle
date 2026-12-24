@@ -14,7 +14,7 @@ SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app cal
 MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead 1", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
          "film": r"film (jump -?10|toggle|speed (?:25|50|75|100|125|150|175|200|225|250|275|300)|controls)"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
@@ -45,7 +45,8 @@ class Client:
         self.n, self.shown = 0, 0                            # last frame sent, last frame that it has on its screen
         self.live, self.pending = False, None                 # inline video, and its box waiting for the last shown
         self.rows = False                                    # it scrolls by itself whatever scrolls here (`rows 1`): asks for places with `scroll`
-        self.ahead, self.a = False, None                     # it keeps rows for later (`ahead 1`); what we know of that page (ahead.Ahead)
+        self.fixed = self.fixed_want = self.row = None
+        self.ahead, self.a = 0, None                         # it keeps rows for later (`ahead 1`; 2: its first row may have any number); what we know of that page (ahead.Ahead)
         self.place_want, self.placed = None, None            # the `place` for the picture that goes next, and the one it was told last
         self.keys, self.spot, self.spotted = 0, None, None   # how many `type` and `key` lines are done; the `caret` line for the picture that goes next, and the last one it was told
         self.strips = []                                     # (V, bytes): rows for later, sent when nothing else waits
@@ -58,9 +59,11 @@ class Client:
             self.told[word] = data
             self.lines.append(data); self.cond.notify()
 
-    def picture(self, bits, moves=None, at=None, place=None, spot=None):   # at: how far the page has gone with the finger in it, or "end"; place: where the page is (ahead.Ahead.see); spot: the cursor
+    def picture(self, bits, moves=None, at=None, place=None, spot=None, fixed=None, row=None):   # row: while the page moves, the number of its first row; fixed: what stands still in it, as lines; at: how far the page has gone with the finger in it, or "end"; place: where the page is (ahead.Ahead.see); spot: the cursor
         with self.cond:
             self.want, self.moves = bits, moves
+            if fixed is not None: self.fixed_want = fixed
+            self.row = row
             if at is not None: self.at = at
             if place is not None: self.place_want = place
             if spot is not None: self.spot = spot
@@ -90,18 +93,20 @@ class Client:
 
     def again(self):   # `look`: everything once more, at once, also while Chrome is busy
         with self.cond:
-            self.full, self.placed, self.spotted = True, None, None
+            self.full, self.placed, self.spotted, self.fixed = True, None, None, None
             self.lines += [self.told[w] for w in ("state", "url", "title") if w in self.told]
             self.cond.notify()
 
     def wants(self): return self.want is not None and (self.full or self.want != self.have)
     def ready(self): return self.wants() and self.shown == self.n
-    def place_due(self): return self.ahead and self.place_want is not None and self.place_want != self.placed or self.spot != self.spotted
+    def place_due(self): return self.ahead and self.place_want is not None and self.place_want != self.placed or self.spot != self.spotted or self.fixed_want != self.fixed
 
     def place_line(self):   # what the Kindle is to be told about where the page is; now it is told
         out = b""
-        if self.spot != self.spotted: self.spotted = self.spot; out = line_of("caret", self.spot)
-        if self.ahead and self.place_want is not None and self.place_want != self.placed: self.placed = self.place_want; out += b"place %d %d %d %d %d\n" % self.placed
+        if self.fixed_want != self.fixed: self.fixed = self.fixed_want; out = self.fixed   # goes with the picture it belongs to: a bar that is just moving would leave its signs in the page
+        if self.spot != self.spotted: self.spotted = self.spot; out += line_of("caret", self.spot)
+        if self.row is not None: out += b"row %d\n" % self.row; self.row = None
+        if self.ahead and self.place_want is not None and self.place_want != self.placed: self.placed = self.place_want; out += b"place %s\n" % " ".join(map(str, self.placed)).encode()
         return out
 
     def strip_due(self):   # a strip whose V is still the page's, and nothing else is to go
@@ -119,7 +124,7 @@ class Client:
                     out, self.lines, bits = b"".join(self.lines), [], None
                     if not out and self.at is not None:   # with the picture it belongs to, in one go
                         at, self.at = self.at, None; head = b"at end %d\n" % self.ready() if at == "end" else b"at %d %d%s\n" % (at[0], self.ready(), b" %d" % at[1] if at[1] else b"")
-                        if not self.ready(): out = head
+                        if not self.ready(): out = self.place_line() + head
                     else: head = b""
                     if not out and not self.ready(): out, self.cleans = b"".join(b"clean %d %d %d %d\n" % b for b in self.cleans), []   # after the last picture
                     if not out and self.pending and self.free():
@@ -157,6 +162,7 @@ class Service:
         self.films, self.getting = films, None               # films(): the list of the Video app (video.Films); the addresses of the video that is being fetched
         self.page, self.client, self.zoom = None, None, SIZES["2.0"]
         self.shape = 0, 0, 0   # when the last app went, and its view
+        self.slid = 0          # ahead.Ahead.slid when his finger began to drag
         self.box = self.after = None; self.stands = 0         # the film's box; where one has ended; since when it stood there
         self.cond, self.inbox, self.ending = threading.Condition(), collections.deque(), False
         self.due, self.later, self.acted, self.looked = None, [], 0, 0   # when to look at the page next, and when for sure; last touch, last look
@@ -251,7 +257,7 @@ class Service:
             with self.cond:
                 if client is self.client: client.live = True; self.live.here(True)
             return
-        if word == "ahead": client.ahead = True; client.wake(); return   # it keeps rows for later
+        if word == "ahead": client.ahead = int(parts[0]); client.wake(); return   # it keeps rows for later
         if word == "rows": client.rows = True; return
         if word != "look": self.touched = time.time()
         if word == "look": client.again()
@@ -434,7 +440,9 @@ class Service:
         if word == "go": self.visit, self.trail = None, []
         self.leaves(page, word, n)
         if word == "tap": page.tap(*n)
-        elif word == "drag": page.drag(*n); self.at = "drag"; self.soon(0); return
+        elif word == "drag":
+            if not page.held: self.slid = client.a.slid if client.a else 0   # from here on it counts how far the page has gone
+            page.drag(*n); self.at = "drag"; self.soon(0); return
         elif word == "pinch": self.at = "end"; page.pinch(*n)
         elif word == "swipe":
             if self.at or self.box: self.at = "end"
@@ -690,11 +698,15 @@ class Service:
             if not self.back_to or age < 3: return
         if page.loading and age < 3 and got["bits"].count(b"\x00") == len(got["bits"]): self.soon(0.2); return   # still empty: do not flash a white screen
         at, self.at = self.at, "held" if self.at in ("drag", "held") else None   # each drag gets one answer
-        dragged = page.dragged() if at == "drag" else at if at == "end" else None
+        row, dragged = None, page.dragged() if at == "drag" else at if at == "end" else None
+        if at in ("drag", "held") and client.a and client.a.any and not page.base and got.get("bars"):   # has a list moved its parts under his finger? What counts is what he sees
+            client.a.drift(ahead.rows_at(got["y"], self.zoom), *got["bars"], got["bits"], [(max(0, r[1]), min(client.h, r[1] + r[3])) for r in (*got["pictures"], *(got.get("floats") or ()))])
+            if at == "drag": dragged = dragged[0] + client.a.slid - self.slid, dragged[1]
+            if client.a.ok: row = client.a.number(ahead.rows_at(got["y"], self.zoom) - client.a.slid)
         with self.cond:
             if client is not self.client: return
             got["bits"] = self.still(client, got["bits"])
-            client.picture(got["bits"], at=dragged, place=self.where(client, page, got, st) if at not in ("drag", "held") else None, spot=spot)
+            client.picture(got["bits"], at=dragged, place=self.where(client, page, got, st) if at not in ("drag", "held") else None, spot=spot, fixed=self.fixed(client, page, got), row=row)
             if self.after and not self.box: client.clean([self.after]); self.after = None
         self.remember(st["url"], got["y"])
 
@@ -704,14 +716,19 @@ class Service:
         if getattr(page, "side", False): return None   # no read ahead sideways
         if not client.ahead: return None
         h = client.h
-        if not client.a: client.a = ahead.Ahead(client.w, h, lambda: next(self.vs), client.rows)
+        if not client.a: client.a = ahead.Ahead(client.w, h, lambda: next(self.vs), client.rows, client.ahead == 2)
         z = self.zoom
         fits = not page.base and abs(page.scale - 1) < .005 and not got["reader"] and got.get("scrolls")   # not zoomed in with two fingers, not the reading view, the window scrolls
         main, key = got.get("main"), ((page.arrived, st["url"]), z, got["reader"], round(page.scale * 100))
         if client.rows: got, fits, key = {**got, "y": main["y"], "len": main["len"], "bars": main["bars"]} if main else got, bool(main) and not page.base and abs(page.scale - 1) < .005, (*key, main and main["id"])
         spans = [(max(0, y), min(h, y + b)) for x, y, a, b, *_ in got["pictures"]]
         return client.a.see(key, ahead.rows_at(got["y"], z), ahead.rows_at(got.get("len", 0), z) if fits else 0,
-                            *got.get("bars", (0, 0)), got["bits"], spans, fits)
+                            *got.get("bars", (0, 0)), got["bits"], spans, fits, [(max(0, y), min(h, y + b)) for x, y, a, b in got.get("floats") or ()])
+
+    def fixed(self, client, page, got):
+        """What does not go along with his finger, as lines: rows at the top and the bottom, columns at the left and the right, and boxes that float over the page (it goes on under them)."""
+        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\n" % client.h
+        return b"still %d %d %d %d\n" % tuple(got["still"]) + b"floats %s\n" % (b" ".join(b"%d %d %d %d" % tuple(b) for b in got.get("floats") or ()) or b"0")
 
     def words(self, page, client, n):
         """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`. The answers: `marked X Y W H ...`, a box for each line; `link X Y W H ADDRESS`; `quote`."""
@@ -733,7 +750,7 @@ class Service:
         """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle."""
         c, page, now = self.client, self.page, time.time()
         if getattr(page, "side", False) or self.box or not (c and page and c.a and c.a.plan()) or self.inbox or self.back_to or self.at or not c.free(): return None
-        if (self.due and self.due <= now) or any(t <= now for t in self.later): return None   # a look first
+        if (self.due and self.due <= now or any(t <= now for t in self.later)) and not self.touched < now - .3 < self.looked: return None   # a look first; on a page that changes all the time a look and a step take turns
         return max(self.touched + .25, self.hold, page.arrived + 1.5 if page.loading else 0)
 
     def ahead_run(self):
@@ -748,10 +765,12 @@ class Service:
         r = page.away(place / z)
         if not r["home"]:   # it did not come back to where it was: this page is no use for read ahead
             self.log("read ahead: the page did not come back, off for this page"); a.give_up(); c.place(a.tell()); self.soon(0); return
-        if ahead.rows_at(r["before"][1], z) != a.P: self.hold = time.time() + .3; self.soon(0); return   # it was not where the last look saw it: that comes first
+        if ahead.rows_at(r["before"][1], z) != a.P + a.slid: self.hold = time.time() + .3; self.soon(0); return   # it was not where the last look saw it: that comes first
+        if r.get("slipped"):   # it is still being built there: once more in a moment, and not for ever
+            a.steps += 1; self.hold = time.time() + .15; self.soon(0); return
         grey = picture.greys(r["png"], w, h)
-        got = a.cut(side, ahead.rows_at(r["at"], z), *r["bars"], first, stop, picture.sign(picture.to_dots(grey, w, h, r["pictures"], page.tones, page.verdicts), w, h, r["signs"]))
-        if got: c.strip(a.v, got[0], got[1] - got[0], got[2])
+        got = a.cut(side, ahead.rows_at(r["at"], z), *r["bars"], first, stop, picture.sign(picture.to_dots(grey, w, h, r["pictures"], page.tones, page.verdicts), w, h, r["signs"]), [(max(0, y), min(h, y + b)) for x, y, _, b, *_ in r["pictures"]])
+        if got: c.strip(a.v, a.number(got[0]), got[1] - got[0], got[2])
         c.place(a.tell())   # a bar that only shows here may have grown
 
     def next_move(self):   # when the picture that plays wants its next turn, or None
@@ -786,7 +805,6 @@ class Service:
         side = bool(getattr(self.page, "side", False))
         client.line("side", "1" if side else "0", once=True)
         client.line("state", self.state_line({**got, **st}, self.page.loading), once=True)
-        if "still" in got: client.line("still", "%d %d %d %d" % ((client.h, 0, 0, 0) if side else tuple(got["still"])), once=True)   # rows at the top and the bottom, and columns at the left and the right, that do not go with his finger
         if st["url"] == "about:blank": return   # nothing is open yet
         client.line("url", browser.START if st["url"] == browser.START_URL else st["url"], once=True)
         client.line("title", got.get("title") or st["title"], once=True)
