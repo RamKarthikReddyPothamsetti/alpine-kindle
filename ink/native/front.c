@@ -28,13 +28,14 @@
 enum { CHANNEL = 5, HEAD = 6, MOST = 1 << 17, OURS = 4711, /* the user that the browser runs as */
        ROOM = 96 << 10, START_ROOM = 170 << 10,            /* KB that stay free, counted as Ink counts them (it ends apps below 60 MB); so much must be free before it starts */
        IDLE = 300000, WAIT = 3000, LOOK = 100, SLOW = 60000, HEAVY = 16 };   /* ms: after he left; so long the computer may come back before we start; between two looks at the memory; so long the start may take */
-enum { PLAIN = 15, HERE = 16, AWAY, AT, WANT, TOUCH, GO = 26, DO, GOT = 34, PAGE = 16, SAY = 22, WHO = 27, LEAVE = 29, LOADING, ALONE = 36 };
+enum { PLAIN = 15, HERE = 16, AWAY, AT, WANT, TOUCH, GO = 26, DO, GOT = 34, PAGE = 16, FIELD = 21, SAY, WHO = 27, LEAVE = 29, LOADING, ALONE = 36 };
 #define MOUNT "/run/near"
 
 typedef struct { uint8_t b[MOST]; int n; } pipe_in;
 typedef struct {
     const char *image, *folder; char own[512];             /* own: where front itself lies */
     int computer, engine; pid_t pid; int up, keeps;        /* a computer is there, too; the connection to the browser, -1: it does not run; up: it has said its first word; keeps: he still sees a page that the browser does not have, from the computer or from before it ended */
+    int stands;                                            /* he sees a page, or the favourites, and no sentence in their place */
     double alone;                                          /* since then no computer is there */
     char asks[2048]; uint32_t shown;                       /* the address he waits for, empty: none; the edition of the page that he sees */
     double begun, left, starts_at, looked;                 /* left: when he left Web, 0: he is there; starts_at: 0: not */
@@ -76,14 +77,23 @@ static int give(int fd, int type, const void *d, int n) {
     if (n) memcpy(h + HEAD, d, (size_t)n);
     return all_of(fd, h, HEAD + n);                       /* a small one in one piece: each piece takes a place in the connection */
 }
-static void tell(int type, const void *d, int n) { if (!give(0, type, d, n)) exit(0); }
-static void say(const char *s, int stays) { char m[400]; int n = snprintf(m + 1, sizeof m - 1, "%s", s); m[0] = (char)stays, tell(SAY, m, n + 2); }
+static void tell(int type, const void *d, int n) { if (type == PAGE) F.stands = 1; if (!give(0, type, d, n)) exit(0); }
+static void say(const char *s, int stays) { char m[400]; if (stays) F.stands = 0; int n = snprintf(m + 1, sizeof m - 1, "%s", s); m[0] = (char)stays, tell(SAY, m, n + 2); }
 static void start_page(front *f) {                         /* the app draws it itself */
     uint8_t m[22] = {0};
-    f->keeps = 0, f->edition++, memcpy(m, &f->edition, 4), m[4] = 1, m[12] = 1072 & 255, m[13] = 1072 >> 8, m[16] = 200, tell(PAGE, m, sizeof m);
+    f->keeps = 0, f->url[0] = 0, f->edition++, memcpy(m, &f->edition, 4), m[4] = 1, m[12] = 1072 & 255, m[13] = 1072 >> 8, m[16] = 200, tell(PAGE, m, sizeof m);
 }
 
+/* A page is on its way: the app shows that beside what he reads (LOADING). A sentence takes the place of a page only when none stands there. */
+static void share(int percent) {
+    const uint8_t b = (uint8_t)percent;
+    if (F.engine < 0) tell(FIELD, "\0\0\0\0\0", 6);         /* the field in which he may have typed has gone with the browser: the keyboard, too */
+    tell(LOADING, &b, 1);
+}
+static void comes_not(front *f, const char *why) { f->asks[0] = f->go[0] = 0, share(100); if (why) say(why, !f->stands); }
+
 /* ---- the browser starts and ends ---- */
+static const char NO_ROOM[] = "There isn't enough free memory for the browser on this Kindle. Close other apps and try again.", NO_START[] = "The browser on this Kindle could not start.", ENDED[] = "The browser on this Kindle has ended. Open the page again to go on.";
 
 static void sweeps(void) {                                 /* whoever runs as that user */
     pid_t p = fork();
@@ -97,7 +107,7 @@ static void ends(front *f, const char *why) {
     if (f->pid > 0) kill(f->pid, SIGKILL), waitpid(f->pid, 0, 0);
     f->pid = 0;
 }
-static void deaf(front *f) { fprintf(stderr, "front: %s\n", strerror(errno)); ends(f, "it takes nothing any more"), say("The browser on this Kindle has ended. Load the page again to go on.", 0); }
+static void deaf(front *f) { fprintf(stderr, "front: %s\n", strerror(errno)); ends(f, "it takes nothing any more"), comes_not(f, ENDED); }
 /* At the pace at which it has gone since the last look, is there enough at the next one? */
 static void guards(front *f) {
     const double t = now();
@@ -170,15 +180,15 @@ static void becomes_browser(const front *f, int sock) {
 static int starts(front *f) {
     int s[2];
     if (f->engine >= 0) return 1;
-    if (room() < START_ROOM) { say("There isn't enough free memory for the browser on this Kindle. Close other apps and try again.", 1); return 0; }
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, s)) return 0;
+    if (room() < START_ROOM) { comes_not(f, NO_ROOM); return 0; }
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, s)) { comes_not(f, NO_START); return 0; }
     const int wide = 1 << 20;
     setsockopt(s[0], SOL_SOCKET, SO_SNDBUFFORCE, &wide, sizeof wide); /* the browser may be busy for a while */
     sweeps();                                              /* a front that was killed may have left something */
     f->begun = f->looked = now(), f->pid = fork();
     if (!f->pid) { close(s[0]), becomes_browser(f, s[1]); _exit(1); }
     close(s[1]), f->engine = s[0], f->up = 0, f->free = room();
-    if (f->pid < 0) { ends(f, "it could not be started"); return 0; }
+    if (f->pid < 0) { ends(f, "it could not be started"), comes_not(f, NO_START); return 0; }
     if (!f->warned) f->warned = 1, say("Without your computer: slower, no films.", 0);
     return 1;
 }
@@ -187,15 +197,17 @@ static int starts(front *f) {
 
 /* A computer is there: it goes on as soon as he loses nothing by it, at his next address, or at once when there is no page here. Then we end, and Ink lets the app say again what it wants. */
 static void gives_back(front *f, int goes) {
-    if (!f->computer || (!goes && !f->asks[0] && f->url[0])) return;
-    if (!goes) say(f->asks[0] ? "Your computer is here again. The page is opened there ..." : "Your computer is here again.", f->asks[0] != 0);
+    if (!f->computer || (!goes && f->url[0] && (!f->asks[0] || !strcmp(f->asks, f->url)))) return; /* (the page he has, once more: the app does not know that he waits for it, so it would not come there) */
+    if (!goes) say(f->asks[0] ? "Your computer is here again. The page is opened there ..." : "Your computer is here again.", f->asks[0] && !f->stands);
     ends(f, "the computer is there"), exit(0);
 }
+/* Who knows the addresses can be another one by now, or there was no Wi-Fi when the browser started. */
+static void names(const front *f) { char p[64]; snprintf(p, sizeof p, "/proc/%d/root/tmp/resolv.conf", (int)f->pid), copy("/etc/resolv.conf", p); }
 static void goes(front *f, const char *url) {
     if (f->up && !strcmp(f->asks, url)) return;            /* it is under way: Web only makes sure that we know */
-    f->keeps = 0, snprintf(f->asks, sizeof f->asks, "%s", url);
-    if (f->up) { if (!give(f->engine, GO, url, (int)strlen(url))) deaf(f); else say("Loading ...", 1); return; } /* a page takes 3 to 20 s: he sees that his tap has arrived */
-    snprintf(f->go, sizeof f->go, "%s", url), say("Starting the browser on this Kindle ...", 1);
+    snprintf(f->asks, sizeof f->asks, "%s", url), share(1);
+    if (f->up) { names(f); if (!give(f->engine, GO, url, (int)strlen(url))) deaf(f); else if (!f->stands) say("Loading ...", 1); return; }
+    f->keeps |= f->url[0] != 0, snprintf(f->go, sizeof f->go, "%s", url), say("Starting the browser on this Kindle ...", !f->stands);
     if (now() < f->alone + WAIT) f->starts_at = f->alone + WAIT; else starts(f); /* the computer may have been away for a moment only */
 }
 static void app_says(front *f, int type, char *s, int n) {
@@ -206,14 +218,18 @@ static void app_says(front *f, int type, char *s, int n) {
         sscanf(s, "%*d %*d %*d %*d %*d %u", &has), snprintf(f->here, sizeof f->here, "%s", s), f->left = 0;
         tell(ALONE, "", 0);                                /* who answers here */
         if (!has) f->keeps = 0;                            /* it has no page, or none of that shape */
-        if (f->engine < 0) { if (!f->starts_at) f->starts_at = now() + WAIT; if (has && has != f->edition) f->keeps = 1, tell(LOADING, "\144", 1); else start_page(f); return; } /* the page that he sees stays, as far as its rows are there */
+        if (f->engine < 0) { if (!f->starts_at) f->starts_at = now() + WAIT; if (has && has != f->edition) f->keeps = f->stands = 1; else start_page(f); } /* the page that he sees stays, as far as its rows are there */
+        if (f->asks[0] && !f->up) share(1);                 /* once it is up, it says so itself */
     } else if (type == GO && s[strspn(s, " ")]) { goes(f, s); return; }
     else if (f->engine < 0 || f->keeps) {                  /* what he does brings him to where he was, if that was here */
-        if (type == DO && atoi(s) == 1) { if (f->url[0] || f->keeps) f->url[0] = 0, start_page(f); else tell(LEAVE, "", 0); }
-        else if (type == GO) f->url[0] = 0, start_page(f);
+        if (type == DO && (atoi(s) == 1 || atoi(s) == 4) && f->asks[0]) { comes_not(f, 0); if (f->up && !give(f->engine, DO, "4", 1)) deaf(f); } /* back, while a page is on its way: he stays */
+        else if (type == DO && atoi(s) == 1) { if (f->url[0] || f->keeps) start_page(f); else tell(LEAVE, "", 0); }
+        else if (type == GO) start_page(f);
+        else if (f->asks[0]) return;                       /* he waits already */
         else if (type == TOUCH + 1 || (type == DO && atoi(s) == 3)) { if (f->url[0]) goes(f, f->url); else if (f->keeps) say("This page needs your computer. Type an address to go on with the browser on this Kindle.", 0); }
         return;
     }
+    if (f->up && (type == DO || type == TOUCH + 1)) names(f);
     if (f->up && !give(f->engine, type, s, n)) deaf(f);
 }
 static void web_says(front *f, int type, const uint8_t *d, int n) {
@@ -225,7 +241,9 @@ static void web_says(front *f, int type, const uint8_t *d, int n) {
         return;
     }
     if (type == PAGE && n > 21 && !d[20] && f->keeps) return; /* its empty page is not for him yet */
-    if (type == PAGE && n > 21 && d[20]) { uint32_t e; memcpy(&e, d, 4); if (e != f->shown) f->shown = e, f->asks[0] = 0; }
+    if (type == PAGE && n > 21 && d[20]) { uint32_t e; memcpy(&e, d, 4); f->keeps = 0; if (e != f->shown) f->shown = e, f->asks[0] = 0; }
+    if (type == LOADING && n && d[0] == 100) f->asks[0] = 0;   /* it is here, or does not come */
+    if (type == SAY && n > 1) { say((const char *)d + 1, d[0] && !(f->stands && (f->keeps || !f->url[0]))); return; } /* the browser does not know of the favourites, nor of a page that it does not have */
     if (type == PAGE && n > 21) snprintf(f->url, sizeof f->url, "%.*s", n - 20, (const char *)d + 20);
     tell(type, d, n);
 }
@@ -237,9 +255,10 @@ static void too_large(front *f) {
     f->low = 0, snprintf(url, sizeof url, "%s", page);
     if (strchr(url, ':') && strcspn(strchr(url, ':') + 1, "/") == 0) url[strcspn(strchr(url, ':') + 3, "/?#") + (size_t)(strchr(url, ':') + 3 - url)] = 0; /* https://www.example.org */
     for (int i = 0; i < f->heavies; i++) known |= !strcmp(url, f->heavy[i]);
-    if (known) { say("This page needs more memory than this Kindle has. It can be opened when your computer is connected.", 1); return; }
+    if (known) { comes_not(f, page[0] ? "This page needs more memory than this Kindle has. It can be opened when your computer is connected." : NO_ROOM); return; }
     memcpy(f->heavy[f->heavies++], url, sizeof url), snprintf(f->go, sizeof f->go, "%s", page), f->starts_at = now() + 700; /* what it had is free by then */
-    say("This page is too large for this Kindle. It is opened in a simpler form ...", 1);
+    if (page == f->url) snprintf(f->asks, sizeof f->asks, "%.*s", (int)sizeof f->asks - 1, page);
+    f->keeps |= f->url[0] != 0, share(1), say("This page is too large for this Kindle. It is opened in a simpler form ...", !f->stands);
 }
 
 /* ---- the loop ---- */
@@ -285,13 +304,13 @@ int main(int c, char **a) {
         if (p[0].revents && !reads(f, 0, &f->ink, 0)) break;
         if (f->engine >= 0 && f->engine == p[1].fd && p[1].revents && !reads(f, f->engine, &f->web, 1)) {
             const int was = f->up;
-            ends(f, "it went by itself"), say(was ? "The browser on this Kindle has ended. Load the page again to go on." : "The browser on this Kindle could not start.", !was);
+            ends(f, "it went by itself"), comes_not(f, was ? ENDED : NO_START);
         }
         if (f->starts_at && t >= f->starts_at) f->starts_at = 0, starts(f);
         gives_back(f, 0);                                      /* he may have gone back to the favourites */
         guards(f);
         if (f->low) too_large(f);
-        else if (f->engine >= 0 && !f->up && t > f->begun + SLOW) ends(f, "it did not come up"), say("The browser on this Kindle could not start.", 1);
+        else if (f->engine >= 0 && !f->up && t > f->begun + SLOW) ends(f, "it did not come up"), comes_not(f, NO_START);
         else if (f->engine >= 0 && f->left && t > f->left + IDLE) ends(f, "he has left Web");
     }
     ends(f, "Ink has gone, or wants it");

@@ -100,11 +100,11 @@ kit_field address_field(const web *w) {
     return (kit_field){.at = types ? (box){WIDE_X, STRIP + 4, WIDE_END - WIDE_X, 56} : (box){ADDRESS_X, STRIP + 4, ADDRESS_END - ADDRESS_X, 56}, .text = types ? w->typed : "", .hint = types ? w->shows == PAGE && w->url[0] ? w->url : "Address or search" : 0,
                        .cursor = types ? w->address.cur : -1, .state = can(w, HIT_ADDRESS) || types ? KIT_FREE : KIT_NOT};
 }
-/* The line under the bar, or under the title of the favourites, gets thick from the left while a page comes. */
-static int loading_y(const web *w) { return w->bar ? BAR_H - 5 : w->shows == FAVS ? KIT.top + 147 : -1; }
-box loading_box(const web *w) { int y = loading_y(w); return y < 0 ? (box){0, 0, 0, 0} : (box){0, y - 10, WIRE_H, 20}; }
+/* The line under the bar, under the title of the favourites, or at the top of the glass gets thick from the left while a page comes. */
+static int loading_y(const web *w) { return w->bar ? BAR_H - 5 : w->shows == FAVS ? KIT.top + 147 : LINE_H / 2; }
+box loading_box(const web *w) { return (box){0, loading_y(w) - LINE_H / 2, WIRE_H, LINE_H}; }
 static void loading_draw(const web *w, paper *p) {
-    if (w->there && w->loading < 100) kit_rule(p, 0, p->w * (w->loading < 5 ? 5 : w->loading) / 100, loading_y(w), 9, 32);
+    if (w->loading < 100) kit_rule(p, 0, p->w * (w->loading < 5 ? 5 : w->loading) / 100, loading_y(w), 9, 32);
 }
 static void bar_draw(web *w, paper *whole) {
     paper q = *whole, *p = &q;
@@ -210,6 +210,7 @@ void web_draw(ink_app *a, paper *p, box part) {
         film_draw(w, p);
     }
     if (w->bar && !w->film.full) bar_draw(w, p);
+    else if (w->loading < 100 && (w->shows == PAGE || w->shows == SAYS) && !w->film.full) kit_bare(p, loading_box(w)), kit_rule(p, 0, p->w, LINE_H / 2, 4.5f, 31), loading_draw(w, p); /* on a ground of its own: the page may be black there */
     if (w->sel.is == SEL_MENU) menu_draw(w, p);
     if (w->note[0]) note_draw(w, p);
 }

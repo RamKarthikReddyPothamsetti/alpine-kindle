@@ -53,10 +53,10 @@ static void page_says(web *w, bytes *b) {
     }
     if (other) sel_off(w);
     text_to(b, w->url, URL, 0), text_to(b, w->title, URL, 0);
-    if (!w->alone || (other && w->url[0])) w->goes[0] = 0; /* the browser on the Kindle needs a while: when the computer is back before it has the page, he goes there instead */
+    if (!w->alone || (w->url[0] && (other || (w->loading < 100 && !(flags & IS_LOADING))))) w->goes[0] = 0; /* the browser on the Kindle needs a while: when the computer is back before it has the page, or has said that none comes, he goes there instead */
     w->rows = (int)rows, w->flags = flags, w->pinched = 0;
     if (!(flags & IS_LOADING)) w->loading = 100;
-    if (w->bar) ink_change(w->a, above);
+    ink_change(w->a, w->bar ? above : loading_box(w));
     if (!w->url[0]) { if (w->shows != FAVS) shows(w, FAVS); return; }
     const int was = w->y, new = (other && !along) || w->shows != PAGE || w->waits;
     if (aside != 65535) w->x = aside;
@@ -227,10 +227,11 @@ void web_hears(web *w, int type, const uint8_t *at, int n) {
     case SCREENS: screens_say(w, &b); break;
     case READS: reads_say(w, &b); break;
     case FILM: film_says(w, &b); break;
-    case ALONE: w->alone = 1; break;
+    case ALONE: if (!w->alone) field_gone(w);
+        w->alone = 1; break;
     case WHO: here(w); break;
     case LEAVE: if (w->keys != KEYS_ADDRESS) ink_leave(w->a); break; /* else he wants to go somewhere else by now */
-    case LOADING: w->loading = within((int)take(&b, 1), 0, 100), ink_change(w->a, loading_box(w)); break;
+    case LOADING: loads(w, within((int)take(&b, 1), 0, 100)); break;
     case SHARED: note(w, "Sent", SHORT_NOTE); break;
     default: break;                                 /* a newer half says things we do not know yet */
     }

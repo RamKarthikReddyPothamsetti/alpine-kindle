@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include "ink.h"
 
-enum { HEAD = 6, AGAIN = 3000 };
+enum { HEAD = 6, AGAIN = 3000, HERE = 16, MUTE = 10000 };  /* HERE: the one message that it always answers, and at once (ALONE). MUTE: ms without a word after it */
 
 static int here(const ink *k) { return k->share.up && k->share.line.here; }
 void near_open(ink *k) { k->near.fd = -1; }
@@ -41,7 +41,7 @@ static void starts(ink *k) {
     if (!p) { dup2(s[1], 0), setsid(), setpriority(PRIO_PROCESS, 0, 5), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(k->set.near[0], k->set.near[0], k->set.near[1], k->set.near[2], (char *)0), _exit(127); }
     close(s[1]);
     if (p < 0) { close(s[0]); return; }
-    k->near.fd = s[0], k->near.pid = p, k->near.n = k->near.told = 0;
+    k->near.fd = s[0], k->near.pid = p, k->near.n = k->near.told = 0, k->near.asked = 0;
     half_close(k); /* what the computer had begun to say never gets its end */
 }
 int near_holds(const ink *k, int channel) { return channel == LINE_PAGE && k->near.fd >= 0; }
@@ -49,7 +49,7 @@ int near_takes(ink *k, int channel) {
     if (k->near.fd < 0 && !here(k) && near_can(k, channel)) starts(k);
     return near_holds(k, channel);
 }
-void near_says(ink *k, int type, const char *text) { gives(k, LINE_PAGE, type, text); }
+void near_says(ink *k, int type, const char *text) { if (type == HERE && !k->near.asked) k->near.asked = ink_now(k); gives(k, LINE_PAGE, type, text); }
 void near_line(ink *k) { k->near.told = here(k), gives(k, LINE_CONTROL, k->near.told, ""); }
 
 int near_fds(const ink *k, struct pollfd p[1]) { if (k->near.fd < 0) return 0; p[0] = (struct pollfd){.fd = k->near.fd, .events = POLLIN}; return 1; }
@@ -62,8 +62,9 @@ void near_turn(ink *k) { /* as much as fits at once, and then it is the turn of 
     if (w->told != here(k)) near_line(k);                  /* however that has changed */
     if (w->fd < 0) return;
     const ssize_t n = recv(w->fd, w->b + w->n, sizeof w->b - (size_t)w->n, MSG_DONTWAIT);
-    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) { if (w->asked && ink_now(k) > w->asked + MUTE) gone(k, 1); return; } /* it would keep the app from the computer, too */
     if (n <= 0) { gone(k, 0); return; } /* the half of a message that may lie here goes with it */
+    w->asked = 0;
     for (w->n += (int)n; w->n - at >= HEAD;) {
         const uint8_t *r = w->b + at;
         const uint32_t size = get32(r);

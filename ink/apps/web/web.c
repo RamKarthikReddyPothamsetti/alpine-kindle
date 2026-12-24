@@ -29,11 +29,21 @@ int deed(web *w) {
 }
 static void go_to(web *w, const char *address) { if (deed(w)) snprintf(w->goes, sizeof w->goes, "%s", address), tell(w, SAY_GO, "%s", address); }
 static int other_shape(const web *w) { const box all = page_glass(w); return (w->a->dark != 0) != w->shape.dark || w->size != w->shape.size || all.w != w->shape.w || all.h != w->shape.h; }
+static const char COMES[] = "Loading ...";
+void loads(web *w, int share) {
+    const int other = (share < 100) != (w->loading < 100);
+    if (share == w->loading) return;
+    w->loading = share, ink_change(w->a, loading_box(w));
+    if (other) page_lay(w, 0);                      /* the line needs its place, or gives it back */
+    if (other && share < 100 && w->alone) note(w, COMES, NOTE); /* the browser on the Kindle needs 3 to 20 s */
+    if (share == 100 && !strcmp(w->note, COMES)) note(w, "", 0);
+}
 /* A page in another shape is laid out anew there. Until it is here, he sees the one of before. */
 void here(web *w) {
     char s[WIRE_TEXT];
     const box all = page_glass(w);                  /* a film in full screen changes nothing of the page */
     const int dark = w->a->dark != 0;
+    loads(w, 100);                                  /* who hears this says what is on its way */
     if (dark != w->shape.dark) w->inside_out ^= 1;
     if (other_shape(w) || w->shows == OFFLINE) w->s.edition = w->s.coming = 0;
     w->shape.dark = dark, w->shape.size = w->size, w->shape.w = all.w, w->shape.h = all.h;
@@ -46,6 +56,7 @@ void line_new(web *w) { fingers_new(w); if (w->there && !strcmp(w->note, NO_COMP
 static void nobody(web *w) { if (!w->there && (w->shows != PAGE || !w->have)) offline(w); } /* and there is nothing here that he could read on */
 static void gone(web *w) { /* what he reads stays, as far as its rows are here */
     if (w->there) w->there = 0, line_new(w);
+    loads(w, 100);
     if (w->sends) sends(w, 0);
     w->silent = w->tap.edge = w->pinched = 0, w->next_ask = now_ms() + RETRY;
     if (w->sel.is == SEL_HOLDS) sel_off(w);
@@ -54,6 +65,7 @@ static void gone(web *w) { /* what he reads stays, as far as its rows are here *
     if (w->a->visible && w->keys != KEYS_ADDRESS) nobody(w);
 }
 void line_says(web *w, int type) { /* from Ink: 0 nobody is there, 1 somebody is (what was said last may be lost), 2 our half has just come */
+    if (w->alone) field_gone(w);
     w->alone = 0;                                   /* if it is, it says so when it hears us */
     if (w->near != (type != 0)) w->near = type != 0, white_off(w);
     w->film.wished = -1e9;                          /* what we said last may never have arrived: what the computer says from now on is so */

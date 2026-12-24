@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 struct ink;
-typedef struct { int fd, n, told; pid_t pid; double again; uint8_t b[1 << 17]; } near;   /* fd: the connection to it, -1: it does not run; told: what it knows of the computer; again: it has ended, so not before then */
+typedef struct { int fd, n, told; pid_t pid; double again, asked; uint8_t b[1 << 17]; } near;   /* fd: the connection to it, -1: it does not run; told: what it knows of the computer; again: it has ended, so not before then; asked: since then it owes the app an answer, 0: it does not */
 void near_open(struct ink *);
 void near_close(struct ink *);
 int  near_can(struct ink *, int channel);                       /* 1: it is there for this channel, and could start now */

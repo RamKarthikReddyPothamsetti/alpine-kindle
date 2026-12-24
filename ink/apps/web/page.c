@@ -66,6 +66,7 @@ static int is_inks(const web *w, box *free) {
     int only = between(w, free);
     if (w->shows != PAGE || w->a->turned || w->s.wide != WIRE_W || w->flags & IS_FLAT || !only || free->h < 200 || w->screens.step >= 1 || film_here(w)) return 0;
     for (int i = 0; i < w->many_grabs; i++) if (w->grabs[i].ways & 1 && box_cut(glass_of(w, w->grabs[i].at), *free).h > 24) return 0;
+    if (w->loading < 100 && free->y < LINE_H) free->h -= LINE_H - free->y, free->y = LINE_H;
     return 1;
 }
 void page_lay(web *w, int all) {

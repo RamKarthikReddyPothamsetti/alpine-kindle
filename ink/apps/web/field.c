@@ -74,6 +74,7 @@ void field_new(web *w, const field *f, int tapped, int upto) {
     else if (w->keys == KEYS_FIELD) keys_tell(w), page_reveal(w);
     paste_on(w), echo_new(w);
 }
+void field_gone(web *w) { const field none = {0}; field_new(w, &none, 0, w->sent); }
 void field_lands(web *w) { if (w->comes) w->seen = w->coming, w->comes = 0, echo_new(w); }
 
 /* ---- our own letters ---- */

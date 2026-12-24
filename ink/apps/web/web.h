@@ -15,6 +15,7 @@
 #include "store.h"
 
 enum { BAR_H = 104, STRIP = 40, FOLD = 60,          /* our bar, over the page; a tap in its first rows puts it away; hidden, a tap in the first 60 rows, in the middle third, brings it */
+       LINE_H = 20,                                 /* without the bar: so much at the top of the glass belongs to the line that says how much of a page is here, while one is on its way */
        EDGE = 120, OVERLAP = 80,                    /* a tap so near to the upper or lower edge is a page up or down; so much of the page stays in sight */
        STEP = 143,                                  /* ms from one picture to the next while the page moves: as Ink's own paper */
        BOXES = 80, URL = 4096, NAME = 256, SHELF = 200, WORDS_MOST = 60000, READS_MOST = 100000, OVERS = 32, SAID_MOST = 400, NOTE_LINES = 4,
@@ -118,6 +119,7 @@ void   line_says(web *, int type);
 void   line_new(web *);                             /* it is there now, or not any more */
 int    deed(web *);                                 /* he wants something that only the computer can do. 0: it is not there, and he has been told */
 void   here(web *);                                 /* the app is open, and so it is */
+void   loads(web *, int share);                     /* so much of the page on its way is here, in %. 100: none is on its way */
 void   note(web *, const char *text, int ms);       /* a line that goes by itself, or with his next touch */
 void   over_new(web *);
 void   white_off(web *);
@@ -184,6 +186,7 @@ int    whole_text(const char *, int n, int most);   /* so many of its n bytes ma
 void   field_typed(web *, int what, int n, int dx, int dy, const char *);
 void   field_paste(web *);
 void   field_new(web *, const field *, int tapped, int upto);
+void   field_gone(web *);                           /* it was in a page of a browser that does not answer him any more */
 void   field_lands(web *);                          /* its rows are here */
 void   echo_new(web *);
 void   echo_draw(const web *, paper *, int where, int gx, int gy);

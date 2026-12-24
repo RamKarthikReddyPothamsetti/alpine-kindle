@@ -15,7 +15,7 @@ enum { CHANNEL = 5, HEAD = 6 };
 enum { FULL = 14, PLAIN = 15, /* from front.c: this website comes with its programs; it is too heavy for them. No name: all are */ HERE = 16, AWAY, AT, WANT, TOUCH, TAP, HOLD, HOLD_TO, HOLD_OFF, WORDS, GO, DO, TYPE, KEY, REPLACE, MOVE, GRAB, LARGER, GOT };
 enum { PAGE = 16, ROWS, LAYERS, MARKED, WORDS_ARE, FIELD, SAY, PRESSED, GRABS = 26, WHO, LEAVE = 29, LOADING, READS = 34 };
 enum { BACK = 1, FORWARD = 2, UNDER_WAY_FLAG = 4, FLAT = 16, ALONG = 32 };
-enum { FIRST = 700, CALM = 300, PATIENCE = 60000, HURRY = 1500, ENTERS = 3000, ENOUGH = 40, LETTERS = 4000, PICTURES = 400, BOXES = 1500, KNOWN = 1024 }; /* ms: so long after a page has begun we look for the first time; until a change is looked at; twice as long each time, up to this; after a touch every change is its answer; so long after his tap a field may still get the cursor by it */
+enum { FIRST = 700, CALM = 300, PATIENCE = 60000, LONGEST = 60000, UNPAINTED = 5000, STALE = 50 /* ms: a page that paints nothing is looked at after so long; what is painted sooner after a page has come may still be the one before */, SETTLES = 10000, HURRY = 1500, ENTERS = 3000, ENOUGH = 40, LETTERS = 4000, PICTURES = 400, BOXES = 1500, KNOWN = 1024 }; /* ms: so long after a page has begun we look for the first time; until a change is looked at; twice as long each time, up to this; after a touch every change is its answer; so long after his tap a field may still get the cursor by it. LONGEST: so long a page may take; SETTLES: and so long the end of it, when it was stopped */
 #define SPLIT "\x1f"
 
 typedef struct { int what, n[6]; char *text; } deed;             /* what he did, and it is not done yet */
@@ -27,10 +27,12 @@ typedef struct engine {
     int w, h, size, dark, open;                                  /* the glass, the letters in %, is the app there */
     int asks;                                                    /* the page has been asked something, and has not answered */
     unsigned asked;                                              /* the number of this question: an older answer means nothing */
+    int paints, painted; double committed;                       /* we take our picture; WebKit has painted since the page came, so what the window shows is that page */
     int fresh, seen, scrolls, top, low;                          /* another page is here, and has not been looked at; he has been told of it; it scrolls, in these rows of the window */
     int stood, looked_at;                                        /* where the window stands; the place of the last look */
     int stirred; double stirs_at, patience, touched, begun;      /* something may look different: when we look again */
     int rests, home;                                             /* he has come to rest; the page knows that he is there */
+    int coming, stopped; guint late_id;                          /* the next page is on its way, and he still has the one before; it took too long, and was stopped; the clock for that */
     int loading, told_loading, told_flags; char *told_url, *told_title; int told_rows; uint32_t told_edition;
     GSList *needy, *heavy;                                       /* an address of each website that comes with its programs, and of each that is too heavy for that */
     int looks;                                                   /* since he did something, or the page came */
@@ -87,17 +89,37 @@ static int flags(const engine *e) {
 }
 /* to: he is taken to that row; -1: he stays */
 static void tell_page(engine *e, int to) {
-    const char *url = or_nothing(webkit_web_view_get_uri(e->view)), *title = or_nothing(webkit_web_view_get_title(e->view));
+    char *url = g_strdup(e->coming && e->told_url ? e->told_url : or_nothing(webkit_web_view_get_uri(e->view))); /* WebKit names the next page already */
+    const char *title = or_nothing(webkit_web_view_get_title(e->view));
     const int f = flags(e);
     message m = {.n = 0};
-    if (to < 0 && f == e->told_flags && e->p.rows == e->told_rows && e->p.edition == e->told_edition && !g_strcmp0(url, e->told_url) && !g_strcmp0(title, e->told_title)) return;
-    e->told_flags = f, e->told_rows = e->p.rows, e->told_edition = e->p.edition, g_free(e->told_url), g_free(e->told_title), e->told_url = g_strdup(url), e->told_title = g_strdup(title);
+    if (to < 0 && f == e->told_flags && e->p.rows == e->told_rows && e->p.edition == e->told_edition && !g_strcmp0(url, e->told_url) && !g_strcmp0(title, e->told_title)) { g_free(url); return; }
+    e->told_flags = f, e->told_rows = e->p.rows, e->told_edition = e->p.edition, g_free(e->told_url), g_free(e->told_title), e->told_url = url, e->told_title = g_strdup(title);
     put(&m, e->p.edition, 4), put(&m, (unsigned)e->p.rows, 4), put(&m, (unsigned)(to < 0 ? 0 : to), 4), put(&m, (unsigned)e->w, 2), put(&m, 65535, 2), put(&m, (unsigned)e->size, 2), put(&m, (unsigned)(f | (to < 0 ? ALONG : 0)), 2);
     put_text(&m, strcmp(url, "about:blank") ? url : "", 4000), put_text(&m, title, 1000), say(PAGE, m.b, m.n);
 }
 static void tell_start(engine *e) { /* the start page: the app draws it itself */
     message m = {.n = 0};
     put(&m, ++e->p.edition, 4), put(&m, (unsigned)e->h, 4), put(&m, 0, 4), put(&m, (unsigned)e->w, 2), put(&m, 0, 2), put(&m, (unsigned)e->size, 2), put(&m, 0, 2), put_text(&m, "", 1), put_text(&m, "", 1), say(PAGE, m.b, m.n);
+}
+/* How much of the page on its way is here. It is on its way until he can see it, and no longer than LONGEST. */
+static gboolean late(gpointer d);
+static void tell_loading(engine *e) {
+    const int comes = e->loading || e->fresh || (e->work.busy && !e->seen), waits = e->loading || (comes && e->open); /* a page that he does not look at is not made ready */
+    const int share = comes ? CLAMP((int)(webkit_web_view_get_estimated_load_progress(e->view) * 100), 5, 99) : 100;
+    const uint8_t b = (uint8_t)share;
+    if (waits && !e->late_id) e->late_id = g_timeout_add(e->stopped ? SETTLES : LONGEST, late, e);
+    if (!waits && e->late_id) g_source_remove(e->late_id), e->late_id = 0;
+    if (!comes) e->stopped = 0;
+    if (share == 100 ? e->told_loading != 100 : e->open && (share >= e->told_loading + 5 || share < e->told_loading)) e->told_loading = share, say(LOADING, &b, 1);
+}
+static gboolean late(gpointer d) {
+    engine *e = d;
+    e->late_id = 0;
+    if (e->stopped || !e->loading) webkit_web_view_terminate_web_process(e->view); /* it does not even stop, or cannot be looked at: on_gone() says so */
+    else e->stopped = 1, sentence(e->seen && !e->coming ? "The rest of this page took longer than a minute and was left out." : "This page took longer than a minute, so it was stopped.", !e->seen), webkit_web_view_stop_loading(e->view);
+    tell_loading(e);
+    return G_SOURCE_REMOVE;
 }
 static void tell_rows(engine *e) {
     static uint8_t raw[PIECE * ROW];
@@ -173,7 +195,7 @@ static void looked(engine *e, char *s) {
     w->clean0 = place == 0 ? 0 : top + EDGE, w->clean1 = bar || place + e->h >= rows ? e->h : low - EDGE;
     w->shot = cairo_image_surface_create(CAIRO_FORMAT_RGB24, e->w, e->h);
     cairo_t *c = cairo_create(w->shot);
-    cairo_set_source_rgb(c, 1, 1, 1), cairo_paint(c), gtk_widget_draw(GTK_WIDGET(e->view), c), cairo_destroy(c), cairo_surface_flush(w->shot);
+    cairo_set_source_rgb(c, 1, 1, 1), cairo_paint(c), e->paints = 1, gtk_widget_draw(GTK_WIDGET(e->view), c), e->paints = 0, cairo_destroy(c), cairo_surface_flush(w->shot);
     known(e, w, 0), g_thread_unref(g_thread_new("dots", dots_thread, w));
 }
 static gpointer dots_thread(gpointer d) {
@@ -205,7 +227,7 @@ static gboolean dots_done(gpointer d) {
         if (e->field_due) e->field_due = 2;
         if (getenv("NEAR_LOG")) fprintf(e->log, "%.0f painted %d\n", now() - e->begun, w->place);
     }
-    g_free(w->l), g_free(w->pic), g_free(w->number), g_free(w->b), g_free(w->out), g_free(w->wide), w->busy = 0, think(e);
+    g_free(w->l), g_free(w->pic), g_free(w->number), g_free(w->b), g_free(w->out), g_free(w->wide), w->busy = 0, tell_loading(e), think(e);
     return 0;
 }
 static void look(engine *e, int place, int his) {
@@ -348,11 +370,12 @@ static void goes(engine *e, const char *s) {
     while (*s == ' ') s++;
     if (!*s) { webkit_web_view_load_uri(e->view, "about:blank"); return; }
     char *to = address(s);
-    if (to) e->loading = 1, webkit_web_view_load_uri(e->view, to); else sentence("Only addresses of websites can be opened here.", 0);
+    if (to) webkit_web_view_load_uri(e->view, to); else sentence("Only addresses of websites can be opened here.", 0);
     g_free(to);
 }
 static void does(engine *e, int what) {
-    if (what == 1) { if (webkit_web_view_can_go_back(e->view)) webkit_web_view_go_back(e->view); else say(LEAVE, "", 0); }
+    if (what == 1 && e->coming) webkit_web_view_stop_loading(e->view); /* he still has the page to which that would bring him */
+    else if (what == 1) { if (webkit_web_view_can_go_back(e->view)) webkit_web_view_go_back(e->view); else say(LEAVE, "", 0); }
     else if (what == 2) webkit_web_view_go_forward(e->view);
     else if (what == 3) { const char *url = webkit_web_view_get_uri(e->view); if (url && !full(e, url)) e->needy = g_slist_prepend(e->needy, g_strdup(url)); webkit_web_view_reload(e->view); }
     else if (what == 4) webkit_web_view_stop_loading(e->view);
@@ -390,7 +413,7 @@ static void letters_are(engine *e, char *s) {
     const char *url = webkit_web_view_get_uri(e->view);
     const int n = s ? number(&s) : LITTLE;
     if (n >= LITTLE || !url || !strcmp(url, "about:blank")) return;
-    if (!one_of(e->heavy, url)) { e->needy = g_slist_prepend(e->needy, g_strdup(url)), sentence("There is little to read on this page in its simpler form. It is opened again in its full form ...", 1), webkit_web_view_load_uri(e->view, url); return; }
+    if (!one_of(e->heavy, url)) { e->needy = g_slist_prepend(e->needy, g_strdup(url)), sentence("There is little to read on this page in its simpler form. It is opened again in its full form ...", 0), webkit_web_view_load_uri(e->view, url); return; }
     if (n < 10) sentence("This website needs more than this Kindle can do alone. It can be opened when your computer is connected.", 1);
 }
 static void later(engine *e, double ms) { if (e->next_id) g_source_remove(e->next_id); e->next_id = g_timeout_add((guint)MAX(ms, 1), on_time, e); }
@@ -400,6 +423,11 @@ static void think(engine *e) {
     if (e->start_due && e->open && !e->loading) e->start_due = 0, tell_start(e);
     if (e->asks || !e->w) return;
     deed *d = g_queue_peek_head(&e->deeds);
+    if (d && needs_place(d) && !e->fresh && !e->seen && !e->work.busy) { /* the page under his finger is only a picture: its half in WebKit has ended */
+        if (d->what == TAP) sentence("This page has ended. Load it again to go on.", 0);
+        g_queue_pop_head(&e->deeds), g_free(d->text), g_free(d), soon(e);
+        return;
+    }
     if (d && !(needs_place(d) && (e->fresh || !e->seen))) {
         if (needs_place(d)) {
             const int y = d->n[2] - e->stood;
@@ -410,6 +438,7 @@ static void think(engine *e) {
         return;
     }
     if (e->work.busy || !e->open) return;
+    if (e->fresh && !e->painted && t < e->committed + UNPAINTED) { later(e, 50); return; } /* the window still shows the page of before */
     if (e->fresh) { if (t >= e->stirs_at) look(e, -1, 1); else later(e, e->stirs_at - t); return; }
     if (!e->seen) return;
     tell_rows(e);
@@ -438,6 +467,7 @@ static void shape(engine *e, int dark, int size, int w, int h) {
     if (other) gtk_window_resize(GTK_WINDOW(e->window), w, h), gtk_widget_set_size_request(GTK_WIDGET(e->view), w, h), webkit_web_view_set_zoom_level(e->view, size / 100.);
     if ((other || light) && (e->seen || e->fresh)) e->fresh = 1, e->seen = 0, e->stirs_at = now() + (other ? CALM : 0);
 }
+static void leaves(engine *e) { while (!g_queue_is_empty(&e->deeds)) { deed *o = g_queue_pop_head(&e->deeds); g_free(o->text), g_free(o); } } /* what he did on the page before means nothing any more */
 static void hears(engine *e, int type, char *s) {
     char *all = s;
     if (type != GOT) e->looks = 0;
@@ -445,12 +475,13 @@ static void hears(engine *e, int type, char *s) {
     switch (type) {
     case HERE: {
         const int version = number(&s), dark = number(&s), size = number(&s), w = number(&s), h = number(&s); const uint32_t edition = (uint32_t)strtoul(s, &s, 10); const int place = number(&s);
-        (void)version, shape(e, dark, size, w, h), e->open = 1, paper_here(&e->p, edition), g_free(e->grabs), e->grabs = 0, e->told_flags = -1, e->field_due = 1, e->told_loading = -1;
+        (void)version, shape(e, dark, size, w, h), e->open = 1, paper_here(&e->p, edition), g_free(e->grabs), e->grabs = 0, e->told_flags = -1, e->field_due = 1, e->told_loading = 100; /* he begins with that */
         if (edition == e->p.edition && e->seen) e->p.place = CLAMP(place, 0, MAX(0, e->p.rows - e->h));
         const char *url = webkit_web_view_get_uri(e->view);
         if (!url || !strcmp(url, "about:blank")) e->start_due = 1; else if (e->seen) tell_page(e, edition == e->p.edition ? -1 : e->p.place);
+        tell_loading(e);
         break; }
-    case AWAY: e->open = 0; break;
+    case AWAY: e->open = 0, tell_loading(e); break;
     case FULL: e->needy = g_slist_prepend(e->needy, g_strdup(s)); break;
     case PLAIN: e->heavy = g_slist_prepend(e->heavy, g_strdup(s)); break;
     case AT: {
@@ -462,8 +493,9 @@ static void hears(engine *e, int type, char *s) {
         break; }
     case WANT: { const uint32_t edition = (uint32_t)strtoul(s, &s, 10); const int a = number(&s), b = number(&s); if (edition == e->p.edition) paper_wants(&e->p, now(), a, b); break; }
     case GOT: paper_got(&e->p, (uint32_t)strtoul(s, &s, 10)), tell_rows(e); return;
-    case GO: while (!g_queue_is_empty(&e->deeds)) { deed *o = g_queue_pop_head(&e->deeds); g_free(o->text), g_free(o); } goes(e, s); break;
+    case GO: leaves(e), e->told_loading = 1 /* front.c has said it already */, goes(e, s), tell_loading(e); break;
     default: {
+        if (type == DO && atoi(s) <= 4) { leaves(e), does(e, atoi(s)); break; } /* back, forward, again, stop: they do not wait for the page he leaves */
         static const int numbers[] = {[TOUCH] = 4, [TAP] = 4, [HOLD] = 4, [HOLD_TO] = 4, [HOLD_OFF] = 0, [WORDS] = 0, [DO] = 1, [TYPE] = 1, [KEY] = 1, [REPLACE] = 2, [MOVE] = 3, [GRAB] = 6, [LARGER] = 5};
         if (type < TOUCH || type > LARGER) return;
         for (int i = 0; i < numbers[type]; i++) d.n[i] = i ? number(&s) : (int)strtoul(s, &s, 10);
@@ -493,19 +525,25 @@ static gboolean reads(GIOChannel *io, GIOCondition c, gpointer d) {
 
 /* ---- what WebKit says ---- */
 
-static void tell_loading(engine *e) {
-    const int share = e->loading ? CLAMP((int)(webkit_web_view_get_estimated_load_progress(e->view) * 100), 1, 99) : 100;
-    uint8_t b = (uint8_t)share;
-    if (e->open && (share == 100 ? e->told_loading != 100 : share >= e->told_loading + 5 || share < e->told_loading)) e->told_loading = share, say(LOADING, &b, 1);
+/* Whatever brings another page (an address, a link, back, a form), WebKit says so here at once, and also when it is over, whether something came or not. */
+static void on_loading(GObject *v, GParamSpec *s, gpointer d) {
+    engine *e = d;
+    (void)v, (void)s, e->loading = e->coming = webkit_web_view_is_loading(e->view);
+    if (!e->loading && e->seen) e->told_flags = -1, tell_page(e, -1); /* what he has is the page now */
+    tell_loading(e), soon(e);
 }
 static void on_progress(GObject *v, GParamSpec *s, gpointer d) { (void)v, (void)s, tell_loading(d); }
+static gboolean on_draw(GtkWidget *v, cairo_t *c, gpointer d) { engine *e = d; (void)v, (void)c; if (!e->paints && now() > e->committed + STALE) e->painted = 1; return FALSE; }
 static void on_load(WebKitWebView *v, WebKitLoadEvent w, gpointer d) {
     engine *e = d;
-    if (w == WEBKIT_LOAD_STARTED) e->loading = 1, e->begun = now();
-    if (w == WEBKIT_LOAD_STARTED || w == WEBKIT_LOAD_REDIRECTED) e->unread = !full(e, webkit_web_view_get_uri(v)), webkit_settings_set_enable_javascript_markup(webkit_web_view_get_settings(v), !e->unread);
+    if (w == WEBKIT_LOAD_STARTED) { /* also when the one before was still on its way */
+        e->loading = e->coming = 1, e->stopped = 0, e->begun = now();
+        if (e->late_id) g_source_remove(e->late_id), e->late_id = 0;
+    }
+    if (w == WEBKIT_LOAD_STARTED || w == WEBKIT_LOAD_REDIRECTED) webkit_settings_set_enable_javascript_markup(webkit_web_view_get_settings(v), full(e, webkit_web_view_get_uri(v)));
     if (w == WEBKIT_LOAD_COMMITTED) {
         const char *url = webkit_web_view_get_uri(v);
-        e->asks = 0, e->asked++, e->seen = 0, e->patience = CALM, e->stood = 0, e->looked_at = -1, e->rests = 1;
+        e->painted = 0, e->committed = now(), e->unread = !full(e, url), e->coming = 0, e->asks = 0, e->asked++, e->seen = 0, e->patience = CALM, e->stood = 0, e->looked_at = -1, e->rests = 1;
         if (!url || !strcmp(url, "about:blank")) e->fresh = 0, e->start_due = 1; else e->start_due = 0, e->fresh = 1, e->stirs_at = now() + FIRST;
         field_is(e, 0), e->tapped = 0, e->field_due = 1; /* the field of the page before is gone with it */
     }
@@ -519,7 +557,10 @@ static gboolean on_fail(WebKitWebView *v, WebKitLoadEvent w, char *url, GError *
     char line[400];
     (void)v, (void)w, (void)url;
     if (g_error_matches(err, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) || g_error_matches(err, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)) return TRUE;
-    snprintf(line, sizeof line, "This page didn't open: %s.", err->message), sentence(line, !e->seen);
+    snprintf(line, sizeof line, "This page didn't open: %s.", err->message);
+    sentence(!g_network_monitor_get_network_available(g_network_monitor_get_default()) ? "There is no Wi-Fi. Connect the Kindle and open the page again."
+           : g_error_matches(err, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND) ? "This address was not found. Is it spelled correctly?"
+           : err->domain == G_RESOLVER_ERROR ? "This address could not be looked up. The Wi-Fi may have no internet." : line, !e->seen);
     return TRUE;
 }
 static gboolean on_tls(WebKitWebView *v, char *url, GTlsCertificate *c, GTlsCertificateFlags f, gpointer d) { (void)v, (void)url, (void)c, (void)f; sentence("This website can't prove that it is the right one, so it was not opened.", !((engine *)d)->seen); return TRUE; }
@@ -550,9 +591,10 @@ static gboolean no_menu(void) { return TRUE; }
 static gboolean on_gone(WebKitWebView *v, WebKitWebProcessTerminationReason why, gpointer d) {
     engine *e = d;
     const char *url = webkit_web_view_get_uri(v);
-    e->asks = 0, e->asked++, e->seen = e->fresh = 0, e->loading = 0;
-    if (why == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT && full(e, url)) { e->heavy = g_slist_prepend(e->heavy, g_strdup(url)), sentence("This page is too large for this Kindle. It is opened in a simpler form ...", 1), webkit_web_view_load_uri(v, url); return FALSE; }
-    sentence(why == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT ? "This page is too large for the Kindle alone. It can be opened when your computer is connected." : "This page can't be shown here. It can be opened when your computer is connected.", 1);
+    const int stays = !e->seen;
+    e->asks = 0, e->asked++, e->seen = e->fresh = e->loading = e->coming = 0, e->work.edition = 0 /* dots that are still being made */, tell_loading(e);
+    if (why == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT && full(e, url)) { e->heavy = g_slist_prepend(e->heavy, g_strdup(url)), sentence("This page is too large for this Kindle. It is opened in a simpler form ...", stays), webkit_web_view_load_uri(v, url); return FALSE; }
+    sentence(why == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT ? "This page is too large for the Kindle alone. It can be opened when your computer is connected." : "This page can't be shown here. It can be opened when your computer is connected.", stays);
     return FALSE;
 }
 
@@ -563,7 +605,7 @@ int main(int c, char **a) {
     static engine E;
     engine *e = &E;
     if (c < 2 || !gtk_init_check(&c, &a)) { fputs("engine FOLDER, with a screen\n", stderr); return 1; }
-    e->log = stderr, e->in = g_byte_array_new(), e->size = 200, e->patience = CALM, e->rests = 1, e->told_flags = -1, setvbuf(stderr, 0, _IOLBF, 0), g_queue_init(&e->deeds);
+    e->log = stderr, e->in = g_byte_array_new(), e->size = 200, e->patience = CALM, e->rests = 1, e->told_flags = -1, e->told_loading = 100, setvbuf(stderr, 0, _IOLBF, 0), g_queue_init(&e->deeds);
     paper_new(&e->p, 1072, 1448, 1448, 0), e->p.edition = 1u << 30 | (g_random_int() >> 3), e->p.number = g_random_int() >> 1; /* by chance: what is left from before means nothing */
     char *data = g_build_filename(a[1], "data", NULL), *cache = g_build_filename(a[1], "cache", NULL), *jar = g_build_filename(a[1], "cookies", NULL);
     WebKitWebsiteDataManager *keeps = webkit_website_data_manager_new("base-data-directory", data, "base-cache-directory", cache, NULL);
@@ -584,7 +626,7 @@ int main(int c, char **a) {
     e->view = g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", x, "user-content-manager", m, "settings", s, NULL);
     e->pen = g_object_new(pen_get_type(), "input-purpose", GTK_INPUT_PURPOSE_FREE_FORM, NULL), ((Pen *)e->pen)->e = e, webkit_web_view_set_input_method_context(e->view, e->pen);
     g_signal_connect(e->view, "load-changed", G_CALLBACK(on_load), e), g_signal_connect(e->view, "load-failed", G_CALLBACK(on_fail), e), g_signal_connect(e->view, "load-failed-with-tls-errors", G_CALLBACK(on_tls), e);
-    g_signal_connect(e->view, "notify::estimated-load-progress", G_CALLBACK(on_progress), e), g_signal_connect(e->view, "create", G_CALLBACK(on_create), e), g_signal_connect(e->view, "decide-policy", G_CALLBACK(on_policy), e);
+    g_signal_connect(e->view, "draw", G_CALLBACK(on_draw), e), g_signal_connect(e->view, "notify::is-loading", G_CALLBACK(on_loading), e), g_signal_connect(e->view, "notify::estimated-load-progress", G_CALLBACK(on_progress), e), g_signal_connect(e->view, "create", G_CALLBACK(on_create), e), g_signal_connect(e->view, "decide-policy", G_CALLBACK(on_policy), e);
     g_signal_connect(e->view, "script-dialog", G_CALLBACK(no_dialog), e), g_signal_connect(e->view, "permission-request", G_CALLBACK(no_permission), e), g_signal_connect(e->view, "web-process-terminated", G_CALLBACK(on_gone), e);
     g_signal_connect(e->view, "context-menu", G_CALLBACK(no_menu), e), g_signal_connect(e->view, "run-file-chooser", G_CALLBACK(no_menu), e), g_signal_connect(e->view, "print", G_CALLBACK(no_menu), e);
     e->window = gtk_window_new(GTK_WINDOW_TOPLEVEL), gtk_window_set_decorated(GTK_WINDOW(e->window), FALSE), gtk_window_set_default_size(GTK_WINDOW(e->window), 1072, 1448);
