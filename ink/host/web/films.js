@@ -1,18 +1,34 @@
 // Films in a page, in the world of chrome.js: what plays, its pictures as the Kindle needs them, and its sound, later by as much as the pictures need on their way. It begins by itself in every document,
 // also in those of other sites inside the page, and tells `ink_film` what happens; films.py decides. The page sees nothing of it but what a player hears when somebody stops it or makes it silent.
 if (!ink.films) ink.films = (() => {
-  const LONG = 60, HIS = 1500, TICK = 250, REST = 12, SETTLES = 4000;      // seconds: so long is no decoration; ms: a film that begins so soon after a touch is his; how often we look; after so many looks without a film the loudspeaker may rest; ms: what is still there over a film that has run for so long, untouched, belongs there (the buttons of a player have gone by then)
-  const all = new Map(), numbers = new WeakMap(), silenced = new WeakSet(), his = new WeakMap(), shut = new WeakSet(), chains = new WeakMap(), roots = new Set(), told = new Map(), stands = new Map(), done = new WeakMap();      // stands: those that he has stopped, and since when; done: the number of what films.py wanted of it last
+  const HIS = 1500, TICK = 250, REST = 12, SETTLES = 4000;      // ms: a film that begins so soon after a touch is his; how often we look; after so many looks without a film the loudspeaker may rest; ms: what is still there over a film that has run for so long, untouched, belongs there (the buttons of a player have gone by then)
+  const all = new Map(), numbers = new WeakMap(), silenced = new WeakSet(), his = new WeakMap(), shut = new WeakSet(), chains = new WeakMap(), roots = new Set(), told = new Map(), stands = new Map(), done = new WeakMap(), halted = new WeakMap(), stills = new WeakMap();      // stands: those that he has stopped, and since when; done: the number of what films.py wanted of it last
   let count = 0, ticks = 0, touched = -1e9, elements = -1, job = null, ctx = null, late = 0, eye = null, said = '', idle = 0, stood = 0, lay = '';      // stood: when the one he watches did not run last; lay: what lay over it; job: whose pictures are wanted, and how; eye: the one he watches; late: ms
   const now = () => performance.now(), wall = t => performance.timeOrigin + t, tell = o => globalThis.ink_film?.(JSON.stringify(o));
   const shows = v => v.videoWidth > 0, goes = v => !v.paused && !v.ended && !stands.has(v);
 
   // ---- what it is, and what it does ----
   const mute = v => v.muted && !silenced.has(v);
+  // He has begun it, he can hear it or steer it, or it fills more than half of his window. Everything else that plays is a decoration or a preview: it stands, for on his glass it would be a flicker beside what he reads.
+  const may = v => his.has(v) || v.controls || !mute(v) || v.clientWidth * v.clientHeight > .5 * innerWidth * innerHeight;
+  // One that stands and was out of the window is painted a moment late. So its picture lies behind it, too: that is there at once, and the same each time.
+  const still = v => {
+    const s = getComputedStyle(v);
+    if (v.readyState < 2 || !v.clientWidth || !v.clientHeight || stills.get(v)?.of === v.currentSrc) return;
+    const mine = { of: v.currentSrc, was: v.style.background }, c = new OffscreenCanvas(v.videoWidth, v.videoHeight); stills.set(v, mine); c.getContext('2d').drawImage(v, 0, 0);
+    c.convertToBlob({ type: 'image/webp', quality: .9 }).then(b => { if (stills.get(v) === mine) mine.url = URL.createObjectURL(b), v.style.background = `url(${mine.url}) ${s.objectPosition} / ${{ fill: '100% 100%', none: 'auto' }[s.objectFit] ?? s.objectFit.replace('scale-down', 'contain')} no-repeat`, tell({ n: numbers.get(v), still: true }); }, () => { });      // (of another site: then not)
+  };
+  const again = v => { const s = stills.get(v); if (s) stills.delete(v), v.style.background = s.was, s.url && URL.revokeObjectURL(s.url); if (!v.playbackRate) v.playbackRate = 1; };
+  const halts = v => {
+    if (may(v)) { again(v); return; }
+    if (shows(v)) still(v);
+    if (!goes(v) || !shows(v)) return;
+    const h = halted.get(v) ?? { from: now(), times: 0 }; if (now() - h.from > 3000) h.from = now(), h.times = 0;
+    halted.set(v, h); if (++h.times > 1) v.playbackRate = 0; else v.pause();      // (a page that never gives in may believe that it plays)
+  };
   const state = (v, n) => ({ n, wants: goes(v), runs: goes(v) && !v.seeking && v.readyState > 2, seeking: v.seeking, speed: v.playbackRate, length: Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : 0,
     live: v.duration === Infinity, round: v.loop, w: v.videoWidth, h: v.videoHeight, silent: mute(v), sound: v.webkitAudioDecodedByteCount > 0, own: /* its sound does not wait for its pictures */ shut.has(v) || chains.get(v) === null, texts: texts(v).length > 0,
-    shut: shut.has(v), locked: !!v.mediaKeys, full: !!document.fullscreenElement?.contains(v), his: his.get(v) ?? 0, done: done.get(v) ?? 0, address: location.href,
-    steers: /* he can hear it or steer it; else it is a decoration that moves */ his.has(v) || v.controls || !mute(v) || !v.loop && !(v.duration < LONG) });
+    shut: shut.has(v), locked: !!v.mediaKeys, full: !!document.fullscreenElement?.contains(v), his: his.get(v) ?? 0, done: done.get(v) ?? 0, address: location.href, steers: may(v) });
   const says = v => {
     const s = state(v, numbers.get(v)), words = JSON.stringify(s);
     if (told.get(s.n) !== words && globalThis.ink_film) told.set(s.n, words), tell({ ...s, at: v.currentTime * 1000, wall: wall(now()) });
@@ -25,7 +41,7 @@ if (!ink.films) ink.films = (() => {
     if (e.type === 'volumechange' && !v.muted) silenced.delete(v);
     if (e.type === 'seeking' && v === eye) empties(v);
     if (e.type === 'emptied') told.delete(numbers.get(v));
-    if (shows(v)) knows(v), says(v);
+    if (shows(v)) knows(v); halts(v); if (shows(v)) says(v);
   };
   const EVENTS = ['play', 'playing', 'pause', 'ended', 'waiting', 'seeking', 'seeked', 'emptied', 'loadeddata', 'resize', 'ratechange', 'volumechange', 'durationchange'];
   const tree = root => {                                        // what happens in a shadow tree is told to nobody outside it, so each is listened to
@@ -37,7 +53,7 @@ if (!ink.films) ink.films = (() => {
   setInterval(() => {
     const n = [...roots].reduce((n, r) => n + (r === document ? document.getElementsByTagName('*').length : r.childElementCount), 0);
     if (n !== elements) tree(document), elements = n;
-    for (const [n, v] of all) if (v.isConnected && shows(v)) says(v); else if (!v.isConnected && !goes(v)) all.delete(n), told.delete(n), tell({ n, gone: true });
+    for (const [n, v] of all) if (v.isConnected && shows(v)) halts(v), says(v); else if (!v.isConnected && !goes(v)) all.delete(n), told.delete(n), tell({ n, gone: true });
     for (const v of stands.keys()) if (!v.isConnected) stands.delete(v); else if (!v.paused) v.pause();      // the page has set it going, not he (some pages never give in; no sound is heard meanwhile)
     if (eye) speaks(eye), goes(eye) || (stood = now());
     if (eye && ++ticks % 4 === 0) { const o = JSON.stringify(over(numbers.get(eye))); if (o !== lay) lay = o, tell({ n: numbers.get(eye), over: true }); }

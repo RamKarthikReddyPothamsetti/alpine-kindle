@@ -3,7 +3,7 @@
 #include <sys/mman.h>
 #include "ink.h"
 enum { PUT_FILM = 1, PUT_PICTURE, PUT_CLOCK, PUT_SHELL, SAY_PLACE = 1, SAY_GOT, SAY_LOST, SAY_COVER, SAY_STOP, OLD_WORD_MS = 5000 };
-enum { LEAD = 94, LATE = 200, GOT_EVERY = 16384, BEHIND_MS = 1200 }; /* ms: half of what a dot needs; more than this and it is left out; a word that says "earlier" counts after so long */
+enum { LEAD = 94, LATE = 200, GOT_EVERY = 16384, BEHIND_MS = 1200, HOPE_MS = 600 }; /* ms: half of what a dot needs; more than this and it is left out; a word that says "earlier" counts after so long; so long a new place waits for its first pictures before the page is shown there */
 static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};
 
 static int say(ink *k, int type, const void *d, int n) { return k->share.up && line_say(&k->share.line, LINE_FILM, type, d, n); }
@@ -30,6 +30,12 @@ static void drop(film *f) {
     if (f->store) munmap(f->store, FILM_STORE), f->store = 0;
     f->stream = -1, f->runs = f->whole = f->again = f->later = f->many = f->primes = 0;
 }
+/* The page itself where the film has not come, or is smaller than its place. */
+static void hope_ends(ink *k) {
+    if (!k->film.hopes) return;
+    k->film.hopes = 0;
+    if (sees(k)) view_show(k, k->film.at, VIEW_RESTS);
+}
 static void say_place(ink *k) {
     film *f = &k->film;
     const app *a = owner(f, k);
@@ -51,14 +57,15 @@ void film_place(ink *k, int i, const wire *m) {
     }
     if (box_empty(b) || b.w < 64 || b.h < 64 || (m->kind != 1 && m->kind != 4)) { film_gone(k, i); return; }
     if (f->app == i && f->id == m->id && f->fields == m->kind && f->turned == (m->value == 1) && !memcmp(&f->at, &b, sizeof b)) return; /* as before: it goes on */
-    if (f->app != i || f->id != m->id) film_gone(k, f->app);
+    if (f->app != i || f->id != m->id) film_gone(k, f->app); else hope_ends(k);
     f->place = at(f, ink_now(k)), f->runs = f->many = f->primes = 0, f->in.skip = 1, f->stream = -1; /* what is in store was made for the place as it was */
     f->app = i, f->id = m->id, f->at = b, f->fields = m->kind, f->turned = m->value == 1, f->whole = f->again = f->later = 0, f->placed = 0;
+    f->hopes = k->share.up && k->share.line.here ? ink_now(k) + HOPE_MS : 0;
 }
 void film_gone(ink *k, int i) {
     film *f = &k->film;
     if (i < 0 || f->app != i) return;
-    f->app = -1, f->at = (box){0, 0, 0, 0}, drop(f), say_place(k), glass_film_end(&k->glass);
+    hope_ends(k), f->app = -1, f->at = (box){0, 0, 0, 0}, drop(f), say_place(k), glass_film_end(&k->glass);
 }
 void film_line(ink *k) {
     film *f = &k->film;
@@ -186,7 +193,12 @@ void film_later(ink *k) { k->film.later = k->film.whole; }
 static int comes(const film *f) { return f->runs && f->many; }
 void film_again(ink *k) { film *f = &k->film; if (f->whole) f->again = f->whole, f->next = 0; }
 box film_live(const ink *k) { return sees(k) && k->film.whole == (1 << k->film.fields) - 1 ? held(&k->film) : (box){0, 0, 0, 0}; }
-box film_begins(const ink *k) { return k->film.many && sees(k) && k->film.whole != (1 << k->film.fields) - 1 ? held(&k->film) : (box){0, 0, 0, 0}; }
+/* Without its first pictures, how large it will be is not known: then it is all of its place, but not for long. */
+box film_begins(const ink *k) {
+    const film *f = &k->film;
+    if (!sees(k) || f->whole == (1 << f->fields) - 1) return (box){0, 0, 0, 0};
+    return f->stream >= 0 && f->many ? held(f) : f->hopes ? f->at : (box){0, 0, 0, 0};
+}
 void film_draw(const ink *k, int i, paper *p) {
     const film *f = &k->film;
     if (f->app != i || !f->whole || !owner(f, k)) return;
@@ -217,6 +229,7 @@ void film_turn(ink *k, double now) {
     if (!f->placed && k->share.up && k->share.line.here && k->apps[f->app].turned == f->turned && k->apps[f->app].page >= 0) say_place(k);
     if (f->placed && f->covered != !there) { uint8_t c = !there; if (say(k, SAY_COVER, &c, 1)) f->covered = c; }
     if (f->expected < 0 && f->stream >= 0) lost(k);
+    if (f->hopes && (now >= f->hopes || f->whole == (1 << f->fields) - 1)) hope_ends(k);
     if (f->stream >= 0 && f->expected > 0 && (f->fresh >= GOT_EVERY || now - f->said >= 1000)) {
         uint8_t m[13] = {(uint8_t)f->stream};
         put32(m + 1, (uint32_t)f->expected - 1), put32(m + 5, (uint32_t)f->shown), put32(m + 9, (uint32_t)f->left);
@@ -239,6 +252,7 @@ void film_turn(ink *k, double now) {
 double film_next(const ink *k, double now) {
     const film *f = &k->film;
     double t = f->stream >= 0 && f->expected > 0 ? f->said + 1000 : 1e18;
+    if (f->hopes) t = f->whole == (1 << f->fields) - 1 ? now : fmin(t, f->hopes);
     if (!sees(k)) return t;
     if (f->next > now) return fmin(t, f->next);
     if (f->again || (f->later && !comes(f)) || (f->primes && f->many)) return fmin(t, now);

@@ -1,6 +1,6 @@
 """The page as one long paper of rows: which are painted, which of them the Kindle holds, what it needs next, and where to look for what is missing.
 Knows neither Chrome nor the line. A row is its dots, 134 bytes (181 when the Kindle is turned); its number is its place in the page. Ink is the rarer of black and white: in the dark the letters are white. See DESIGN.md."""
-import random, time
+import math, random, time
 from fast import pack
 from lay import between
 
@@ -11,8 +11,10 @@ BETWEEN = 8                     # rows: so many that he has already go along wit
 LATE = 1.0                      # seconds (or twice as long as a message took last, on a slow line): if he still waits for rows after that, they were lost on their way
 AHEAD, BEHIND = 2, 1            # windows that are kept ready in the way he goes, and in the other
 INK = 200                       # dots: so much of the page must be known behind something to see whether it shows through
-EDGE = 48                       # rows: so near to the edge of the window, or of a bar, a thing can be cut so that it looks smaller than it is (dots.c, WIDE): they are looked at again from elsewhere
+EDGE = 72                       # rows: so near to the edge of the window, or of a bar, a thing can be cut so that it looks smaller than it is (dots.c, WIDE): they are looked at again from elsewhere
 PATTERN = 64                    # rows after which every pattern of dots.c begins again
+NEAR = 200                      # rows above and below what he sees that he may see in a moment
+TOGETHER, CALM = .25, .7        # seconds: what changes by itself where he looks comes at once, all that changes within so long, and then for so long nothing more
 UNDER_WAY = 96 << 10            # bytes he has not confirmed: more of them would only wait in front of what he needs next
 
 
@@ -37,6 +39,7 @@ class Paper:
         self.trip = 0                                                             # seconds from sending a message until he said that he has it: the longest one of late
         self.layer_lost = False                                                   # rows of something that stands did not come: web.py sends them again
         self.way = 1                                                              # he goes down, or up (-1); kept when the same page is laid out anew
+        self.runs, self.together, self.calm, self.later = False, 0, 0, False        # runs: the page moves under his finger, or by itself; together: until then changes may come; calm: not before then the next ones; later: some wait
         self.new(0)
 
     def new(self, rows, place=0):
@@ -185,7 +188,17 @@ class Paper:
 
     def due(self, r):
         d, h = self.painted.get(r), self.has[r % STORE]
-        return d is not None and (h is None or h[0] != r or h[1] != d)
+        if d is None or h and h[0] == r and h[1] == d: return False
+        if h is None or h[0] != r or not self.place - NEAR <= r < self.place + self.view + NEAR: return True
+        # He sees this row, and it has changed. Not while the page moves; and what changes in quick succession changes for him at once, and then not again for a while
+        now = time.monotonic()
+        if self.runs or self.together <= now < self.calm: self.later = True; return False
+        if now >= self.calm: self.together, self.calm = now + TOGETHER, now + CALM
+        return True
+    def waits(self):
+        """When changes that he shall see are due: seconds from now; inf: there are none, or they wait for him."""
+        return max(0, self.calm - time.monotonic()) if self.later and not self.runs else math.inf
+    def touched(self): self.calm = 0; self.plan = None                          # what he has caused himself comes at once
 
     def beside(self, r, way, most):
         """The next row that is due beside this one, at most `most` rows away; between the two lie only a few that he has already."""
@@ -196,6 +209,7 @@ class Paper:
     def next(self):
         """The next message, (its number, first row, how many, packed dots), or None: nothing is due, or enough is under way."""
         if sum(m[1] for m in self.under_way) >= UNDER_WAY: return None
+        if not self.waits(): self.plan, self.later = None, False
         if self.plan is None: self.plan = iter([r for r in self.order() if self.due(r)])
         for r in self.plan:
             if not self.due(r): continue                                          # went along with another piece

@@ -9,9 +9,9 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
     ::picker(select) { max-block-size: none !important; overflow: visible !important; position: absolute !important; }`);        // a list to choose from opens in the page itself, whole: Chrome's own is a window that we never see
   const quieten = () => {
     if (!document.adoptedStyleSheets.includes(calm)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, calm];
-    for (const a of document.getAnimations()) {               // what will have come to its end in a moment is there now; what goes round and round is left alone
+    for (const a of document.getAnimations()) {               // what will have come to its end in a moment is there now; what goes round and round stands
       const end = a.effect?.getComputedTiming().endTime;
-      if (a.playState === 'running' && a.timeline === document.timeline && end - (a.currentTime ?? 0) < 2000) try { a.finish(); } catch { }
+      if (a.playState === 'running' && a.timeline === document.timeline) try { if (end === Infinity) a.pause(); else if (end - (a.currentTime ?? 0) < 2000) a.finish(); } catch { }
     }
   };
 
