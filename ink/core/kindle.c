@@ -130,7 +130,7 @@ int main(int argc, char **argv) {
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
     int code;
     signal(SIGTERM, ends);
-    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > POWER_IDLE_MS)) { code = 0; break; }
+    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > POWER_IDLE_MS * (all.old ? 8 : 1))) { code = 0; break; }
     ink_close(&all);
     return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
 }

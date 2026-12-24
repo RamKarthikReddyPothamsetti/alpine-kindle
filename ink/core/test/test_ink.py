@@ -43,7 +43,7 @@ class Sim:
             for a in REAL + ['house.bin'] if real else []: os.symlink(BIN + '/' + a, self.dir + '/' + a)
             with open(self.dir + '/apps.txt', 'w') as f:
                 if real: f.write(''.join('%s new %s/%s\n' % (a, self.dir, a) for a in REAL))
-                else: f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
+                else: f.write('# test\nlist new %s/list\nold old %s\nplain5 here %s\n' % (self.dir, old, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
         cmd = ([BIN + '/starter'] if starter else []) + [BIN + '/sim', self.dir] + (['again'] if again else [])
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=dict(os.environ, **({'INK_WORDS': WORDS} if words else {}), **({'INK_LINE_PORT': str(port)} if port else {})))
     def apps(self): return sorted(p for p, _, c in processes() if c.startswith(self.dir + '/') and not c.endswith('.sh'))

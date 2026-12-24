@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include "ink.h"
 
@@ -161,22 +162,30 @@ void apps_home(ink *k) {
 }
 
 /* The list of apps: a line for each, "name new|old program". */
+/* The computer touches this file every few seconds, also for the old apps and before our own line to it stands: that can take half a minute after Ink has begun. */
+static int computer(const ink *k) {
+    struct stat st;
+    return !stat(k->share.line.r.link ? k->share.line.r.link : "/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15;
+}
 static int listed(ink *k, const char *name, int *old, char program[200]) {
     FILE *f = fopen(k->set.apps, "r");
     char line[300], word[32], how[8];
     int found = 0;
     if (!f) ink_log(k, "no list of apps", k->set.apps, errno);
-    while (f && !found && fgets(line, sizeof line, f)) found = sscanf(line, "%31s %7s %199s", word, how, program) == 3 && !strcmp(word, name);
+    while (f && !found && fgets(line, sizeof line, f)) found = sscanf(line, "%31s %7s %199s", word, how, program) == 3 && !strcmp(word, name) && (strcmp(how, "here") || computer(k));
     if (f) fclose(f);
-    *old = found && !strcmp(how, "old");
+    *old = found && strcmp(how, "new");
     return found;
 }
 void apps_open(ink *k, const char *name) {
     int i = find(k, name), old, kept = -1, unused = -1;
     char program[200];
-    if (i >= 0 && k->apps[i].state != KEPT && k->apps[i].state != LEAVING) { apps_go(k, i, 1); return; }
-    if (i >= 0 && k->apps[i].state == LEAVING) lost(k, i, "he wants it again before it has gone"); /* its last words came with HIDE */
-    if (!listed(k, name, &old, program)) { ink_log(k, "no such app", name, 0); return; }
+    const int there = listed(k, name, &old, program);
+    if (!there || !old) { /* an old one goes first: what is open here under its name is the one for without the computer */
+        if (i >= 0 && k->apps[i].state != KEPT && k->apps[i].state != LEAVING) { apps_go(k, i, 1); return; }
+        if (i >= 0 && k->apps[i].state == LEAVING) lost(k, i, "he wants it again before it has gone"); /* its last words came with HIDE */
+        if (!there) { ink_log(k, "no such app", name, 0); return; }
+    }
     if (old) {
         mouse_gone(k);
         if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
