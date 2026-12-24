@@ -1,6 +1,6 @@
 """The paper by itself: a made-up page, a made-up window of Chrome with bars and stickers, and a made-up Kindle that keeps rows as the real one does.
 What must hold whatever happens: in the end he has every row he may need as it is on the page; no row goes twice for nothing; what he waits for goes first."""
-import os, random, sys, time
+import math, os, random, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from paper import *
 from lay import Piece
@@ -59,8 +59,9 @@ def painting(paper, page, most=60):
         if p is None: return i
         paper.look(p, *page.window(p))
     return most
-def send(paper, k, lose=False):
+def send(paper, k, lose=False, soon=True):
     while True:
+        if soon: paper.touched()                                                  # what waits for a calm moment comes now
         m = paper.next()
         if not m: break
         if not lose: k.take(m)
@@ -179,6 +180,12 @@ page.rows[100:220] = [page.row() for _ in range(120)]; ok(not paper.look(0, *pag
 page.rows[0:0] = [page.row() for _ in range(300)]; ok(paper.look(0, *page.window(0)) and paper.edition == e + 1, "something came in above: a new one")
 rows = [r[:i % 100] + bytes([r[i % 100] ^ 1]) + r[i % 100 + 1:] for i, r in enumerate(page.rows)]; page.rows = rows; e = paper.edition; ok(not paper.look(0, *page.window(0)) and paper.edition == e and paper.painted[7] == rows[7], "a speck on each row (snow): the same edition, painted again")
 page.rows = [WHITE] * 5000; paper.new(5000); paper.look(0, *page.window(0)); e = paper.edition; page.rows = Page(5000, 2).rows; paper.look(0, *page.window(0)); ok(paper.edition == e, "an empty page fills: the same edition")
+
+# ---- what changes where he looks ----
+page = Page(5000, 11); paper = Paper(VIEW); k = Kindle(); paper.new(5000); paper.look(0, *page.window(0)); send(paper, k); had = list(page.rows[300:400])
+page.rows[300:400] = [page.row() for _ in range(100)]; paper.runs = True; paper.look(0, *page.window(0)); send(paper, k, soon=False); ok(all(k.row(300 + i) == d for i, d in enumerate(had)) and paper.waits() == math.inf, "nothing changes under his finger")
+paper.runs = False; paper.at(0); send(paper, k, soon=False); ok(all(k.row(r) == page.rows[r] for r in range(300, 400)), "when it rests, it does")
+page.rows[300] = page.row(); time.sleep(TOGETHER + .05); paper.look(0, *page.window(0)); send(paper, k, soon=False); ok(k.row(300) != page.rows[300] and 0 < paper.waits() <= CALM, "but not again and again"); time.sleep(paper.waits() + .01); send(paper, k, soon=False); ok(k.row(300) == page.rows[300], "a moment later, then")
 
 # ---- how long it takes ----
 page = Page(20000, 7); page.rows = [r.randbytes(ROW) for r in [random.Random(1)] for _ in range(20000)]; paper = Paper(VIEW); paper.new(20000); w = page.window(0)

@@ -87,10 +87,12 @@ class Paper:
 
     # ---- what Chrome shows ----
 
-    def look(self, first, dots, hidden=(), doubt=True, wide=None):
+    def look(self, first, dots, hidden=(), doubt=True, wide=None, unsure=()):
         """These rows look like this now. hidden: (from, to) of the page where something stands in front. doubt: it may be another page altogether. wide: one byte a row, can something be cut there (None: anywhere)? True: it is another page, for most of it looks different, and a new edition began."""
         rows = {first + i // self.row: dots[i:i + self.row] for i in range(0, len(dots), self.row)}
         behind = set(rows) - {first + y for a, b in self.whole([(a - first, b - first) for a, b in between(sorted(hidden), first, first + len(rows))], first, wide) for y in range(a, b)} - self.hopeless
+        for a, b in unsure:                                                       # not painted from here
+            for r in range(a, b): rows.pop(r, None)
         self.plan = None
         known = [r for r in rows if r in self.clear and r not in behind and self.painted[r] not in self.empty]       # something may always come where nothing was
         anew = doubt and len(known) >= 40 and sum(other(rows[r], self.painted[r]) for r in known) * 2 > len(known)
