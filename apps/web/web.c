@@ -54,6 +54,7 @@ static const unsigned char *page_dots(void) { return favs_on ? favs : view; } /*
 static int have, fresh;        /* there is a picture; it is newer than LAST */
 static int frame_waits;        /* a whole frame is in link_dots, and waits for the panel */
 static rect vid; /* in view dots, before lift and the bar */
+static int moved_n, vid_moved; /* how often he has moved the page; that when the film's box came */
 static rect still; /* a video stopped at this box: its still keeps its true tones in dark mode */
 static rect rest; /* a moving picture came to rest here: one clean refresh, once he has rested too (clean_when); w = 0: none */
 static int rest_tones, still_tones, vid_tones; /* the box is on the screen in its true tones since it was last drawn over */
@@ -201,7 +202,7 @@ static int video_fits(void) {
 }
 /* When the film may begin: first the page around it gets its last pushes (desk/panel.h), because nothing is finished while a film runs. */
 static double film_when(double now) {
-    double due = ink_on && !keys && !(sh_dark && (vid.w || rest.w)) ? panel_due(now) : 1e9; /* a box with true tones holds the finishing until it ends */
+    double due = ink_on && !keys && !(sh_dark && ink_lies && (vid.w || rest.w)) ? panel_due(now) : 1e9; /* on a turned page a box with true tones holds the finishing until it ends */
     return due < 1e9 ? fmax(view_free(), now + fmax(due, 0)) + 1 : view_free();
 }
 static void video_turn(void) {
@@ -611,6 +612,7 @@ static void drag_up(int d, int a) {
 }
 /* The finger goes up or down: from now on the page goes along. */
 static void drag_start(void) {
+    moved_n++;
     film_cancel();
     if (!film_stands()) kept.w = 0;
     else if (playing()) kept = vid;
@@ -980,12 +982,24 @@ static void tones_drawn(int x, int y, int w, int h) { /* that box of the view is
     if (vid.w && !playing() && tones_covers(r, vid)) vid_tones = 1;
 }
 /* Shows boxes that keep their true tones in dark mode with a quick A2, without the black flash of a clean GC16. */
+/* In dark mode what the fast mode left pale gets its last pushes around the boxes that show their true tones (panel.h): they go without the dark bit, the page with it. */
+static void tones_spared(void) {
+    const rect box[3] = {vid, still, rest};
+    panel_holes = 0;
+    if (!ink_on || ink_lies || side_wait || !sh_dark || !have || offline || sh_sheet_up() || drag.on || drag.left || ink_pinch.on || ink_pinch.ended) return;
+    for (int i = 0; i < 3; i++) {
+        int y = box[i].y, h = box[i].h;
+        if (!box[i].w || !lifted(&y, &h)) continue;
+        int *o = panel_hole[panel_holes++];
+        o[0] = box[i].x, o[1] = y + ink_off, o[2] = box[i].w, o[3] = h;
+    }
+}
 static void tones_turn(void) {
     if (side_wait || !sh_dark || !have || offline || sh_sheet_up() || drag.on || drag.left || ink_pinch.on || ink_pinch.ended) return;
     double now = now_ms();
     if (ink_finish_until != tones_finish) {
         tones_finish = ink_finish_until;
-        rest_tones = still_tones = vid_tones = 0;
+        if (!panel_holes) rest_tones = still_tones = vid_tones = 0;
     }
     if (ink_on && now < ink_finish_until) return;
     if (vid_restore_on) {
@@ -1556,11 +1570,11 @@ static void box_line(const char *s, int kind) {
     if (kind == BOX_LIVE) {
         int was_playing = playing();
         if (w) still.w = 0, still_tones = 0; /* the box is now a still picture, or a film plays elsewhere */
-        else if (vid.w) still = vid, still_tones = was_playing ? 1 : vid_tones;
+        else if (vid.w && vid_moved == moved_n) still = vid, still_tones = was_playing ? 1 : vid_tones;
         if (w && vid.w && (vid.x != x || vid.y != y || vid.w != w || vid.h != h)) vid_restore = vid, vid_restore_on = sh_dark;
         busy_rest(), live_box(0, 0, 0, 0);
         if (x != kept.x || y != kept.y || w != kept.w || h != kept.h) kept.w = 0;
-        vid = (rect){x, y, w, h}, vid_tones = 0;
+        vid = (rect){x, y, w, h}, vid_tones = 0, vid_moved = moved_n;
         return;
     }
     if (!w || !h || drag.on || drag.left) return; /* the page stands elsewhere by now */
@@ -2270,7 +2284,7 @@ static void turn(void) {
     if (drag.on && !drag.glide && !drag.waits && drag.sent != drag.d) wait = sooner(wait, now + 40, now); /* a finger that has come to rest: the page comes back to it */
     if (frame_waits || pinch_moved()) wait = sooner(wait, view_busy, now);
     if (ink_on && (vid.w || still.w || rest.w) && ink_finish_until > now) wait = sooner(wait, ink_finish_until, now);
-    if (ink_on && sh_dark && (vid.w || still.w || rest.w || playing()) && wait > 300) wait = 300; /* keep the panel held while a box keeps its true tones */
+    if (ink_on && sh_dark && (playing() || (ink_lies && (vid.w || still.w || rest.w))) && wait > 300) wait = 300; /* keep the panel held while a box keeps its true tones */
     wait = sooner(wait, clean_when(), now);
     if (mark.down && mark.w && !mark.on) wait = sooner(wait, mark.land + MARK_MS, now);
     if (mark.on && !mark.down) wait = sooner(wait, mark.off, now);
@@ -2288,7 +2302,8 @@ static void turn(void) {
     if (keys) wait = sooner(wait, inkkeys_next(), now);
     if (evq_head != evq_tail) wait = 0;
     int sock = link_fd >= 0 && !frame_waits;
-    if (playing() || (sh_dark && (still.w || vid.w || rest.w))) panel_hold(now); /* in dark, a finishing update must not paint the old page over a film or a box that keeps its true tones */
+    tones_spared();
+    if (playing() || (sh_dark && ink_lies && (still.w || vid.w || rest.w))) panel_hold(now); /* in dark, a finishing update must not paint the old page over a film or a box that keeps its true tones */
     if (!playing() && video_fits()) wait = sooner(wait, film_when(now), now);
     else if (vid.w && sh_peek_until) wait = sooner(wait, sh_peek_until, now);
     if (still.w && !playing()) wait = sooner(wait, now + 100, now); /* so that a dark mode switch while it rests is seen */

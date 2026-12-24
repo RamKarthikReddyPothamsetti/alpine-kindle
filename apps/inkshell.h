@@ -751,6 +751,7 @@ static double ink_finish(void) {
     was = finger;
     double due = finger ? 1e9 : panel_due(ink_now());
     if (due <= 0) {
+        panel_dark = sh_dark_flags() != 0;
         int busy = panel_finish(ink_finish_send);
         if (busy) ink_finish_until = ink_now() + busy;
         due = 1e9;
