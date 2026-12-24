@@ -1797,9 +1797,8 @@ static void frame_show(void) {
     view_draw(x, y, w, h);
     echo_draw(&x, &y, &w, &h), line_dirty = boxed && line_dirty;
     if (!lifted(&y, &h)) h = 0; /* under the keys: kept for later */
-    /* A picture that plays by itself gets DU: all the pushes at once, so that the one before does not shine through. An answer to a touch gets the quick A2. */
-    int plays = (w != link_w || h != link_h) && now_ms() > touched + 600;
-    if (h > 0) view_refresh(x, y, w, h, flash ? WF_GC16 : plays ? WF_DU : WF_A2, flash);
+    /* A picture that plays by itself gets the quick A2, too, as films do: smoother is his pick (24 Dec 2026). When it comes to rest its place is cleaned (`clean`). */
+    if (h > 0) view_refresh(x, y, w, h, flash ? WF_GC16 : WF_A2, flash);
     link_send("shown %d\n", link_pic.n);
 }
 

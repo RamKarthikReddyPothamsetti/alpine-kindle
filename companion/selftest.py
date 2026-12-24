@@ -938,7 +938,7 @@ def gif():
     PAGES["https://two.test/"] = top % "Two" + img % ("s", clip(100, 80, lambda x, y, f: 200 if (x + f * 5) % 50 < 25 else 60)) + img % ("g", one)
     PAGES["https://spin.test/"] = top % "Spin" + img % ("g", clip(24, 24, lambda x, y, f: 0 if (x + f) % 12 < 6 else 255))
     PAGES["https://video.test/"] = top % "Video" + "<video id=g autoplay muted loop playsinline width=480 height=640 src='%s'></video>" % clip(240, 320, lambda x, y, f: 220 if (x + f * 12) % 120 < 50 else 70, out="-c:v libvpx -b:v 2M -f webm")
-    mac = Mac(); k = Kindle(mac.sock); k.big, k.panel, play = True, .2, moving.PLAY
+    mac = Mac(); k = Kindle(mac.sock); k.big, k.panel, play = True, .12, moving.PLAY   # A2 takes the panel 118 ms (24 Dec 2026)
     M = lambda: mac.page.moving
     def item(css="#g"): x, y = spot(mac, css); return M().under(x, y)
     def part(box, a=0, b=1, bits=None): x, y, w, h = box; return picture.cut_out(bits or bytes(k.screen), W, (x + int(w * a) // 8 * 8, y, int(w * (b - a)) // 8 * 8, h))
@@ -949,7 +949,7 @@ def gif():
     def touches(n=8):   # milliseconds from a tap on the button to its answer
         got, x = [], spot(mac, "#b")
         for i in range(n):
-            time.sleep(.9 + i % 5 * .05); t, seen = time.time(), len(k.frames); k.say("tap %d %d" % x)
+            time.sleep(.9 + i % 5 * .05); k.say("touch %d %d" % x); time.sleep(.09); t, seen = time.time(), len(k.frames); k.say("tap %d %d" % x)   # a quick tap of a finger lasts so long
             if until(lambda: any(f[1][1] < 300 for f in k.frames[seen:]), 4): got.append(next(f[0] for f in k.frames[seen:] if f[1][1] < 300) - t)
         return sorted(round(g * 1e3) for g in got)
     try:
@@ -961,7 +961,7 @@ def gif():
             if len(k.frames) > n + len(shots): shots.append(bytes(k.screen))
             time.sleep(.002)
         mine = k.frames[n:]; gaps = [b[0] - a[0] for a, b in zip(mine, mine[1:])]
-        ok("3 to 4 pictures a second", 11 <= len(mine) <= 17 and min(gaps) > .15, "%.1f a second, our computing %.0f ms for each" % (len(mine) / 4, (sum(os.times()[:2]) - used) / len(mine) * 1e3))
+        ok("5 to 8 pictures a second", 19 <= len(mine) <= 33 and min(gaps) > .1, "%.1f a second, our computing %.0f ms for each" % (len(mine) / 4, (sum(os.times()[:2]) - used) / len(mine) * 1e3))
         ok("only its own box is sent", all(x <= a and y <= b and a + c <= x + w and b + d <= y + h for _, (a, b, c, d), *_ in mine), box)
         ok("what stands still in it keeps every dot", len({part(box, 0, .48, s) for s in shots}) == 1 and len({part(box, .5, 1, s) for s in shots}) > 5)
         ok("and has greys", .2 < 1 - int.from_bytes(part(box, 0, .48), "big").bit_count() / len(part(box, 0, .48)) / 8 < .8)
@@ -987,7 +987,7 @@ def gif():
         k.say("go https://spin.test/"); until(lambda: k.last["title"] == "Spin"); time.sleep(3); ok("a spinner is no moving picture", not M().playing())
         ok("a looping video plays, though it is bigger than a third of the view", visit("video", "Video")); time.sleep(1.5)
         n = len(k.frames); time.sleep(2); b = item().dots[0]; ok("in its own box", len(k.frames) > n + 4 and b[2] * b[3] * 3 > W * H and all(f[1] != (0, 0, W, H) for f in k.frames[n:]), [f[1] for f in k.frames[n:]][:3])
-        k.say("zoom 2.5"); time.sleep(4); n = len(k.frames); time.sleep(2); ok("also at the other zoom", mac.page.zoom == 2.5 and 4 <= len(k.frames) - n <= 9, len(k.frames) - n)
+        k.say("zoom 2.5"); time.sleep(4); n = len(k.frames); time.sleep(2); ok("also at the other zoom", mac.page.zoom == 2.5 and 8 <= len(k.frames) - n <= 17, len(k.frames) - n)
         ok("no error in the log", not any("rror" in l for l in mac.log), mac.log[-3:])
         ok("everything the Kindle got was as agreed", not k.wrong, k.wrong[:5])
     finally: moving.PLAY = play; k.close(); mac.stop()

@@ -4,7 +4,8 @@ import base64, time
 import picture
 
 PLAY = 20.0        # seconds a picture plays, then it rests until he taps it or scrolls it out and in again
-PACE = 0.25        # seconds from one of its pictures to the next: the panel needs 0.2 for one
+PACE = 0.12        # seconds from one of its pictures to the next: the panel needs so long for one, and says when it is ready
+KEEPS = 1.0        # seconds: after a change it is taken to go on moving for so long, without waiting for the next preview
 CALM = 0.4         # after a touch nothing plays for so long: the answer to the touch goes first
 PEEK = 0.2         # seconds from one look at Chrome's previews to the next
 WITHIN, APART = 2.0, 0.9   # it moves when it changed twice within 2 s; a fade or a slide that only lasts a moment does not count
@@ -15,7 +16,7 @@ class Item:
     box, dots); curve: (share that was seen, greys -> 0..127, its dark ground if it is shown inverted); state: play, rest, or wait (no turn yet)."""
     def __init__(self, name, at):
         self.name, self.at, self.over, self.dots, self.curve = name, at, None, None, None
-        self.state, self.until, self.last, self.news = "wait", 0, 0, False
+        self.state, self.until, self.last, self.news, self.moved = "wait", 0, 0, False, 0
     def size(self): return self.at[2] * self.at[3] if self.at else 0
 
 
@@ -45,7 +46,7 @@ class Moving:
             # A preview is drawn smaller, so an edge colours the dots beside it: 2 of them count neither as the picture nor as the page.
             x0, y0, x1, y1 = int(x / k), int(y / k), int((x + w) / k) + 1, int((y + h) / k) + 1
             if any(any(diff[r * row + (x0 + 2) * bpp:r * row + (x1 - 2) * bpp]) for r in range(y0 + 2, min(ph, y1 - 2))):
-                if name in self.items: self.items[name].news = True
+                if name in self.items: self.items[name].news, self.items[name].moved = True, now
                 else: new.append(name)
             a, b = max(0, x0 - 2) * bpp, min(pw, x1 + 2) * bpp
             for r in range(max(0, y0 - 2), min(ph, y1 + 2)): diff[r * row + a:r * row + b] = bytes(b - a)
@@ -105,5 +106,5 @@ class Moving:
             curve = (seen, *picture.curve(some, ground))
             if not picture.blank(some): i.curve = curve   # an empty picture (a film that fades in) says nothing about the rest of it
         i.dots = picture.ordered(grey, bits, self.w, i.at, curve[1])
-        i.last, i.news = time.time(), False
+        i.last = time.time(); i.news = i.last - i.moved < KEEPS
         return picture.paste(bits, self.w, *i.dots)

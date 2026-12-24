@@ -425,6 +425,7 @@ class Service:
         if word in ("tap", "swipe", "drag", "touch", "pinch") and not (n[0] < client.w and n[1] < client.h): return
         whole = bool(self.wide) and not page.base and not getattr(page, "side", False) and not self.in_full(page)   # the page as on a computer, all of it: a tap goes into a part
         if word == "touch":   # a finger has just landed, nobody knows yet what it wants
+            self.landed = time.time()   # what moves waits now already, so that nothing is under way when he lifts it
             box = None if whole else page.mark(*n)
             if box: client.line("mark", "%d %d %d %d" % box)
             return
@@ -510,6 +511,7 @@ class Service:
         except (OSError, ValueError): pass
         return [1, 1, 1]   # the sheet as it always was
 
+    landed = 0   # when his finger landed last
     wide = usual = None   # [the place in Chrome's history where he asked for the page as on a computer]; the size of the letters before
     def computer(self, page, on):
         if on: self.usual, self.wide, self.zoom = self.zoom, [page.history()[0]], page.w / browser.WIDE
@@ -795,7 +797,7 @@ class Service:
     def next_move(self):   # when the picture that plays wants its next turn, or None
         page, client = self.page, self.client
         when = page and client and client.free() and not self.back_to and page.moving.due() and not getattr(page, "side", False)
-        return max(when, self.acted + moving.CALM) if when else None
+        return max(when, max(self.acted, self.landed) + moving.CALM) if when else None
 
     def move(self):
         """Pictures that move: finds them in Chrome's previews, and gives the Kindle the next dots of the one that plays."""
