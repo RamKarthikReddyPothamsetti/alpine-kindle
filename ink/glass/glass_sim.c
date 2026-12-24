@@ -65,6 +65,7 @@ static double sim_now(void *me) {
     return s->clock += 0.001;
 }
 
+static const uint8_t *sim_lies(void *me, int y) { return ((glass_sim *)me)->fb[y]; }
 static void sim_row(void *me, int x, int y, int w, const uint8_t *c) {
     glass_sim *s = me;
     for (int i = 0; i < w; i++)
@@ -296,7 +297,7 @@ void sim_reset(glass_sim *s, unsigned seed) {
 
 int sim_open(glass_sim *s, const char *maker, const char *own, unsigned seed, glass_out *out) {
     memset(s, 0, sizeof *s);
-    *out = (glass_out){s, sim_row, sim_send, sim_taken, sim_now, sim_done};
+    *out = (glass_out){s, sim_row, sim_send, sim_taken, sim_now, sim_done, sim_lies};
     if (maker) {
         FILE *f = fopen(maker, "rb");
         if (!f) return -1;

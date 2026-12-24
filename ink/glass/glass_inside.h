@@ -140,6 +140,7 @@ glass_job glass_take_job(glass *, int i);
 void glass_add_job(glass *, glass_job);
 double glass_rest_time(const glass *);
 void glass_touch(glass *, box, int drawn);              /* something moves there now; drawn: the fast mode has drawn it */
+void glass_half_worn(glass *);
 double glass_finish_time(const glass *);                /* when the next cells want to be finished; 1e18: none */
 int glass_unfinished(const glass *, box);
 void glass_finish_round(glass *);                       /* finishes what has rested long enough */

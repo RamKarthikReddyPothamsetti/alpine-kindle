@@ -425,10 +425,13 @@ void apps_reap(ink *k) {
         ink_log(k, "old app has ended", "", code);
         if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
         if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
+        const int was_dark = k->dark;
         /* he may have used the same two switches in its Control Panel */
         if (k->set.old_turned) ink_sideways(k, !access(k->set.old_turned, F_OK));
         if (k->set.old_dark && k->dark != !access(k->set.old_dark, F_OK)) k->dark = !k->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY);
-        glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark);
+        glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark), glass_warm(&k->glass, k->h.degrees(k->h.me));
+        /* It ended in good order, on a light page: what it left is known, and the next page comes like any other. In the dark the display itself turns what those apps draw, so there the memory does not say what is on the glass. */
+        const int known = (code == 0 || code == 13 || code == 15) && !k->dark && !was_dark && glass_found(&k->glass);
         int from = k->old_from;
         k->old_from = -1;
         if (code == 0 && from >= 0) { /* "back": to the page that opened it. 13 is "home"; anything else is a crash */
@@ -436,7 +439,7 @@ void apps_reap(ink *k) {
             memcpy(name, k->apps[from].name, sizeof name), apps_open(k, name);
         } else if (code == 15) apps_open(k, "wifi"); /* he held Wi-Fi in its Control Panel */
         else apps_home(k);
-        glass_flash(&k->glass);
+        if (!known) glass_flash(&k->glass);
     }
 }
 

@@ -35,6 +35,11 @@ static void row(void *me, int x, int y, int w, const uint8_t *codes) {
     memcpy(f->top + (long)y * f->pitch + x, codes, w);
 }
 
+static const uint8_t *lies(void *me, int y) {
+    const glass_fb *f = me;
+    return f->top + (long)y * f->pitch;
+}
+
 /* A signal, or no memory for the moment: tried again for a fifth of a second. */
 static int ask(int fd, unsigned long what, void *with) {
     int r = -1;
@@ -85,7 +90,7 @@ int glass_fb_open(glass_fb *f, glass_out *out) {
     }
     f->top = f->map + (long)a.yoffset * f->pitch;
     f->marker = 0x1000000u + ((unsigned)now(0) & 0xFFFFFF); /* no number that another program still waits for */
-    *out = (glass_out){f, row, send, taken, now, done};
+    *out = (glass_out){f, row, send, taken, now, done, lies};
     return 0;
 }
 

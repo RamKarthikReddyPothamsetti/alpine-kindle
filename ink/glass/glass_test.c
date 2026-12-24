@@ -781,6 +781,45 @@ static void old_faults(void) {
     must(marks, "no cell stays marked after a call (fault 3)");
 }
 
+/* Most of the screen changes from light to dark or back: then a flash comes with the page anyway. */
+static int most_turn(void) {
+    int n = 0;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) n += (s.fb[y][x] >= 128) != (page[y][x] >= 128);
+    return n * 2 >= W * H;
+}
+/* Another program had the display: it moved a page in black and white, ended, and the next page comes without a flash, clean. */
+static void after_another(int degrees, unsigned sd) {
+    start(0, degrees, sd);
+    letters(ALL, 0), show(ALL, LOOK_TEXT, 0), rest();
+    dots(ALL);
+    for (int i = 0, n = 1 + rnd(6); i < n; i++) {
+        const box b = rnd(3) ? ALL : somewhere();
+        if (i) turn_over(somewhere());
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) page[y][x] = page[y][x] >= 128 ? 255 : 0;
+        const box all = i ? b : ALL;
+        for (int y = all.y; y < all.y + all.h; y++) out.row(out.me, all.x, y, all.w, page[y] + all.x);
+        out.send(out.me, all, i ? MODE_A2 : MODE_GC16, !i, g.told);
+        sim_until(&s, s.clock + 3000);                        /* it waits for its last one, too, before it ends */
+    }
+    const int grey = !rnd(5);
+    if (grey) {
+        const uint8_t one = 0x77;
+        sim_until(&s, s.clock + 3000), out.row(out.me, 5, 5, 1, &one), out.send(out.me, (box){5, 5, 1, 1}, MODE_GL16, 0, g.told), sim_until(&s, s.clock + 3000);
+    }
+    const long flashes = s.by_mode[MODE_GC16];
+    memset(s.bad, 0, sizeof s.bad);                            /* that program is not what is tested here */
+    glass_open(&g, &out, 0), glass_warm(&g, degrees);
+    OK(glass_found(&g) == !grey, "it knows black and white, and no greys", degrees, grey);
+    memset(g.worn, 0, sizeof g.worn);                          /* so dense a page on so small a screen would be due for a flash */
+    letters(ALL, 0);
+    int most = most_turn();
+    if (rnd(2)) show(ALL, LOOK_TEXT, 0);
+    else show((box){0, 0, W, 20}, LOOK_TEXT, 0), picture((box){0, 20, W, 24}), show((box){0, 20, W, 24}, LOOK_PICTURE, 0), show((box){0, 44, W, H - 44}, LOOK_TEXT, 0);
+    if (rnd(2)) wait_ms(rnd(400)), memset(g.worn, 0, sizeof g.worn), letters(ALL, 0), most |= most_turn(), show(ALL, LOOK_TEXT, 0);
+    rest();
+    if (!most) OK((s.by_mode[MODE_GC16] == flashes) == !grey, "the page after another program comes without a flash", degrees, s.by_mode[MODE_GC16] - flashes);
+    at_rest(-20);
+}
 int main(int c, char **v) {
     if (c < 4) return 2;
     maker = v[1];
@@ -809,6 +848,7 @@ int main(int c, char **v) {
         single(13, 28);
         single(10, 40);
         single(17, 27);
+        for (int i = 0; i < 400; i++) after_another(i % 43 - 3, i + 1);
     }
     for (int i = first; i < first + many && failed < 40; i++) {
         one_sequence(i);

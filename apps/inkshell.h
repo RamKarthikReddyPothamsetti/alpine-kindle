@@ -309,6 +309,11 @@ static int ink_load(void) {
 /* fb_open()'s hook, once the screen is mapped. Starts the shell, or leaves everything as upstream after one
  * message. Returns 0: an app without the bar still works. Only an app that was hidden and opens the screen again gets
  * a -1: its page has the bar's size in it, so it has the bar as before, or stays hidden. */
+/* The last thing the app does: what it sent last stands still before the next one draws. Else the driver could join the two, and InkOS takes over what lies on the screen as it is (ink/glass, glass_found). */
+static void ink_stands(void) {
+    unsigned m[2] = {marker, 0};
+    if (marker && fbfd >= 0) ioctl(fbfd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, m);
+}
 static int ink_open(void) {
     static int opened;
     int again = opened;
@@ -321,6 +326,7 @@ static int ink_open(void) {
         fprintf(stderr, "inkshell: no memory: no top bar\n");
         return -again;
     }
+    if (!again) atexit(ink_stands); /* the first that is told, so the last that is called */
     ink_screen = fb, ink_real_h = H, ink_on = 1;
     { const char *e = getenv("INK_BAR_STAYS"); ink_stays = e && *e && strcmp(e, "0"); }
     ink_hidden = sh_bar_hidden = 0;

@@ -124,6 +124,28 @@ int glass_open(glass *g, const glass_out *out, int own) {
     glass_set_rules(g);
     return unknown_kind ? -1 : 0;
 }
+/* Every dot counts as one that the fast mode has moved, so all get the rest of their pushes: the ones that change with the next page, the others when it rests. */
+int glass_found(glass *g) {
+    uint8_t row[GLASS_W];
+    int known = g->out.lies != 0;
+    for (int y = 0; y < GLASS_H && known; y++) {
+        memcpy(row, g->out.lies(g->out.me, y), sizeof row);   /* the frame buffer is slow to read, dot by dot most of all */
+        for (int x = 0; x < GLASS_W; x++) {
+            const int shade = row[x] >> 4 << 1;
+            known &= shade == BLACK || shade == WHITE;
+            g->state[y][x] = shade == BLACK ? PALE_BLACK : PALE_WHITE;
+        }
+    }
+    if (!known) {
+        memset(g->state, UNKNOWN, sizeof g->state);
+        return 0;
+    }
+    g->unknown = (box){0, 0, 0, 0};
+    glass_set_rules(g);                                       /* before the first dot counts as unfinished: under those the temperature stays */
+    glass_touch(g, SCREEN, 1);
+    glass_half_worn(g);
+    return 1;
+}
 /* Until when something slower than the fast mode moves there; 0: nothing does. */
 static double slower_until(const glass *g, box b) {
     double t = 0;

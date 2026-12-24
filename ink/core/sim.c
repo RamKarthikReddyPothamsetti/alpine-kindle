@@ -38,7 +38,8 @@ static unsigned send(void *me, box b, int mode, int full, int told) {
     return ++s->marker;
 }
 static void taken(void *me, unsigned marker) { (void)me, (void)marker; }
-static int take(void *me, glass_out *out) { ((sim *)me)->gone = 0; *out = (glass_out){me, row, send, taken, now, taken}; return 0; }
+static const uint8_t *lies(void *me, int y) { return ((sim *)me)->glass[y]; }
+static int take(void *me, glass_out *out) { ((sim *)me)->gone = 0; *out = (glass_out){me, row, send, taken, now, taken, lies}; return 0; }
 static void let_go(void *me) { ((sim *)me)->gone = 1; }
 static int waits(void *me, struct pollfd *p, int most) { (void)me; if (most > 0) p[0] = (struct pollfd){0, POLLIN, 0}; return most > 0; }
 

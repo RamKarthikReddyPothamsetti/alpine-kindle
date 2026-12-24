@@ -44,6 +44,8 @@ typedef struct {
     double (*now)(void *me);
     /* returns when the ink of that refresh stands still */
     void (*done)(void *me, unsigned marker);
+    /* a row as it lies in the frame buffer; may be 0: nobody can read there */
+    const uint8_t *(*lies)(void *me, int y);
 } glass_out;
 
 /* ---- the inside; only for glass_*.c and the tests ---- */
@@ -135,6 +137,9 @@ typedef struct {
 /* own_pulses: how many pushes our own waveform has that is loaded into the display (10 to 17); it is used on dark
  * pages. 0: none, all moves in A2. Another number counts as 0, and -1 is returned. */
 int glass_open(glass *, const glass_out *, int own_pulses);
+/* Right after it and glass_warm(), when another program had the display and ended in good order, on a light page, and all it sent stands still: what it left there is what the frame buffer says, so the next page needs
+ * no flash. 0: there are greys, and nobody knows how they were made. Then all is as if it had not been called. */
+int glass_found(glass *);
 /* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. Those go out in the
  * fast mode and are finished when it has been still for a moment. A page that rests is clean at once. */
 void glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);

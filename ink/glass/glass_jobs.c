@@ -69,6 +69,8 @@ static void count_wear(glass *g, box b) {
     if (full) FOR_PLACES(SCREEN, r, c)                        /* those that are half worn go with it */
         if (g->worn[r][c] * 2 >= limit(g, r, c)) g->old = box_join(g->old, place_box(r, c));
 }
+/* Another program was there, and how often it changed something nobody has counted. */
+void glass_half_worn(glass *g) { FOR_PLACES(SCREEN, r, c) g->worn[r][c] = limit(g, r, c) / 2; }
 /* Another page: something new in most places of the screen. */
 static int another_page(const glass *g, box b) {
     int all = 0, new = 0;
