@@ -159,9 +159,9 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
         glass_run *r = &g->run[i];
         if (!r->unread || !overlap(part, r->b)) continue;
         r->end = fmax(r->end, end);
-        if (fields == 1) r->waits = 1, r->places = 2;
+        if (fields == 1) r->waits = 1;
     }
-    g->run[g->runs++] = (glass_run){.b = part, .waits = fields == 1, .places = 1 + (fields == 1), .mode = wave.mode, .told = wave.told, .round = ++g->round, .unread = 1, .marker = marker, .end = end, .sent = now, .start = now, .length = length};
+    g->run[g->runs++] = (glass_run){.b = part, .waits = fields == 1, .mode = wave.mode, .told = wave.told, .round = ++g->round, .unread = 1, .marker = marker, .end = end, .sent = now, .start = now, .length = length};
     g->last = marker, g->last_mode = wave.mode, g->last_told = wave.told;
     f->end[fields == 4 ? k : slot] = end, f->marker[fields == 4 ? k : slot] = marker;
     if (fields == 1) f->slot = (slot + 1) % 4;

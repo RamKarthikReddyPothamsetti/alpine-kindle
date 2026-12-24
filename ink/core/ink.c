@@ -429,6 +429,7 @@ int ink_turn(ink *k) {
     typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), mouse_turn(k, now), film_turn(k, now), sleeps(k, now);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);
     if (now - k->active > power_idle(k)) { if (k->h.awake(k->h.me)) k->active = now; else sleep_begins(k, now); }
+    for (int i = 0; i < TOUCH_SLOTS; i++) if (k->touch.f[i].down) { glass_hold(&k->glass, WHOLE); break; } /* a finger that rests on the page says nothing, and will move again */
     glass_turn(&k->glass);
     return k->code;
 }

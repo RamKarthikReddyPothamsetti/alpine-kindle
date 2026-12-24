@@ -91,16 +91,16 @@ void glass_keep(glass *g, glass_page page, box b) {
 
 /* Is there a grey in this box that the fast mode cannot move? The compiler makes both loops fast enough by itself. */
 int glass_greys_in(const glass *g, box b) {
-    uint8_t soft = 0, other = 0, half = 0;
+    uint8_t soft = 0, other = 0, told = 0;
     for (int y = b.y; y < b.y + b.h; y++) {
         const uint8_t *s = g->state[y];
         for (int x = b.x; x < b.x + b.w; x++) {
             soft |= (s[x] == DARK) | (s[x] == LIGHT);
-            half |= (s[x] == HALF_BLACK) | (s[x] == HALF_WHITE);
+            told |= (s[x] == TOLD_BLACK) | (s[x] == TOLD_WHITE) | (s[x] == LAST_BLACK) | (s[x] == LAST_WHITE);
             other |= !(s[x] & 1) & (s[x] != BLACK) & (s[x] != WHITE) & (s[x] != DARK) & (s[x] != LIGHT);
         }
     }
-    return (soft ? SOFT_GREYS : 0) | (other ? PICTURE_GREYS : 0) | (half ? HALF_DOTS : 0);
+    return (soft ? SOFT_GREYS : 0) | (other ? PICTURE_GREYS : 0) | (told ? TOLD_DOTS : 0);
 }
 /* A soft grey that a moving page wants as it is: the next picture will not. So it is to go with the others. */
 void glass_loosen(glass *g, box b) {
@@ -191,25 +191,28 @@ void glass_fast_rows(glass *g, glass_page page, box b) {
     }
 }
 
-/* ---- all other refreshes: which pass takes a dot on? ---- */
+/* ---- all other refreshes: which pass takes a dot on, and to what? ---- */
 /* The tables of glass_rules.c for one reason. NEON cannot look up in tables of 32 x 32, but most of them can be said
  * in a few comparisons; only the unfinished states need a table, and for those only the side matters that is wanted,
  * light or dark. */
 typedef struct {
     const uint8_t (*pass)[32], (*next)[32];                   /* [state][wanted] */
+    int rests;                                                /* what DU4 leaves pale is finished later, and not by this page */
 #ifdef NEON
     int simple;                                               /* it can be said that way */
-    uint8x8x4_t odd_pass[2], odd_next[2];                     /* [light wanted][state] */
+    int settles;                                              /* a dark page that moved: its clean dots are settled, too */
+    uint8x8x4_t odd[2];                                       /* [light wanted][state]: the pass in the upper three bits, then the state after it */
 #endif
 } ways;
 static ways ways_for(const glass *g, box b, int why) {
-    ways t = {.pass = g->pass[why], .next = g->next[why]};
+    ways t = {.pass = g->pass[why], .next = g->next[why], .rests = why == AT_REST};
 #ifdef NEON
-    t.simple = why != BEFORE_MOVING && !(why == AFTER_MOVING && g->own) && !overlap(g->unknown, b);
+    t.simple = why != BEFORE_MOVING && !overlap(g->unknown, b);
+    t.settles = why == AFTER_MOVING && g->own;
     for (int l = 0; l < 2; l++) {
-        uint8_t pass[32], next[32];
-        for (int s = 0; s < 32; s++) pass[s] = t.pass[s][l * WHITE], next[s] = t.next[s][l * WHITE];
-        t.odd_pass[l] = table32(pass), t.odd_next[l] = table32(next);
+        uint8_t odd[32];
+        for (int s = 0; s < 32; s++) odd[s] = t.pass[s][l * WHITE] << 5 | t.next[s][l * WHITE];
+        t.odd[l] = table32(odd);
     }
 #else
     (void)b;
@@ -225,10 +228,14 @@ static inline uint8x16_t passes_of(const ways *t, uint8x16_t w, uint8x16_t s, in
     uint8x16_t solid = vandq_u8(light(w), vdupq_n_u8(WHITE));
     uint8x16_t pass = vbslq_u8(vorrq_u8(text, soft), vdupq_n_u8(DU4), vdupq_n_u8(GL16));
     *next = vbslq_u8(vbicq_u8(soft, text), solid, w);
+    if (t->settles) {
+        uint8x16_t clean = vorrq_u8(is(s, BLACK), is(s, WHITE)), same_side = vceqq_u8(light(w), light(s));
+        pass = vbslq_u8(vandq_u8(vandq_u8(clean, same_side), text), vdupq_n_u8(SETTLE), pass);
+    }
     if (odd) {
         uint8x16_t unfinished = vtstq_u8(s, vdupq_n_u8(1));
-        uint8x16_t p = vbslq_u8(light(w), look_up(t->odd_pass[1], s), look_up(t->odd_pass[0], s));
-        uint8x16_t n = vbslq_u8(light(w), look_up(t->odd_next[1], s), look_up(t->odd_next[0], s));
+        uint8x16_t both = vbslq_u8(light(w), look_up(t->odd[1], s), look_up(t->odd[0], s));
+        uint8x16_t p = vshrq_n_u8(both, 5), n = vandq_u8(both, vdupq_n_u8(31));
         n = vbslq_u8(vandq_u8(is(p, SETTLE), text), w, n);
         pass = vbslq_u8(unfinished, p, pass);
         *next = vbslq_u8(unfinished, n, *next);
@@ -263,153 +270,145 @@ static inline int glance_neon(const uint8_t *want, const uint8_t *state, int i, 
 }
 #endif
 
-/* What a stretch needs: for each pass how many dots, and from where to where. */
-typedef struct { int n[GLASS_PASSES], turned, more; span at[GLASS_PASSES]; } tally;
-static void count_plain(const ways *t, const uint8_t *want, const uint8_t *state, int i, int n, int odd,
-                        tally *here) {
+/* What a stretch needs: for each pass how many dots, and from where to where. greys: those that the dots now have which were taken on. */
+typedef struct { int n[GLASS_PASSES], turned, more, pale, greys; span at[GLASS_PASSES]; } tally;
+static inline int grey_of(int state) {
+    if (is_told(state)) return TOLD_DOTS;
+    if (is_soft(state)) return SOFT_GREYS;
+    return is_unfinished(state) || state == BLACK || state == WHITE ? 0 : PICTURE_GREYS;
+}
+/* Counts, and takes the dots of the pass `take` on to their next state (NONE: none). odd: there may be unfinished dots. counts 0: it looks
+ * at nothing but that pass. */
+static void walk_plain(const ways *t, const uint8_t *want, uint8_t *state, int i, int n, int odd, int take, int counts, tally *here) {
     (void)odd;
     for (; i < n; i++) {
-        int w = want[i], s = state[i];
-        if (w == s) continue;
-        int pass = t->pass[s][w];
-        if (pass != NONE) here->n[pass]++, widen(&here->at[pass], i, i + 1);
-        here->more |= t->next[s][w] != w;
+        const int w = want[i], s = state[i], pass = t->pass[s][w], next = t->next[s][w];
+        const int pale = pass != TELL && is_unfinished(next);
+        if (w == s || pass == NONE || (!counts && pass != take)) continue;
+        here->n[pass]++, widen(&here->at[pass], i, i + 1);
+        if (pass == take) state[i] = next, here->greys |= grey_of(next);
+        if (!counts) continue;
+        here->pale |= pale;
+        here->more |= next != w && !(pale && pass == DU4 && t->rests);
         here->turned += pass == DU4 && is_light(s) != is_light(w);
     }
 }
+/* A page of text comes over dots that are all clean: each becomes what it wants, by DU4. That is most of what he sees, so it has a loop
+ * of its own. */
+static void renew_plain(const uint8_t *want, uint8_t *state, int i, int n, tally *here) {
+    for (; i < n; i++) {
+        if (want[i] == state[i]) continue;
+        here->n[DU4]++, widen(&here->at[DU4], i, i + 1);
+        here->turned += is_light(want[i]) != is_light(state[i]);
+        here->greys |= grey_of(want[i]);
+        state[i] = want[i];
+    }
+}
 #ifdef NEON
-static void count_neon(const ways *t, const uint8_t *want, const uint8_t *state, int i, int n, int odd,
-                       tally *here) {
-    if (!t->simple) {
-        count_plain(t, want, state, i, n, odd, here);
-        return;
+/* All 16 bytes in one: which bits are set in any of them? */
+static inline int bits_in(uint8x16_t v) {
+    uint64_t all = bits_of(vorr_u8(vget_low_u8(v), vget_high_u8(v)));
+    all |= all >> 32, all |= all >> 16;
+    return (all | all >> 8) & 0xFF;
+}
+static inline void walk_neon(const ways *t, const uint8_t *want, uint8_t *state, int i, int n, int odd, int take, int counts, tally *here) {
+    static const uint8_t bit[8] = {1, 2, 4, 8, 16, 32, 64, 0};
+    enum { MORE = 1, PALE = 2, SOFT = 4 };
+    const uint8x8_t kind = vld1_u8(bit);
+    const uint8x16_t rests = vdupq_n_u8(t->rests ? 0xFF : 0), taken = vdupq_n_u8(take);
+    uint8x16_t kinds = vdupq_n_u8(0), says = kinds, turned = kinds;
+    uint8_t passes[GLASS_CELL_W];                             /* 0xFF: it is right already */
+    int blocks = 0;
+    for (; !t->simple && i + 16 <= n; i += 16)
+        if (any(veorq_u8(vld1q_u8(want + i), vld1q_u8(state + i)))) walk_plain(t, want, state, i, i + 16, odd, take, counts, here);
+    for (; i + 16 <= n; i += 16, blocks++) {
+        uint8x16_t w = vld1q_u8(want + i), s = vld1q_u8(state + i), next, pale = vdupq_n_u8(0);
+        const uint8x16_t pass = passes_of(t, w, s, odd, &next), hit = vceqq_u8(pass, taken);
+        const uint8x16_t du4 = is(pass, DU4);
+        if (odd) pale = vandq_u8(vtstq_u8(next, vdupq_n_u8(1)), vcltq_u8(pass, vdupq_n_u8(TELL)));
+        const uint8x16_t done = vorrq_u8(vceqq_u8(next, w), vorrq_u8(is(pass, 0xFF), vandq_u8(rests, vandq_u8(pale, du4))));
+        const uint8x16_t soft = vandq_u8(hit, vorrq_u8(is(next, DARK), is(next, LIGHT)));
+        vst1q_u8(passes + i, pass);
+        kinds = vorrq_u8(kinds, vcombine_u8(vtbl1_u8(kind, vget_low_u8(pass)), vtbl1_u8(kind, vget_high_u8(pass))));
+        says = vorrq_u8(says, vbicq_u8(vdupq_n_u8(MORE), done));
+        says = vorrq_u8(says, vorrq_u8(vandq_u8(pale, vdupq_n_u8(PALE)), vandq_u8(soft, vdupq_n_u8(SOFT))));
+        turned = vsubq_u8(turned, vandq_u8(du4, veorq_u8(light(w), light(s))));
+        if (take != NONE) vst1q_u8(state + i, vbslq_u8(hit, next, s));
     }
-    const int last = odd ? FINISH : DU4;                      /* without unfinished dots there is only GL16 and DU4 */
-    const uint8x16_t zero = vdupq_n_u8(0);
-    uint8x16_t hits[GLASS_PASSES], turned = zero, more = zero;
-    for (int p = GL16; p <= last; p++) hits[p] = zero;
-    for (; i + 16 <= n; i += 16) {
-        uint8x16_t w = vld1q_u8(want + i), s = vld1q_u8(state + i), next;
-        uint8x16_t pass = passes_of(t, w, s, odd, &next);
-        more = vorrq_u8(more, vbicq_u8(veorq_u8(next, w), is(pass, 0xFF)));
-        turned = vsubq_u8(turned, vandq_u8(is(pass, DU4), veorq_u8(light(w), light(s))));
-        for (int p = GL16; p <= last; p++) {
-            uint8x16_t hit = is(pass, p);
-            hits[p] = vsubq_u8(hits[p], hit);                 /* a hit is 0xFF, which is -1 */
-            widen_neon(&here->at[p], i, bits_of(as_bits(hit)));
+    const int seen = (blocks ? bits_in(kinds) : 0) & (counts ? 0x7F : 1 << take), said = seen ? bits_in(says) : 0;
+    for (int p = 0; p < NONE; p++) {
+        if (!(seen >> p & 1)) continue;
+        uint64_t bits[GLASS_CELL_W / 16 + 1];                 /* by way of memory: that is faster than from register to register */
+        uint8x16_t hits = vdupq_n_u8(0);
+        for (int k = 0; k < blocks; k++) {
+            const uint8x16_t hit = is(vld1q_u8(passes + k * 16), p);
+            hits = vsubq_u8(hits, hit);                       /* a hit is 0xFF, which is -1 */
+            vst1_u8((uint8_t *)&bits[k], as_bits(hit));
         }
+        here->n[p] += sum(hits);
+        for (int k = 0; k < blocks; k++) widen_neon(&here->at[p], k * 16, bits[k]);
     }
-    for (int p = GL16; p <= last; p++)
-        if (here->at[p].to) here->n[p] += sum(hits[p]);
-    here->turned += sum(turned);
-    here->more |= any(more);
-    count_plain(t, want, state, i, n, odd, here);
+    if (counts && seen >> DU4 & 1) here->turned += sum(turned);
+    if (counts) here->more |= (said & MORE) != 0, here->pale |= (said & PALE) != 0;
+    if (take != NONE && seen >> take & 1) here->greys |= take == GL16 ? PICTURE_GREYS : take == TELL ? TOLD_DOTS : said & SOFT ? SOFT_GREYS : 0;
+    walk_plain(t, want, state, i, n, odd, take, counts, here);
+}
+static void renew_neon(const uint8_t *want, uint8_t *state, int i, int n, tally *here) {
+    uint64_t bits[GLASS_CELL_W / 16 + 1];
+    uint8x16_t hits = vdupq_n_u8(0), turned = hits, soft = hits;
+    int blocks = 0;
+    for (; i + 16 <= n; i += 16) {
+        __builtin_prefetch(state + i + 256);
+        const uint8x16_t w = vld1q_u8(want + i), other = veorq_u8(w, vld1q_u8(state + i)), hit = vtstq_u8(other, other);
+        hits = vsubq_u8(hits, hit);                           /* a hit is 0xFF, which is -1 */
+        turned = vsubq_u8(turned, vtstq_u8(other, vdupq_n_u8(16)));
+        soft = vorrq_u8(soft, vandq_u8(hit, veorq_u8(w, vshrq_n_u8(w, 1))));  /* bit 1: of 0, 10, 20 and 30 only the greys have it */
+        vst1_u8((uint8_t *)&bits[blocks++], as_bits(hit));
+        vst1q_u8(state + i, w);
+    }
+    span *at = &here->at[DU4];
+    for (int k = 0; k < blocks; k++) widen_neon(at, k * 16, bits[k]);
+    if (at->to) here->n[DU4] += sum(hits), here->turned += sum(turned), here->greys |= bits_in(soft) & 2 ? SOFT_GREYS : 0;
+    renew_plain(want, state, i, n, here);
 }
 #endif
-glass_tally glass_scan(glass *g, box b, int why) {
+/* counts: note in the cells what there is to do. */
+static glass_tally walk(glass *g, glass_page page, box b, int why, int take, int counts) {
     const ways t = ways_for(g, b, why);
-    glass_tally all = {{0}, 0, 0};
-    for (int y = b.y; y < b.y + b.h; y++)
+    const int renews = page.dots && page.look == LOOK_TEXT && take == DU4;
+    glass_tally all = {{0}, 0, 0, 0};
+    for (int y = b.y; y < b.y + b.h; y++) {
+        span done = {0, 0};
+        if (page.dots) keep_row(g, page, b, y);
         for (int x = b.x, n; x < b.x + b.w; x += n) {
-            const uint8_t *want = g->want[y] + x, *state = g->state[y] + x;
+            const uint8_t *want = g->want[y] + x;
+            uint8_t *state = g->state[y] + x;
+            tally here = {{0}, 0, 0, 0, 0, {{0, 0}}};
             n = stretch(x, b);
-            int seen = BEST(glance)(want, state, 0, n);
+            const int seen = BEST(glance)(want, state, 0, n);
             if (!(seen & DIFFERENT)) continue;
-            tally here = {{0}, 0, 0, {{0, 0}}};
-            BEST(count)(&t, want, state, 0, n, seen & UNFINISHED, &here);
+            /* said twice, so that the compiler makes a shorter loop for the usual case, in which nothing is unfinished */
+            if (seen & UNFINISHED) BEST(walk)(&t, want, state, 0, n, 1, take, counts, &here);
+            else if (!renews) BEST(walk)(&t, want, state, 0, n, 0, take, counts, &here);
+            else BEST(renew)(want, state, 0, n, &here);
+            if (take != NONE && here.n[take]) {
+                widen(&done, x + here.at[take].from, x + here.at[take].to);
+                g->greys[y / GLASS_CELL_H][x / GLASS_CELL_W] |= here.greys;
+            }
+            if (!counts) continue;
             for (int p = 0; p < GLASS_PASSES; p++) {
                 if (!here.n[p]) continue;
                 mark(g, p, y, x + here.at[p].from, x + here.at[p].to, here.n[p]);
                 all.count[p] += here.n[p];
             }
             all.turned += here.turned;
-            all.more |= here.more;
+            all.more |= here.more, all.pale |= here.pale;
         }
+        if (!done.to) continue;
+        BEST(codes)(g->line, g->state[y], done.from, done.to, g->shine);
+        g->out.row(g->out.me, done.from, y, done.to - done.from, g->line + done.from);
+    }
     return all;
 }
-
-/* ---- the rows of one pass ---- */
-/* Takes the dots of one pass on to their next state. Greys that the fast mode cannot move are noted for their cells
- * (`greys`: those of this row). */
-static void advance_plain(const ways *t, const uint8_t *want, uint8_t *state, int x, int i, int n, int pass,
-                          uint8_t *greys, span *done) {
-    for (; i < n; i++) {
-        int w = want[i], s = state[i];
-        if (w == s || t->pass[s][w] != pass) continue;
-        s = state[i] = t->next[s][w];
-        widen(done, i, i + 1);
-        if (s == BLACK || s == WHITE || (is_unfinished(s) && !is_half(s))) continue;
-        greys[(x + i) / GLASS_CELL_W] |= is_half(s) ? HALF_DOTS : is_soft(s) ? SOFT_GREYS : PICTURE_GREYS;
-    }
-}
-#ifdef NEON
-static void advance_neon(const ways *t, const uint8_t *want, uint8_t *state, int x, int i, int n, int pass,
-                         uint8_t *greys, span *done) {
-    for (; i + 16 <= n; i += 16) {
-        uint8x16_t w = vld1q_u8(want + i), s = vld1q_u8(state + i), next;
-        if (!t->simple) {
-            if (any(veorq_u8(w, s))) advance_plain(t, want, state, x, i, i + 16, pass, greys, done);
-            continue;
-        }
-        uint8x16_t hit = is(passes_of(t, w, s, pass > DU, &next), pass);
-        /* No unfinished dot needs one of the first passes: that saves looking into the tables. */
-        if (pass <= DU) hit = vbicq_u8(hit, vtstq_u8(s, vdupq_n_u8(1)));
-        uint64_t bits = bits_of(as_bits(hit));
-        if (!bits) continue;
-        widen_neon(done, i, bits);
-        vst1q_u8(state + i, vbslq_u8(hit, next, s));
-        const int one = pass == FINISH ? HALF_BLACK : DARK, other = pass == FINISH ? HALF_WHITE : LIGHT;
-        const int found = any(vandq_u8(hit, vorrq_u8(is(next, one), is(next, other))));
-        const int grey = pass == GL16 ? PICTURE_GREYS : !found ? 0 : pass == FINISH ? HALF_DOTS : SOFT_GREYS;
-        greys[(x + i) / GLASS_CELL_W] |= grey;                /* the 16 dots may lie in two cells: both are noted */
-        greys[(x + i + 15) / GLASS_CELL_W] |= grey;
-    }
-    advance_plain(t, want, state, x, i, n, pass, greys, done);
-}
-#endif
-void glass_pass_rows(glass *g, box b, int why, int pass) {
-    const ways t = ways_for(g, b, why);
-    for (int y = b.y; y < b.y + b.h; y++) {
-        uint8_t *state = g->state[y] + b.x;
-        span done = {0, 0};
-        BEST(advance)(&t, g->want[y] + b.x, state, b.x, 0, b.w, pass, g->greys[y / GLASS_CELL_H], &done);
-        if (!done.to) continue;
-        BEST(codes)(g->line, state, done.from, done.to, g->shine);
-        g->out.row(g->out.me, b.x + done.from, y, done.to - done.from, g->line + done.from);
-    }
-}
-
-/* The bytes for a detour: the dots of this pass get those of `detour`, all others the ones they have. The states
- * stay. */
-static void detour_plain(const ways *t, const uint8_t *want, const uint8_t *state, uint8_t *codes, int i, int n,
-                         int pass, const uint8_t *shine, const uint8_t *detour, span *done) {
-    for (; i < n; i++) {
-        int s = state[i], hit = want[i] != s && t->pass[s][want[i]] == pass;
-        codes[i] = (hit ? detour : shine)[s];
-        if (hit) widen(done, i, i + 1);
-    }
-}
-#ifdef NEON
-static void detour_neon(const ways *t, const uint8_t *want, const uint8_t *state, uint8_t *codes, int i, int n,
-                        int pass, const uint8_t *shine, const uint8_t *detour, span *done) {
-    const uint8x8x4_t usual = table32(shine), other = table32(detour);
-    for (; t->simple && i + 16 <= n; i += 16) {
-        uint8x16_t s = vld1q_u8(state + i), next;
-        uint8x16_t hit = is(passes_of(t, vld1q_u8(want + i), s, 1, &next), pass);
-        vst1q_u8(codes + i, vbslq_u8(hit, look_up(other, s), look_up(usual, s)));
-        widen_neon(done, i, bits_of(as_bits(hit)));
-    }
-    detour_plain(t, want, state, codes, i, n, pass, shine, detour, done);
-}
-#endif
-void glass_detour_rows(glass *g, box b, int why, int pass) {
-    const ways t = ways_for(g, b, why);
-    const glass_finish *finish = glass_finish_of(g, pass);
-    uint8_t detour[32];
-    for (int s = 0; s < 32; s++) detour[s] = (is_light(s) ? finish->white : finish->black) / 2 * 17;
-    for (int y = b.y; y < b.y + b.h; y++) {
-        span done = {0, 0};
-        BEST(detour)(&t, g->want[y] + b.x, g->state[y] + b.x, g->line, 0, b.w, pass, g->shine, detour, &done);
-        if (done.to) g->out.row(g->out.me, b.x + done.from, y, done.to - done.from, g->line + done.from);
-    }
-}
+glass_tally glass_scan(glass *g, glass_page page, box b, int why, int take) { return walk(g, page, b, why, take, 1); }
+void glass_pass_rows(glass *g, box b, int why, int pass) { walk(g, (glass_page){0}, b, why, pass, 0); }

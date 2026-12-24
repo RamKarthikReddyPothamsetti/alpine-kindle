@@ -163,7 +163,7 @@ int roll_step(roll *r, double now, int *from, int *to) {
         r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = 0;
         return ROLL_MOVED;
     }
-    if (blocked(r, r->top)) return ROLL_STILL;
+    if (blocked(r, r->top) || (r->new_lo < r->new_hi && now < r->next)) return ROLL_STILL; /* rows that come between two steps go with the next one: a refresh of their own would keep it waiting */
     *from = most(most(r->new_lo, r->lo), r->top), *to = least(least(r->new_hi, r->hi), bottom(r, r->top));
     r->new_lo = r->new_hi = 0;
     return *from < *to ? ROLL_ROWS : ROLL_STILL;
@@ -172,6 +172,7 @@ int roll_end(const roll *r) { return r->run.on ? (int)lround(inside(r->run.end, 
 int roll_rests(const roll *r) { return !r->run.on && !r->finger && r->top == target(r); }
 double roll_next(const roll *r) {
     int to = target(r), can = reach(r);
+    if (r->seen && r->new_lo < r->new_hi && !waits(r, can) && !blocked(r, r->top)) return r->next;
     if (r->run.on || (!waits(r, can) && (!r->seen || (can != r->top && can == to)))) return r->next;
     return can != to && (r->seen ? to != r->top : r->stuck > 0) ? fmax(r->next, r->stuck ? r->stuck + patience(r) : 0) : 1e18;
 }

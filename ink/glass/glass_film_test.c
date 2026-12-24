@@ -27,7 +27,7 @@ static void turns(double end) {
 }
 static void start(int degrees, unsigned sd) {
     memset(&next_one, 0, sizeof next_one);
-    sim_reset(&s, sd), seed = sd * 7919 + 1, s.walls = 1;
+    sim_reset(&s, sd), seed = sd * 7919 + 1;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) page[y][x] = (uint8_t)(rnd(4) ? 255 : rnd(256));
     glass_open(&g, &out, 0), glass_warm(&g, degrees), s.told = &g.told;
     glass_show(&g, page[0], W, ALL, sd % 2 ? LOOK_TEXT : LOOK_PICTURE, 0);
@@ -81,11 +81,11 @@ static void still(box b, const char *when) {
     sim_until(&s, s.clock + 900);
     for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) {
         wrong += (s.belief[y][x] == 0) != dot[y][x] || s.belief[y][x] % 30;
-        loose += s.name[y][x] == SIM_WRONG;
+        loose += s.name[y][x] >= SIM_LOOSE && (s.run[y][x] < 0) != dot[y][x];        /* its last pushes went the wrong way */
         lost += g.state[y][x] != s.belief[y][x];
     }
     OK(!wrong, "%s: %d dots are not those of the film", when, wrong);
-    OK(!loose, "%s: %d dots got pushes that do not fit", when, loose);
+    OK(!loose, "%s: %d dots look like the other side", when, loose);
     OK(!lost, "%s: glass is wrong about %d dots", when, lost);
 }
 static void rules(const char *when) {
@@ -101,7 +101,7 @@ static void clean(const char *when) {
 /* Dots of these four boxes that the driver has not been given yet. */
 static int missing(const box b[4]) {
     int left = 0;
-    for (int n = 0; n < 4; n++) for (int y = b[n].y; y < b[n].y + b[n].h; y++) for (int x = b[n].x; x < b[n].x + b[n].w; x++) left += s.fb[y][x] >> 7 != page[y][x] >> 7;
+    for (int n = 0; n < 4; n++) for (int y = b[n].y; y < b[n].y + b[n].h; y++) for (int x = b[n].x; x < b[n].x + b[n].w; x++) left += (is_told(g.state[y][x]) ? is_light(g.state[y][x]) : s.fb[y][x] >> 7) != page[y][x] >> 7;
     return left;
 }
 

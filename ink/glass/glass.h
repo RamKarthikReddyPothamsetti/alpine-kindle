@@ -21,8 +21,9 @@ enum {
     GLASS_CHANGES_DARK = 6, /* dark pages show old letters sooner (a guess) */
     /* ms without movement until a dark page is settled: that takes 0.14 s and nothing blinks */
     GLASS_REST_OWN = 200,
-    GLASS_REST_A2 = 600,    /* the same for a light page: that takes 0.35 s */
+    GLASS_REST_A2 = 1000,   /* the same for a light page: that takes 0.4 to 0.7 s, and his next swipe would have to wait for it */
     GLASS_REST_ARROW = 3500, /* where an arrow went: not while he uses it, for it would have to wait those 0.35 s */
+    GLASS_AGAIN = 450,      /* what changes for the third time within so long moves: pictures come five times a second or more, a man opens two pages in half a second at best */
     GLASS_QUIET = 1000,     /* ms without movement before a flash that was asked for */
 };
 
@@ -51,7 +52,7 @@ typedef struct {
 #define GLASS_PCOLS ((GLASS_W + GLASS_PLACE - 1) / GLASS_PLACE)
 #define GLASS_PROWS ((GLASS_H + GLASS_PLACE - 1) / GLASS_PLACE)
 /* PLACES: so many refreshes the display moves at once. RUNS: so many we keep in mind */
-enum { GLASS_JOBS = 8, GLASS_PLACES = 16, GLASS_RUNS = 32, GLASS_PASSES = 8 };
+enum { GLASS_JOBS = 8, GLASS_PLACES = 16, GLASS_RUNS = 32, GLASS_PASSES = 7 };
 
 /* What changed in a cell: from, to (not included), and how many dots. */
 typedef struct { int x0, y0, x1, y1, n; } glass_cell;
@@ -62,8 +63,7 @@ typedef struct {
     box b;
     double due;             /* when to go on with it */
     int fast;               /* in the fast mode; 0: a page that is drawn clean at once */
-    int counted;            /* its wear is counted; or it is no new page, so it brings no flash */
-    int flash;              /* it is the new page with which the flash comes that is due */
+    box page;               /* this part of it is a new page whose wear is not counted yet: a flash may come with it */
 } glass_job;
 
 /* A refresh under way. */
@@ -72,7 +72,6 @@ typedef struct {
     int mode, full, told;
     int round;              /* the round it was sent in: one round never sends a dot twice */
     int waits;              /* some of its dots were still moving, so the driver holds it back */
-    int places;             /* so many of the display's places it can take */
     int unread;             /* the driver may not have read its dots yet */
     unsigned marker;
     double end, length;     /* when it should be done, and how long it moves the ink */
@@ -112,6 +111,7 @@ typedef struct {
     uint8_t open[GLASS_ROWS][GLASS_COLS];       /* 0: finished; enum open */
     double touched[GLASS_ROWS][GLASS_COLS];
     double finish_at;                           /* one round of finishing after the other: not before then */
+    double paged[GLASS_ROWS][GLASS_COLS][2];    /* when something new that rests came there last, and the time before that */
     uint8_t avoid[GLASS_ROWS][GLASS_COLS];      /* cells that move: the boxes of this round go around them */
     glass_run run[GLASS_RUNS];
     int runs, round;
@@ -135,8 +135,8 @@ typedef struct {
 /* own_pulses: how many pushes our own waveform has that is loaded into the display (10 to 17); it is used on dark
  * pages. 0: none, all moves in A2. Another number counts as 0, and -1 is returned. */
 int glass_open(glass *, const glass_out *, int own_pulses);
-/* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. Text goes
- * out in the fast mode, moving or not, and is finished when it has been still for a moment. */
+/* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. Those go out in the
+ * fast mode and are finished when it has been still for a moment. A page that rests is clean at once. */
 void glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);
 /* The same for a page with different things on it: boxes that lie side by side and together make one. */
 typedef struct { box b; enum look look; } glass_part;

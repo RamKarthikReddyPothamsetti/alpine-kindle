@@ -23,6 +23,12 @@ static void bad(glass_sim *s, int what, const char *say, int x, int y, int more)
         snprintf(s->what[what], sizeof s->what[what], "%s at %d %d (%d), %.0f ms", say, x, y, more, s->clock);
 }
 
+/* One more push at the end of a list (sim_table.pushes). */
+static void add(signed char *pushes, int way) {
+    int i = 0;
+    while (pushes[i] && (pushes[i + 1] || (pushes[i] > 0) != (way > 0))) i++;
+    pushes[i] += way;
+}
 /* The file has [to][from], 1 = towards black, 2 = towards white (glass_rules.c). */
 static int read_table(FILE *f, long at, sim_table *t) {
     unsigned char head[8], b[1024];
@@ -33,8 +39,8 @@ static int read_table(FILE *f, long at, sim_table *t) {
         if (fread(b, 1, 1024, f) != 1024) return -1;
         for (int k = 0; k < 1024; k++)
             if (b[k]) {
-                t->any[k & 31][k >> 5] = 1;
                 t->net[k & 31][k >> 5] += b[k] == 2 ? 1 : -1;
+                add(t->pushes[k & 31][k >> 5], b[k] == 2 ? 1 : -1);
             }
     }
     return 0;
@@ -73,35 +79,34 @@ static const sim_table *table(const glass_sim *s, int mode, int told) {
     return mode == 8 && s->own_in ? &s->own[told >= 3] : &s->maker[place[mode & 15]][sim_range(told)];
 }
 
-static void push(glass_sim *s, int x, int y, int mode, int told, int a, int b) {
+void sim_push(glass_sim *s, int x, int y, int mode, int told, int to) {
     const sim_table *t = table(s, mode, told);
-    int was = s->name[y][x], real = was == SIM_G10 ? 10 : was == SIM_G20 ? 20 : was, white = sim_number(s, 30),
-        *extra = &s->extra[y][x], to;
-    if (s->walls && mode == 2 && was >= SIM_LOOSE) {
-        s->pos[y][x] = sim_number(s, s->name[y][x] = b == 10 ? SIM_G10 : b == 20 ? SIM_G20 : b);
+    const int a = s->belief[y][x], was = s->name[y][x], white = sim_number(s, 30);
+    const int shade = mode >= 7 ? to : to == 10 ? SIM_G10 : to == 20 ? SIM_G20 : to;
+    int at = s->pos[y][x], run = s->run[y][x];
+    s->belief[y][x] = to;
+    if (!t->pushes[a][to][0]) {                               /* the ink stays as it is, whatever the driver believes */
+        if (mode == 8 && to % 10 == 0 && at == sim_number(s, to)) s->name[y][x] = to; /* 10 or 17 pushes: fast black is as dark as dark grey */
         return;
     }
-    if (!t->any[a][b]) {
-        /* the ink stays as it is, whatever the driver believes */
-        if (mode == 8 && b % 10 == 0 && s->pos[y][x] == sim_number(s, b))
-            s->name[y][x] = b; /* 10 or 17 pushes: fast black is as dark as dark grey */
-        return;
+    const int sum = at + t->net[a][to], known = was < SIM_LOOSE && a == (was == SIM_G10 ? 10 : was == SIM_G20 ? 20 : was);
+    for (const signed char *n = t->pushes[a][to]; *n; n++) {
+        at += *n, at = at < 0 ? 0 : at > white ? white : at;
+        run = (run > 0) == (*n > 0) ? run + *n : *n;
     }
-    if (a == b) {
-        if (real == a) *extra += t->net[a][b];
-        else s->name[y][x] = SIM_WRONG;
-        return;
-    }
-    int pos = s->pos[y][x] += t->net[a][b];
-    if (s->walls && b % 30 == 0 && (pos < 0 || pos > white)) pos = s->pos[y][x] = pos < 0 ? 0 : white;
-    if (b == 0 || b == 30) to = pos == (b ? white : 0) ? b : pos > 0 && pos < white ? SIM_LOOSE : SIM_WRONG;
-    else if (mode == 8) to = b == 2 || b == 28 ? SIM_LOOSE : pos == sim_number(s, b) ? b : SIM_WRONG;
+    const signed char *n = t->pushes[a][to];
+    int clean;
+    if (known && a == to) clean = 1;                          /* a flash leaves a clean dot as it was */
+    else if (mode == 2) clean = 1;
+    else if (was == to && to % 30 == 0 && !n[1] && (n[0] > 0) == (to > 0)) clean = 1;        /* pressed further against its wall */
+    else if ((to == 0 && run <= -white) || (to == 30 && run >= white)) clean = 1;
     else {
-        /* a grey comes out right only if the ink was where the driver believed */
-        to = mode == 7 ? b : b == 10 ? SIM_G10 : b == 20 ? SIM_G20 : b;
-        if (real != a || pos != sim_number(s, to) || sim_range(told) != s->range) to = SIM_WRONG;
+        const int all = to == 0 ? sum <= 0 : to == 30 ? sum >= white : sum == sim_number(s, shade) && (mode == 8 || sim_range(told) == s->range);
+        clean = all && (mode == 8 ? to % 10 == 0 : known && mode != 4);
     }
-    s->name[y][x] = to;
+    s->name[y][x] = !clean ? SIM_LOOSE : known && a == to ? was : shade;
+    s->pos[y][x] = clean ? sim_number(s, s->name[y][x]) : at;
+    s->run[y][x] = run > 999 ? 999 : run < -999 ? -999 : run;
 }
 
 /* The driver reads the dots of a refresh. */
@@ -124,7 +129,7 @@ static void begin(glass_sim *s, int i) {
                 s->key[y][x] = -k; /* written, not sent yet: right only if it is then sent for this mode */
             else if (to != a && s->key[y][x] != k)
                 bad(s, SIM_MERGED, "a dot meant for another mode was taken along", x, y, s->key[y][x] * 10000 + k);
-            if (s->ink) push(s, x, y, u->mode, u->told, a, to);
+            if (s->ink) sim_push(s, x, y, u->mode, u->told, to);
             s->belief[y][x] = to;
             s->until[y][x] = now + t->frames * 11.76;
             moves = 1;
@@ -183,15 +188,11 @@ static unsigned sim_send(void *me, box b, int mode, int full, int told) {
         return 0;
     }
     if (s->told && s->ink && sim_range(*s->told) != s->range) {
-        /* warmer or colder: every shade has another number now */
+        /* warmer or colder: every shade has another number now. What a loose dot got counts as it is */
         s->range = sim_range(*s->told);
         for (int y = 0; y < GLASS_H; y++)
-            for (int x = 0; x < GLASS_W; x++) {
-                if (s->name[y][x] >= SIM_LOOSE && s->walls) continue;
-                else if (s->name[y][x] >= SIM_LOOSE)
-                    bad(s, SIM_LEFT, "the temperature changed under an unfinished dot", x, y, s->name[y][x]);
-                else s->pos[y][x] = sim_number(s, s->name[y][x]);
-            }
+            for (int x = 0; x < GLASS_W; x++)
+                if (s->name[y][x] < SIM_LOOSE) s->pos[y][x] = sim_number(s, s->name[y][x]);
     }
     sim_until(s, s->clock + 0.2);
     for (int y = b.y; y < b.y + b.h; y++)
@@ -278,7 +279,7 @@ void sim_reset(glass_sim *s, unsigned seed) {
     memset(s->by_mode, 0, sizeof s->by_mode);
     memset(s->bad, 0, sizeof s->bad);
     memset(s->written, 0, sizeof s->written);
-    memset(s->extra, 0, sizeof s->extra);
+    memset(s->run, 0, sizeof s->run);
     memset(s->until, 0, sizeof s->until);
     for (int y = 0; y < GLASS_H; y++)
         for (int x = 0; x < GLASS_W; x++) {

@@ -22,7 +22,8 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves', 'half']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves', 'half', 'clip']
+REAL = [a for a in ('home', 'notes', 'books', 'web', 'sonnet', 'files', 'settings', 'clock', 'terminal', 'sketch', 'wifi', 'video') if os.path.exists(BIN + '/' + a)] # those of apps.txt
 ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves', 'half']
 
 def processes():
@@ -30,7 +31,7 @@ def processes():
     return [(int(p[0]), int(p[1]), p[2]) for p in (l.split() for l in out.splitlines()) if len(p) > 2 and p[0].isdigit()]
 
 class Sim:
-    def __init__(self, again=False, folder=None, starter=False, plain=(), words=False, port=0):
+    def __init__(self, again=False, folder=None, starter=False, plain=(), words=False, port=0, real=False):
         self.dir = folder or tempfile.mkdtemp(prefix='ink')
         if not folder:
             old = self.dir + '/old.sh'
@@ -39,8 +40,10 @@ class Sim:
             self.old_code(0)
             for name in plain: open(self.dir + '/' + name, 'w').close()
             for a in ('nasty', 'list'): os.symlink(BIN + '/' + a, self.dir + '/' + a) # so ps tells whose they are
+            for a in REAL + ['house.bin'] if real else []: os.symlink(BIN + '/' + a, self.dir + '/' + a)
             with open(self.dir + '/apps.txt', 'w') as f:
-                f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
+                if real: f.write(''.join('%s new %s/%s\n' % (a, self.dir, a) for a in REAL))
+                else: f.write('# test\nlist new %s/list\nold old %s\n' % (self.dir, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))
         cmd = ([BIN + '/starter'] if starter else []) + [BIN + '/sim', self.dir] + (['again'] if again else [])
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=dict(os.environ, **({'INK_WORDS': WORDS} if words else {}), **({'INK_LINE_PORT': str(port)} if port else {})))
     def apps(self): return sorted(p for p, _, c in processes() if c.startswith(self.dir + '/') and not c.endswith('.sh'))
@@ -85,6 +88,19 @@ class Sim:
         """glass: what the display was given, some moments later. page: what Ink wants to be there."""
         path = self.dir + '/dump.pgm'; self.say('%s %s' % (what, path)); self.p.stdout.readline()
         return open(path, 'rb').read()[-W * H:]
+    def sent(self):
+        """How many dots are not finished now, and the refreshes since the last call: (the display's mode, how much of the screen)."""
+        self.say('sent'); pale, all = self.p.stdout.readline().rstrip('\n').split(' sent=')
+        r = [[int(v) for v in re.split('[:,]', one)] for one in all.split()]
+        return int(pale[5:]), [(m, w * h / W / H) for m, x, y, w, h in r]
+    def comes(self, name, seconds=9):
+        """Opens it. What was sent until it was there, and how many dots were not finished then."""
+        self.sent(); self.say('open ' + name); end = time.time() + seconds; all = []
+        while time.time() < end:
+            t = self.state(); pale, r = self.sent(); all += r
+            if t['front'] == name and t['whole'] and not t['due'] and any(part > .75 for _, part in all): return pale, all
+            time.sleep(.004)
+        ok(False, '%s does not come: %s' % (name, all)); return 0, all
     def on_glass(self, p, seconds=5):
         """The display was given just this. It comes in the fast mode, and is finished when it has been still for 0.6 s."""
         end = time.time() + seconds
@@ -221,6 +237,24 @@ def test_comes_back():
             seen[a] += [t for t, is_it in same if is_it][:1]; ok(not same[-1][1], a + ': what is new comes after it')
         s.home(); s.at_home()
     ok(len(seen['comes']) == 3 and min(seen['comes']) < .05, 'at once as he left it: %s' % seen['comes']); ok(not seen['leaves'], 'the page that is gone is never seen: %s' % seen['leaves'])
+    s.end()
+
+DU4, GC16 = 7, 2
+def test_pages():
+    """A page comes in one clean refresh, also when all of it is a film (Home, the Terminal), and what moves on it begins after that. Never in the fast mode, which leaves it unfinished."""
+    s = Sim(); s.at_home()
+    for i in range(4):
+        s.until(lambda t: not s.sent()[0], 'all is finished'); pale, r = s.comes('clip')
+        ok([m for m, part in r] in ([DU4], [GC16]) and not pale, 'a page that is all film comes in one refresh, and nothing is left to do: %s, %d dots' % (r, pale))
+        time.sleep(1.2 + i / 5); r = s.sent()[1]; ok(r and max(part for m, part in r) < .1, 'and then only what moves on it: %s' % r); s.home(); s.at_home()
+    s.end()
+def test_real_pages():
+    if 'home' not in REAL: return
+    s = Sim(real=True); s.at_home()
+    for a in REAL[1:] * 2:
+        for go in (a, 'home'):
+            time.sleep(random.uniform(.3, 1.2)); r = s.comes(go)[1]
+            ok({m for m, part in r if part > .75} <= {DU4, GC16}, '%s comes clean: %s' % (go, r))
     s.end()
 
 def test_memory():

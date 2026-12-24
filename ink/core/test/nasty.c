@@ -1,5 +1,5 @@
 /* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short;
- * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves, half. "dumb" never says what he looks at. */
+ * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves, half, clip. "dumb" never says what he looks at. */
 #include "app.h"
 #include "../../line/line.h"
 #include <signal.h>
@@ -50,6 +50,7 @@ static void draw(ink_app *a, paper *p, box part) {
         kit_fill(p, (box){0, 200, 500, 8}, (uint8_t)(*n % 200)), pause_ms(8), kit_fill(p, (box){0, 1400, 500, 8}, (uint8_t)(*n % 200));
     }
     if (is(a, "shows") || is(a, "dumb")) kit_fill(p, SECRET, 170);
+    if (is(a, "clip")) ink_look(a, INK_FILM, ink_all(a)), kit_fill(p, (box){100 + *n % 8 * 100, 700, 100, 100}, 0), kit_fill(p, (box){0, 0, 9, p->h}, 0), kit_fill(p, (box){p->w - 9, 0, 9, p->h}, 0); /* all of it is a film, as on Home: from 0.7 s on something moves */
     if (is(a, "home")) ink_look(a, INK_PICTURE, (box){0, 256, WIRE_W, 640}), kit_fill(p, (box){100, 256, 872, 640}, 120);
 }
 static void strip(ink_app *a, paper *p, int from, int to) {
@@ -71,6 +72,7 @@ static void show(ink_app *a, const char *place, int kind) {
     if (kind == WIRE_NEW && (is(a, "crash") || is(a, "slow") || is(a, "hang") || is(a, "over"))) ink_paper(a, (box){0, HEAD, WIRE_W, WIRE_H - HEAD}, 500 * LINE, INK_STAY);
     if (is(a, "badplace") && *place) abort();
     if (is(a, "two")) ink_timer(a, 5);
+    if (is(a, "clip")) ink_timer(a, 700);
     if (is(a, "turner") && kind == WIRE_NEW) ink_can_turn(a, 1);
     if (is(a, "typist") && kind == WIRE_NEW) asks(a, 1);
     if (is(a, "sonnet")) ink_file_given(a, typist, sizeof typist); /* keeps the talk it was opened with */
@@ -125,6 +127,7 @@ static void other(ink_app *a, const wire *m) {
 }
 static void timer(ink_app *a) {
     if (is(a, "pinch")) { told[0] = told[5] > 200 ? 2 : 0; if (told[5] > 200) ink_change(a, ink_all(a)); return; }
+    if (is(a, "clip")) { ++*(int *)a->me, ink_change(a, (box){100, 700, 800, 100}), ink_timer(a, 167); return; }
     ++*(int *)a->me, ink_change(a, ink_all(a)), ink_timer(a, 5);
 }
 static void tapped(ink_app *a, int x, int y, int row) {

@@ -50,6 +50,7 @@ broken "a pinch goes away from his fingers" core/zoom.c 's/k->zoom.y0 + (y + .5 
 broken "the blocky page goes before the sharp one is there" core/zoom.c 's/k->zoom.is = ZOOM_ENDS, k->zoom.until = .*/ends(k);/' zoom
 broken "he waits for an app whose page is there" app/app.c 's/if (stays(a, m)) a->fresh/if (0 \&\& stays(a, m)) a->fresh/' comes_back
 broken "a page that he will not find again is shown first" app/app.c 's/{ a->leaves = 1; }/{ (void)a; }/' comes_back
+broken "a page that is all film comes in the fast mode" core/ink.c 's/view_show(k, WHOLE, VIEW_COMES)/view_show(k, WHOLE, VIEW_RESTS)/' pages
 broken "a closed app forgets his place" core/ink.c 's/if (k->front == i) apps_home(k), k->cards = 1;/if (k->front == i) k->front = -1, k->cards = 1;/' card_place
 broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards;$/;/' computer_keys
 broken "nobody tells the computer that an old app came" core/typing.c 's/int takes = !k->old;/int takes = 1;/' computer_keys

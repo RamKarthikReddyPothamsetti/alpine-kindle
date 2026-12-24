@@ -86,11 +86,10 @@ static void rest(void) {
     OK(glass_next(&g) > 1e17, "comes to rest", g.jobs, 0);
 }
 
-/* Everything stands still: is every dot what the page wants, with all its pushes and none too many? */
-static long most_extra;
+/* Everything stands still: does every dot show what the page wants, and cleanly? */
 static int right(int x, int y) {
     int v = page[y][x], n = s.name[y][x], l = look[y][x];
-    if (s.fb[y][x] >> 4 != s.belief[y][x] / 2 || s.pos[y][x] != sim_number(&s, n)) return 0;
+    if (s.fb[y][x] >> 4 != s.belief[y][x] / 2) return 0;
     if (l == LOOK_FILM) return n == (v >= 128 ? 30 : 0);
     if (l == LOOK_PICTURE)
         return n <= 30 && n != 10 && n != 20
@@ -106,18 +105,21 @@ static void at_rest(int nr) {
                 wx = x;
                 wy = y;
             }
-            if (labs(s.extra[y][x]) > most_extra) most_extra = labs(s.extra[y][x]);
         }
     if (wrong && failed < 12 && !quiet)
         printf("  sequence %d, told %d, own %d: dot %d %d wants %d (look %d), is %d, pushes %d, state %d; %d dots\n",
             nr, g.told, g.own, wx, wy, page[wy][wx], look[wy][wx], s.name[wy][wx], s.pos[wy][wx], g.state[wy][wx],
             wrong);
-    OK(!wrong, "the right shade, all pushes in balance", nr, wrong);
+    OK(!wrong, "the right shade, and clean", nr, wrong);
     for (int i = 0; i < SIM_BAD; i++) {
         if (s.bad[i] && failed < 12 && !quiet) printf("  sequence %d: %s, %d times\n", nr, s.what[i], s.bad[i]);
         OK(!s.bad[i], "the driver got only what it may get", nr, i);
     }
 }
+
+/* Does this dot look light where the page is dark, or the other way round? A dot that is just being finished has the code of a grey,
+ * but looks as it did. */
+static int turned_wrong(int x, int y) { return (is_told(g.state[y][x]) ? is_light(g.state[y][x]) : s.fb[y][x] >= 128) != (page[y][x] >= 128); }
 
 /* ---- pages ---- */
 static void letters(box b, int dark) {
@@ -158,19 +160,6 @@ static box somewhere(void) {
 }
 
 /* ---- the tables ---- */
-/* What the driver believes of a state. */
-static int code(int st) {
-    switch (st) {
-    case PALE_BLACK:
-    case HALF_BLACK: return BLACK;
-    case PALE_WHITE:
-    case HALF_WHITE: return WHITE;
-    case FAST_BLACK: return 2;
-    case FAST_WHITE: return 28;
-    default: return st;
-    }
-}
-
 /* The maker's table adds up in every mode and range, read as glass.c reads it. */
 static void table_adds_up(void) {
     start(0, 28, 1);
@@ -185,99 +174,107 @@ static void table_adds_up(void) {
                     for (int m = 2; m <= 3; m++)
                         OK(s.maker[m][r].net[a][b] == gb - ga, "GC16 and GL16 push the difference", a, b);
                     if (b % 30 == 0) OK(s.maker[1][r].net[a][b] == gb - ga, "DU too, from every grey", a, b);
-                    else OK(!s.maker[1][r].any[a][b], "DU leaves dots for a grey alone", a, b);
+                    else OK(!s.maker[1][r].pushes[a][b][0], "DU leaves dots for a grey alone", a, b);
                     if (b % 10 == 0)
                         OK(s.maker[7][r].net[a][b] == sim_number(&s, b) - (a % 10 ? ga : sim_number(&s, a)),
                             "DU4 too, with its own 10 and 20", a, b);
-                    else OK(!s.maker[7][r].any[a][b], "DU4 leaves dots for other greys alone", a, b);
-                    if (!bw) OK(!s.maker[6][r].any[a][b], "A2 moves only black and white", a, b);
+                    else OK(!s.maker[7][r].pushes[a][b][0], "DU4 leaves dots for other greys alone", a, b);
+                    if (!bw) OK(!s.maker[6][r].pushes[a][b][0], "A2 moves only black and white", a, b);
                 }
     }
 }
 
-/* How many pushes from black a state lies. p: those of the fast mode. */
-static int lies(int st, int p, int half_w, int half_b) {
-    int white = sim_number(&s, 30);
-    if (st == PALE_WHITE || st == FAST_WHITE) return p;
-    if (st == PALE_BLACK || st == FAST_BLACK) return white - p;
-    return st == HALF_WHITE ? half_w : st == HALF_BLACK ? half_b : sim_number(&s, st);
+/* From every state, for every wish, for every reason: the refresh that the rules name is sent to one dot. Its ink has to be what the next
+ * state says, and the way has to end at the wish, cleanly. The ink of an unfinished state may lie at many places; all are tried. */
+static int enough;                                            /* so many pushes the right way a pale dot has at least, and finishing adds the rest */
+static int fits(int state) {
+    const int n = s.name[0][0], run = s.run[0][0];
+    if (s.belief[0][0] != g.shine[state] / 17 * 2) return 0;
+    if (state == FAST_BLACK || state == FAST_WHITE) return s.pos[0][0] == (state == FAST_WHITE ? g.pushes : sim_number(&s, 30) - g.pushes);
+    return is_unfinished(state) ? (is_light(state) ? run : -run) >= enough : n == state;
 }
-
-/* The table that a pass really uses. */
-static const sim_table *table_of(int pass, int own, int range) {
-    switch (pass) {
-    case GL16: return &s.maker[3][range];
-    case DU4: return &s.maker[7][range];
-    case DU: return &s.maker[1][range];
-    case SETTLE: return &s.own[1];
-    default: return own ? &s.own[0] : &s.maker[6][range];
-    }
+static void put(int state, int at, int run) {
+    s.belief[0][0] = g.shine[state] / 17 * 2, s.run[0][0] = is_light(state) ? run : -run;
+    s.name[0][0] = is_unfinished(state) ? SIM_LOOSE : state, s.pos[0][0] = is_unfinished(state) ? at : sim_number(&s, state);
 }
-
-/* From every state, for every wish, for every reason: the refresh that the rules name pushes exactly what lies between
- * the two states, and the way ends at the wish. The fourth reason is the fast mode itself. */
+static void refresh(int pass, int next) {
+    const glass_wave wave = glass_wave_of(&g, pass);
+    sim_push(&s, 0, 0, wave.mode, wave.told, g.shine[next] / 17 * 2);
+}
 static void every_way(void) {
-    enum { MOVING = 3 };
-    static const int fin[9][2][3] = {{{12, 2, 10}, {21, 2, 4}}, {{21, 2, 4}, {21, 2, 22}}, {{18, 2, 8}, {43, 2, 16}},
-        {{15, 2, 6}}, {{27, 2, 4}, {30, 2, 4}}, {{21, 2, 4}, {43, 4, 24}}, {{24, 4, 2}, {38, 28, 4}},
-        {{30, 4, 4}, {38, 2, 2}}, {{27, 2, 4}}};
+    enum { MOVING = 3 };                                      /* the fourth reason is the fast mode itself */
     for (int own = 0; own <= 17; own += own ? 1 : 10)
         for (int told = own ? 24 : 0; told <= 26; told++) {
             start(own, told ? told + 2 : -5, 3);
             OK(g.told == 18, "before the first page: the driver's own", g.told, 18);
-            g.jobs = 0;
             glass_show(&g, page[0], W, (box){0, 0, 0, 0}, LOOK_TEXT, 0);
             glass_show(&g, page[0], W, ALL, LOOK_TEXT, 0);
-            int r = s.range = sim_range(told), p = own ? own : s.maker[6][r].net[0][30],
-                hw = p + s.maker[1][sim_range(fin[r][0][0])].net[fin[r][0][1]][30],
-                hb = sim_number(&s, 30) - p + s.maker[1][sim_range(fin[r][0][0])].net[fin[r][0][2]][0];
+            s.range = sim_range(told);
+            const int white = sim_number(&s, 30), fast = own ? own : s.maker[6][s.range].net[0][30];
             OK(g.told == told && g.own == !!own, "told", g.told, told);
-            static const int states[2][20] = {
-                {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30,
-                 PALE_BLACK, PALE_WHITE, HALF_BLACK, HALF_WHITE},
-                {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, FAST_BLACK, FAST_WHITE},
-            };
-            for (int i = 0; i < (own ? 18 : 20); i++)
+            int missing = 0;                                  /* what finishing adds, the lesser of the two sides */
+            for (int side = BLACK; !own && side <= WHITE; side += WHITE) {
+                const int st = side ? TOLD_WHITE : TOLD_BLACK, once = g.next[AT_REST][st][side] == side;
+                put(st, 0, 0), refresh(FINISH, side);
+                const int n = abs(s.run[0][0]) * (once ? 1 : 2);
+                missing = !missing || n < missing ? n : missing;
+            }
+            enough = white - missing;
+            OK(own || enough <= fast, "finishing and what A2 gives are at least the way from wall to wall", enough, fast);
+            static const int odd[] = {PALE_BLACK, PALE_WHITE, TOLD_BLACK, TOLD_WHITE, HALF_BLACK, HALF_WHITE, LAST_BLACK, LAST_WHITE};
+            for (int i = 0; i < 16 + (own ? 2 : 8); i++)
                 for (int w = 0; w <= 30; w += 2)
-                    for (int why = AT_REST; why <= MOVING; why++) {
-                        int st = states[!!own][i], steps = 0;
-                        if (!own && i >= 18 && !fin[r][1][0])
-                            continue; /* half finished: only where there are two steps */
-                        for (; st != w && steps < 6; steps++) {
-                            int pass = why < MOVING ? g.pass[why][st][w] : FAST,
-                                nx = why < MOVING ? g.next[why][st][w] : (w >= 16 ? g.to_white : g.to_black)[st],
-                                a = code(st), b = code(nx), net = 0;
-                            if (pass == NONE) {
-                                OK(why == BEFORE_MOVING && nx == st, "a way on at rest", st, w);
-                                break;
+                    for (int why = AT_REST; why <= MOVING; why++)
+                        for (int at = 0; at <= white; at++) {
+                            int st = i < 16 ? i * 2 : own ? (i % 2 ? FAST_WHITE : FAST_BLACK) : odd[i - 16], steps = 0;
+                            if (!is_unfinished(st) && at) break;
+                            if (own && is_unfinished(st) && at != (is_light(st) ? own : white - own)) continue;
+                            const int half = st == HALF_BLACK || st == HALF_WHITE || st == LAST_BLACK || st == LAST_WHITE, before = enough + (half ? missing / 2 : 0);
+                            if (half && g.next[AT_REST][TOLD_WHITE][WHITE] == WHITE) break;        /* only where there are two steps */
+                            if (!own && is_unfinished(st) && (is_light(st) ? at : white - at) < before) continue;
+                            put(st, at, before);
+                            for (; st != w && steps < 8; steps++) {
+                                const int pass = why < MOVING ? g.pass[why][st][w] : FAST, next = why < MOVING ? g.next[why][st][w] : (w >= 16 ? g.to_white : g.to_black)[st];
+                                if (pass == NONE || (why == MOVING && next == st)) {
+                                    OK(why >= BEFORE_MOVING && next == st, "a way on at rest", st, w);
+                                    break;
+                                }
+                                refresh(pass, next);
+                                OK(fits(next), "the ink is where the next state says", st * 10000 + w * 100 + why, next * 100 + at);
+                                st = next;
+                                if (why >= BEFORE_MOVING) break;
                             }
-                            const sim_table *t = table_of(pass, own, r);
-                            if (pass == FINISH || pass == FINISH2) {
-                                const int *f = fin[r][pass == FINISH2];
-                                a = f[st > 16 ? 1 : 2];
-                                OK(!s.maker[6][8].any[code(st)][a], "no push on the way to the grey", st, a);
-                                t = &s.maker[1][sim_range(f[0])];
-                            }
-                            net = a == b ? 0 : t->net[a][b];
-                            OK(net == lies(nx, p, hw, hb) - lies(st, p, hw, hb), "pushes just what is missing",
-                                st * 100 + w, nx * 100 + why);
-                            OK(a == b || t->any[a][b] || nx == st || lies(nx, p, hw, hb) == lies(st, p, hw, hb),
-                                "really moves", st, w);
-                            st = nx;
-                            if (why >= BEFORE_MOVING) break;
+                            if (why < BEFORE_MOVING) OK(st == w && steps <= 6, "gets there", st, w);
+                            else if (why == MOVING && (st % 30 == 0 || (is_unfinished(st) && !is_told(st)) || (own && is_soft(st))))
+                                OK((st > 16) == (w >= 16), "looks right while it moves", st, w);
                         }
-                        if (why < BEFORE_MOVING) OK(st == w && steps <= 4, "gets there", st, w);
-                        if (why != MOVING || st == w || st == HALF_BLACK || st == HALF_WHITE) continue;
-                        /* A2 moves black, white and what it made of them; our own waveform the soft greys, too */
-                        if (st % 30 == 0 || is_unfinished(st) || (own && is_soft(st)))
-                            OK((st > 16) == (w >= 16), "looks right while it moves", st, w);
-                    }
+            /* A page follows a press that the driver still holds back and then skips: from the grey right to the page. */
+            for (int st = 0; !own && st < 2; st++)
+                for (int at = enough; at <= white; at++) {
+                    put(odd[2 + st], st ? at : white - at, enough), refresh(DU4, st ? PALE_WHITE : PALE_BLACK);
+                    OK(fits(st ? PALE_WHITE : PALE_BLACK), "a skipped step does no harm", told, at);
+                }
         }
 }
 
 /* ---- single rules ---- */
+/* The very first page has a picture in the middle, so it comes as three refreshes. */
+static void first_page(int own, int degrees) {
+    const box part[] = {{0, 0, W, 20}, {0, 20, W, 24}, {0, 44, W, H - 44}}, here = {8, 48, 16, 8};
+    start(own, degrees, 11);
+    letters(ALL, 0);
+    for (int i = 0; i < 3; i++) show(part[i], i == 1 ? LOOK_PICTURE : LOOK_TEXT, 0);
+    rest();
+    const long n = s.by_mode[MODE_A2];
+    letters(here, 0);
+    show(here, LOOK_PRESS, 1);
+    OK(s.by_mode[MODE_A2] == n + 1, "after a first page in pieces the fast mode is used, too", s.by_mode[MODE_A2] - n, 1);
+    rest();
+    at_rest(-9);
+}
 static void single(int own, int degrees) {
     const box here = {8, 8, 40, 24};
+    if (!own) first_page(own, degrees);
     start(own, degrees, 11);
     s.hiccups = 0;
     glass_flash(&g);
@@ -378,6 +375,15 @@ static void single(int own, int degrees) {
     rest();
     at_rest(-5);
     OK(s.flashes == f + 1, "and then no other", s.flashes - f, 1);
+    f = s.flashes;
+    const box below = {0, 3, W, H - 3};                       /* pages that leave out a strip at the top, as below a bar */
+    const int often = g.dark ? GLASS_CHANGES_DARK : GLASS_CHANGES;
+    for (int i = 0; i < 3 * often; i++) {
+        letters(below, 0);
+        show(below, LOOK_TEXT, 0);
+        rest();
+    }
+    OK(s.flashes >= f + 2 && s.flashes <= f + 3, "a page that is not the whole screen flashes no more often", s.flashes - f, 3);
     f = s.flashes;
     turn_over(ALL);
     show(ALL, LOOK_TEXT, 0);
@@ -583,7 +589,7 @@ static lateness page_is_whole(int nr) {
             const box b = play[i].b;
             int waits = 0;
             for (int y = b.y; y < b.y + b.h; y++)
-                for (int x = b.x; x < b.x + b.w; x++) waits += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
+                for (int x = b.x; x < b.x + b.w; x++) waits += turned_wrong(x, y) && !is_soft(g.state[y][x]);
             if (!waits) play[i].drawn = s.clock;
             late.stands = fmax(late.stands, s.clock - play[i].drawn);
         }
@@ -597,7 +603,7 @@ static lateness page_is_whole(int nr) {
                     for (int i = 0; i < many; i++) beside |= overlap(cell, play[i].b);
                     if (!beside) rest_of_it++, pale += g.state[y][x] != g.want[y][x];
                 }
-                if (plays || (s.fb[y][x] >= 128) == (page[y][x] >= 128)) continue;
+                if (plays || !turned_wrong(x, y)) continue;
                 if (is_soft(g.state[y][x])) late.greys = s.clock - begin;
                 else late.whole = s.clock - begin;
             }
@@ -621,7 +627,7 @@ static void pages_with_films(int many) {
             if (all[k] > worst[cold][k]) worst[cold][k] = all[k], which[cold][k] = i;
         }
         OK(ms.whole <= (cold ? 700 : 430), "a new page is whole at once, whatever plays on it", i, (long)ms.whole);
-        OK(ms.greys <= (cold ? 900 : 550), "and the old grey edges are gone soon", i, (long)ms.greys);
+        OK(ms.greys <= (cold ? 900 : 600), "and the old grey edges are gone soon", i, (long)ms.greys);     /* in what he pressed they go when that is done */
     }
     if (n[0]) OK(sum[0][3] / n[0] <= 20, "what no film touches is finished meanwhile", n[0], (long)(sum[0][3] / n[0]));
     if (!quiet)
@@ -680,7 +686,7 @@ static void old_faults(void) {
         show((box){0, y, W, H - y}, LOOK_TEXT, 0);
         long missing[2] = {0};
         for (int r = 0; r < H; r++)
-            for (int x = 0; x < W; x++) missing[r >= y] += (s.fb[r][x] >= 128) != (page[r][x] >= 128) && !is_soft(g.state[r][x]);
+            for (int x = 0; x < W; x++) missing[r >= y] += turned_wrong(x, r) && !is_soft(g.state[r][x]);
         if (!missing[0]) wrong += missing[1];                 /* the first one is there: then nothing was in the way */
     }
     must(wrong, "a new part does not wait because the one beside it still has old greys to free (dots)");
@@ -699,7 +705,7 @@ static void old_faults(void) {
         show(b, i % 2 ? LOOK_TEXT : LOOK_PRESS, 0);
         wait_ms(900);
         for (int y = b.y; y < b.y + b.h; y++)
-            for (int x = b.x; x < b.x + b.w; x++) late += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
+            for (int x = b.x; x < b.x + b.w; x++) late += turned_wrong(x, y) && !is_soft(g.state[y][x]);
     }
     must(late, "what he does while a page is being finished is there within 0.9 s (dots)");
     /* The flash that is due comes with a page he opens at any moment: the last one is not finished, a little film plays on it, he has just
@@ -707,7 +713,7 @@ static void old_faults(void) {
     long stands = 0, stays = 0, came = 0, pieces = 0;
     for (int i = 0; i < 300; i++) {
         start(0, 6 + i % 28, i + 1);
-        s.hiccups = 0, s.walls = 1;                           /* ink stops at both ends */
+        s.hiccups = 0;
         letters(ALL, 0);
         show(ALL, LOOK_TEXT, 0);
         rest();
@@ -737,12 +743,11 @@ static void old_faults(void) {
         if (s.flashes > f) {
             came++;
             for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++) stands += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
+                for (int x = 0; x < W; x++) stands += turned_wrong(x, y) && !is_soft(g.state[y][x]);
         }
         rest();
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++) stays += !right(x, y);
-        s.walls = 0;
     }
     must(came < 60, "a flash comes with a page he opens quickly");
     must(pieces, "before the flash he does not see pieces of the new page in the old one for long");
@@ -812,10 +817,9 @@ int main(int c, char **v) {
     }
     if (!quiet)
         printf("%d sequences, about %ld refreshes (A2 %ld, ours %ld, DU4 %ld, DU %ld, GL16 %ld, GC16 %ld). "
-               "Longest wait inside a call: %.0f ms. "
-               "Black that stays under full refreshes: up to %ld pushes too many (the maker's table)\n",
+               "Longest wait inside a call: %.0f ms\n",
                many, sends, mode[MODE_A2], mode[MODE_OWN], mode[MODE_DU4], mode[MODE_DU], mode[MODE_GL16],
-               mode[MODE_GC16], longest, most_extra);
+               mode[MODE_GC16], longest);
     printf("%d checks, %d failed\n", checks, failed);
     return failed > 0;
 }

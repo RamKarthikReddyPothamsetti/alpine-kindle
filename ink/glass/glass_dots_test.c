@@ -29,17 +29,22 @@ static double now(void *me) {
 }
 static int same_span(span a, span b) { return a.to == b.to && (!a.to || a.from == b.from); }
 
+static int same_tally(const tally *a, const tally *b) {
+    int same = a->turned == b->turned && a->more == b->more && a->pale == b->pale && a->greys == b->greys && !memcmp(a->n, b->n, sizeof a->n);
+    for (int p = 0; p < GLASS_PASSES; p++) same &= same_span(a->at[p], b->at[p]);
+    return same;
+}
+
 static glass g;
 static uint8_t want[MOST], state[MOST];
 /* A row of dots as it can really be: some right, some not, and only states that this kind of page has. */
 static void new_row(int n, int with_unknown) {
-    static const uint8_t light_page[] = {PALE_BLACK, PALE_WHITE, HALF_BLACK, HALF_WHITE};
-    static const uint8_t dark_page[] = {FAST_BLACK, FAST_WHITE};
+    static const uint8_t loose[] = {PALE_BLACK, PALE_WHITE, HALF_BLACK, HALF_WHITE, TOLD_BLACK, TOLD_WHITE, LAST_BLACK, LAST_WHITE, FAST_BLACK, FAST_WHITE};
     const int right = rnd(5), text = rnd(2), odd = rnd(3);
     for (int i = 0; i < n; i++) {
         want[i] = text ? rnd(4) * 10 : rnd(16) * 2;
         state[i] = rnd(2) ? rnd(4) * 10 : rnd(16) * 2;
-        if (odd && !rnd(3)) state[i] = g.own ? dark_page[rnd(2)] : light_page[rnd(4)];
+        if (odd && !rnd(3)) state[i] = loose[rnd(g.own ? 10 : 8)];
         if (with_unknown && !rnd(4)) state[i] = UNKNOWN;
         if (rnd(4) < right) state[i] = want[i];
     }
@@ -53,12 +58,21 @@ static void test_rows(int n, int why) {
     int seen = glance_plain(want, state, 0, n);
     ok(seen == glance_neon(want, state, 0, n), "glance", n);
     if (n <= GLASS_CELL_W) {
-        tally one = {{0}, 0, 0, {{0, 0}}}, two = one;
-        count_plain(&t, want, state, 0, n, seen & UNFINISHED, &one);
-        count_neon(&t, want, state, 0, n, seen & UNFINISHED, &two);
-        int same = one.turned == two.turned && one.more == two.more && !memcmp(one.n, two.n, sizeof one.n);
-        for (int p = 0; p < GLASS_PASSES; p++) same &= same_span(one.at[p], two.at[p]);
-        ok(same, "count", n);
+        tally one = {{0}, 0, 0, 0, 0, {{0, 0}}}, two = one;
+        const int take = rnd(NONE + 1), counts = take == NONE || rnd(2);
+        memcpy(a, state, n);
+        memcpy(b, state, n);
+        walk_plain(&t, want, a, 0, n, seen & UNFINISHED, take, counts, &one);
+        walk_neon(&t, want, b, 0, n, (seen & UNFINISHED) || !rnd(4), take, counts, &two);
+        ok(same_tally(&one, &two), "walk: what it counts", n);
+        ok(!memcmp(a, b, n), "walk: what it takes on", n);
+
+        uint8_t text[MOST];
+        for (int i = 0; i < n; i++) text[i] = rnd(3) ? want[i] / 8 * 10 : state[i] & 1 ? 30 : state[i] / 8 * 10, a[i] = b[i] = state[i] & 1 ? text[i] : state[i];
+        one = two = (tally){{0}, 0, 0, 0, 0, {{0, 0}}};
+        renew_plain(text, a, 0, n, &one);
+        renew_neon(text, b, 0, n, &two);
+        ok(same_tally(&one, &two) && !memcmp(a, b, n) && !memcmp(a, text, n), "renew", n);
 
         memcpy(a, state, n);
         memcpy(b, state, n);
@@ -66,25 +80,6 @@ static void test_rows(int n, int why) {
         fast_neon(&g, want, b, codes_b, 0, n, &in_b);
         ok(same_span(in_a, in_b) && !memcmp(a, b, n) && !memcmp(codes_a, codes_b, n), "fast", n);
     }
-
-    const int pass = rnd(GLASS_PASSES), x = rnd(200);
-    uint8_t greys_a[20] = {0}, greys_b[20] = {0};
-    in_a = in_b = (span){0, 0};
-    memcpy(a, state, n);
-    memcpy(b, state, n);
-    advance_plain(&t, want, a, x, 0, n, pass, greys_a, &in_a);
-    advance_neon(&t, want, b, x, 0, n, pass, greys_b, &in_b);
-    ok(same_span(in_a, in_b) && !memcmp(a, b, n), "advance", n);
-    int missing = 0;                /* NEON may note a cell too many, never one too few */
-    for (int c = 0; c < 20; c++) missing |= greys_a[c] & ~greys_b[c];
-    ok(!missing, "advance: the cells with greys", n);
-
-    uint8_t detour[32];
-    for (int s = 0; s < 32; s++) detour[s] = rnd(256);
-    in_a = in_b = (span){0, 0};
-    detour_plain(&t, want, state, codes_a, 0, n, pass, g.shine, detour, &in_a);
-    detour_neon(&t, want, state, codes_b, 0, n, pass, g.shine, detour, &in_b);
-    ok(same_span(in_a, in_b) && !memcmp(codes_a, codes_b, n), "detour", n);
 
     codes_plain(codes_a, state, 0, n, g.shine);
     codes_neon(codes_b, state, 0, n, g.shine);

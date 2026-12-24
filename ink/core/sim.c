@@ -6,7 +6,8 @@
  *   end                        (or the end of stdin) Ink ends with 0
  *   glass FILE, page FILE      what the display was given, and what Ink wants to be there, as PGM pictures
  *   state                      one line about everything          film       one line about the film that plays
- *   open NAME                  starts this app, or goes to it */
+ *   open NAME                  starts this app, or goes to it
+ *   sent                       every refresh since the last time it was asked (mode:x,y,w,h), and how many dots are not finished now */
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,13 +24,15 @@ typedef struct {
     char line[4096]; int n, over;
     int x[16], y[16], shows, flashes, sleeps, gone, taps;
     long memory; unsigned marker; double at, behind;
+    struct { int mode; box b; } sent[400]; int sends;
 } sim;
 
 static double now(void *me) { (void)me; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void row(void *me, int x, int y, int w, const uint8_t *codes) { memcpy(&((sim *)me)->glass[y][x], codes, (size_t)w); }
 static unsigned send(void *me, box b, int mode, int full, int told) {
     sim *s = me;
-    (void)told, (void)b;
+    (void)told;
+    if (s->sends < 400) s->sent[s->sends].mode = mode, s->sent[s->sends++].b = b;
     if (s->gone) abort(); /* Ink draws while an old app has the screen */
     s->shows++, s->flashes += full && mode == 2 && b.w == WIRE_W && b.h == WIRE_H;
     return ++s->marker;
@@ -93,6 +96,14 @@ static int next(void *me, event *e) {
         if (!strcmp(word, "film")) {
             const film *f = &s->ink->film;
             printf("runs=%d ms=%d shown=%d left=%d store=%d stream=%d wide=%d high=%d fields=%d whole=%d placed=%d covered=%d speed=%d sent=%ld worst=%d turned=%d\n", f->runs, (int)(f->place + (f->runs ? (now(0) - f->since) * f->speed / 100 : 0)), f->total, f->total_left, f->many, f->stream, f->wide, f->high, f->fields, f->whole, f->placed, f->covered, f->speed, (long)s->shows, (int)f->late, s->ink->turned), fflush(stdout);
+            continue;
+        }
+        if (!strcmp(word, "sent")) {
+            long pale = 0;
+            for (y = 0; y < WIRE_H; y++) for (x = 0; x < WIRE_W; x++) pale += s->ink->glass.state[y][x] & 1; /* odd: the ink there lacks pushes */
+            printf("pale=%ld sent=", pale);
+            for (int i = 0; i < s->sends; i++) printf("%s%d:%d,%d,%d,%d", i ? " " : "", s->sent[i].mode, s->sent[i].b.x, s->sent[i].b.y, s->sent[i].b.w, s->sent[i].b.h);
+            s->sends = 0, puts(""), fflush(stdout);
             continue;
         }
         if (!strcmp(word, "memory")) s->memory = atol(rest), s->ink->memory_at = 0;

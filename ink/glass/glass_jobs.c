@@ -13,7 +13,7 @@ glass_job glass_take_job(glass *g, int i) {
 }
 /* Would the two together lie over a film that neither of them lies over? */
 static int covers_film(const glass *g, box a, box b) { return has_film(g, box_join(a, b)) && !has_film(g, a) && !has_film(g, b); }
-/* Jobs that touch become one: it goes when the last of them may, and clean if one of them wants that. */
+/* Jobs that touch become one: it goes when the last of them may, and clean if one of them wants that that is not covered by the newest. */
 void glass_add_job(glass *g, glass_job new) {
     for (int i = 0; i < g->jobs; i++) {
         /* without a free place: the one that grows least */
@@ -25,7 +25,7 @@ void glass_add_job(glass *g, glass_job new) {
         }
         if (other < 0) continue;
         const glass_job j = glass_take_job(g, other);
-        new = (glass_job){box_join(new.b, j.b), new.due > j.due ? new.due : j.due, new.fast && j.fast, new.counted || j.counted, new.flash || j.flash};
+        new = (glass_job){box_join(new.b, j.b), new.due > j.due ? new.due : j.due, new.fast && (j.fast || inside(j.b, new.b)), new.page};
         i = -1;                                               /* it is larger now: begin again */
     }
     g->job[g->jobs++] = new;
@@ -47,7 +47,7 @@ static int limit(const glass *g, int r, int c) {
 static int new_dots(const glass *g, box b) {
     int n = 0;
     FOR_CELLS(b, r, c)
-        n += g->cell[DU4][r][c].n + g->cell[SETTLE][r][c].n + g->cell[FINISH][r][c].n;
+        n += g->cell[DU4][r][c].n + g->cell[SETTLE][r][c].n + g->cell[TELL][r][c].n;
     return n;
 }
 static void count_wear(glass *g, box b) {
@@ -72,27 +72,21 @@ static int another_page(const glass *g, box b) {
     }
     return new * 2 >= all;
 }
-void glass_forget_marks(glass *g, box b) {
-    FOR_CELLS(b, r, c) for (int p = 0; p < GLASS_PASSES; p++) g->cell[p][r][c].n = 0;
-}
+static void forget_marks(glass *g, int pass) { FOR_CELLS(SCREEN, r, c) g->cell[pass][r][c].n = 0; }
 /* The flash that is due comes as this new page: he sees something else anyway. Never by itself, while he reads. */
-int glass_page_flashes(glass *g, box b, int turned, int count) {
-    if (count) count_wear(g, b);
+static int page_flashes(glass *g, box b, int turned) {
+    count_wear(g, b);
     if (turned * 2 >= area(SCREEN)) g->old = SCREEN;          /* light and dark changed places */
     return !box_empty(g->old) && another_page(g, b);
 }
-/* For the rules it is then as if nobody knew what is there. But GC16 counts wrong from the soft greys, and from dots that still lack
- * pushes. Those blink with the others, stay what they are, and go their usual way right after. For the soft ones, the edges of old
- * letters, that is soon enough. What lacks pushes looks right already: glass_settle() has seen to that. */
+/* For the rules it is then as if nobody knew what is there: GC16 drives every dot to both walls, whatever it lacked. */
 static void forget_all(glass *g, box b) {
-    glass_forget_marks(g, b);
-    for (int y = b.y; y < b.y + b.h; y++)
-        for (int x = b.x; x < b.x + b.w; x++)
-            if (!is_unfinished(g->state[y][x]) && !is_soft(g->state[y][x])) g->state[y][x] = UNKNOWN;
+    for (int p = 0; p < GLASS_PASSES; p++) forget_marks(g, p);
+    for (int y = b.y; y < b.y + b.h; y++) memset(g->state[y] + b.x, UNKNOWN, b.w);
     g->unknown = box_join(g->unknown, b);
-    if (inside(g->old, b)) g->old = (box){0, 0, 0, 0};
-    FOR_PLACES(b, r, c)
-        if (inside(place_box(r, c), b)) g->worn[r][c] = 0;
+    /* All that the page touches begins anew. If a strip that it leaves out counted on, every page of this shape would flash from now on. */
+    g->old = (box){0, 0, 0, 0};
+    FOR_PLACES(b, r, c) g->worn[r][c] = 0;
 }
 /* Rule 6: a flash that was asked for goes when nothing is unfinished and all stands still. */
 double glass_flash_time(const glass *g) {
@@ -104,48 +98,75 @@ double glass_flash_time(const glass *g) {
     return t;
 }
 
-/* ---- finishing ---- */
-/* One pass over a box: its dots, then the refresh. Finishing takes two refreshes, one over the other: A2 to a grey,
- * which pushes nothing and only changes what the driver believes, and DU from there. */
-int glass_paint(glass *g, box b, int why, int pass, int full) {
-    glass_wave wave = glass_wave_of(g, pass);
-    unsigned behind = 0;
-    int ok = 1;
-    if (pass == FINISH || pass == FINISH2) {
-        glass_detour_rows(g, b, why, pass);
-        ok = glass_send(g, b, wave, 0, 0);
-        behind = g->last;
-        wave = (glass_wave){MODE_DU, glass_finish_of(g, pass)->told};
-        glass_driver_ready(g, wave);
+/* ---- one round ---- */
+/* In b a page follows what the driver still holds back or has not read, for instance what he pressed. Perhaps the driver skips that step and goes from the
+ * shade before it right to the new one. A clean dot does not mind. One that lacked pushes does: it was to get all of them by that step. So
+ * those that turn now count as dots that the driver believes to be grey, for the way on from there is right in both cases (comes: this
+ * refresh is about to go). Those that only become softer are finished first. page: as for glass_scan(). */
+static void skipped(glass *g, glass_page page, box b, int comes) {
+    for (int i = 0; i < g->runs; i++) {
+        const glass_run *r = &g->run[i];
+        const box both = box_cut(b, r->b);
+        if (r->round == g->round || (glass_read_by(r) <= glass_now(g) && glass_held_until(g, r) <= glass_now(g))) continue;
+        FOR_CELLS(both, row, col) {
+            const box part = box_cut(both, cell_box(row, col));
+            if (!g->open[row][col]) continue;                 /* here no dot lacks pushes */
+            if (page.dots) glass_keep(g, page, part);
+            for (int y = part.y; y < part.y + part.h; y++)
+                for (int x = part.x; x < part.x + part.w; x++) {
+                    uint8_t *s = &g->state[y][x], w = g->want[y][x];
+                    if (*s == UNKNOWN || *s == FAST_BLACK || *s == FAST_WHITE) continue;
+                    if (comes && is_light(*s) != is_light(w)) *s = is_light(*s) ? TOLD_WHITE : TOLD_BLACK;
+                    if (!comes && *s == WHITE && w != WHITE && is_light(w)) *s = PALE_WHITE;
+                    if (!comes && *s == BLACK && w != BLACK && !is_light(w)) *s = PALE_BLACK;
+                }
+        }
     }
-    glass_pass_rows(g, b, why, pass);
-    if (ok && glass_send(g, b, wave, full, behind)) return 1;
-    glass_lost(g, b);
-    return 0;
 }
-/* The passes that glass_scan() found, each in a few boxes. around: in boxes that go around what moves. only: bits of the passes that may go
- * now, 0: all. Returns until when the next round has to wait, 0: there is nothing more to do. */
+int glass_send_pass(glass *g, box b, int why, int pass, int full) {
+    if (!glass_send(g, b, glass_wave_of(g, pass), full)) {
+        glass_lost(g, b);
+        return 0;
+    }
+    /* What lacked pushes there has them when this one is done, not before: until then its cells may not count as finished. */
+    const double begins = g->run[g->runs - 1].start;
+    if (why == AT_REST) FOR_CELLS(b, r, c) if (g->touched[r][c] < begins) g->touched[r][c] = begins;
+    return 1;
+}
+int glass_paint(glass *g, box b, int why, int pass, int full) {
+    if (pass == DU4) skipped(g, (glass_page){0}, b, 1);
+    glass_pass_rows(g, b, why, pass);
+    return glass_send_pass(g, b, why, pass, full);
+}
+/* The passes that glass_scan() found, each in a few boxes. took: its dots are written already, and nothing is in its way. around: in boxes that go around what moves.
+ * Returns until when the next round has to wait, 0: there is nothing more to do. */
 typedef struct { double until; int sent; } round_done;            /* sent: all of it, and nothing failed */
-static round_done passes(glass *g, box b, int why, const glass_tally *found, int around, int only) {
+static round_done passes(glass *g, box b, int why, const glass_tally *found, int took, int around) {
     const double now = glass_now(g);
-    int kinds = 0, more = found->more, failed = 0, second_step = 0;
+    /* First know what is there. And one step of finishing after the other: first all black and white, in as large boxes as there are,
+     * because beside films the display's places are few, and the greys after it. */
+    const int written = took != NONE && found->count[took];
+    const int first = around && written ? took : found->count[INIT] ? INIT : around && found->count[TELL] ? TELL : around && found->count[FINISH] ? FINISH : NONE;
+    int kinds = 0, more = found->more, failed = 0;
     round_done done = {0, 1};
     for (int p = 0; p < GLASS_PASSES; p++) kinds += found->count[p] > 0;
-    /* Beside films the display's places are few: first black and white, in as large boxes as there are, and the greys after it. */
-    if (around) only = found->count[FINISH2] ? 1 << FINISH2 : found->count[FINISH] ? 1 << FINISH : 0;
+    if (written) {                                            /* before the others: they would take it along */
+        box part[8];
+        int n = glass_boxes(g, took, b, part);
+        if (glass_held(g) + 2 * n > GLASS_PLACES) while (n > 1) part[0] = box_join(part[0], part[--n]);
+        while (n > 0) failed |= !glass_send_pass(g, part[--n], why, took, took == GL16 && kinds == 1);
+    }
     for (int p = 0; p < GLASS_PASSES; p++) {
-        if (!found->count[p]) continue;
-        if (only && !(only >> p & 1)) {
-            FOR_CELLS(SCREEN, r, c) g->cell[p][r][c].n = 0;
+        if (!found->count[p] || p == took) continue;
+        if ((first != NONE && p != first) || (p == TELL && found->pale)) {
+            forget_marks(g, p);
             more = 1;
             continue;
         }
         box part[8];
         int left = 0;
         const int n = around ? glass_boxes_around(g, p, part, &left) : glass_boxes(g, p, b, part);
-        /* First know what is there. And a first step of finishing must not run into a second one of other dots. */
-        if ((found->count[INIT] && p != INIT) || (p == FINISH && second_step) || left) more = 1;
-        if ((found->count[INIT] && p != INIT) || (p == FINISH && second_step)) continue;
+        more |= left;
         const glass_wave wave = glass_wave_of(g, p);
         /* it moves all dots of its box, so they must all stand still */
         const int full = p == INIT || (p == GL16 && kinds == 1 && !around);
@@ -154,12 +175,11 @@ static round_done passes(glass *g, box b, int why, const glass_tally *found, int
             glass_driver_ready(g, wave);
             const double t = glass_blocked(g, part[i], wave, p == DU4 || p == FAST);
             if (t > 0) {
+                if (done.sent || t < done.until) done.until = t;      /* what can go first, goes first */
                 done.sent = 0;
-                if (t > done.until) done.until = t;
                 continue;
             }
             if (!glass_paint(g, part[i], why, p, full)) failed = 1;
-            second_step |= p == FINISH2;
         }
     }
     if (!done.sent || !more) return (round_done){done.until, done.sent && !failed};
@@ -169,24 +189,39 @@ static round_done passes(glass *g, box b, int why, const glass_tally *found, int
     if (done.until <= now) done.until = now + 50;
     return done;
 }
-double glass_settle(glass *g, glass_job *job) {
+/* What is left of the part that nobody knows. A page may come in several pieces, and none of them covers all of it. */
+static void look_for_unknown(glass *g) {
+    const box b = g->unknown;
+    g->unknown = (box){0, 0, 0, 0};
+    for (int y = b.y; y < b.y + b.h; y++)
+        if (memchr(g->state[y] + b.x, UNKNOWN, b.w)) g->unknown = box_join(g->unknown, (box){b.x, y, b.w, 1});
+}
+double glass_settle(glass *g, glass_page page, glass_job *job) {
     const box b = job->b;
+    const glass_wave flash = glass_wave_of(g, INIT);
+    const int kind = page.look == LOOK_PICTURE ? GL16 : DU4;
+    int took = NONE, may_flash = 1;
     g->round++;
-    glass_tally found = glass_scan(g, b, AT_REST);
-    if (!job->counted && !found.count[INIT]) job->counted = 1, job->flash = glass_page_flashes(g, b, found.turned, 1);
-    /* A flash leaves dots that lack pushes as they are. Those of the last page (all of it, if he was quick; the thing he has pressed)
-     * would stand black on the new one. So they go first, and then they lack nothing. That takes 0.12 s and begins when all stands still,
-     * so that the flash follows at once and he does not see pieces of the new page in the old one. */
-    if (job->flash && (found.count[FAST] || found.count[FINISH2])) {
-        const double still = glass_still_at(g, b);
-        if (!still) return passes(g, b, AT_REST, &found, 0, 1 << FAST | 1 << FINISH2).until;
-        glass_forget_marks(g, b);
-        return still;
+    if (page.dots) {
+        /* Its dots are written before it is known whether a flash is due, so the driver must be ready for that, too. Over something that the
+         * driver still holds back the flash would have to wait: then he gets his page now, and the flash comes with the next one. */
+        glass_driver_ready(g, flash);
+        if (!overlap(b, g->unknown) && !(glass_blocked(g, b, glass_wave_of(g, kind), kind == DU4) > 0)) took = kind;
+        else glass_keep(g, page, b), page.dots = 0;
+        may_flash = took == NONE || !(glass_blocked(g, b, flash, 1) > 0);
     }
-    if (job->flash) forget_all(g, b), job->flash = 0, found = glass_scan(g, b, AT_REST);
-    const round_done done = passes(g, b, AT_REST, &found, 0, 0);
+    skipped(g, page, b, 0);
+    if (took == DU4) skipped(g, page, b, 1);
+    glass_tally found = glass_scan(g, page, b, AT_REST, took);
+    if (!box_empty(job->page) && !found.count[INIT] && page_flashes(g, job->page, found.turned) && may_flash) {
+        forget_all(g, b);
+        took = NONE;
+        found = glass_scan(g, (glass_page){0}, b, AT_REST, NONE);
+    }
+    job->page = (box){0, 0, 0, 0};
+    const round_done done = passes(g, b, AT_REST, &found, took, 0);
     if (found.count[INIT] && done.sent) {      /* that was a flash, and now all is known */
-        if (inside(g->unknown, b)) g->unknown = (box){0, 0, 0, 0};
+        look_for_unknown(g);
         if (inside(g->flash, b)) g->flash = (box){0, 0, 0, 0};
         if (inside(g->old, b)) g->old = (box){0, 0, 0, 0};
     }
@@ -231,8 +266,9 @@ double glass_finish_time(const glass *g) {
 void glass_finish_round(glass *g) {
     const double now = glass_now(g);
     const double still = now - glass_rest_time(g);
-    glass_tally all = {{0}, 0, 0};
+    glass_tally all = {{0}, 0, 0, 0};
     uint8_t rests[GLASS_ROWS][GLASS_COLS];
+    int fresh = 0, moves = g->jobs > 0 || !box_empty(g->unknown);
     g->round++;
     FOR_CELLS(SCREEN, r, c) {
         const int next = waits(g, cell_box(r, c));
@@ -240,18 +276,26 @@ void glass_finish_round(glass *g) {
         const int later = next || beside_film(g, cell_box(r, c)); /* what is beside a film is finished when it pauses */
         rests[r][c] = g->open[r][c] && !later && g->touched[r][c] <= still ? g->open[r][c] : 0;
         g->avoid[r][c] = later || (g->open[r][c] && !rests[r][c]);
+        fresh |= rests[r][c] == OPEN, moves |= g->avoid[r][c];
     }
+    /* When all stands still, the dots of the next step are written while they are counted. Which step that is, is a guess; a wrong one goes
+     * first, too. */
+    int took = NONE;
+    glass_forget(g);
+    if (!moves && !g->runs) took = g->own ? SETTLE : fresh ? TELL : g->last_mode == MODE_A2 ? FINISH : DU4;
+    if (took != NONE) glass_driver_ready(g, glass_wave_of(g, took));
     for (int kind = OPEN; kind <= COUNTED; kind++) {
         FOR_CELLS(SCREEN, r, c) {
-            if (rests[r][c] != kind) continue;
-            const glass_tally found = glass_scan(g, cell_box(r, c), AFTER_MOVING);
+            box row = {0, 0, 0, 0};                           /* cells side by side are looked at together */
+            for (; c < GLASS_COLS && rests[r][c] == kind; c++) row = box_join(row, cell_box(r, c)), g->open[r][c] = COUNTED;
+            if (box_empty(row)) continue;
+            const glass_tally found = glass_scan(g, (glass_page){0}, row, AFTER_MOVING, took);
             for (int p = 0; p < GLASS_PASSES; p++) all.count[p] += found.count[p];
             all.more |= found.more;
-            g->open[r][c] = COUNTED;
         }
         if (kind == OPEN) count_wear(g, SCREEN);
     }
-    g->finish_at = passes(g, SCREEN, AFTER_MOVING, &all, 1, 0).until;
+    g->finish_at = passes(g, SCREEN, AFTER_MOVING, &all, took, 1).until;
     if (g->finish_at > 0) return;
     FOR_CELLS(SCREEN, r, c) if (rests[r][c]) g->open[r][c] = FINISHED;
 }
