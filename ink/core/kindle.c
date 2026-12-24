@@ -92,6 +92,7 @@ static void sleeps(void *me) {
     put(LIGHT, "0");
     put("/sys/power/state", "mem"); /* comes back when the power button was pressed */
     if (light[0]) put(LIGHT, light);
+    if (system("(" ROOT "/address wlan0 WOKE > /dev/null 2>&1 &)")) perror("address"); /* the router may have given our address away meanwhile */
 }
 static void shot(void *me, const paper *page) {
     (void)me;

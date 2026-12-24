@@ -1,19 +1,22 @@
 """The way to the Kindle: one ssh, started here, that makes port 18080 on the Kindle's own side lead to our Unix socket."""
-import errno, os, re, select, shlex, socket, subprocess, threading, time
+import errno, itertools, os, re, select, shlex, socket, subprocess, tempfile, threading, time
 
 HOSTS = tuple(os.environ.get("ALPINE_WAYS", "kindle-usb kindle kindle-ts").split())   # cable, Wi-Fi, Tailscale; the variable is for tests of one way
 ADDRESS = os.path.join(os.environ.get("ALPINE_DIR") or os.path.dirname(os.path.abspath(__file__)), "run", "wifi-address")   # the router gives the Kindle a new address now and then: the last one it told us
 PORT = 18080
 WAITS = (0.5, 1, 1)                             # seconds before another try; short, so a link is back within 1.5 s of the Kindle waking; the last one again and again
-BEAT, CABLE = 2, 10                             # seconds between heartbeats, and between looks for a better way: the cable, or Wi-Fi without Tailscale (full-screen video over Tailscale comes up to 0.5 s late)
+BEAT, CABLE = 1, 10                             # seconds between heartbeats, and between looks for a better way: the cable, or Wi-Fi without Tailscale (full-screen video over Tailscale comes up to 0.5 s late)
+LATE = 1.5                                      # seconds without the answer to a heartbeat: then another way is made ready. If it is ready before the answer comes, we go there (measured 24 Dec 2026: 12 to 15 s of standstill before)
 GRACE, LOOK = 0.3, 1.0                          # seconds a worse way waits for a better one, and the look at one way
 OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=8",
            "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "-o", "LogLevel=ERROR"]   # 5 s x 2 = 10 s: notices sooner than 15 s, still outlasts an 8 s weak Wi-Fi stall
-# On the Kindle: wait for our heartbeat. After 12 s without one (2 s beat + an 8 s weak Wi-Fi stall + 2 s), or when we close
-# the line, end this ssh session (the shell's parent), so that a dead link does not keep the port. Never the main dropbear,
-# or nobody could log in any more.
-HEART = ("echo up $(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \\([0-9.]*\\).*/\\1/p'); while read -t 12 x; do touch /run/own/mac-link; done; read main < /run/dropbear.pid; "
-         "[ \"$PPID\" -gt 1 ] && [ \"$PPID\" != \"$main\" ] && kill $PPID")
+# On the Kindle: answer each heartbeat. "mine": end the ssh session that had this port before (its number is in the file) and note ours: so a new way is
+# logged in while the old one still works, and a dead one does not keep the port. After 12 s without a heartbeat (an 8 s weak Wi-Fi stall and some more), or
+# when we close the line, end this ssh session (the shell's parent). Never the main dropbear, or nobody could log in any more.
+HEART = ("f=/run/own/link-%d; m=0; read m < /run/dropbear.pid; ends() { [ \"$1\" -gt 1 ] && [ \"$1\" != \"$m\" ] && kill $1; }; "
+         "echo up $(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \\([0-9.]*\\).*/\\1/p'); while read -t 12 x; do "
+         "if [ \"$x\" = mine ]; then o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] || ends $o; echo $PPID > $f; fi; touch /run/own/mac-link; echo; done; "
+         "o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] && rm -f $f; ends $PPID")
 # Saving: first under another name, so that nothing half-written is ever seen as a book; never over an existing file.
 SAVE = """folder=%s; cd "$folder" || exit 1
 part=.alpine-$$.part
@@ -212,6 +215,18 @@ def works(host):
     return _parallel_any(_addresses(host), lambda a, stop: _reachable(host, a, 2.0, stop=stop) and not stop() and _ssh_true(host, a, 8.0, stop=stop))
 
 
+_numbers = itertools.count(1)
+
+
+def _room():
+    """A folder of ours alone for the sockets by which a running ssh is told to take a port. Short: such a name may have 104 letters."""
+    d = os.path.join(tempfile.gettempdir(), "alpine-%d" % os.getuid())
+    os.makedirs(d, 0o700, exist_ok=True)
+    st = os.lstat(d)
+    if st.st_uid != os.getuid() or st.st_mode & 0o077: raise PermissionError("not ours alone: " + d)
+    return d
+
+
 class Link(threading.Thread):
     """Keeps the link up until stop(). busy() tells if an app is connected; changed() is called when `host` changes."""
     def __init__(self, sock, busy=lambda: False, log=print, changed=lambda: None, hosts=HOSTS, port=PORT):
@@ -255,15 +270,6 @@ class Link(threading.Thread):
         stop = lambda: self._halted(cancel)
         return _reachable(host, address, limit, stop=stop, spawn=self._spawn, release=self._unspawn)
 
-    def _works(self, host, cancel=None):
-        stop = lambda: self._halted(cancel)
-        for a in _addresses(host):
-            if stop(): return False
-            if _reachable(host, a, LOOK, stop=stop, spawn=self._spawn, release=self._unspawn) and \
-               _ssh_true(host, a, 8.0, stop=stop, spawn=self._spawn, release=self._unspawn):
-                return True
-        return False
-
     def run(self):
         tries = 0
         while not self.ending.is_set():
@@ -272,7 +278,7 @@ class Link(threading.Thread):
             if self.ending.wait(WAITS[min(tries, len(WAITS) - 1)]): break
             tries += 1
 
-    def _best_candidate(self, skip=()):
+    def _best_candidate(self, skip=(), stop=None):
         """Look at all ways side by side; a worse answer waits at most GRACE for a better one."""
         cands = []
         for hi, h in enumerate(self.hosts):
@@ -289,7 +295,7 @@ class Link(threading.Thread):
         for hi, ai, h, a in cands: self._spawn_helper(probe, hi, ai, h, a)
         chosen, first = None, None
         try:
-            while not self.ending.is_set():
+            while not self._halted(stop):
                 with cond:
                     yes = sorted(k for k, v in got.items() if v)
                     if yes:
@@ -323,10 +329,10 @@ class Link(threading.Thread):
     def tell(self, state):   # one line for each change of state; a sleeping Kindle is normal
         if state != self.told: self.told = state; self.log(state)
 
-    def _first_line(self, p, limit):
+    def _first_line(self, p, limit, cancel=None):
         fd = p.stdout.fileno()
         buf, end = b"", time.monotonic() + limit
-        while not self.ending.is_set():
+        while not self._halted(cancel):
             left = end - time.monotonic()
             if left <= 0: return None
             try: r, _, _ = select.select([fd], [], [], min(0.05, left))
@@ -339,65 +345,116 @@ class Link(threading.Thread):
             if b"\n" in buf: return buf.split(b"\n", 1)[0]
         return None
 
-    def connect(self, host, address=_UNSET):
-        """One link, from start to end. True if it was up."""
-        began = time.time()
-        if address is _UNSET: address = remembered() if host == "kindle" else None
-        self.p = p = self._spawn(["ssh", "-o", "ExitOnForwardFailure=yes", "-R", "127.0.0.1:%d:%s" % (self.port, self.sock), *_ssh_args(host, address), HEART],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)   # its errors name addresses: not for the log
-        if not p: return False
-        cancel, found, checking = threading.Event(), [], None
-        try:
-            line = self._first_line(p, 12)
-            said = line.split() if line else []
-            if said[:1] != [b"up"]: return False
-            remember(b"".join(said[1:2]).decode("ascii", "replace"))
-            self.host, self.up_ms = host, (time.time() - began) * 1e3
-            self.tell("link: up over %s (%.0f ms)" % (host, self.up_ms)); self.changed()
-            def check_better():
-                for h in self.hosts[:self.hosts.index(host)]:
-                    if self._halted(cancel): return
-                    if self._works(h, cancel):
-                        if not self._halted(cancel): found.append(h)
-                        return
-            cable = time.monotonic()
-            while not self.ending.is_set() and not cancel.is_set():
-                try: p.stdin.write(b"\n"); p.stdin.flush()
-                except (OSError, ValueError): break
-                until = time.monotonic() + BEAT
-                while True:
-                    if p.poll() is not None or self.ending.is_set() or found: break
-                    left = until - time.monotonic()
-                    if left <= 0: break
-                    time.sleep(min(0.05, left))
-                if p.poll() is not None or self.ending.is_set(): break
-                if found:
-                    if not self.busy():
-                        self.log("link: %s is there, moving to it" % found[0]); break
-                    found.clear()
-                if host != self.hosts[0] and time.monotonic() - cable >= CABLE:
-                    cable = time.monotonic()
-                    if not self.busy() and (checking is None or not checking.is_alive()):
-                        checking = self._spawn_helper(check_better)
-            return True
-        finally:
-            cancel.set()
-            if checking is not None and checking.is_alive(): checking.join(0.2)
-            self.end()
-            if self.host:
-                self.host = None; self.tell("link: no Kindle, trying again"); self.changed()
-            else: self.tell("link: no Kindle, trying again")
+    def _enter(self, host, address, cancel=None):
+        """Logs in there, and no more: the port still belongs to the way that has it. The ssh, or None."""
+        path = os.path.join(_room(), "%d-%d" % (os.getpid(), next(_numbers)))
+        p = self._spawn(["ssh", "-o", "ControlMaster=yes", "-o", "ControlPath=" + path, *_ssh_args(host, address), HEART % self.port],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)   # its errors name addresses: not for the log
+        if not p: return None
+        p.way, p.path = host, path
+        line = self._first_line(p, 12, cancel)
+        said = line.split() if line else []
+        if said[:1] != [b"up"]: self._close(p); return None
+        remember(b"".join(said[1:2]).decode("ascii", "replace"))
+        return p
 
-    def end(self):
-        p, self.p = self.p, None
-        if not p: return
+    def _take(self, p):
+        """The port on the Kindle leads to us through this ssh from now on. The one that had it is ended there."""
+        try: p.stdin.write(b"mine\n"); p.stdin.flush()
+        except (OSError, ValueError): return False
+        end = time.monotonic() + 3
+        while p.poll() is None and not self.ending.is_set():
+            q = self._spawn(["ssh", "-o", "ControlPath=" + p.path, "-O", "forward", "-R", "127.0.0.1:%d:%s" % (self.port, self.sock), p.way],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not q: return False
+            try: done = q.wait(3) == 0
+            except subprocess.TimeoutExpired: _stop_proc(q); done = False
+            self._unspawn(q)
+            if done: return True
+            if time.monotonic() > end: return False   # somebody else has the port: a Mac that went away without a word keeps it for 12 s
+            time.sleep(0.05)
+        return False
+
+    def connect(self, host, address=_UNSET):
+        """One link, from start to end, and the ways it moves to meanwhile. True if it was up."""
+        began, up = time.monotonic(), False
+        if address is _UNSET: address = remembered() if host == "kindle" else None
+        p = self._enter(host, address)
+        while p and not self.ending.is_set():
+            old, self.p = self.p, p
+            if not self._take(p): p = None
+            if old: self._close(old, 0)
+            if not p: break
+            up, self.host, self.up_ms = True, p.way, (time.monotonic() - began) * 1e3
+            self.tell("link: up over %s (%.0f ms)" % (p.way, self.up_ms)); self.changed()
+            p, began = self._hold(p)
+        self.end()
+        self.host = None; self.tell("link: no Kindle, trying again")
+        if up: self.changed()
+        return up
+
+    def _hold(self, p):
+        """Beats until the line ends or another way is ready: a better one while no app is connected, any other one when this one does not answer.
+        (That ssh, when the change began), or (None, 0)."""
+        looks, box = None, []   # the look at another way that goes on: (thread, its cancel, is it because this one is silent)
+        def seek(silent, cancel):
+            hosts = [h for h in self.hosts if h != p.way] if silent else self.hosts[:self.hosts.index(p.way)]
+            skip = {(h, a) for h in self.hosts if h not in hosts for a in _addresses(h)}
+            while not self._halted(cancel):
+                got = self._best_candidate(skip, cancel)
+                if not got: return
+                q = self._enter(*got, cancel)
+                if q: box.append(q); return
+                skip.add(got)   # it can be reached, but it is not the Kindle
+        now = time.monotonic(); beat, sent, heard, looked = 0, now, now, now
+        try:
+            while p.poll() is None and not self.ending.is_set():
+                now = time.monotonic()
+                if now >= beat:
+                    try: p.stdin.write(b"\n"); p.stdin.flush()
+                    except (OSError, ValueError): break
+                    beat = now + BEAT
+                    if heard >= sent: sent = now   # the oldest one without an answer counts
+                try:
+                    if select.select([p.stdout], [], [], 0.05)[0]:
+                        if not os.read(p.stdout.fileno(), 4096): break
+                        heard = time.monotonic()
+                except (OSError, ValueError): break
+                now = time.monotonic(); silent = heard < sent and now - sent > LATE
+                if looks and looks[2] and not silent: looks[1].set(); looks = None   # it was only a moment of weak Wi-Fi
+                if looks and not looks[2] and silent: looks[1].set(); looks = None
+                if looks and not looks[0].is_alive() and not box: looks = None
+                if box:
+                    if silent or not self.busy():
+                        self.log("link: %s, moving to %s" % ("no answer", box[0].way) if silent else "link: %s is there, moving to it" % box[0].way)
+                        return box.pop(), now
+                    self._close(box.pop()); looks = None
+                if not looks and (now - looked >= 1 if silent else p.way != self.hosts[0] and now - looked >= CABLE and not self.busy()):
+                    looked, cancel = now, threading.Event()
+                    t = self._spawn_helper(seek, silent, cancel)
+                    if t: looks = (t, cancel, silent)
+            if looks and looks[2]: looks[0].join(3)   # it ended while another way was being made ready
+            return (box.pop(), now) if box and not self.ending.is_set() else (None, 0)
+        finally:
+            if looks:
+                looks[1].set(); looks[0].join(0.5)
+            for q in box: self._close(q)
+
+    def _close(self, p, wait=1.5):
+        """wait: seconds for the far side to end by itself. 0: it does not answer, or it has been told to go."""
         try: p.stdin.close()
         except (OSError, AttributeError): pass
-        try: p.wait(1.5)   # closing the line ends the far shell, and with it ssh
+        try: p.wait(wait)   # closing the line ends the far shell, and with it ssh
         except subprocess.TimeoutExpired: _stop_proc(p, 0.5)
         try: p.stdout.close()
         except (OSError, AttributeError): pass
         self._unspawn(p)
+        try: os.unlink(p.path)
+        except (OSError, AttributeError): pass
+
+    def end(self):
+        p, self.p = self.p, None
+        if p: self._close(p)
 
     def _kill_all(self, timeout):
         with self._lock: ps = [p for p in self._all if p.poll() is None]

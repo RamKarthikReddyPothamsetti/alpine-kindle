@@ -1,0 +1,24 @@
+#!/bin/sh
+# address WLAN EVENT: wpa_cli calls this (CONNECTED) whenever the Wi-Fi has joined a network, and Ink (WOKE) after each sleep. The address client cannot know of that, and its clock stands still while the
+# Kindle sleeps: it would keep an address that the router has long given to another device (19 Dec 2026: 11 hours without a line), or that of another network.
+# Another network: give the address up and ask for a new one. The same one: only renew, which leaves a good address as it is; then look whether somebody else has it, or
+# the router does not answer us, and if so ask for a new one, too.
+exec 9> /run/own/address-lock; flock -n 9 || exit 0 # both may come at once
+case "$2" in
+CONNECTED) ;;
+WOKE) for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        s=$(wpa_cli -p /run/wpa_supplicant -i "$1" status 2> /dev/null); case "$s" in *wpa_state=COMPLETED*) WPA_ID=$(echo "$s" | sed -n 's/^id=//p'); break ;; esac; sleep 1
+    done; [ "$WPA_ID" ] || exit 0 ;;
+*) exit 0 ;;
+esac
+read pid < "/run/udhcpc.$1.pid" && [ "$(cat "/proc/$pid/comm")" = udhcpc ] || exit 0
+state=/run/own/address-net was=; [ -f $state ] && read was < $state
+mine() { ip -4 addr show dev "$1" | sed -n 's/.*inet \([0-9.]*\).*/\1/p'; }
+anew() { kill -USR2 "$pid"; usleep 300000; kill -USR1 "$pid"; echo "$(date '+%d %b %H:%M:%S') a new address: $1" >> /var/log/address.log; }
+echo "$WPA_ID" > $state
+[ "$WPA_ID" = "$was" ] || [ -z "$was" ] || { anew "another network"; exit; }
+kill -USR1 "$pid"; sleep 3
+a=$(mine "$1") gate=$(ip -4 route show default dev "$1" | sed -n 's/^default via \([0-9.]*\).*/\1/p;q')
+[ "$a" ] && [ "$gate" ] || { anew "there was none"; exit; }
+arping -q -D -c 2 -w 3 -I "$1" "$a" || { anew "another device has it"; exit; }
+arping -q -f -c 4 -w 5 -I "$1" "$gate" || { sleep 5; arping -q -f -c 4 -w 5 -I "$1" "$gate" || anew "the router does not answer"; }

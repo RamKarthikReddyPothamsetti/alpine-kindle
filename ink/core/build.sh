@@ -22,7 +22,7 @@ kindle)
 esac
 $CC -o "$OUT/sim" sim.c power_pretend.c $CORE -lm
 $CC -o "$OUT/starter" starter.c
-[ "$1" = mac ] || install -m 755 begin "$OUT/begin"
+[ "$1" = mac ] || install -m 755 begin address "$OUT/"
 $CC -o "$OUT/list" ../app/example/list.c $APP
 $CC -o "$OUT/start" ../apps/start.c $APP
 [ ! -f ../apps/notes/notes.c ] || $CC -o "$OUT/notes" ../apps/notes/*.c ../text/text.c ../text/draw.c ../text/note.c $APP

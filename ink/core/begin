@@ -1,5 +1,8 @@
 #!/bin/sh
-# What runs beside Ink from its start on, without being an app: the login of a Wi-Fi that asks for one (apps/wifi/login). It ends by itself when it is switched off, or runs already.
+# What runs beside Ink from its start on, without being an app: who looks after the address in each network (address), and the login of a Wi-Fi that asks for one (apps/wifi/login).
+# Both end by themselves when they are switched off, or run already.
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+here=$(dirname "$0"); [ -x "$here/address" ] && ! pgrep -f "wpa_cli.*-a $here/address" > /dev/null && wpa_cli -p /run/wpa_supplicant -i wlan0 -r -B -a "$here/address"
 # Starting Python costs a second of work: not while the pages come up.
 [ -s /root/.campus.conf ] || exit 0
 sleep 8

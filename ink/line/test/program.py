@@ -24,7 +24,7 @@ def one(system):
     doors = {h: port() for h in ("cable", "wifi", "far")}; doors["cable"][0].close(); s, kport = port(); s.close()       # no cable yet
     tools = {"pbcopy": 'cat > "$D/clipboard"', "pbpaste": 'cat "$D/clipboard"', "osascript": 'for a; do printf "%s|" "$a"; done >> "$D/popups"; echo >> "$D/popups"',
              "afplay": 'echo "$@" >> "$D/sounds"', "paplay": 'echo "$@" >> "$D/sounds"', "wl-copy": 'cat > "$D/clipboard"', "wl-paste": 'cat "$D/clipboard"', "notify-send": 'for a; do printf "%s|" "$a"; done >> "$D/popups"; echo >> "$D/popups"',
-             "ssh": 'if [ "$1" = -G ]; then echo "hostname 127.0.0.1"; echo "port $(cat "$D/port-$2")"; exit; fi\nfor h; do w=$v; v=$h; done; echo "$h $*" >> "$D/ssh"; exec python3 -I "%s" %d' % (os.path.join(HERE, "relay.py"), kport)}
+             "ssh": 'if [ "$1" = -G ]; then echo "hostname 127.0.0.1"; echo "port $(cat "$D/port-$2")"; exit; fi\nfor h; do w=$v; v=$h; done; echo "$h $*" >> "$D/ssh"; exec python3 -I "%s" %d "$h"' % (os.path.join(HERE, "relay.py"), kport)}
     for n, t in tools.items(): open(P("bin", n), "w").write("#!/bin/sh\n" + t + "\n"); os.chmod(P("bin", n), 0o755)
     for h in doors: open(P("port-" + h), "w").write(str(doors[h][1]))
     env = {**os.environ, "PATH": P("bin") + ":" + os.environ["PATH"], "D": d, "LINE_SYSTEM": system, "LINE_STATE": P("cs"), "LINE_FILES": P("cf"), "LINE_WAYS": "cable wifi* far", "LINE_WAIT": "1", "WAYLAND_DISPLAY": "x", "LINE_TALKS": P("talks"), "LINE_ASK": shlex.join([sys.executable, os.path.join(os.path.dirname(HERE), "standin.py")]), "PYTHONDONTWRITEBYTECODE": "1"}
@@ -92,6 +92,9 @@ def one(system):
         check(system + ": a file that was deleted before it went is not called sent", a.wait(20) == 1 and a.stdout.read().startswith(b"Not sent"))
         cable = socket.create_server(("127.0.0.1", doors["cable"][1])); check(system + ": it moves to the cable when it is plugged in", until(lambda: line("status")[1].endswith("cable"), 25))
         check(system + ": nobody was told \"away\" for that", [l.split()[0] for l in said() if l.split()[0] in ("away", "join")][-1] == "join")
+        tell("rest 0"); line("copy", "words"); n = len(said()); open(P("mute-cable"), "w").close(); t = time.monotonic(); moved = until(lambda: line("status")[1].endswith("wifi"), 9)
+        check(system + ": a cable that falls silent is left for Wi-Fi after %.1f s, and nobody was told \"away\"" % (time.monotonic() - t), moved and time.monotonic() - t < 5 and not any(l.startswith("away") for l in said()[n:]))
+        os.unlink(P("mute-cable")); check(system + ": and it goes back when the cable answers again", until(lambda: line("status")[1].endswith("cable"), 25))
         t = time.monotonic(); k.send_signal(signal.SIGKILL); check(system + ": a Kindle that is gone is shown as gone after %.0f s" % 5, until(lambda: line("status")[1] == "no Kindle", 12) and 4 < time.monotonic() - t < 9)
         c.terminate(); check(system + ": it ends when it is told to", c.wait(5) == 0); cable.close()
         log = read("computer.txt").decode(); check(system + ": its log has no names, no texts, no errors", not any(w in log for w in ("slides", "notes", "Tafel", "Traceback", "127.0")))

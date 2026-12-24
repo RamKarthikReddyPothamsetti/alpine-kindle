@@ -45,6 +45,10 @@ try:
         open(os.path.join(home, "asked"), "a").write(" ".join(args) + "\n")
         sys.exit(0)
     open(os.path.join(home, "called"), "a").write(" ".join(args) + "\n")
+    if "-O" in args:   # tell the ssh with this ControlPath to take a port: two files stand in for its socket
+        way = next(a.split("=", 1)[1] for a in args if a.startswith("ControlPath=")); open(way + ".ask", "w").write(args[args.index("-R") + 1]); end = time.time() + 2
+        while time.time() < end and not os.path.exists(way + ".said"): time.sleep(0.005)
+        said = open(way + ".said").read() if os.path.exists(way + ".said") else ""; os.path.exists(way + ".said") and os.unlink(way + ".said"); sys.exit(0 if said == "ok" else 255)
     if not exists("on"): sys.exit(255)
     if args[-1] == "true":
         d = read("truelag")
@@ -53,15 +57,14 @@ try:
     if exists("stranger"): sys.exit(255)
     d = read("lag")
     if d: time.sleep(float(d))
-    _, port, sock = args[args.index("-R") + 1].split(":", 2)
-    try: ear = socket.create_server(("127.0.0.1", int(port)))
-    except OSError: sys.exit(1)
+    way = next(a.split("=", 1)[1] for a in args if a.startswith("ControlPath=")); port = re.search(r"link-(\d+)", args[-1]).group(1); holder = os.path.join(home, "holder-" + port); sock = None
     told = os.path.join(home, "told")
     print("up", open(told).read().strip() if os.path.exists(told) else "", flush=True)
     def join(a, b):
         try:
             while True:
                 x = a.recv(65536)
+                while exists("mute"): time.sleep(0.02)   # this way has fallen silent, without a word
                 if not x: break
                 b.sendall(x)
         except OSError: pass
@@ -72,6 +75,7 @@ try:
             except OSError: pass
     def serve():
         while True:
+            while exists("mute"): time.sleep(0.02)
             try: a, _ = ear.accept()
             except OSError: break
             try: b = socket.socket(socket.AF_UNIX); b.connect(sock)
@@ -79,16 +83,25 @@ try:
                 a.close(); continue
             for x, y in ((a, b), (b, a)):
                 threading.Thread(target=join, args=(x, y), daemon=True).start()
-    threading.Thread(target=serve, daemon=True).start()
     m = re.search(r"read -t (\d+)", args[-1])
-    timeout = float(m.group(1)) if m else 20.0
-    while True:
-        r, _, _ = select.select([0], [], [], timeout)
-        if not r: break
+    timeout = float(m.group(1)) if m else 20.0; last = time.time()
+    while time.time() - last < timeout:
+        if os.path.exists(way + ".ask"):
+            time.sleep(0.01); sock = open(way + ".ask").read().split(":", 2)[2]; os.unlink(way + ".ask")
+            try: ear = socket.create_server(("127.0.0.1", int(port))); threading.Thread(target=serve, daemon=True).start(); said = "ok"
+            except OSError: said = "no"
+            open(way + ".new", "w").write(said); os.rename(way + ".new", way + ".said")
+        r, _, _ = select.select([0], [], [], 0.01)
+        if not r or exists("mute"): continue
         try: chunk = os.read(0, 4096)
         except OSError: break
         if not chunk: break
-        open(os.path.join(home, "beat"), "a").write("x")
+        last = time.time()
+        if b"mine" in chunk:
+            try: other = int(open(holder).read()); other != os.getpid() and os.kill(other, 15)
+            except (OSError, ValueError): pass
+            open(holder, "w").write(str(os.getpid()))
+        open(os.path.join(home, "beat"), "a").write("x"); print(flush=True)
 finally:
     if ear:
         try: ear.close()
@@ -181,13 +194,14 @@ class Env:
         else:
             with open(p, "w") as f: f.write(str(value))
 
-    def on(self, key, yes=True, port=None, stranger=False, gdelay=None, lag=None, truelag=None):
+    def on(self, key, yes=True, port=None, stranger=False, gdelay=None, lag=None, truelag=None, mute=False):
         self.put("port", key, port if port is not None else (self.door_port if yes else self.free_port))
         self.put("on", key, "1" if yes else None)
         self.put("stranger", key, "1" if stranger else None)
         self.put("gdelay", key, gdelay)
         self.put("lag", key, lag)
         self.put("truelag", key, truelag)
+        self.put("mute", key, "1" if mute else None)
 
     def off_all(self):
         for p in os.listdir(os.path.join(self.home, "targets")):
@@ -328,7 +342,7 @@ def test_addresses(env, echoes):
     dt = time.time() - t
     lines = env.called()
     ok("it tried the remembered address, was refused, then used the default",
-       any("HostName=192.168.7.12 kindle echo" in l for l in lines) and any("echo up" in l and "HostName=" not in l for l in lines), "%.2f s" % dt)
+       any("HostName=192.168.7.12 kindle f=" in l for l in lines) and any("echo up" in l and "HostName=" not in l for l in lines), "%.2f s" % dt)
     ok("refusal fallback is fast", dt < 1.5, "%.2f s" % dt)
     stopped(env, lk)
 
@@ -371,7 +385,7 @@ def test_wake(env, echoes):
         ok("retry waits bring the link back within 1.5 s after waking", max(link.WAITS) <= 1.0, link.WAITS)
         sock = echoes[0].path; p = free_ports(1)[0]; lk = start(sock, p)
         ok("link up before sleep", until(lambda: lk.host == "kindle-ts", 2.5))
-        old = [pid for pid, cmd in env.live(f"127.0.0.1:{p}:")]
+        old = [pid for pid, cmd in env.live("link-%d;" % p)]
         ok("one fake ssh for the link", len(old) == 1, old)
         env.on("kindle-ts", False)
         for pid in old: env.kill(pid)
@@ -386,6 +400,31 @@ def test_wake(env, echoes):
         link.WAITS, link.BEAT, link.CABLE = keep
 
 
+def test_silent(env, echoes):
+    """A way that says nothing any more, though nobody has closed it: the case that costs him seconds."""
+    sock = echoes[0].path; keep = link.LATE, link.CABLE
+    link.LATE, link.CABLE = 0.4, 0.5
+    busy = [True]; log = []
+    env.off_all(); env.forget(); env.told(""); env.on("kindle-usb", True); env.on("kindle", True)
+    p = free_ports(1)[0]; lk = start(sock, p, log=log.append, busy=lambda: busy[0])
+    try:
+        ok("the cable first", until(lambda: lk.host == "kindle-usb") and echo(p))
+        env.on("kindle-usb", True, mute=True); time.sleep(0.25); env.on("kindle-usb", True); time.sleep(1)
+        ok("a short silence changes nothing", lk.host == "kindle-usb" and len(env.live("link-")) == 1 and echo(p), log)
+        env.on("kindle-usb", True, mute=True); t = time.time()
+        ok("the cable falls silent: Wi-Fi takes over, though an app is connected", until(lambda: lk.host == "kindle", 3) and echo(p), "%.2f s" % (time.time() - t))
+        ok("and soon", time.time() - t < link.LATE + link.BEAT + 1, "%.2f s" % (time.time() - t))
+        ok("it was never without a way", "link: no Kindle, trying again" not in log, log)
+        env.on("kindle-usb", True); time.sleep(1.2); ok("the cable is back: an app is connected, nothing moves", lk.host == "kindle")
+        busy[0] = False; ok("without an app it moves back", until(lambda: lk.host == "kindle-usb", 3) and echo(p))
+        ok("again without a break", "link: no Kindle, trying again" not in log, log); ok("one ssh is left", until(lambda: len(env.live("link-")) == 1), env.live("link-"))
+        n = len(env.called()); env.on("kindle-usb", True, mute=True); env.on("kindle", True, mute=True); env.on("kindle", False); time.sleep(1.5)
+        ok("both silent: it holds on to what it has", lk.host == "kindle-usb" and len(env.live("link-")) == 1); env.on("kindle-usb", True)
+        ok("and goes on when it answers", until(lambda: echo(p)) and lk.host == "kindle-usb" and len(env.called()) - n <= 3, len(env.called()) - n)
+    finally:
+        link.LATE, link.CABLE = keep; stopped(env, lk)
+
+
 def test_several(env, echoes):
     env.off_all(); env.forget(); env.on("kindle-usb", True); env.on("kindle", True); env.on("kindle-ts", True)
     ports = free_ports(4); socks = [Echo(os.path.join(env.dir, "m%d" % i)) for i in range(4)]
@@ -396,20 +435,20 @@ def test_several(env, echoes):
         ok("each forwards its own echo server", all(echo(ports[i], b"link%d\n" % i) for i in range(4)))
         before = []
         for i in range(4):
-            pids = [pid for pid, cmd in env.live("127.0.0.1:%d:" % ports[i])]
+            pids = [pid for pid, cmd in env.live("link-%d;" % ports[i])]
             before.append(pids)
             ok("link %d had one ssh" % i, len(pids) == 1, pids)
         for i in range(4): env.kill(before[i][0])
         def renewed():
             for i in range(4):
-                now = [pid for pid, cmd in env.live("127.0.0.1:%d:" % ports[i])]
+                now = [pid for pid, cmd in env.live("link-%d;" % ports[i])]
                 if len(now) != 1 or now == before[i]: return False
             return all(l.host == "kindle-usb" for l in links)
         ok("after an abrupt drop all four are back, each with a new ssh", until(renewed, 4.0))
         ok("and all four echo again", all(echo(ports[i], b"again%d\n" % i) for i in range(4)))
         env.off_all()
         for i in range(4):
-            for pid, cmd in env.live("127.0.0.1:%d:" % ports[i]): env.kill(pid)
+            for pid, cmd in env.live("link-%d;" % ports[i]): env.kill(pid)
         ok("all four see the Tablet gone", until(lambda: all(l.host is None for l in links), 3.0))
         ok("their ssh processes are reaped", until(lambda: not env.live(), 2.0))
         def can_bind(p):
@@ -537,9 +576,13 @@ sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
 
 def test_heartbeat():
     # Exercise only the remote read loop, with a private path and no ssh.
-    loop = link.HEART[link.HEART.index("while read"):link.HEART.index("; read main")]
+    whole = link.HEART % 5; loop = whole[whole.index("while read"):whole.index("; o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] && rm")]
     with tempfile.TemporaryDirectory(dir=TMP) as d:
-        script = loop.replace("/run/own/mac-link", "mac-link")
+        script = 'f=holder; ends() { echo "$1" >> ended; }; ' + loop.replace("/run/own/mac-link", "mac-link")
+        with open(os.path.join(d, "holder"), "w") as f: f.write("77\n")
+        out = subprocess.run(["bash", "-c", script], input=b"\nmine\nmine\n", stdout=subprocess.PIPE, cwd=d, timeout=3).stdout
+        ok("each heartbeat is answered; the port's old session is ended once, and then it is ours", out == b"\n\n\n" and open(os.path.join(d, "ended")).read() == "77\n"
+           and open(os.path.join(d, "holder")).read() == "%d\n" % os.getpid(), out)
         for i in range(2):
             p = subprocess.run(["bash", "-c", script], input=b"\n", cwd=d, timeout=3)
             path = os.path.join(d, "mac-link")
@@ -557,6 +600,7 @@ def main():
         test_ways(env, echoes)
         test_addresses(env, echoes)
         test_wake(env, echoes)
+        test_silent(env, echoes)
         test_several(env, echoes)
         test_stopping(env, echoes)
         test_save_and_remember()

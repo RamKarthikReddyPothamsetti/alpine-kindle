@@ -814,10 +814,13 @@ home, args = %r, sys.argv[1:]
 host_of = lambda: next(a for a in args if a.startswith("kindle"))
 if args[0] == "-G": print("hostname 127.0.0.1\nport " + open(os.path.join(home, args[-1])).read()); open(os.path.join(home, "asked"), "a").write(" ".join(args) + "\n"); sys.exit()
 open(os.path.join(home, "called"), "a").write(" ".join(args) + "\n")
-if not os.path.exists(os.path.join(home, host_of() + ".on")): sys.exit(255)
+if "-O" in args:   # tell the ssh with this ControlPath to take a port: two files stand in for its socket
+    path = next(a.split("=", 1)[1] for a in args if a.startswith("ControlPath=")); open(path + ".ask", "w").write(args[args.index("-R") + 1]); end = time.time() + 2
+    while time.time() < end and not os.path.exists(path + ".said"): time.sleep(0.005)
+    said = open(path + ".said").read() if os.path.exists(path + ".said") else ""; os.path.exists(path + ".said") and os.unlink(path + ".said"); sys.exit(0 if said == "ok" else 255)
+if not os.path.exists(os.path.join(home, host_of() + ".on")) or os.path.exists(os.path.join(home, host_of() + ".stranger")): sys.exit(255)
 if args[-1] == "true": sys.exit(1 if os.path.exists(os.path.join(home, host_of() + ".stranger")) else 0)
-_, port, sock = args[args.index("-R") + 1].split(":", 2)
-ear = socket.create_server(("127.0.0.1", int(port)))
+path = next(a.split("=", 1)[1] for a in args if a.startswith("ControlPath=")); holder = os.path.join(home, "holder"); port = args[-1].split("link-")[1].split(";")[0]; ear = sock = None
 open(os.path.join(home, "pid"), "w").write("%%d %%s" %% (os.getpid(), host_of())); told = os.path.join(home, "told"); print("up", open(told).read() if os.path.exists(told) else "")
 def join(a, b):
     try:
@@ -833,8 +836,20 @@ def serve():
     while True:
         a, _ = ear.accept(); b = socket.socket(socket.AF_UNIX); b.connect(sock)
         for x, y in ((a, b), (b, a)): threading.Thread(target=join, args=(x, y), daemon=True).start()
-threading.Thread(target=serve, daemon=True).start()
-while select.select([0], [], [], 20)[0] and os.read(0, 100): open(os.path.join(home, "beat"), "a").write("x")
+while True:
+    if os.path.exists(path + ".ask"):
+        time.sleep(0.01); sock = open(path + ".ask").read().split(":", 2)[2]; os.unlink(path + ".ask")
+        try: ear = socket.create_server(("127.0.0.1", int(port))); threading.Thread(target=serve, daemon=True).start(); said = "ok"
+        except OSError: said = "no"
+        open(path + ".new", "w").write(said); os.rename(path + ".new", path + ".said")
+    if not select.select([0], [], [], 0.01)[0]: continue
+    got = os.read(0, 100)
+    if not got: break
+    if b"mine" in got:
+        try: other = int(open(holder).read()); other != os.getpid() and os.kill(other, 15)
+        except (OSError, ValueError): pass
+        open(holder, "w").write(str(os.getpid()))
+    open(os.path.join(home, "beat"), "a").write("x"); print()
 '''
 
 def links():
@@ -878,7 +893,7 @@ def links():
         reach("kindle-ts", True); until(lambda: lk.host == "kindle-ts"); open(os.path.join(d, "kindle.stranger"), "w").close(); reach("kindle", True); time.sleep(2)
         ok("another device at the old address: the link stays on Tailscale", lk.host == "kindle-ts"); os.unlink(os.path.join(d, "kindle.stranger"))
         ok("Wi-Fi without Tailscale is better: it moves there", until(lambda: lk.host == "kindle")); reach("kindle", False); reach("kindle-ts", False); os.kill(pid(), signal.SIGKILL); until(lambda: lk.host is None)
-        reach("kindle", True); ok("the Wi-Fi way goes to the address it told last", until(lambda: lk.host == "kindle") and "HostName=192.168.7.12 kindle echo" in read("called").splitlines()[-1], read("called").splitlines()[-1][:200])
+        reach("kindle", True); ok("the Wi-Fi way goes to the address it told last", until(lambda: lk.host == "kindle") and "HostName=192.168.7.12 kindle f=" in [l for l in read("called").splitlines() if "ControlMaster=yes" in l][-1], read("called").splitlines()[-1][:200])
         ok("and only the Wi-Fi way", not [l for l in (read("called") + read("asked")).splitlines() if "HostName" in l and ("kindle-ts" in l or "kindle-usb" in l)])
         reach("kindle", False); os.kill(pid(), signal.SIGKILL); until(lambda: lk.host is None)
         ok("no address in the log", not re.search(r"\d+\.\d+\.\d+\.\d+", " ".join(log)))

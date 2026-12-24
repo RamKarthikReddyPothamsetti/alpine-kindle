@@ -23,6 +23,7 @@ HEAD, BIG = struct.Struct("<HBB"), 1 << 22      # BIG: the longest message we pu
 SYSTEM = os.environ.get("LINE_SYSTEM") or ("mac" if sys.platform == "darwin" else "linux")
 
 
+LATE = 1.5                                      # s without an answer: then another way is made ready. The first that answers has the line
 def credit(c): return CREDIT                    # what may be under way to us, per channel
 
 
@@ -45,6 +46,9 @@ class Conn:
         self.out += HEAD.pack(len(p), 0, HELLO) + p
 
     def close(self): road.end(self.sock, self.process)
+    def late(self, now):
+        """Something of ours has waited too long for its answer, and nothing else came either: the way may be dead."""
+        return bool(self.marks) and now - self.marks[0][1] > LATE and now - self.heard > LATE
 
     # out
     def say(self, c, type, data):
@@ -164,7 +168,7 @@ class Line:
         self.keeper = keep.Keeper(state, files, system, lambda c, t, d: self.live.say(c, t, d), lambda c: self.live.waiting[c], event)
         self.wake_r, self.wake_w = os.pipe(); [os.set_blocking(f, False) for f in (self.wake_r, self.wake_w)]
         self.road, self.ending, self.mutex, self.outside = road.Road(state, ways, self.wake, port), False, threading.Lock(), collections.deque()
-        self.next_look = self.tries = 0; self.skip, self.there, self.last, self.lost = set(), False, -9e9, time.monotonic()
+        self.next_look = self.tries = self.hurry = 0; self.skip, self.there, self.last, self.lost = set(), False, -9e9, time.monotonic()
         self.command = ask or [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "standin.py")]
         self.talks = talks                                             # of ../host/ask/talks.py, or None: nobody keeps any
         self.asking = None; self.ask_again = {}
@@ -198,15 +202,19 @@ class Line:
         self.next_look = now; self.refused = t.refused
         if t.refused: self.event("refused", 0, why="versions" if t.refused == 1 else "another computer"); self.skip.clear(); self.next_look = now + 30
     def look(self, now):
-        """Looks for a way, or for a better one: only while nothing live is under way, so that a change never costs him a key or a picture."""
-        a = self.road.answer()
+        """Looks for a way, or for a better one: only while nothing live is under way, so that a change never costs him a key or a picture. When this one does
+        not answer, any other one is better."""
+        a, late = self.road.answer(), bool(self.live) and self.live.late(now)
         if a is not False:
-            if a and (not self.live or (a[0][0] < self.live.way[0] and self.quiet(now))): self.trying = Conn(*a, self.me, now, self.take_over)
+            if a and (not self.live or late or (a[0][0] < self.live.way[0] and self.quiet(now))): self.trying = Conn(*a, self.me, now, self.take_over)
             else:
                 if a: road.end(*a[1:])
                 self.next_look = now + (10 if self.live else (.5, 1, 1, 1)[min(self.tries, 3)] if now - self.lost < 600 else 3)
                 if self.skip: self.next_look = now + min(30, 1 + self.tries)  # it is awake but nobody listens: each try costs it half a second of work
                 self.tries += 1; self.skip.clear()
+        if late and not self.trying and not self.road.asking and now >= self.hurry:
+            self.hurry = now + 1; rank, host, _ = self.live.way
+            self.road.ask(None, frozenset(self.skip | {(rank, host, a) for a in (None, self.road.remembered())})); return
         if self.trying or self.road.asking or now < self.next_look: return
         if self.live:
             if self.live.way[0] == 0 or not self.quiet(now): self.next_look = now + 3; return

@@ -701,20 +701,21 @@ def test_old():
     s.say('power'); time.sleep(.4); ok(s.state()['sleeps'] == 1, 'the press that woke it does not send it to sleep again'); s.home(); s.at_home()
     s.open('late'); s.shown('late'); time.sleep(1.5); s.say('power'); t0 = time.time(); s.until(lambda t: t['sleeps'] == 2, 'sleep again', 8); t0 = time.time() - t0; ok(os.path.exists(s.dir + '/places/late') and 2.1 < t0 < 4, 'the Kindle waits for an app that needs 2.2 s to save: %.1f s' % t0); s.shown('late', 'and the app is shown again'); s.end()
 
-for a in ('sim', 'nasty', 'list'): subprocess.run([BIN + '/' + a], env=dict(os.environ, INK_SOCKET='/nowhere'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) # the Mac looks through a new program at its first start, which can take seconds
-def run(name, test):
-    t = time.time()
-    try: test()
-    except Exception as e: ok(False, '%s: %r, line %s' % (name, e, [f.lineno for f in traceback.extract_tb(e.__traceback__)]))
-    print('%s: %.1f s' % (name[5:], time.time() - t), flush=True)
-all_of_them = [threading.Thread(target=run, args=(n, t), name=n, daemon=True) for n, t in list(globals().items()) if n.startswith('test_') and ONLY in n]
-for t in all_of_them:
-    t.start()
-    if not MAC: t.join(240)
-end = time.time() + 100
-for t in all_of_them:
-    t.join(max(0, end - time.time()))
-    if t.is_alive(): ok(False, 'it hangs: ' + t.name)
-print('%d checks, %d failed' % (checks, failed))
-sys.stdout.flush()
-os._exit(failed > 0)
+if __name__ == '__main__': # quick_finger.py takes the rest of this file, too
+    for a in ('sim', 'nasty', 'list'): subprocess.run([BIN + '/' + a], env=dict(os.environ, INK_SOCKET='/nowhere'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) # the Mac looks through a new program at its first start, which can take seconds
+    def run(name, test):
+        t = time.time()
+        try: test()
+        except Exception as e: ok(False, '%s: %r, line %s' % (name, e, [f.lineno for f in traceback.extract_tb(e.__traceback__)]))
+        print('%s: %.1f s' % (name[5:], time.time() - t), flush=True)
+    all_of_them = [threading.Thread(target=run, args=(n, t), name=n, daemon=True) for n, t in list(globals().items()) if n.startswith('test_') and ONLY in n]
+    for t in all_of_them:
+        t.start()
+        if not MAC: t.join(240)
+    end = time.time() + 100
+    for t in all_of_them:
+        t.join(max(0, end - time.time()))
+        if t.is_alive(): ok(False, 'it hangs: ' + t.name)
+    print('%d checks, %d failed' % (checks, failed))
+    sys.stdout.flush()
+    os._exit(failed > 0)
