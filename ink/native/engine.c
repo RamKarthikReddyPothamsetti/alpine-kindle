@@ -1,7 +1,9 @@
 /* engine.c: Web's half on the Kindle itself. WebKit draws the page into a window that nobody sees; what comes out is what the half on the computer would send (host/web/PROTOCOL.md).
  *   engine FOLDER     its input is a connection to front.c: records of length (4 bytes), channel (1), type (1), message. FOLDER: cookies and the like
- * One thing at a time is asked of the page (`asks`); the dots are made in a thread of their own, so that a finger is answered meanwhile. What does not work here is named in README.md. */
+ * One thing at a time is asked of the page (`asks`); the dots are made in a thread of their own, so that a finger is answered meanwhile. What does not work here is named in README.md.
+ * For measuring, each thing that makes it faster can be left out: NEAR_WITHOUT="pages images" (the names: `with` below, near.js, front.c). */
 #include "paper.h"
+#include "room.h"
 #include "../host/web/dots.h"
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
@@ -15,7 +17,7 @@ enum { CHANNEL = 5, HEAD = 6 };
 enum { FULL = 14, PLAIN = 15, /* from front.c: this website comes with its programs; it is too heavy for them. No name: all are */ HERE = 16, AWAY, AT, WANT, TOUCH, TAP, HOLD, HOLD_TO, HOLD_OFF, WORDS, GO, DO, TYPE, KEY, REPLACE, MOVE, GRAB, LARGER, GOT };
 enum { PAGE = 16, ROWS, LAYERS, MARKED, WORDS_ARE, FIELD, SAY, PRESSED, GRABS = 26, WHO, LEAVE = 29, LOADING, READS = 34 };
 enum { BACK = 1, FORWARD = 2, UNDER_WAY_FLAG = 4, FLAT = 16, ALONG = 32 };
-enum { FIRST = 700, CALM = 300, PATIENCE = 60000, LONGEST = 60000, UNPAINTED = 5000, STALE = 50 /* ms: a page that paints nothing is looked at after so long; what is painted sooner after a page has come may still be the one before */, SETTLES = 10000, HURRY = 1500, ENTERS = 3000, ENOUGH = 40, LETTERS = 4000, PICTURES = 400, BOXES = 1500, KNOWN = 1024 }; /* ms: so long after a page has begun we look for the first time; until a change is looked at; twice as long each time, up to this; after a touch every change is its answer; so long after his tap a field may still get the cursor by it. LONGEST: so long a page may take; SETTLES: and so long the end of it, when it was stopped */
+enum { FIRST = 700, CALM = 300, PATIENCE = 60000, LONGEST = 60000, UNPAINTED = 5000, STALE = 50 /* ms: a page that paints nothing is looked at after so long; what is painted sooner after a page has come may still be the one before */, SETTLES = 10000, HURRY = 1500, ENTERS = 3000, ENOUGH = 40, LETTERS = 4000, PICTURES = 400, BOXES = 1500, KNOWN = 1024, KEEP_ROOM = ROOM + (24 << 10) /* KB: with less, the page he leaves is not kept: the next one needs the memory */ }; /* ms: so long after a page has begun we look for the first time; until a change is looked at; twice as long each time, up to this; after a touch every change is its answer; so long after his tap a field may still get the cursor by it. LONGEST: so long a page may take; SETTLES: and so long the end of it, when it was stopped */
 #define SPLIT "\x1f"
 
 typedef struct { int what, n[6]; char *text; } deed;             /* what he did, and it is not done yet */
@@ -38,6 +40,8 @@ typedef struct engine {
     int looks;                                                   /* since he did something, or the page came */
     int unread;                                                  /* a page has come without its programs: is there anything to read? */
     int ready;                                                   /* all of WebKit's processes run */
+    struct { int pages, place, images, rest; } with;             /* the page he leaves stays in memory; back brings him to where he was; words come before pictures; the page he leaves is not looked at any more */
+    WebKitBackForwardListItem *item; int back_to;                /* the page that is here, in the list of those he can go back to; the row where he was when he left it, -1: he was not here before */
     int start_due;                                               /* he shall see the start page, if no address comes with it */
     int typed, field, on_field; double tapped, field_at, field_until, rested; char *before, *after; int cx, cy, cw, ch, fx, fy, fw, fh; int field_due;    /* typing */
     char *grabs;                                                 /* told last */
@@ -175,8 +179,9 @@ static void looked(engine *e, char *s) {
     if (!s) { e->stirred = 1, e->stirs_at = now() + CALM; return; }
     const int place = number(&s), rows = number(&s), scrolls = number(&s), top = number(&s), low = number(&s), bar = number(&s), first = e->fresh || (scrolls != e->scrolls && e->seen);
     if (getenv("NEAR_LOG")) fprintf(e->log, "%.0f look: place %d rows %d scrolls %d window %d-%d\n", now() - e->begun, place, rows, scrolls, top, low);
+    if (e->fresh && e->loading && place + EDGE < e->back_to) { e->stirs_at = now() + CALM; return; } /* the part where he was is not here yet */
     e->scrolls = scrolls, e->top = top, e->low = low, e->stood = place;
-    if (first) paper_new(&e->p, e->w, e->h, rows, place), e->fresh = e->seen = 0;
+    if (first) paper_new(&e->p, e->w, e->h, rows, place), e->fresh = e->seen = 0, e->back_to = -1;
     else if (rows != e->p.rows) paper_length(&e->p, rows);
     message m = {.n = 0};
     const int grabs = number(&s);
@@ -214,6 +219,7 @@ static gpointer dots_thread(gpointer d) {
     g_free(rgb), g_free(one), g_free(row), g_idle_add(dots_done, w);
     return 0;
 }
+static void images(engine *e, int on) { if (e->with.images) webkit_settings_set_auto_load_images(webkit_web_view_get_settings(e->view), on); }
 static gboolean dots_done(gpointer d) {
     struct work *w = d;
     engine *e = w->e;
@@ -222,7 +228,7 @@ static gboolean dots_done(gpointer d) {
         const int a = e->scrolls && w->place ? e->top : 0, b = e->scrolls && w->place + w->h < e->p.rows ? e->low : w->h;
         for (int y = a; y < b; y++) paper_paint(&e->p, w->place + y, w->out + y * each, (y >= w->clean0 && y < w->clean1) || !w->wide[y]);
         known(e, w, 1);
-        if (!e->seen) e->seen = 1, tell_page(e, e->p.place); else tell_page(e, -1);
+        if (!e->seen) e->seen = 1, tell_page(e, e->p.place), images(e, 1); else tell_page(e, -1);
         tell_rows(e);
         if (e->field_due) e->field_due = 2;
         if (getenv("NEAR_LOG")) fprintf(e->log, "%.0f painted %d\n", now() - e->begun, w->place);
@@ -439,15 +445,17 @@ static void think(engine *e) {
     }
     if (e->work.busy || !e->open) return;
     if (e->fresh && !e->painted && t < e->committed + UNPAINTED) { later(e, 50); return; } /* the window still shows the page of before */
-    if (e->fresh) { if (t >= e->stirs_at) look(e, -1, 1); else later(e, e->stirs_at - t); return; }
+    if (e->fresh) { if (t >= e->stirs_at) look(e, e->back_to, 1); else later(e, e->stirs_at - t); return; }
     if (!e->seen) return;
     tell_rows(e);
     if (e->unread && !e->loading) { e->unread = 0, ask(e, letters_are, "near.letters(%d)", LITTLE); return; }
     if (e->field_due && t >= e->field_at) { ask(e, field_is, "near.field()"); return; }
-    if (e->rests && e->stirred && t >= e->stirs_at) { e->stirred = 0, e->patience = t < e->touched + HURRY ? CALM : MIN(PATIENCE, e->patience * 2), paper_dirty(&e->p, e->p.place, e->p.place + e->h), look(e, e->p.place, 1); return; }
+    const int leaving = e->with.rest && e->coming;               /* the next page needs the Kindle: of this one only what he sees and has not got */
+    if (!leaving && e->rests && e->stirred && t >= e->stirs_at) { e->stirred = 0, e->patience = t < e->touched + HURRY ? CALM : MIN(PATIENCE, e->patience * 2), paper_dirty(&e->p, e->p.place, e->p.place + e->h), look(e, e->p.place, 1); return; }
     if (e->looks > ENOUGH && t < e->rested + CALM * 20) { later(e, e->rested + CALM * 20 - t); return; } /* a page that never comes to rest: the Kindle does */
     e->rested = t;
     const int row = e->scrolls ? paper_due(&e->p) : -1;
+    if (leaving && !((row >= e->p.place && row < e->p.place + e->h) || (row >= e->p.want && row < e->p.want_to))) return; /* (when it does not come, on_loading() goes on here) */
     if (row >= 0) {
         const int p = place_for(e, row);
         if (p == e->looked_at && p == e->stood) { slot *s = &e->p.s[row % STORE]; if (s->row == row) s->clean = 1; else e->looked_at = -1; soon(e); return; } /* looked at from there already: it does not get better */
@@ -529,11 +537,18 @@ static gboolean reads(GIOChannel *io, GIOCondition c, gpointer d) {
 static void on_loading(GObject *v, GParamSpec *s, gpointer d) {
     engine *e = d;
     (void)v, (void)s, e->loading = e->coming = webkit_web_view_is_loading(e->view);
-    if (!e->loading && e->seen) e->told_flags = -1, tell_page(e, -1); /* what he has is the page now */
+    if (!e->loading && e->seen) e->told_flags = -1, tell_page(e, -1), images(e, 1); /* what he has is the page now */
     tell_loading(e), soon(e);
 }
 static void on_progress(GObject *v, GParamSpec *s, gpointer d) { (void)v, (void)s, tell_loading(d); }
 static gboolean on_draw(GtkWidget *v, cairo_t *c, gpointer d) { engine *e = d; (void)v, (void)c; if (!e->paints && now() > e->committed + STALE) e->painted = 1; return FALSE; }
+/* Another page is here. Where he was stays with the one he leaves. */
+static void turns_to(engine *e, WebKitBackForwardListItem *to) {
+    static const char PLACE[] = "place";
+    if (e->item && e->seen) g_object_set_data(G_OBJECT(e->item), PLACE, GINT_TO_POINTER(e->p.place + 1));
+    e->back_to = e->with.place && to && to != e->item ? GPOINTER_TO_INT(g_object_get_data(G_OBJECT(to), PLACE)) - 1 : -1; /* (the same one: loaded again) */
+    g_set_object(&e->item, to);
+}
 static void on_load(WebKitWebView *v, WebKitLoadEvent w, gpointer d) {
     engine *e = d;
     if (w == WEBKIT_LOAD_STARTED) { /* also when the one before was still on its way */
@@ -541,8 +556,14 @@ static void on_load(WebKitWebView *v, WebKitLoadEvent w, gpointer d) {
         if (e->late_id) g_source_remove(e->late_id), e->late_id = 0;
     }
     if (w == WEBKIT_LOAD_STARTED || w == WEBKIT_LOAD_REDIRECTED) webkit_settings_set_enable_javascript_markup(webkit_web_view_get_settings(v), full(e, webkit_web_view_get_uri(v)));
+    if (w == WEBKIT_LOAD_STARTED) {
+        const long left = room();
+        webkit_settings_set_enable_page_cache(webkit_web_view_get_settings(v), e->with.pages && left > KEEP_ROOM), images(e, 0);
+        if (getenv("NEAR_LOG")) fprintf(e->log, "%ld KB free: the page he leaves is %s\n", left, e->with.pages && left > KEEP_ROOM ? "kept" : "not kept");
+    }
     if (w == WEBKIT_LOAD_COMMITTED) {
         const char *url = webkit_web_view_get_uri(v);
+        turns_to(e, webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(v)));
         e->painted = 0, e->committed = now(), e->unread = !full(e, url), e->coming = 0, e->asks = 0, e->asked++, e->seen = 0, e->patience = CALM, e->stood = 0, e->looked_at = -1, e->rests = 1;
         if (!url || !strcmp(url, "about:blank")) e->fresh = 0, e->start_due = 1; else e->start_due = 0, e->fresh = 1, e->stirs_at = now() + FIRST;
         field_is(e, 0), e->tapped = 0, e->field_due = 1; /* the field of the page before is gone with it */
@@ -566,7 +587,11 @@ static gboolean on_fail(WebKitWebView *v, WebKitLoadEvent w, char *url, GError *
 static gboolean on_tls(WebKitWebView *v, char *url, GTlsCertificate *c, GTlsCertificateFlags f, gpointer d) { (void)v, (void)url, (void)c, (void)f; sentence("This website can't prove that it is the right one, so it was not opened.", !((engine *)d)->seen); return TRUE; }
 static void on_stirs(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer d) {
     engine *e = d;
-    (void)m, (void)r;
+    (void)m;
+    char *s = jsc_value_to_string(webkit_javascript_result_get_js_value(r));
+    const int here = !strcmp(s, "here");                         /* WebKit has painted the page: it can be looked at */
+    g_free(s);
+    if (here) { if (e->fresh) e->painted = 1, e->stirs_at = now(), soon(e); return; }
     if (!e->stirred) e->stirred = 1, e->stirs_at = now() + (now() < e->touched + HURRY ? 60 : e->patience), soon(e);
 }
 static GtkWidget *on_create(WebKitWebView *v, WebKitNavigationAction *a, gpointer d) { /* a page that a page opens takes its place */
@@ -600,12 +625,19 @@ static gboolean on_gone(WebKitWebView *v, WebKitWebProcessTerminationReason why,
 
 /* ---- the beginning ---- */
 
+static void filter_is(GObject *store, GAsyncResult *r, gpointer m) {
+    WebKitUserContentFilter *f = webkit_user_content_filter_store_save_finish(WEBKIT_USER_CONTENT_FILTER_STORE(store), r, 0);
+    if (f) webkit_user_content_manager_add_filter(m, f), webkit_user_content_filter_unref(f);
+}
 static char *file(const char *name) { char *s = 0; if (!g_file_get_contents(name, &s, 0, 0)) { fprintf(stderr, "%s is missing\n", name); exit(1); } return s; }
 int main(int c, char **a) {
     static engine E;
     engine *e = &E;
+    const char *without = or_nothing(getenv("NEAR_WITHOUT"));
     if (c < 2 || !gtk_init_check(&c, &a)) { fputs("engine FOLDER, with a screen\n", stderr); return 1; }
     e->log = stderr, e->in = g_byte_array_new(), e->size = 200, e->patience = CALM, e->rests = 1, e->told_flags = -1, e->told_loading = 100, setvbuf(stderr, 0, _IOLBF, 0), g_queue_init(&e->deeds);
+    e->with.pages = !strstr(without, "pages"), e->with.place = !strstr(without, "place"), e->with.images = !strstr(without, "images"), e->with.rest = !strstr(without, "rest"), e->back_to = -1;
+    if (!strstr(without, "motion")) g_object_set(gtk_settings_get_default(), "gtk-enable-animations", FALSE, NULL); /* pages that ask are told that he wants no motion */
     paper_new(&e->p, 1072, 1448, 1448, 0), e->p.edition = 1u << 30 | (g_random_int() >> 3), e->p.number = g_random_int() >> 1; /* by chance: what is left from before means nothing */
     char *data = g_build_filename(a[1], "data", NULL), *cache = g_build_filename(a[1], "cache", NULL), *jar = g_build_filename(a[1], "cookies", NULL);
     WebKitWebsiteDataManager *keeps = webkit_website_data_manager_new("base-data-directory", data, "base-cache-directory", cache, NULL);
@@ -615,12 +647,20 @@ int main(int c, char **a) {
     webkit_web_context_set_cache_model(x, WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER), webkit_web_context_set_spell_checking_enabled(x, FALSE);
     webkit_cookie_manager_set_persistent_storage(webkit_website_data_manager_get_cookie_manager(keeps), jar, WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE), webkit_website_data_manager_set_itp_enabled(keeps, TRUE);
     WebKitUserContentManager *m = webkit_user_content_manager_new();
+    if (!strstr(without, "fonts")) { /* the letters of a page's own would come over the Wi-Fi, and its words wait for them */
+        static const char rule[] = "[{\"trigger\": {\"url-filter\": \".*\", \"resource-type\": [\"font\"]}, \"action\": {\"type\": \"block\"}}]";
+        char *filters = g_build_filename(a[1], "filters", NULL);
+        GBytes *b = g_bytes_new_static(rule, sizeof rule - 1);
+        webkit_user_content_filter_store_save(webkit_user_content_filter_store_new(filters), "fonts", b, 0, filter_is, m), g_bytes_unref(b), g_free(filters);
+    }
+    char *names = g_strescape(without, 0), *told = g_strdup_printf("globalThis.WITHOUT = \"%s\";", names);
+    webkit_user_content_manager_add_script(m, webkit_user_script_new_for_world(told, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, "ink", 0, 0)), g_free(names), g_free(told);
     static const char *const files[] = {"/usr/share/near/near.js", "/usr/share/near/chrome.js"};
     for (int i = 0; i < 2; i++) webkit_user_content_manager_add_script(m, webkit_user_script_new_for_world(file(files[i]), WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, "ink", 0, 0));
     webkit_user_content_manager_add_style_sheet(m, webkit_user_style_sheet_new("::-webkit-scrollbar { display: none !important; }", WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_STYLE_LEVEL_USER, 0, 0));
     webkit_user_content_manager_register_script_message_handler_in_world(m, "stirs", "ink"), g_signal_connect(m, "script-message-received::stirs", G_CALLBACK(on_stirs), e);
     WebKitSettings *s = webkit_settings_new();
-    g_object_set(s, "hardware-acceleration-policy", WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER, "enable-webgl", FALSE, "enable-webaudio", FALSE, "enable-media", FALSE, "enable-page-cache", FALSE, "enable-smooth-scrolling", FALSE, "enable-back-forward-navigation-gestures", FALSE,
+    g_object_set(s, "hardware-acceleration-policy", WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER, "enable-webgl", FALSE, "enable-webaudio", FALSE, "enable-media", FALSE, "enable-smooth-scrolling", FALSE, "enable-back-forward-navigation-gestures", FALSE,
                  "enable-dns-prefetching", FALSE, "enable-html5-database", FALSE, "default-font-family", "Liberation Sans", "serif-font-family", "Liberation Serif", "sans-serif-font-family", "Liberation Sans", "monospace-font-family", "Liberation Mono",
                  "user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", "enable-write-console-messages-to-stdout", g_getenv("NEAR_LOG") != 0, NULL);
     e->view = g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", x, "user-content-manager", m, "settings", s, NULL);

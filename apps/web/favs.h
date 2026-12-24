@@ -105,10 +105,13 @@ static void fav_name(const char *name, int cx, int y) {
     snprintf(a, sizeof a, "%.*s", (int)(cut - name), name);
     hand_write(a, cx, y, 2.5f, 1, 1), hand_write(cut + 1, cx, y + 46, 2.5f, 1, 1);
 }
+/* His computer makes the pages: a laptop (the offline browser shows a snail there; his, 24 Dec 2026). x, y: its corner. */
+static void way_sign(float x, float y) { pen_box(x + 6, y, 28, 18, 3, 0), pen_lines(PEN_P({x, y + 25}, {x + 40, y + 25}), 3.6f, .6f, 1); }
 /* The page into fb, which is W wide and H high: the caller sees to that. */
 static void fav_draw(void) {
     hand_page("Favourites");
     hand_put(&who_Web, W - 172, HEADER_H - 5);
+    way_sign(560, 100);
     for (int i = 0; i < FAVS; i++) {
         rect r = fav_cell(i);
         hand_quiet++, fill(r.x + r.w / 2 - 84, r.y + 20, 168, 168, WHITE), hand_quiet--; /* no squares behind an icon */

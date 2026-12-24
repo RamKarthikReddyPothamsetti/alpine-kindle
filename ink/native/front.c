@@ -5,6 +5,7 @@
  * to go when memory is short. It ends the browser 5 minutes after he left Web, and at once when less than ROOM would be free,
  * also while somebody does not listen to us. All of it goes with the last program: nothing stays mounted.
  * Everything the browser says goes on to Ink as it is. On channel 0 Ink says whether a computer is there (1, 0). */
+#include "room.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/loop.h>
@@ -26,8 +27,8 @@
 #include <unistd.h>
 
 enum { CHANNEL = 5, HEAD = 6, MOST = 1 << 17, OURS = 4711, /* the user that the browser runs as */
-       ROOM = 96 << 10, START_ROOM = 170 << 10,            /* KB that stay free, counted as Ink counts them (it ends apps below 60 MB); so much must be free before it starts */
-       IDLE = 300000, WAIT = 3000, LOOK = 100, SLOW = 60000, HEAVY = 16 };   /* ms: after he left; so long the computer may come back before we start; between two looks at the memory; so long the start may take */
+       START_ROOM = 170 << 10,                             /* KB: so much must be free before it starts */
+       IDLE = 300000, WAIT = 3000, LOOK = 100, SLOW = 60000, HEAVY = 16 };   /* ms: after he left; so long the computer may come back before we start, while he reads a page of it; between two looks at the memory; so long the start may take */
 enum { PLAIN = 15, HERE = 16, AWAY, AT, WANT, TOUCH, GO = 26, DO, GOT = 34, PAGE = 16, FIELD = 21, SAY, WHO = 27, LEAVE = 29, LOADING, ALONE = 36 };
 #define MOUNT "/run/near"
 
@@ -36,7 +37,7 @@ typedef struct {
     const char *image, *folder; char own[512];             /* own: where front itself lies */
     int computer, engine; pid_t pid; int up, keeps;        /* a computer is there, too; the connection to the browser, -1: it does not run; up: it has said its first word; keeps: he still sees a page that the browser does not have, from the computer or from before it ended */
     int stands;                                            /* he sees a page, or the favourites, and no sentence in their place */
-    double alone;                                          /* since then no computer is there */
+    double alone; int waits;                               /* since then no computer is there; for measuring (NEAR_WITHOUT=wait): we give it time to come back even when he waits */
     char asks[2048]; uint32_t shown;                       /* the address he waits for, empty: none; the edition of the page that he sees */
     double begun, left, starts_at, looked;                 /* left: when he left Web, 0: he is there; starts_at: 0: not */
     long free, low; int warned;                            /* KB: at the last look; so much was left when we had to end it, 0: we had not; he has heard that this browser can do less */
@@ -47,14 +48,6 @@ typedef struct {
 } front;
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
-static long room(void) {                                   /* KB, as core/kindle.c counts them */
-    FILE *f = fopen("/proc/vmstat", "re");
-    char line[128];
-    long v, all = 0;
-    while (f && fgets(line, sizeof line, f)) if (sscanf(line, "nr_free_pages %ld", &v) == 1 || sscanf(line, "nr_file_pages %ld", &v) == 1) all += v; else if (sscanf(line, "nr_shmem %ld", &v) == 1) all -= v;
-    if (f) fclose(f);
-    return f ? all * (sysconf(_SC_PAGESIZE) / 1024) : 1L << 30;
-}
 
 /* ---- records ---- */
 
@@ -158,8 +151,10 @@ static void becomes_browser(const front *f, int sock) {
     if (chroot(MOUNT) || chdir("/")) fails("chroot");
     mkdir("/tmp/run", 0700), umask(0), mkdir("/tmp/.X11-unix", 01777), umask(022), chown("/tmp/run", OURS, OURS);
     if (setgid(OURS) || setuid(OURS)) fails("its own user");
+    char without[200];
+    snprintf(without, sizeof without, "NEAR_WITHOUT=%s", getenv("NEAR_WITHOUT") ? getenv("NEAR_WITHOUT") : ""); /* for measuring: engine.c */
     char *const env[] = {"PATH=/usr/bin:/bin", "HOME=/home", "DISPLAY=:9", "XDG_RUNTIME_DIR=/tmp/run", "LANG=C.UTF-8", "FONTCONFIG_FILE=/usr/share/near/fonts.conf", "TZ=IST-5:30", "GDK_BACKEND=x11", "NO_AT_BRIDGE=1", "GSETTINGS_BACKEND=memory", "GIO_USE_VFS=local",
-        "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", "WEBKIT_DISABLE_COMPOSITING_MODE=1", "WEBKIT_DISABLE_DMABUF_RENDERER=1", getenv("NEAR_LOG") ? "NEAR_LOG=1" : 0 /* what it does, for tests: addresses of pages are in it */, 0};
+        "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", "WEBKIT_DISABLE_COMPOSITING_MODE=1", "WEBKIT_DISABLE_DMABUF_RENDERER=1", without, getenv("NEAR_LOG") ? "NEAR_LOG=1" : 0 /* what it does, for tests: addresses of pages are in it */, 0};
     int ready[2];
     if (pipe(ready)) fails("pipe");
     if (!fork()) {
@@ -208,7 +203,7 @@ static void goes(front *f, const char *url) {
     snprintf(f->asks, sizeof f->asks, "%s", url), share(1);
     if (f->up) { names(f); if (!give(f->engine, GO, url, (int)strlen(url))) deaf(f); else if (!f->stands) say("Loading ...", 1); return; }
     f->keeps |= f->url[0] != 0, snprintf(f->go, sizeof f->go, "%s", url), say("Starting the browser on this Kindle ...", !f->stands);
-    if (now() < f->alone + WAIT) f->starts_at = f->alone + WAIT; else starts(f); /* the computer may have been away for a moment only */
+    if (f->waits && now() < f->alone + WAIT) f->starts_at = f->alone + WAIT; else starts(f); /* a computer that comes back takes over all the same (gives_back) */
 }
 static void app_says(front *f, int type, char *s, int n) {
     if (type == GO || type == HERE) gives_back(f, type == GO);
@@ -218,7 +213,7 @@ static void app_says(front *f, int type, char *s, int n) {
         sscanf(s, "%*d %*d %*d %*d %*d %u", &has), snprintf(f->here, sizeof f->here, "%s", s), f->left = 0;
         tell(ALONE, "", 0);                                /* who answers here */
         if (!has) f->keeps = 0;                            /* it has no page, or none of that shape */
-        if (f->engine < 0) { if (!f->starts_at) f->starts_at = now() + WAIT; if (has && has != f->edition) f->keeps = f->stands = 1; else start_page(f); } /* the page that he sees stays, as far as its rows are there */
+        if (f->engine < 0) { if (!f->starts_at) f->starts_at = now() + (has || f->waits ? WAIT : 0); if (has && has != f->edition) f->keeps = f->stands = 1; else start_page(f); } /* the page that he sees stays, as far as its rows are there */
         if (f->asks[0] && !f->up) share(1);                 /* once it is up, it says so itself */
     } else if (type == GO && s[strspn(s, " ")]) { goes(f, s); return; }
     else if (f->engine < 0 || f->keeps) {                  /* what he does brings him to where he was, if that was here */
@@ -296,7 +291,7 @@ int main(int c, char **a) {
     const ssize_t k = readlink("/proc/self/exe", f->own, sizeof f->own - 1);
     f->own[k > 0 ? k : 0] = 0;
     if (strrchr(f->own, '/')) *strrchr(f->own, '/') = 0;
-    f->image = a[1], f->folder = a[2], f->engine = -1, f->alone = now(), f->edition = 0x20000000u | ((uint32_t)time(0) & 0xffffff) << 4, signal(SIGPIPE, SIG_IGN), signal(SIGTERM, stops), signal(SIGINT, stops);
+    f->image = a[1], f->folder = a[2], f->engine = -1, f->alone = now(), f->waits = getenv("NEAR_WITHOUT") && strstr(getenv("NEAR_WITHOUT"), "wait"), f->edition = 0x20000000u | ((uint32_t)time(0) & 0xffffff) << 4, signal(SIGPIPE, SIG_IGN), signal(SIGTERM, stops), signal(SIGINT, stops);
     while (!told_to_end) {
         struct pollfd p[2] = {{0, POLLIN, 0}, {f->engine, POLLIN, 0}};
         if (poll(p, 2, f->engine < 0 && !f->starts_at ? -1 : LOOK) < 0) continue;

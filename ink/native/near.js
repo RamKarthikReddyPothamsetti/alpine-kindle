@@ -57,7 +57,7 @@ globalThis.near = (() => {
       if (i.kind === 2 || !i.w || !i.h) continue;
       const key = i.n ?? i.e;
       if (i.stands && !away.disabled) { if (seen.has(key)) now.set(key, seen.get(key)), seen.delete(key); continue; }      // from here it cannot be seen
-      const says = i.n ? i.n.data : i.kind === 1 ? (i.e.currentSrc ?? '') + i.e.complete : i.e.value, was = seen.get(key); now.set(key, [i.y, i.y + i.h, says, i.x]);
+      const says = i.n ? i.n.data : i.kind === 1 ? (i.e.currentSrc ?? '') + i.e.complete + i.e.naturalWidth : i.e.value, was = seen.get(key); now.set(key, [i.y, i.y + i.h, says, i.x]);
       if (!was) rows.push([i.y, i.y + i.h]); else { if (far(was[0], i.y) || far(was[1], i.y + i.h) || far(was[3], i.x) || was[2] !== says) rows.push([was[0], was[1]], [i.y, i.y + i.h]); seen.delete(key); }
     }
     for (const [key, w] of seen) if (w[1] < from || w[0] > to) now.set(key, w); else rows.push([w[0], w[1]]);
@@ -72,8 +72,11 @@ globalThis.near = (() => {
   // To lay out a whole article takes the Kindle a quarter of a minute, and he sees the first hundredth of it. So in the form without programs a page ends somewhere below him: `cut` is the last thing that is there,
   // what comes after it in the page waits, also what is still on its way. Whoever looks (look) makes sure that there is enough below.
   const plain = (() => { const t = document.createElement('template'); t.innerHTML = '<p onclick="1">'; return !t.content.firstChild.hasAttribute('onclick'); })();
+  const without = globalThis.WITHOUT ?? '';                    // for measuring: engine.c
   const PIECE = 8000, WHOLE = 3000;                            // letters: so much at a time; a thing with fewer is not cut
-  let cut = null, ended = !plain || location.hash.length > 1 || performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+  const FIRST = without.includes('short') ? PIECE : 3000, AHEAD = without.includes('short') ? 3.5 : 1.5;      // so much until he has the first picture, and so many windows: more than one, or it would not scroll
+  let cut = null, met = false, ended = !plain || location.hash.length > 1 || (without.includes('place') && performance.getEntriesByType('navigation')[0]?.type === 'back_forward');      // met: he has the first picture
+  if (plain && !without.includes('place')) history.scrollRestoration = 'manual';      // where he was is known to engine.c, and WebKit would look for it in a page that is still short
   const after = e => { for (; e && e !== document.body; e = e.parentElement) if (e.nextElementSibling) return e.nextElementSibling; return null; };
   const cuts = e => {
     for (const c of document.querySelectorAll('[ink-cut]')) c.removeAttribute('ink-cut');
@@ -91,7 +94,7 @@ globalThis.near = (() => {
     cuts(null); return ended = true;
   };
   const all = () => { if (!ended) ended = true, cuts(null), stirs(); };
-  const enough = (place, h) => { if (!cut && !more(PIECE)) return; while (!ended && document.documentElement.scrollHeight * Z < place + h * 3.5 && more(PIECE)); };
+  const enough = (place, h) => { const piece = met || place > 0 ? PIECE : FIRST; if (!cut && !more(piece)) return; while (!ended && document.documentElement.scrollHeight * Z < place + h * (met ? 3.5 : AHEAD) && more(piece)); };
   addEventListener('click', e => { if (e.composedPath?.().some(x => x.localName === 'a' && x.hash)) all(); }, true);      // to another place in this page
 
   const shows = home => { if (away.disabled !== home) { away.disabled = home; return true; } return false; };
@@ -106,6 +109,7 @@ globalThis.near = (() => {
     const step = Z % 1 ? 2 : 1;                                // units: the window stands on whole dots only
     if (shows(to_ === 0 || (to_ < 0 && scrollY === 0))) await frames(1);
     enough(to_ < 0 ? scrollY * Z : to_, h);
+    if (!met && to_ > 0) await ink.go(null, false, step);      // it takes a place only in what it knows already
     const s = await ink.go(to_ < 0 ? null : to_ / Z, !!his, step), place = Math.round(s.place * Z), before = ours;
     const all = !s.lane && shows(true), fresh = stale || place - 60 < Math.max(0, from) || place + h + 60 > to;      // all: something lies over all of it: it is the page now
     if (fresh) lists(place, h);
@@ -128,6 +132,7 @@ globalThis.near = (() => {
     const grabs = s.others.map(o => [Math.round(o[0] * Z), Math.round(o[1] * Z), Math.round((o[2] - o[0]) * Z), Math.round((o[3] - o[1]) * Z), o[4]]);
     const bar = away.disabled && s.lane && [...document.querySelectorAll('[ink-stands]')].some(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom * Z > h - 60 && r.top * Z < h && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }); });      // it lies at the lower edge, and from no other place can it be seen
     if (!ended) clearTimeout(soon), soon = setTimeout(() => { if (document.documentElement.scrollHeight * Z < place + h * 12 && more(PIECE * 2)) stirs(); }, 2500);      // he rests: a little more
+    if (!met) { met = true; if (!ended && AHEAD < 3.5) stirs(); }      // the rest of what may be needed soon
     return [place, rows, +!!s.lane, s.box ? Math.round(s.box[1] * Z) : 0, s.box ? Math.round(s.box[3] * Z) : h, +!!bar,
       grabs.length, ...grabs.flat(), changed.length, ...changed.flat().map(v => Math.round(v)), letters.length / 8, ...letters, pictures.length / 5, ...pictures, boxes.length / 4, ...boxes].join(' ');
   };
@@ -135,14 +140,17 @@ globalThis.near = (() => {
   // Something may look different anywhere: said a moment later, once for all that happens meanwhile.
   let says = 0, soon = 0;
   const stirs = () => { stale = true; says ||= setTimeout(() => { says = 0; webkit.messageHandlers.stirs.postMessage(''); }, 150); };
-  if (!ended) { sheets(); const first = new MutationObserver(() => { if (cut || ended || more(PIECE)) first.disconnect(); }); first.observe(document, { subtree: true, childList: true }); }
+  if (!ended) { sheets(); const first = new MutationObserver(() => { if (cut || ended || more(FIRST)) first.disconnect(), here(); }); first.observe(document, { subtree: true, childList: true }); }
   new MutationObserver(all => { if (all.some(m => !(m.type === 'attributes' && /^ink-/.test(m.attributeName)))) stirs(); }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   if (document.documentElement) new ResizeObserver(stirs).observe(document.documentElement);
   addEventListener('load', stirs, true); addEventListener('input', stirs, true); addEventListener('transitionend', stirs, true); addEventListener('animationend', stirs, true);
   document.fonts?.addEventListener('loadingdone', stirs);
 
-  // Is there anything to see yet?
-  const ready = () => document.body && (document.readyState !== 'loading' || document.body.getBoundingClientRect().height > 200) ? 1 : 0;
+  // The first picture can be taken as soon as there is enough to read, with its style, and WebKit has drawn it: that is so when it begins the second frame after. Said once, and again when the page comes back from memory.
+  let said = without.includes('early') || !plain;
+  const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => webkit.messageHandlers.stirs.postMessage('here')));
+  const here = () => { if (!said && (cut || document.readyState !== 'loading') && [...document.querySelectorAll('link[rel~=stylesheet]')].every(l => l.sheet || l.disabled || !matchMedia(l.media).matches)) said = true, drawn(); };
+  document.addEventListener('DOMContentLoaded', here); addEventListener('load', here, true); addEventListener('pageshow', e => { if (e.persisted) drawn(); });
 
   // His finger, in dots of the window. What it presses: a box (x0 y0 x1 y1, or nothing), then where to tap, and whether that is a field
   const press = (x, y) => { const [box, a, b, field] = ink.press(x / Z, y / Z); return [box ? 1 : 0, ...(box ?? [0, 0, 0, 0]).map(v => Math.round(v * Z)), Math.round(a * Z), Math.round(b * Z), +field].join(' '); };
@@ -174,5 +182,5 @@ globalThis.near = (() => {
     for (let t; n < most && (t = walk.nextNode());) if (/\S/.test(t.data) && !/^(script|style|noscript|template|title)$/.test(t.parentElement?.localName) && t.parentElement?.checkVisibility()) n += t.data.trim().length;
     return n;
   };
-  return { look, ready, letters, all, press, hold, hold_to, words, grab, field };
+  return { look, letters, all, press, hold, hold_to, words, grab, field };
 })();

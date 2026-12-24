@@ -6,6 +6,16 @@
 #include <string.h>
 
 static kit_head head(const web *w) { return (kit_head){.title = w->shows == FAVS ? "Favourites" : "Web", .who = &who, .who_x = ink_all(w->a).w - 172}; }
+/* Who makes the page (his, 24 Dec 2026): a laptop, his computer, which is fast; a snail, this Kindle alone. x, y: its corner, 42 wide and 26 high. */
+static void way_sign(paper *p, float x, float y, int computer) {
+    kit_pen k = kit_take(p, 52);
+    kit_pt house[20];
+    if (computer) { kit_shape(&k, KIT_P({x + 6, y}, {x + 34, y}, {x + 34, y + 18}, {x + 6, y + 18}), 3, 0), kit_lines(&k, KIT_P({x, y + 25}, {x + 40, y + 25}), 3.6f, .6f, 1); return; }
+    for (int i = 0; i < 20; i++) { float a = 2.2f - i * .62f, r = 14.f - i * .62f; house[i] = (kit_pt){x + 17 + r * cosf(a), y + 11 + r * sinf(a)}; }
+    kit_lines(&k, house, 20, 3, .2f, 1);
+    kit_lines(&k, KIT_P({x - 3, y + 26}, {x + 34, y + 26}, {x + 40, y + 21}, {x + 41, y + 9}), 3.6f, .4f, 1);
+    kit_lines(&k, KIT_P({x + 41, y + 9}, {x + 36, y}), 2.6f, .2f, 1), kit_lines(&k, KIT_P({x + 41, y + 9}, {x + 47, y + 1}), 2.6f, .2f, 1);
+}
 static box try_button(const web *w) { return (box){ink_all(w->a).w - MARGIN - 250, 262, 250, 84}; }
 /* The bar: where each tool begins, and what it looks like. */
 static const struct { int hit, x, end, sign; } tools[] = {{HIT_BACK, 0, 92, SIGN_BACK}, {HIT_FORWARD, 92, 184, SIGN_FORWARD}, {HIT_ADDRESS, 184, 700, SIGN_NONE}, {HIT_RELOAD, 700, 792, SIGN_RELOAD}, {HIT_SAVE, 792, 884, SIGN_SAVE},
@@ -129,8 +139,9 @@ static void bar_draw(web *w, paper *whole) {
     }
     if (w->keys != KEYS_ADDRESS) {
         char host[200], fit[200];
-        host_of(w, host, sizeof host), kit_fit(KIT_PLAIN, 28, host[0] ? host : "Address or search", 500, fit, sizeof fit);
-        kit_text(p, KIT_PLAIN, 28, ADDRESS_X + 22, STRIP + 17, fit, host[0] && can(w, HIT_ADDRESS) ? kit_now()->text : kit_now()->hint);
+        host_of(w, host, sizeof host), kit_fit(KIT_PLAIN, 28, host[0] ? host : "Address or search", 448, fit, sizeof fit);
+        way_sign(p, ADDRESS_X + 20, STRIP + 19, w->there && !w->alone);
+        kit_text(p, KIT_PLAIN, 28, ADDRESS_X + 80, STRIP + 17, fit, host[0] && can(w, HIT_ADDRESS) ? kit_now()->text : kit_now()->hint);
     }
     kit_rule(p, 0, p->w, BAR_H - 3, 4.5f, 31), loading_draw(w, p);
 }
@@ -197,7 +208,7 @@ void web_draw(ink_app *a, paper *p, box part) {
     const kit_head h = head(w);
     if (w->shows == OFFLINE) kit_header(p, &h), offline_draw(w, p);
     else if (w->film.full) kit_fill(p, part, kit_now()->board), film_draw(w, p);
-    else if (w->shows == FAVS) kit_header(p, &h), loading_draw(w, p), favs_draw(p);
+    else if (w->shows == FAVS) kit_header(p, &h), way_sign(p, 560, 100, w->there && !w->alone), loading_draw(w, p), favs_draw(p);
     else if (w->shows == SAYS || !w->have) kit_fill(p, part, kit_now()->board), middle(p, w->shows == SAYS ? w->says : "Waiting for your computer");
     else if (w->laid.h) for (int i = 0; i < 2; i++) { /* bars that stay above and below Ink's paper */
         paper q = *p;

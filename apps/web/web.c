@@ -894,8 +894,9 @@ static void tools_draw(void) {
         hand_box(194, top + 8, 590 + WIDER, 48, 4, 0);
         char host[128], fit[128];
         site_name(host, sizeof host);
-        text_fit(&f_ui, 28, host, 476 + WIDER, fit, sizeof fit);
-        kbd_ink(&f_ui, 28, 214, top + 16, fit, BLACK, !tool_can(T_ADDRESS));
+        text_fit(&f_ui, 28, host, 418 + WIDER, fit, sizeof fit);
+        if (link_st == LINK_ON) hand_on(), pen_seed(52), way_sign(212, top + 19);
+        kbd_ink(&f_ui, 28, 272, top + 16, fit, BLACK, !tool_can(T_ADDRESS));
         hand_on(), pen_seed(63);
         reload_icon(742 + WIDER, cy);
         if (!tool_can(T_ADDRESS)) pale_rect(194, top + 4, 590 + WIDER, 56);
