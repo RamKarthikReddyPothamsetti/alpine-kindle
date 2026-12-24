@@ -125,6 +125,26 @@ ok(moves > 50 and moves == patterns, "a row that moved keeps its pattern: %d of 
 page = Page(9000, 6); k = Kindle(); paper = Paper(VIEW); paper.new(9000); paper.at(3000, 100); painting(paper, page); send(paper, k); page.rows[1000:1000] = [page.row() for _ in range(777)]; n = k.taken; t = time.perf_counter()
 paper.goes([Piece(0, 1000, 0, 0, True), Piece(1000, 8000, 1777, 777, True)], 9777, 3777); spent = time.perf_counter() - t; k.follows(paper); looks = painting(paper, page); send(paper, k); same(paper, page, k, "something came in above him"); ok(looks == 0 and k.taken == n, "nothing is painted or sent again: %d looks, %d messages" % (looks, k.taken - n)); ok(spent < .03, "too slow: %.1f ms" % (spent * 1e3))
 
+# ---- rows that never came ----
+import paper as P
+now = [100.0]; P.time = type("", (), {"monotonic": staticmethod(lambda: now[0])}); page = Page(9000, 6)
+def lost(trip):
+    """Everything that is under way is lost, and no later message tells it. How long does he wait for rows, asking each second?"""
+    k = Kindle(); paper = Paper(VIEW); paper.new(9000); paper.at(3000, 100); painting(paper, page); m = paper.next(); now[0] += trip; paper.got(m[0]); sent = now[0]
+    while paper.next(): pass
+    for i in range(20):
+        now[0] = sent + .5 + i; paper.want(3000 + 2 * PIECE, 3000 + VIEW); m = paper.next()
+        if m and 3000 <= m[1] < 3000 + VIEW: return now[0] - sent
+    return 99
+quick, slow = lost(.05), lost(3); ok(quick < 2.1, "rows that were lost come again after %.1f s" % quick); ok(6 < slow < 8.1, "on a slow line, where a message takes 3 s, they are waited for: %.1f s" % slow); P.time = time
+
+# ---- rows here and there ----
+page = Page(4000, 8); k = Kindle(); paper = Paper(VIEW); paper.new(4000); painting(paper, page); send(paper, k); n, twice = k.taken, k.twice
+for i in range(0, VIEW, 5): page.rows[i] = page.empty[:60] + bytes([85 ^ i & 255]) * 9 + page.empty[69:]; paper.clear.discard(i)
+painting(paper, page); send(paper, k); same(paper, page, k, "every fifth row is another one"); ok(k.taken - n <= VIEW / PIECE * 1.5 + 2, "they go together: %d messages for %d rows" % (k.taken - n, VIEW // 5)); n = k.taken
+for i in (100, 900): page.rows[i] = page.empty[:60] + b"\x33" * 9 + page.empty[69:]; paper.clear.discard(i)
+painting(paper, page); twice = k.twice; send(paper, k); ok(k.taken - n == 2 and k.twice == twice, "two that lie far from each other go alone: %d messages, %d rows for nothing" % (k.taken - n, k.twice - twice))
+
 # ---- what goes first ----
 page = Page(20000, 5); paper = Paper(VIEW); paper.new(20000); paper.at(8000, -500); painting(paper, page); got = []
 while True:

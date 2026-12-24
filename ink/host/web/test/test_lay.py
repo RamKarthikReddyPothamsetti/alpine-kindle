@@ -35,6 +35,7 @@ a = then(None, seen(0, {**text, 110: (100, 300, 300, 200, FREE)})); b = then(a, 
 # ---- what has moved ----
 lower = {n: (x, y + 640 if y > 900 else y, w, h, hold) for n, (x, y, w, h, hold) in text.items()}; a = then(None, seen(3000, text)); b = then(a, seen(3000, lower))
 is_(lay.carried(a, b, 3000, H), 640, "something came in above: he goes along"); is_(lay.carried(a, then(a, seen(3000, text)), 3000, H), 0, "nothing moved"); is_(lay.carried(a, b, 0, H), 0, "at the top he stays")
+twins = {(1, 7): (*text[13][:2], 300, 200, FREE), 7000: (*text[13][:2], 200, 100, FREE)}; is_(lay.carried(then(None, seen(3000, {**text, **twins})), then(a, seen(3000, {**lower, **{n: (x, y + 640, w, h, f) for n, (x, y, w, h, f) in twins.items()}})), 3000, H), 640, "two things begin at the same dot, one of them in a frame")
 is_(lay.carried(a, then(a, seen(3000, {n: b if n > 13 else text[n] for n, b in lower.items()})), 3000, H), 0, "something came in below what he reads first: he stays")
 a = then(None, seen(3227, text, {n: (20 * n, -100, 60, 40, FIXED) for n in range(100, 106)})); b = then(a, seen(0, text, {n: (20 * n, -90, 60, 40, FIXED) for n in range(100, 106)}))
 is_(lay.carried(a, b, 3100, H), 0, "a bar that hid itself comes back: he does not go along with it"); is_(lay.stirred(a, b), [], "nor has anything of the page moved")
@@ -75,5 +76,7 @@ for seed in range(int(os.environ.get("RUNS", 400))):
     wrong = [(r, p) for p in pieces if p.sure for r in range(p.first, p.first + p.many) if before[r] != after[r + p.by]]; is_(wrong[:1], [], "by chance %d: rows that have gone somewhere look as before" % seed)
     places = [r for p in pieces for r in range(p.to, p.to + p.many)]; is_(len(places), len(set(places)), "by chance %d: no two on one place" % seed)
     if pieces: where = {d: i for i, d in enumerate(after) if d}; could += sum(d in where for d in before if d); kept += sum(after[r + p.by] == before[r] != () for p in pieces for r in range(p.first, p.first + p.many))
+top = {1: (0, -60, W, 160, FREE), 2: (0, 200, W, 300, FREE), 3: (0, 600, W, 300, FREE)}; low = {n: (x, y + 80, w, h, hold) for n, (x, y, w, h, hold) in top.items()}
+pieces = lay.gone(Seen(0, top, frozenset()), Seen(0, low, frozenset()), 2000, 80); is_([p for p in pieces if p.first < 0 or p.to < 0 or p.first + p.many > 2000 or p.to + p.many > 2080 or p.many < 1], [], "a thing begins above the page, and all goes down: only rows of the page have moved"); is_(any(p.first == 0 and p.to == 80 for p in pieces), True, "the first of them, too: %s" % pieces)
 is_(kept > .85 * could, True, "most rows that are still there are found: %d of %d" % (kept, could))
 print("%d checks, %d failed" % (checks, bad)); sys.exit(bool(bad))

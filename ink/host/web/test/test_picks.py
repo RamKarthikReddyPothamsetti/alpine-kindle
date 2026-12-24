@@ -20,7 +20,7 @@ for name, text in code.items():
     for found in {m.group(0) for m in sites.finditer(re.sub(r'xmlns(:\w+)?="[^"]*"', "", text))}: ok(False, "209: %s names %s" % (name, found))
 ok(len(code) > 14, "209: the code was looked at")
 # C: nothing takes the focus; 15: only the window for signing in is one
-ok("--headless=new" in chrome.FLAGS and [n for n, t in code.items() if "Popen(" in t] == [n for n in code if n in ("chrome.py", "signin.py")], "C: only chrome.py and signin.py start a Chrome: %s" % [n for n, t in code.items() if "Popen(" in t])
+ok("--headless=new" in chrome.FLAGS and [n for n, t in code.items() if "Popen(" in t] == [n for n in code if n in ("chrome.py", "signin.py", "films.py")] and "said.py" in code["films.py"], "C: only chrome.py and signin.py start a Chrome, films.py only said.py: %s" % [n for n, t in code.items() if "Popen(" in t])
 # 167: Linux has what the Mac has
 names = lambda n: {t.id for s in ast.parse(code[n]).body if isinstance(s, ast.Assign) for t in s.targets for t in getattr(t, "elts", [t])} | {s.name for s in ast.parse(code[n]).body if isinstance(s, ast.FunctionDef)}
 ok(names("mac.py") == {n for n in names("linux.py") if n[0] != "_"}, "167: %s" % (names("mac.py") ^ names("linux.py")))

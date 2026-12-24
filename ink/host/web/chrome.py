@@ -2,11 +2,12 @@
 Chrome is spoken to through two pipes. No threads: turn() takes in what has come, call() waits for one answer; whoever waits beside Chrome (the line) is served meanwhile."""
 import base64, collections, fcntl, fractions, json, math, os, re, select, signal, subprocess, time, urllib.parse
 import fast, system
+from moves import SQUARE, Moves
 from parts import Parts, parts
 
-FLAGS = ("--headless=new --remote-debugging-pipe --no-first-run --no-default-browser-check --hide-scrollbars --disable-smooth-scrolling --mute-audio "
+FLAGS = ("--headless=new --remote-debugging-pipe --no-first-run --no-default-browser-check --hide-scrollbars --disable-smooth-scrolling --autoplay-policy=no-user-gesture-required "
          "--disable-checker-imaging --disable-background-networking --disable-component-update --disable-sync").split()
-NO_KEYS = ("--password-store=basic", "--use-mock-keychain")      # for tests: his keychain, with which Chrome locks the cookies of a profile, is never asked for
+ALONE = ("--password-store=basic", "--use-mock-keychain", "--mute-audio")      # for tests: his keychain, with which Chrome locks the cookies of a profile, is never asked for, and nothing is to be heard
 
 
 class Gone(Exception): "Chrome has ended, or takes and says nothing any more."
@@ -14,7 +15,7 @@ class No(Exception): "Chrome answered: this cannot be done now. Most often the p
 
 
 class Chrome:
-    def __init__(self, profile, width, height, scale, program=None, keys=NO_KEYS):
+    def __init__(self, profile, width, height, scale, program=None, keys=ALONE):
         program = program or system.CHROME
         if not program: raise Gone("there is no Chrome on this computer")
         ours_r, w = os.pipe(); r, ours_w = os.pipe()
@@ -86,9 +87,7 @@ class Chrome:
         except Gone:
             try: self.process.wait(max(0, until - time.monotonic()))
             except subprocess.TimeoutExpired: pass
-        try: os.killpg(self.process.pid, signal.SIGKILL)       # its helpers live in the same group
-        except (ProcessLookupError, PermissionError): pass
-        self.process.wait()
+        system.stop(self.process)
         for fd in (self.read_end, self.write_end): os.close(fd)
 
 
@@ -97,7 +96,7 @@ class Chrome:
 HOLDERS = 50               # to ask after more things than this costs as much as a new list
 Field = collections.namedtuple("Field", "kind box cursor before after boxes")
 """kind: 1 a line, 2 more lines, 3 no words, 4 a number, 5 a password. box: (x0, y0, x1, y1). cursor: (x, y, height), None: not in sight. before, after: what stands there in it (of a password nothing). boxes: of what is chosen in it."""
-Stand = collections.namedtuple("Stand", "place rows aside lane box shut itself others refused writes")
+Stand = collections.namedtuple("Stand", "place rows aside lane box shut itself others screens refused writes")
 """How the page lies after `go`, in dots.
 place: the row at the top of the window. rows: so long is the page. aside: so far it has gone to the side.
 lane: a number for the thing that scrolls, 0: nothing does. box: its rectangle (x0, y0, x1, y1), None: the whole window. shut: something lies over all of it.
@@ -120,9 +119,9 @@ WAITS_FOR = {"Image", "Font", "Stylesheet"}        # what a page still fetches w
 
 class Engine:
     """Chrome with the pages that are open in it. opened: pages that a page has opened itself, not taken over yet."""
-    def __init__(self, profile, w, h, scale, keys=NO_KEYS):
+    def __init__(self, profile, w, h, scale, keys=ALONE, films=False):
         self.chrome = c = Chrome(profile, *units(w, h, scale), scale, keys=keys); c.hears = self.hears; self.tabs, self.opened, self.says, self.first, self.size, self.scale = {}, [], [], None, (w, h, scale), scale
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "chrome.js")) as f: self.script = f.read()
+        self.script, self.shot = "\n".join(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), n)).read() for n in ("chrome.js", "films.js")[:1 + films]), lambda words: None; self.film, self.window = lambda key, state: None, lambda when, high, colours: None      # what films.py hears: a picture of a film has come; a film does something; a picture of the whole window
         try:
             major = c.call("Browser.getVersion", limit=30)["product"].split("/")[1].split(".")[0]
             self.name = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Mobile Safari/537.36" % major      # a phone: pages for narrow windows; and many sites refuse a "HeadlessChrome"
@@ -135,21 +134,27 @@ class Engine:
 
     def hears(self, m):
         method, p, tab = m["method"], m.get("params", {}), self.tabs.get(m.get("sessionId"))
-        if method == "Target.attachedToTarget": self.attached(p["sessionId"], p["targetInfo"], tab)
+        if method == "Target.attachedToTarget": self.attached(p["sessionId"], p["targetInfo"], tab, tab and tab.frames.get(m["sessionId"], tab.here))
         elif method == "Target.detachedFromTarget":
             gone = self.tabs.get(p["sessionId"])
             if gone and gone.session == p["sessionId"]: gone.closed = True
             elif gone: gone.frames.pop(p["sessionId"], None); del self.tabs[p["sessionId"]]
         elif method == "Browser.downloadWillBegin": self.says.append("Files can't be downloaded here.")
-        elif tab and tab.session == m["sessionId"]: tab.hears(method, p)
-    def attached(self, session, info, parent):
+        elif tab:
+            if method in ("Page.frameNavigated", "Page.frameStoppedLoading"): self.binds(m["sessionId"])
+            if method == "Runtime.bindingCalled": tab.told(m["sessionId"], p)
+            elif tab.session == m["sessionId"]: tab.hears(method, p)
+    def binds(self, session):
+        """How our scripts tell us something by themselves. It counts only for worlds that are there, so it is said again with every document."""
+        for name in ("ink_stirs", "ink_film", "ink_shot"): self.chrome.send("Runtime.addBinding", {"name": name, "executionContextName": "ink"}, session)
+    def attached(self, session, info, parent, outer=None):
         """Something new in Chrome waits until we have said how it shall be."""
         if info["type"] == "page":
             if any(t.target == info["targetId"] for t in self.tabs.values()): self.chrome.send("Target.detachFromTarget", {"sessionId": session}); return
             tab = Tab(self, session, info["targetId"], *self.size)
             if self.first: self.opened.append(tab)
             else: self.first = tab
-        elif info["type"] == "iframe" and parent: parent.frames[session] = World(parent, session, info["targetId"]); self.tabs[session] = parent; parent.dress(session)
+        elif info["type"] == "iframe" and parent: parent.frames[session] = World(parent, session, info["targetId"], outer); self.tabs[session] = parent; parent.dress(session)
         self.chrome.send("Runtime.runIfWaitingForDebugger", page=session)
     def end(self): self.chrome.end()
 
@@ -161,14 +166,14 @@ def units(w, h, scale): return -int(-w // scale), -int(-h // scale)      # a win
 
 class World:
     """chrome.js in one document: in the page itself, or in a page of another site that lies in it (outer: the one around it)."""
-    def __init__(self, tab, session, frame): self.tab, self.session, self.frame, self.number, self.outer = tab, session, frame, None, None
+    def __init__(self, tab, session, frame, outer=None): self.tab, self.session, self.frame, self.number, self.outer = tab, session, frame, None, outer
     def call(self, method, params=None): return self.tab.chrome.call(method, params, self.session, unless=lambda waited: self.tab.gone_on(waited, self.session))
     def ready(self):
         """Made while the page loads, so that the first look need not wait for it."""
         if self.number is not None: return
         self.number = self.call("Page.createIsolatedWorld", {"frameId": self.frame, "worldName": "ink"})["executionContextId"]
         self.call("Runtime.evaluate", {"expression": self.tab.engine.script + "\n0", "contextId": self.number})      # it is there already, but for a page that was open before us
-        self.call("Runtime.addBinding", {"name": "ink_stirs", "executionContextName": "ink"})      # how it tells that something has changed; it counts only for worlds that are there
+        self.tab.engine.binds(self.session)
     def ask(self, what, args, value):
         self.ready()
         try: r = self.call("Runtime.evaluate", {"expression": "ink.%s(%s)" % (what, ", ".join(map(json.dumps, args))), "contextId": self.number, "awaitPromise": True, "returnByValue": value})
@@ -192,19 +197,23 @@ class World:
 
 
 class Tab:
-    """One page. What it notices by itself stands in: fresh (another document is here), painted (it shows something), loading, leaving (the next one is on its way), changed (his window looks different), stirred (something may be
+    """One page. What it notices by itself stands in: fresh (another document is here), painted (it shows something), loading, leaving (the next one is on its way), stirred (something may be
     different anywhere), turned (its address or title may be another one), closed, pictures (those under way), says (sentences for him), failed (why this page did not come; then it is an empty one)."""
     def __init__(self, engine, session, target, w, h, scale):
         self.engine, self.chrome, self.session, self.target, self.w, self.h, self.scale = engine, engine.chrome, session, target, w, h, scale; engine.tabs[session] = self
+        self.film_at = 0, 0, 0, 0                                    # (x0, y0, x1, y1) in his window: here a film is shown by itself, so what moves there counts for nothing
+        self.films, self.nodes = {}, {}                              # films: {name: what the page says of it (films.js, `state`)}, a name is (session, world, number); nodes: their numbers in `parts`
         self.frame, self.here, self.frames, self.marking, self.pictures = target, World(self, session, target), {}, None, set()      # frame: the main one has the number of its target. here: our world in the page; marking: the one in which he marks words
-        self.fresh = self.painted = self.loading = self.leaving = self.changed = self.stirred = self.closed = self.turned = False
+        self.fresh = self.painted = self.loading = self.leaving = self.stirred = self.closed = self.turned = False
         self.wants_away, self.stopped = lambda: False, 0             # page.py says whether he wants to go elsewhere; stopped: the number of what we said last when we stopped a script
         self.way = None                                             # the page of before that he goes to: (its number, when to ask again)
         self.failed = self.coming = self.why = None                      # coming: the number of the document that is on its way; why: Chrome's word for what went wrong with it
-        self.changed_at = self.changes_at = 0                       # when his window began to look different, and when it did so last
+        self.moves, self.attends = Moves(), False                   # what looks different in his window; attends: it shows what he sees (page.py says so)
         self.begun, self.answered, self.asked, self.came, self.share = 0, True, set(), 0, 100                   # what the page has asked for, how much of that has come
         self.writing, self.known, self.same = None, None, False                          # the parts as they were last asked for, near what, at which place, with which pictures under way
         self.document, self.documents, self.preview, self.watching, self.taken, self.says = None, set(), None, False, 0, []      # document: the number Chrome gives it; documents: all until now
+        self.first_by, self.wait = math.inf, 0                      # when the first of Chrome's small pictures has to be here (`casts`)
+        self.sharp, self.stood = False, collections.deque(maxlen=20)      # sharp: Chrome's own pictures of the window are as large as it is, for a film; stood: (from when on, the row at its top, None: it was moving)
         for method, params in (("Page.setLifecycleEventsEnabled", {"enabled": True}), ("Network.enable", {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0}), ("Page.setInterceptFileChooserDialog", {"enabled": True}),
                                ("Emulation.setFocusEmulationEnabled", {"enabled": True}), ("Inspector.enable", {})): self.send(method, params)
         self.dress(session); self.shape(w, h, scale)
@@ -236,12 +245,13 @@ class Tab:
         elif method == "Page.frameStartedLoading" and main: self.loading = True
         elif method == "Page.frameStoppedLoading" and main: self.loading = self.leaving = False
         elif method == "Page.navigatedWithinDocument" and main: self.turned = True
-        elif method == "Runtime.bindingCalled": self.stirred = True
         elif method == "Page.screencastFrame":
             self.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]})
             if p["metadata"].get("timestamp", self.taken) >= self.taken:      # the first one shows what our own picture does: that makes Chrome draw
-                if self.preview not in (None, p["data"]): self.changed_at, self.changes_at, self.changed = self.changed_at if self.changed else time.monotonic(), time.monotonic(), True
-                self.preview = p["data"]
+                high, now = fast.colours(base64.b64decode(p["data"])); wide = len(now) // 3 // high; k = self.w / wide; old, self.preview = self.preview, (high, now)
+                if (wide > self.w / 2) == self.sharp: self.first_by = math.inf             # (one of the other size was still on its way)
+                if self.sharp and k == 1: self.engine.window(p["metadata"].get("timestamp", time.time()), high, now)
+                if self.attends and old and old[0] == high: self.moves.changes(fast.differ(old[1], now, wide, high, round(SQUARE / k), [v / k for v in self.film_at]), time.monotonic())
         elif method == "Network.requestWillBeSent":
             self.asked.add(p["requestId"])
             if p.get("type") in WAITS_FOR: self.pictures.add(p["requestId"])
@@ -252,13 +262,23 @@ class Tab:
         elif method == "Page.fileChooserOpened": self.says.append("Files can't be sent from here.")
         elif method == "Inspector.targetCrashed": self.closed = True
 
+    def told(self, session, p):
+        """Our own scripts, from any document in this page."""
+        name, words = p["name"], p["payload"]
+        if name == "ink_stirs": self.stirred = True; return
+        if name == "ink_shot": self.engine.shot(words); return
+        s = json.loads(words); key = session, p["executionContextId"], s["n"]
+        if "gone" in s: self.films.pop(key, None)
+        elif "wants" in s: self.films[key] = s
+        self.engine.film(key, s)
+
     def fails(self, p):
         if p["requestId"] != self.coming or "errorText" not in p: return
         self.why = p["errorText"]
         if p.get("canceled"): self.loading = self.leaving = False                                # no page follows: it was a download, or an answer without a page
     def arrived(self, document):
         if document == self.document: return
-        self.document, self.way = document, None; self.documents.add(document); self.answered = True; self.pictures.clear(); self.marking, self.here.number, self.preview, self.fresh, self.painted, self.leaving, self.changed = None, None, None, True, False, False, False
+        self.document, self.way = document, None; self.documents.add(document); self.answered = True; self.pictures.clear(); self.films.clear(); self.marking, self.here.number, self.preview, self.fresh, self.painted, self.leaving = None, None, None, True, False, False; self.moves, self.film_at = Moves(), (0, 0, 0, 0)
 
     def progress(self):
         """How much of the page is here, in %: a little when it is asked for, more when it answers, then by all that it has asked for itself. It never goes back."""
@@ -294,31 +314,33 @@ class Tab:
         self.send("Emulation.setDeviceMetricsOverride", {"width": uw, "height": uh, "deviceScaleFactor": scale, "mobile": False})
     def go(self, place, his=False):
         """The window to this place (None: it stays), or up to `step` rows above it. his: he is there now; else we only look, and the page does not notice."""
+        if place is not None: self.stood.append((time.time(), None))
         s, d = self.js("go", None if place is None else place / self.scale, his, self.step / self.scale), lambda v: round(v * self.scale)
+        self.stood.append((time.time(), d(s["place"])))
         self.gone, self.lane = s["gone"], s["box"]; self.same = self.same and s["still"]        # how far the page itself has scrolled, in its own units; has nothing in it changed since we asked for its parts?
         return Stand(d(s["place"]), d(s["way"]) + self.high, d(s["aside"]), s["lane"], s["box"] and tuple(map(d, s["box"])), s["shut"], None if s["itself"] is None else d(s["itself"]),
-                     [(*map(d, o[:4]), o[4]) for o in s["others"]], [r.rstrip(":") for r in s["refused"]], s["writes"])
+                     [(*map(d, o[:4]), o[4]) for o in s["others"]], s["screens"] and tuple(v * self.scale for v in s["screens"]), [r.rstrip(":") for r in s["refused"]], s["writes"])
     def look(self, near, ahead=False):
         """What the window shows and where things lie in it: (rows, colours, parts), a little higher than the glass (see `shape`). near: (from, to), nothing beyond is needed.
         Asked at once: while Chrome packs the picture, we read the rest. ahead: the page has only scrolled, and Chrome need not list it all again when nothing has changed."""
-        self.taken, self.preview, self.changed, what = time.time(), None, False, "Page.captureScreenshot"; n = self.chrome.ask(what, {"format": "png", "optimizeForSpeed": True}, self.session)
+        self.taken, self.preview, what = time.time(), None, "Page.captureScreenshot"; n = self.chrome.ask(what, {"format": "png", "optimizeForSpeed": True}, self.session)
         try: parts = ahead and self.moved_on(near) or self.parts(near); return (*fast.colours(base64.b64decode(self.chrome.answer(n, what, unless=self.gone_on)["data"]), self.w), parts)
         finally: self.chrome.forget(n)
     def parts(self, near):
         """Letters, pictures and boxes, in dots of the window; and some more than is needed now, so that they still do when he goes on."""
         near = near[0] - 2 * self.h, near[1] + 2 * self.h
         self.known, self.same, pictures = None, True, set(self.pictures); k = self.scale / self.engine.scale; span = near[0] / k, near[1] / k      # Chrome tells all this in the scale that it was started with
-        all = parts(self.chrome, self.session, near=span, scrolled=[v * self.engine.scale for v in self.gone], lane=self.lane and [v * self.engine.scale for v in self.lane])
+        all = parts(self.chrome, self.session, near=span, scrolled=[v * self.engine.scale for v in self.gone], lane=self.lane and [v * self.engine.scale for v in self.lane], scale=self.engine.scale)
         for session, frame in [(s, w.frame) for s, w in self.frames.items()]:
             try:
                 n = self.call("DOM.getFrameOwner", {"frameId": frame})["backendNodeId"]
                 if n not in all.frames: continue                    # it lies in another frame, or not in sight
-                more = parts(self.chrome, session, all.frames[n], span)
+                more = parts(self.chrome, session, all.frames[n], span, scale=self.engine.scale)
             except No: continue                                     # it has just gone
-            all.letters.extend(more.letters); all.pictures.extend((*p[:4], (frame, p[4]), p[5]) for p in more.pictures); all.boxes.update({(frame, i): b for i, b in more.boxes.items()})
+            all.letters.extend(more.letters); all.pictures.extend((*p[:4], (frame, p[4]), p[5]) for p in more.pictures); all.boxes.update({(frame, i): b for i, b in more.boxes.items()}); all.shapes.extend(more.shapes)
         if k != 1:
             dots = lambda b: (b[0] * k, b[1] * k, b[2] * k, b[3] * k, *b[4:])
-            all = Parts([dots(l) for l in all.letters], [dots(p) for p in all.pictures], {n: dots(b) for n, b in all.boxes.items()}, all.frames, {n: (x * k, y * k) for n, (x, y) in all.holders.items()})
+            all = Parts([dots(l) for l in all.letters], [dots(p) for p in all.pictures], {n: dots(b) for n, b in all.boxes.items()}, all.frames, {n: (x * k, y * k) for n, (x, y) in all.holders.items()}, [dots(p) for p in all.shapes])
         self.known = all, near, self.gone, pictures; return all
     def moved_on(self, near):
         """The parts as `parts` gave them last, where they lie now: the page has scrolled, and what the window holds is asked for. None: something may have changed."""
@@ -332,14 +354,44 @@ class Tab:
         finally:
             for a in asked.values(): self.chrome.forget(a)
         def now(p): x, y = ways[p[-1]]; return (p[0] + x, p[1] + y, *p[2:])
-        return Parts([now(l) for l in old.letters], [now(p) for p in old.pictures], {n: now(b) for n, b in old.boxes.items()}, old.frames, old.holders)
+        return Parts([now(l) for l in old.letters], [now(p) for p in old.pictures], {n: now(b) for n, b in old.boxes.items()}, old.frames, old.holders, [now(p) for p in old.shapes])
     def since(self):
         """Since `go`: 0 nothing, 1 the page has changed, 2 it has gone somewhere by itself."""
         return self.js("since")
     def watch(self, on):
-        """From now on this is the page he sees, and `changed` tells when the window looks different. Chrome sends small pictures then. (For a page that lies under another it hardly paints.)"""
+        """From now on this is the page he sees, and `moves` hears where the window looks different. Chrome sends small pictures then. (For a page that lies under another it hardly paints.)"""
         if on: self.send("Page.bringToFront")
-        if on != self.watching: self.watching = on; self.send(*(("Page.startScreencast", {"format": "png", "maxWidth": self.w // 4, "maxHeight": self.h // 4}) if on else ("Page.stopScreencast",)))
+        if on != self.watching: self.watching = on; self.casts()
+    def casts(self, wait=.5):
+        """Chrome sends its pictures of this size from now on. Now and then it forgets to, above all when the page changes just then: when there is none after `wait` seconds, page.py says it again."""
+        self.preview = None; part = 1 if self.sharp else 4; self.send("Page.stopScreencast"); self.first_by, self.wait = time.monotonic() + wait if self.watching else math.inf, wait
+        if self.watching: self.send("Page.startScreencast", {"format": "png", "maxWidth": self.w // part, "maxHeight": (self.high if self.sharp else self.h) // part})
+
+    # ---- films ----
+    def shows_window(self, on):
+        """From now on engine.window gets every picture that Chrome paints, as large as it is."""
+        if on != self.sharp: self.sharp = on; self.casts()
+    def stood_at(self, when): return next((row for t, row in reversed(self.stood) if t <= when), None)
+    def film(self, key, what, *values):
+        """Something for a film to do (films.js), said without waiting."""
+        def then(m):
+            if "error" in m and self.films.pop(key, None): self.engine.film(key, {"gone": True})      # its document has gone
+        session, world, n = key; self.send("Runtime.evaluate", {"expression": "ink.films.%s(%s)" % (what, ", ".join(map(json.dumps, (n, *values)))), "contextId": world}, then, session)
+    def film_is(self, key, what, *values, value=True):
+        """An answer of films.js about it. No: it has gone."""
+        session, world, n = key; r = self.chrome.call("Runtime.evaluate", {"expression": "ink.films.%s(%s)" % (what, ", ".join(map(json.dumps, (n, *values)))), "contextId": world, "returnByValue": value}, session, unless=self.gone_on)
+        if "exceptionDetails" in r: raise No("films.js, %s: %s" % (what, json.dumps(r["exceptionDetails"])[:300]))
+        return r["result"].get("value") if value else r["result"].get("objectId")
+    def film_node(self, key):
+        """Its number, as `parts` has it."""
+        if key not in self.nodes:
+            frame = next((w.frame for s, w in self.frames.items() if s == key[0]), None); n = self.chrome.call("DOM.describeNode", {"objectId": self.film_is(key, "it", value=False)}, key[0], unless=self.gone_on)["node"]["backendNodeId"]
+            self.nodes[key] = (frame, n) if frame else n
+        return self.nodes[key]
+    def quiet(self):
+        """Nothing in this page runs or is heard any more."""
+        for session, world in {k[:2] for k in self.films} | {(self.session, self.here.number)}:
+            if world: self.send("Runtime.evaluate", {"expression": "ink.films.quiet()", "contextId": world}, None, session)
 
     def hides(self, number):
         """This element is not to be seen any more; its place stays."""
@@ -357,6 +409,7 @@ class Tab:
         """Where picture n of the article lies in the window, in dots, or None."""
         box = self.js("picture", n); return box and self.dots(box, self.here)
     def text(self): return self.js("text")
+    def reads(self): return self.js("reads")
     def on_glass(self): return self.js("on_glass")
 
     # ---- his fingers and keys ----

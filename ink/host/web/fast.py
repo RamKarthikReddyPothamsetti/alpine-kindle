@@ -22,16 +22,24 @@ def library():
 lib = library()
 
 
-def colours(png, keep):
-    """A picture from Chrome to (how many rows, their colours: keep x 3 bytes a row)."""
+def colours(png, keep=None):
+    """A picture from Chrome to (how many rows, their colours: keep x 3 bytes a row, None: all of it)."""
     at, packed = 8, []
     while at < len(png):
         n, kind = struct.unpack_from(">I4s", png, at); body = png[at + 8:at + 8 + n]; at += 12 + n
         if kind == b"IHDR": w, h, _, sort = struct.unpack_from(">IIBB", body)
         elif kind == b"IDAT": packed.append(body)
-    out = ctypes.create_string_buffer(keep * h * 3); each = {2: 3, 6: 4}.get(sort, 0); rows = zlib.decompress(b"".join(packed))
+    keep = keep or w; out = ctypes.create_string_buffer(keep * h * 3); each = {2: 3, 6: 4}.get(sort, 0); rows = zlib.decompress(b"".join(packed))
     if len(rows) != h * (w * each + 1) or lib.colours_from_png(rows, w, h, each, keep, out): raise ValueError("a picture of %d x %d, of sort %d" % (w, h, sort))
     return h, out.raw
+
+
+def grey(colours, w, h, at, a, b, turned=False):
+    """The piece `at` (x0, y0, x1, y1) of a picture as a x b greys; turned: its top becomes the right edge."""
+    out = ctypes.create_string_buffer(a * b); lib.colours_piece(colours, w, h, (ctypes.c_double * 4)(*at), a, b, int(turned), out); return out.raw
+def differ(one, other, w, h, cell, but=(0, 0, 0, 0)):
+    """The squares of `cell` dots in which two pictures of the same size differ, but not here (x0, y0, x1, y1): a set of (across, down)."""
+    n = -(-w // cell); out = ctypes.create_string_buffer(n * -(-h // cell)); lib.colours_differ(one, other, w, h, cell, (ctypes.c_double * 4)(*but), out); return {(i % n, i // n) for i, d in enumerate(out.raw) if d}
 
 
 def dots(colours, w, h, letters, pictures, boxes, rows, dark=False):

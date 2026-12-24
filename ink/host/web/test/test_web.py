@@ -34,10 +34,10 @@ def sideways(r):
 def late(r):
     k = r.k; k.go(r.site.at + "later.html"); r.pair.until(lambda: k.title == "later" and k.has(1800, 1800 + H), 5); k.jump(1800); time.sleep(.3); was, place = k.view(), k.place; t = r.pair.until(lambda: k.place != place, 6)
     ok(t is not None and r.pair.until(lambda: any(sum(a == b for a, b in zip(k.view()[200 + i:1200 + i], was[200:1200])) > 750 for i in (0, 1, -1)), 2) is not None, r.name + ": he goes along with what he reads when a picture comes in above (%d, now %d)" % (place, k.place)); time.sleep(.6); r.rest()
-def screens(r): r.k.jump(700); time.sleep(.2); r.rest(); r.pair.calm(); ok(r.k.place == 700, r.name + ": he may stand between two screens"); r.swipes(2, 1); r.rest()
+def screens(r): r.pair.calm(); first, step = r.k.screens; ok(first == 0 and abs(step - r.k.h) < 3, r.name + ": from screen to screen, %s" % (r.k.screens,)); r.k.jump(round(4 * step)); r.pair.calm(); ok(abs(r.js("document.elementFromPoint(300, 30).closest('section').getBoundingClientRect().top")) < 1, r.name + ": the fifth screen fits the window"); ok(r.k.screens == (first, step), "%s: also there: %s" % (r.name, r.k.screens)); r.k.jump(700); time.sleep(.2); r.rest(); r.pair.calm(); ok(r.k.place == 700, r.name + ": he may stand between two screens"); r.swipes(2, 1); r.rest()
 def moves(r): r.swipes(3, 1); r.rest()
 def leads_all(r): r.pair.calm(); ok(r.k.flags & 16, r.name + ": it does not scroll as a whole"); was = r.k.view(); r.k.grab(500, 700, 0, -600); ok(r.pair.until(lambda: r.k.view() != was, 3) is not None, r.name + ": a finger moves it")
-def many(r): r.swipes(8, 4); r.rest()
+def many(r): ok(r.k.screens == (0, 0), r.name + ": it runs freely"); r.swipes(8, 4); r.rest()
 
 def snow(r):
     r.pair.calm(); r.swipes(2, 1); r.rest(); r.pair.calm(); ok([(l["kind"], l["h"]) for l in r.k.layers] == [(0, 114)], r.name + ": only the bar stands, not the snow above it: %s" % [(l["kind"], l["h"]) for l in r.k.layers])

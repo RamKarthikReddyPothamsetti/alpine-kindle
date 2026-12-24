@@ -4,6 +4,7 @@
  photos   what is a photo is one, what is a drawing is not; a photo keeps its brightness
  time     one window"""
 import glob, os, subprocess, sys, tempfile
+import pages
 here = os.path.dirname(os.path.abspath(__file__)); shots = sys.argv[1]; tmp = tempfile.mkdtemp(); bad = checks = 0
 subprocess.run(["cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-o", tmp + "/dots", here + "/../dots.c", here + "/dots_cli.c", "-lm"], check=True)
 
@@ -29,6 +30,8 @@ def windows(name):
 
 HAS = {"over-photo": 1, "sky": 1, "dark-photo": 1, "grey-photo": 1, "grid": 1, "frames": 1, "snow": None, "halves": None}      # photos: 1 all pictures, None some, else none
 names = sorted({os.path.basename(f)[:-6] for f in glob.glob(shots + "/*-0.ppm")}); slow, moved, light = [], [], []
+missing = [n for n, _, _ in pages.pages() if not all(os.path.exists("%s/%s-%d.parts" % (shots, n, k)) for k in range(3))]; ok(not missing, "there is no photograph of %s: take.py ended before its time" % ", ".join(missing)); names = [n for n in names if n not in missing]
+if not names: print("%d checks, %d failed" % (checks, bad)); sys.exit(1)
 for name in names:
     seen, turned = windows(name); w, h = seen[0]["w"], seen[0]["h"]
     slow += [(s["ms"], name) for s in seen]

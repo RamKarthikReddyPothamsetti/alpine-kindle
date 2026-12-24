@@ -1,9 +1,38 @@
-# Where the new computer half of Web stands (23 Dec 2026, evening; rounds 1 and 2 are done)
-Not committed. How to run the tests: the first lines of `test.sh`. The Kindle's half (ink/apps/web) is still the old one: nothing here has been on the Kindle yet.
+# Where the new computer half of Web stands (24 Dec 2026, morning; round 3, points 1 and 2, and the faults that the Kindle's half has found)
+Not committed. How to run the tests: the first lines of `test.sh`. Nothing here has been on the Kindle yet.
+**To start it:** `python3 ink/host/web/web.py serve`, while `line serve` runs. That is Web without films (a page shows them itself, now and then a new picture). With the word `films` after it they go the way of a film of Video; for that the app on the Kindle has to know FILM (35), PART and PLAYER.
+**Together with the Kindle's half** as it stands in the copy n-webglass, unchanged: its `sh test.sh joint` 55 checks, 0 failed; its tour through all made-up pages 303 checks, 3 failed: three addresses in a row led nowhere after the page that loads itself again every 2.5 s. Looked into with a fourth one: the app sent no GO at all, so the address is lost there while he types.
+**Last runs of all of it:** `test.sh` 7328 checks, 0 failed. Before films could be switched off: test_hands.py 692, 0 failed; films by chance 197, 0 failed; test_films.py 792, 7 failed (a picture 280 and 491 ms late, 18.7 instead of 21 a second and a speed of 188 % while others were compiling; two were faults of the test, put right since, but not run again). Not run again since the round corners: test_web.py all, test_chance.py 0 60, chance.py 0 80.
+
+## Round 3: films, what moves by itself, and what the Kindle's half has found
+**Built:** `films.js` (in every document of the page: what plays, its pictures, its sound, later by the lag), `films.py` (which film, where, its pictures and its clock to Ink on channel 6), `said.py` (what is said, when the page brings no words: asks ../film), `moves.py` (when what moves by itself is worth another look). Dots by ../film/dots.py, unchanged. How and why: DESIGN.md, "Films" and "What moves by itself".
+**His stop** (the fault that Video had): STOP from Ink and PLAYER from the app are counted, and the numbers come back in CLOCK and FILM. So no word of before undoes what he did last, on either side. What the page's player said before it heard us counts for nothing either, and a page that sets a stopped film going is stopped again.
+**The four of the Kindle's half,** each with a check that fails without the repair:
+- A. *Back skipped a page.* Proved: when his tap led away at once, Chrome never answered it, and the note that he had been on that page was never made. It is made before the tap now (`Page.does`).
+- B. *A first row below 0 in MOVED.* A thing that begins above the page took the rows above it along (`lay.gone`).
+- C. *Lost rows under way for ever.* When WANT comes and a message has been under way for a second (on a slow line twice as long as one took of late), it counts as lost (`Paper.want`).
+- D. *Round corners* are painted over with a clean ground, and a line comes where the thing ends (`lay.beside`); *scattered rows* go together when at most 7 lie between two (`Paper.beside`); *the page's words:* DO 8, READS.
+**Found on the way:** Chrome sometimes sends no small pictures at all after it was asked for another size; then nothing that moves was seen any more, on all later pages. Asked again now (`Tab.casts`). The rule "fewer pictures from now on when some did not fit" is out: on a poor line it halved them (7 a second instead of 15).
+**Point 5 of the job** ("dots ended before its time"): most likely a photograph of a made-up page was missing, because Chrome ends a page by itself now and then. take.py takes that page once more, and test_dots.py names what is missing. It has not come again.
+**Tests:** `test_films.py` (every page of `test/players.py`, his hands, bad lines, films by chance), `test_moves.py`, `test/memory.c`, `test_hands.py given`; `test/glass.py` is the film part of a pretended Ink, made after ink/core/film.c with the numbers of STOP. FILMS=folder keeps the films that ffmpeg makes.
+### Changed messages
+At the top of PROTOCOL.md, "New since 2258306". Channel 6: STOP and the ninth byte of CLOCK, as in main's ink/host/film/DESIGN.md (not in this copy yet).
+### Numbers
+21 pictures a second; late 10 ms as a rule (491 at worst, see above); a whole picture 18 ms after he stops it (Wi-Fi 73, poor Wi-Fi 394), a new one 23 ms after he goes on, 114 ms after his tap on a film that waits; the lag 250 ms (poor Wi-Fi 940); the next short film stands whole 1.2 s after the swipe has begun. The Mac was short of memory (10.4 GB swapped) and other helpers were building.
+### Open in round 3
+- Never on the Kindle, and nobody has heard the sound: tests are silent. That it leaves the page together with the picture is measured (24 ms off).
+- Only films are held back: other sound of the page (a radio, an `audio`) is heard at once, as ever. In a film whose pictures the browser keeps to itself (another site without its permission) the sound can't wait: there the lag is 150 ms, so his ears are that much ahead; and when such a page sets a stopped film going by itself, up to a quarter of a second of it is heard.
+- Protected films (a paid service) show nothing: he is told so.
+- What lies over a film is found only in the document of the film. A sign of the page around a frame lies under the film.
+- A page of another site inside a page of another site: its films are not found.
+- Pages with several films at once show one.
+- On a page that stops its film when it leaves the window, the film he swipes away stands early, and if he takes the swipe back it may begin anew: that is when we fetch the next screens.
+- While a film runs on such a page and he rests, nothing further ahead is fetched.
+- Points 3 and 4 of the job (rows that shift by no whole number, the order of rows for quick swipes) are not begun.
 
 ## Built and tested
 Situations 1 to 38 (test_web.py), 39 to 68 (test_hands.py); his picks (PICKS.md says which test holds which); pages by chance (test_chance.py, chance.py).
-Not built: films, moving pictures that move (round 3). `linux.py` was never run. Taking over his sign-ins (SIGNIN.md) was never tried: only with him.
+`linux.py` was never run. Taking over his sign-ins (SIGNIN.md) was never tried: only with him.
 
 ## Numbers (worst first; other work on the Mac all the time)
 Our own pages, `test_web.py` (588 checks, load 16 with 14 cores):

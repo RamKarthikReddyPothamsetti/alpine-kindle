@@ -3,16 +3,18 @@ One thing at a time: plan() names the most urgent, turn() does it. What he did g
 import collections, time
 import fast, lay
 from chrome import Gone, No
+from films import Films
+from moves import OWN
 from paper import AHEAD, Paper
 
 NEVER = float("inf")
-OWN = .4                   # seconds: so seldom we look again because the page changes by itself
-RESTLESS, LARGE = 1.5, 64  # what has changed again so soon (seconds), in so many rows, moves all the time: twice as long until the next look each time. (A counter is a few rows, a message comes later: both are seen at once.)
 HURRY, CALM = 1, .15       # seconds: for so long after a touch every change is its answer; and we stay until nothing has changed for a moment
 APART = 1                  # seconds at most that the window is not where he is while there is more to read ahead
+AROUND = 48                # dots around a thing with round corners while its dots are made: a ground for dots.c (WIDE), and whole bytes
 STIR, PATIENCE = .3, 60    # seconds until rows are looked at again that move by themselves where he does not see them: twice as long each time, up to this
 PIECES = 6                 # of a picture that is higher than the window, at most
 NORMAL, LARGEST = 1.08, 5  # times: he may make a page so much larger; what is hardly larger is as before
+LINE = 2                   # rows: so thick is the line below a film
 GIVE_UP = 8                # seconds: a page that has painted nothing until then is shown as it is
 
 WRITING = {"type", "key", "replace", "move"}
@@ -21,7 +23,8 @@ Layer = collections.namedtuple("Layer", "kind x y w h rows")            # what s
 
 class Page:
     """talk: where the messages for him go (talk.py)."""
-    def __init__(self, tab, talk, w, h, dark=False):
+    def __init__(self, tab, talk, w, h, dark=False, films=None):
+        self.films = films or Films(lambda *_: None, talk, lambda: self)                     # the film in it that he watches (films.py)
         self.tab, self.talk, self.w, self.h, self.dark, self.paper = tab, talk, w, h, dark, Paper(h, (w + 7) // 8)
         self.glass, self.scale, self.zoom, self.aside = w, tab.scale, 1, None                # glass: so wide is what he sees; scale: the size of his letters; zoom: so many times larger he has made this page with two fingers: the paper (w) is as much wider; aside: the glass goes so far to the right on it (None: it stays)
         self.deeds, self.resting, self.touched = collections.deque(), True, -NEVER           # deeds: what he did, not done yet: (name, values)
@@ -34,18 +37,20 @@ class Page:
         tab.wants_away = lambda: any(d[0] in ("go", "do") for d in self.deeds); tab.watch(True); self.arrives()
     def arrives(self):
         """Another document: nothing of before counts."""
+        self.films.arrives()
         if self.book: self.book = None; self.talk.say("The page was not saved, because another one has come.")
         self.readable = None                                                                 # is there something to read that could be saved? None: not asked yet
         if self.zoom != 1: self.becomes(self.glass, self.h, self.scale, self.dark)
         self.tab.fresh, self.since, self.lane, self.own = False, time.monotonic(), None, True      # lane: which thing scrolls, and how far it has gone to the side; own: the page itself says where he begins
         self.touched, self.paper.way = -NEVER, 1; self.field, self.marks, self.tapped, self.held = None, None, False, False; self.anew()      # field: where he writes; marks: (is it in the field, the boxes, the address of a link); tapped, held: he has just tapped a field, held a word, and is owed an answer
     def anew(self):
+        self.screens = None                                                                  # (first place, step): the page goes from screen to screen
         self.seen, self.gaps, self.flat, self.layers, self.others = None, [(0, self.h)], False, [], []      # seen: how the page lay at the last look; gaps: the rows of the window that nothing covers
         self.airy, self.solid, self.hints = set(), set(), {}                                 # of what stands: the page shows through it; it does not; it seemed so once, from this place
         self.lines = {}                                                                      # thin lines that stood on the glass when he was last at rest
         self.photos = {}                                                                     # {number of a picture: (so many of its rows we saw at most, so it was a photo or not)}
         self.window, self.home, self.at_home, self.looked = None, None, 0, 0                # where the window was sent, where it was last sent for him, and when; when we last looked at all
-        self.pause = OWN                                                                     # until we look again when his window looks different
+        self.soon = False                                                                    # something of ours hangs on the next look
         self.tried = None                                                                    # from where we have just looked ahead
         self.waits, self.moved, self.moved_at, self.patience = [], [], NEVER, 0             # rows to look at again: when their pictures are there; those that move by themselves, when they had some time
         self.asks = False                                                                    # the page has changed somewhere: where?
@@ -54,7 +59,7 @@ class Page:
     def at(self, edition, place, speed, how):
         """He is there now. how: 1 a finger is down, 2 it runs, 0 he rests."""
         if edition != self.paper.edition: return
-        if how or place != self.paper.place: self.begin, self.patience, self.pause, self.steps = 0, 0, OWN, self.steps + 1
+        if how or place != self.paper.place: self.begin, self.patience, self.steps = 0, 0, self.steps + 1; self.tab.moves.touched(time.monotonic())
         self.his = self.his or bool(how)
         self.paper.at(place, speed); self.resting = not how
     def want(self, edition, first, to):
@@ -70,24 +75,27 @@ class Page:
         if t.leaving: return t.stuck(), t.nudge                                                     # until the next page is there Chrome says little about this one
         if self.seen is None: return (now if t.painted or not t.is_ready() else self.since + GIVE_UP), self.look_home if t.painted or t.is_ready() else t.ready
         if t.turned: return now, self.reads_address
+        if now >= t.first_by: return now, lambda: t.casts(2 * t.wait)
+        stays = self.resting and self.films.stays()                                         # the window does not leave a film that would stop then
         for w in self.waits:
-            if not w[2] & t.pictures: return now, lambda: self.again(w)
+            if not stays and not w[2] & t.pictures: return now, lambda: self.again(w)
         away, hurry = self.window != paper.place, now < self.touched + HURRY
         if self.resting:
-            if self.home != paper.place or 0 < self.begin <= paper.rows - self.h or (away and (now > self.at_home + (OWN if hurry else APART) or (hurry and t.stirred))): return now, self.look_home
-            if not away and t.changed:
-                due = min(self.looked + self.pause, max(self.looked + OWN, t.changes_at + RESTLESS))      # soon, too, when it has come to rest
+            if self.soon or self.home != paper.place or 0 < self.begin <= paper.rows - self.h or (away and (now > self.at_home + (OWN if hurry else APART) or (hurry and t.stirred))): return now, self.look_home
+            due = t.moves.due(now)
+            if not away and due < NEVER:
                 if hurry or now >= due: return now, self.look_home
                 later.append((due, self.look_home))
             if hurry and now < self.looked + CALM: return self.looked + CALM, self.nothing
         if t.stirred: t.stirred, self.asks = False, True; self.later()
-        if now >= self.moved_at: return now, self.moves
-        p = paper.where([(a, b - t.step + 1) for a, b in self.gaps])                         # (it may come to stand that much higher)
+        again = NEVER if stays else self.moved_at
+        if now >= again: return now, self.moves
+        p = None if stays else paper.where([(a, b - t.step + 1) for a, b in self.gaps])      # (it may come to stand that much higher)
         if p is not None: return now, lambda: self.look_ahead(p)
         if self.book: return now, self.next_picture
         if self.resting and away: return now, self.look_home
         if self.readable is None and not t.loading: return now, self.asks_readable
-        return min(later + [(self.moved_at, self.moves)], key=lambda l: l[0])
+        return min(later + [(again, self.moves), (t.first_by, self.nothing)], key=lambda l: l[0])
     def due(self): return max(0, self.plan()[0] - time.monotonic())
     def turn(self):
         """Does what is due. False: nothing was."""
@@ -106,7 +114,7 @@ class Page:
     # ---- looking ----
     def look_home(self):
         """The window goes where he is, and the page knows that he is there."""
-        t, paper = self.tab, self.paper; again, was_home = t.changed and t.changed_at < self.looked + RESTLESS, self.own or self.window == paper.place
+        t, paper, self.soon = self.tab, self.paper, False; was_home = self.own or self.window == paper.place
         rows = t.go(None).rows if self.begin else 0; begins = 0 < self.begin <= rows - self.h      # the page is long enough for the place where he shall be
         if begins:
             if self.seen: paper.length(rows); self.goes = ("to", self.begin)
@@ -121,8 +129,6 @@ class Page:
             self.window, self.home = paper.place if self.along == along else None, paper.place      # (carried along: the window still has to go there)
             if stand.itself is not None and was_home and not self.moving() and abs(stand.itself - paper.place) > 1:      # the page went somewhere by itself: he goes along. (Not when we were looking ahead: then it has taken that for his place)
                 paper.at(stand.itself); self.goes = ("to", paper.place); self.home = None
-        if not again or 0 < paper.news < LARGE: self.pause = OWN
-        elif paper.news and time.monotonic() > self.touched + HURRY: self.pause = min(PATIENCE, 2 * self.pause)
         self.reads_address(); self.reads_marks(stand)
     def look_ahead(self, place):
         self.window = place
@@ -130,17 +136,24 @@ class Page:
         if self.tried == place: self.paper.enough(place)                                     # the second time from there, and still something was missing: it does not get better
         self.tried = place
     def moving(self): return not self.resting
+    def looks_soon(self): self.soon = True
+    def elsewhere(self): return self.window not in (None, self.paper.place)
+    def again_at(self, box):
+        """At this place (as `on_paper` gives it) he shall see something else now."""
+        self.soon = True
+        if not box[0]: self.other(box[2], box[2] + box[4] + LINE)
 
     def look(self, place, his=False, picture=True):
         """One look from `place` (None: from where the window stands). Gives how the page stands there; None: he did something meanwhile, or the page went on, and it is not worth its while.
         Without a picture: only whether something lies elsewhere now."""
-        t, paper = self.tab, self.paper; s = t.go(place, his)
+        t, paper, looked = self.tab, self.paper, time.monotonic(); s = t.go(place, his)
         for kind in s.refused: self.talk.say("This link leads to a program (%s), not to a page." % kind)
         first, last = min(paper.place - self.h, s.place) - self.h, max(paper.place + (AHEAD + 1) * self.h, s.place) + self.h; near = (first - s.place, last - s.place) if self.seen else (-NEVER, NEVER)
+        if picture: t.attends = his
         under_way = set(t.pictures); high, colours, parts = t.look(near, not his and not s.box and all(self.seen.boxes[n][4] for n in self.seen.stood)) if picture else (self.high, None, t.parts(near))
         if not his and self.deeds: return None
         since = t.since(); under_way |= t.pictures                                           # also those that have begun or ended meanwhile
-        if since == 2 and s.lane: t.changed = True; return None                              # it went somewhere while we looked: nothing fits together
+        if since == 2 and s.lane: self.soon = True; return None                              # it went somewhere while we looked: nothing fits together
         if (s.lane, s.aside) != self.lane:                                                   # another thing scrolls now, or the page has gone to the side
             stays = self.lane and s.lane == self.lane[0]; self.lane = s.lane, s.aside; self.anew(); self.goes = self.goes if stays else ("to", s.place); paper.new(s.rows, paper.place if stays else s.place)
         self.flat, before = not s.lane, self.seen
@@ -150,18 +163,33 @@ class Page:
         old, before = before, before and self.follows(before, now, longer, dots)
         if before is not old and dots: dots, wide = self.dots(colours, parts, 0, 0, self.w, high, s.place, his)      # their patterns hang on where the rows were
         if longer: paper.length(s.rows)
+        if dots: dots = self.with_film(dots, s.place, high)
         if dots and not self.flat: now = now._replace(stood=now.stood - self.shows_through(now, dots, high, {l[6] for l in parts.letters}))
         if his: self.hides_bars(now)
         rects = lay.rectangles(now, self.w, high, s.box); self.gaps, hidden = lay.cover([] if self.flat else rects, high)
         if before: self.compare(before, now, high)
         self.seen, self.high = now, high
-        if not picture: return s
+        if not picture: self.films.looked(parts, s, None, high); return s
         self.looked = time.monotonic()
+        if his: t.moves.look(looked); t.film_at = self.films.in_window(s.place)
         paper.look(s.place, dots, [(s.place + a, s.place + b) for a, b in hidden], lay.replaced(old, now, high), wide)
         if under_way: self.waits = [w for w in self.waits if w[0] != s.place][-8:] + [(s.place, s.place + high, under_way)]
         if since and not his: self.moved.append((s.place, s.place + high)); self.later()     # it was still changing there
-        if his: self.stands(rects if hidden else [], high, colours, parts); self.others = [(x0, s.place + y0, x1 - x0, y1 - y0, ways) for x0, y0, x1, y1, ways in s.others]
+        if his: self.stands(rects if hidden else [], high, colours, parts); self.others = [(x0, s.place + y0, x1 - x0, y1 - y0, ways) for x0, y0, x1, y1, ways in s.others]; self.screens = s.screens if self.w == self.glass else None      # (a larger page is wider than the glass: he goes about in it freely)
+        self.films.looked(parts, s, colours if his else None, high)
         return s
+    def with_film(self, dots, place, high):
+        """Where a film is, Ink shows it. The rows there stay as they were, or show it as it stands; below it is a thin line."""
+        box, still = self.films.on_paper(); row = (self.w + 7) // 8
+        if not box or box[2] + box[4] + LINE <= place or box[2] >= place + high: return dots
+        out = [int.from_bytes(dots[i:i + row], "big") for i in range(0, len(dots), row)]
+        def lay(x, first, w, h, rows):
+            for r in range(max(first, place), min(first + h, place + high)):
+                new = rows(r)
+                if new is not None: mask = (1 << w) - 1 << 8 * row - x - w; out[r - place] = out[r - place] & ~mask | new & mask
+        _, x, first, w, h = box; old = self.paper.painted.get; lay(x, first, w, h, lambda r: int.from_bytes(old(r), "big") if old(r) else None); lay(x, first + h, w, LINE, lambda r: -1)
+        if still: (a, b, c, d), rows = still; lay(a, b, c, d, lambda r: int.from_bytes(rows[r - b], "big") << 8 * row - a - c)
+        return b"".join(n.to_bytes(row, "big") for n in out)
     def hides_bars(self, now):
         """A thin line that stands on the glass and grows or shrinks tells how far he has read, or how far something has loaded. Ink shows both itself."""
         lines = {n: now.boxes[n] for n in now.stood if now.boxes[n][3] <= lay.THIN}
@@ -228,25 +256,38 @@ class Page:
     def page_box(self, row): return [] if row is None else [(0, -row, self.w, self.paper.rows)]
     def stands(self, rects, high, colours, parts):
         """What stands on the glass, each as a small picture of its own: so it looks the same wherever the page is. A photo or words of the page behind it do not count."""
-        layers, stood = [], self.seen.stood; parts = parts._replace(pictures=[p for p in parts.pictures if p[4] in stood])
+        layers, stood = [], self.seen.stood; holds = {self.seen.boxes[n][5] for n in stood} - {None} | stood; parts = parts._replace(pictures=[p for p in parts.pictures if p[4] in stood])
         if all(self.seen.boxes[n][4] for n in stood): parts = parts._replace(letters=[l for l in parts.letters if l[6] is not None])
         for kind, x0, y0, x1, y1 in rects:
             w, h, row = x1 - x0, min(y1, self.h) - y0, self.w * 3
             if h <= 0: continue
             cut = colours[y0 * row:(y0 + h) * row] if w == self.w else b"".join(colours[y * row + x0 * 3:y * row + x1 * 3] for y in range(y0, y0 + h))
-            d, _ = self.dots(cut, parts, x0, y0, w, h, None, True); each = (w + 7) // 8
+            each = (w + 7) // 8; free = lay.beside([s for s in parts.shapes if s[-1] in holds], [l[:4] for l in parts.letters if l[6] in holds], x0, y0, w, h)
+            if free:                                                                         # it has round corners: what of the page shows there is none of it. It is put on a clean ground, so that a line comes where it ends
+                M, ground = AROUND, contrast(cut, w, h); wide = w + 2 * M; full = ground * wide; rows = [full] * M
+                for y in range(h):
+                    r = bytearray(cut[y * w * 3:(y + 1) * w * 3])
+                    for a, b in free.get(y, ()): r[a * 3:b * 3] = ground * (b - a)
+                    rows.append(ground * M + r + ground * M)
+                d, _ = self.dots(b"".join(rows + [full] * M), parts, x0 - M, y0 - M, wide, h + 2 * M, None, True); row = (wide + 7) // 8; spare = 0xff << -w % 8 & 0xff
+                d = b"".join(d[i + M // 8:i + M // 8 + each - 1] + bytes([d[i + M // 8 + each - 1] & spare]) for i in range(M * row, (M + h) * row, row))
+            else: d, _ = self.dots(cut, parts, x0, y0, w, h, None, True)
             layers.append(Layer(kind, x0, y0, w, h, [d[i:i + each] for i in range(0, len(d), each)]))
         self.layers = layers
 
     # ---- what he does ----
-    def does(self): name, values = self.deeds.popleft(); self.writes(name, values) if name in WRITING else getattr(self, name)(*values)
+    def does(self):
+        """The next thing that he did. From here on this page is one where he was: if what he does leads elsewhere at once, there is no answer any more, and back would leave the page out."""
+        if self.tab.turned and not self.tab.leaving: self.reads_address()                    # (those that have only sent him here were others)
+        name, values = self.deeds.popleft(); self.his = self.his or name != "shape"
+        self.writes(name, values) if name in WRITING else getattr(self, name)(*values)
     def looks(self): return self.glass, self.h, self.scale, self.dark
     def becomes(self, glass, h, scale, dark, zoom=1):
         """Chrome's window in this shape, and a new paper for it. A larger page keeps its lines: the window has as many units as before from left to right, and fewer from top to bottom."""
         old, large = self.paper, round(scale * zoom * 4) / 4 if zoom > 1 else scale          # (quarters: the window then stands on many rows, see Tab.shape)
         self.glass, self.h, self.scale, self.dark, self.zoom, self.w = glass, h, scale, dark, large / scale, round(glass * large / scale)
         self.tab.engine.size = glass, h, scale; self.tab.shape(self.w, h, large)
-        self.paper = Paper(h, (self.w + 7) // 8); self.paper.edition, self.paper.way = old.edition, old.way; self.anew()
+        self.paper = Paper(h, (self.w + 7) // 8); self.paper.edition, self.paper.way = old.edition, old.way; self.anew(); self.films.nowhere()
     def shape(self, w, h, scale, dark):
         """He holds the Kindle in another way, wants larger letters, or the dark: the same page, laid out anew. What he sees first stays there."""
         t, before, place, view = self.tab, self.seen, self.paper.place, self.paper.view; self.becomes(w, h, scale, dark, self.zoom)
@@ -284,10 +325,10 @@ class Page:
         if box: self.talk.pressed(where, (max(0, box[0] - at[0] + x), max(0, box[1] - at[1] + row), box[2] - box[0], box[3] - box[1]))
         return a, b, field
     def tap(self, *place):
-        found = self.touch(*place)
+        found = self.touch(*place); self.films.tapped(place[3], *place[1:3])
         if not found: return
         self.tab.tap(*found[:2]); self.tapped = found[2]; self.answers()
-    def answers(self): self.touched, self.patience, self.pause, self.begin, self.his = time.monotonic(), 0, OWN, 0, True; self.look_home()
+    def answers(self): self.touched, self.patience, self.begin, self.his = time.monotonic(), 0, 0, True; self.tab.moves.touched(self.touched); self.look_home()
     def grab(self, edition, x, row, dx, dy, on):
         """His finger moves something that is not the paper. More of the same that waits already goes along."""
         while self.deeds and self.deeds[0][0] == "grab": _, _, _, a, b, on = self.deeds.popleft()[1]; dx += a; dy += b
@@ -331,6 +372,7 @@ class Page:
         elif what == 4: t.stop()
         elif what == 5: self.saves()
         elif what == 6: t.leave()
+        elif what == 8: self.talk.reads(t.reads())
         elif what == 7: self.goes_home(self.paper.place); self.things.append(("share", self.title, self.address, t.on_glass(), t.text(), t.photograph()))
 
     # ---- the page as a book ----
@@ -363,6 +405,10 @@ class Page:
 
 def letters_in(letters, x0, y0, w, h):
     return [(int(x - x0), int(y - y0), int(a + 1), int(b + 1), *(c or (0, 0, 0)), signs) for x, y, a, b, c, signs, _ in letters if y + b > y0 and y < y0 + h and x + a > x0 and x < x0 + w]
+def contrast(colours, w, h):
+    """White or black: what most of the edge of this thing is not. (The middle of each side: a corner may be round.)"""
+    around = [colours[(y * w + x) * 3:(y * w + x) * 3 + 3] for x, y in ((w // 2, 4), (w // 2, h - 5), (4, h // 2), (w - 5, h // 2)) if 0 <= y < h and 0 <= x < w]
+    return b"\0\0\0" if sum(sum(c) > 383 for c in around) * 2 > len(around) else b"\xff\xff\xff"
 def boxes_in(boxes, x0, y0, w, h):
     return [(int(x - x0), int(y - y0), int(a), int(b)) for x, y, a, b, *_ in boxes.values() if y + b > y0 and y < y0 + h and x + a > x0 and x < x0 + w]
 def pictures_in(pictures, x0, y0, w, h):

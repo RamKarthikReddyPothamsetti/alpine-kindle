@@ -1,5 +1,5 @@
 """The computer this runs on: its folders, and where its Chrome lies. mac.py and linux.py are the only two files that know the difference."""
-import importlib, os, sys
+import importlib, os, shutil, signal, sys
 _here = importlib.import_module(os.environ.get("WEB_SYSTEM") or ("mac" if sys.platform == "darwin" else "linux"))
 STATE = os.environ.get("WEB_STATE") or _here.STATE
 LINE = os.environ.get("LINE_STATE") or _here.LINE
@@ -13,6 +13,21 @@ def write(path, data):
     os.makedirs(os.path.dirname(path), 0o700, exist_ok=True)
     with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: f.write(data); f.flush(); os.fsync(f.fileno())
     os.replace(path + ".new", path)
+
+
+class Trouble(Exception):
+    """Something he should read: a whole sentence. (../film has the same; its dots.py and source.py ask this file for what they need of the computer.)"""
+def tool(name):
+    path = shutil.which(name) or shutil.which(name, path=os.pathsep.join(_here.PLACES))
+    if not path: raise Trouble("The program %s is missing on your computer." % name)
+    return path
+
+
+def stop(process):
+    """Ends a program that we have started in a group of its own, and all that it has started."""
+    try: os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError): pass
+    process.wait()
 
 
 def settings():

@@ -32,7 +32,17 @@ From SPEC.md section 0 (the numbers), CLAUDE.md (C) and FOUNDATION.md (F), read 
 | 176, F3c | words of a page to Ask Sonnet with all that stands around them, the title and the address | WORDS | there: hands `words` |
 | F3 | hold a word, slide on, lift: what he marked follows the finger, over lines and paragraphs; holding a link gives the link | HOLD, HOLD TO | there: hands `words` |
 | 61, 73, 97, 117, F6b | two fingers up: the page goes to the computer: title, address, all its text, what he sees now as text and as a picture; the picture goes on the clipboard, too | share.py, DO 7 | there: hands `keeps` |
-| 13 | a picture that moves (GIF): at least a still one, never a blank; moving later | dots of the first look | a still one there: hands `alone`; moving: round 3, see below |
+| 13 | a picture that moves (GIF): at least a still one, never a blank; moving later, for 2 or 3 rounds, then still | dots of the first look; `films.py` finds what moves as a film does | there: 10 s, then it stands; a tap, and once more: films `moves-` |
+| 135 | films run in the page, not in the Video app | `films.js`, `films.py`, channel 6 | there: films |
+| 133 to 136 | tap: stop and on; hold and slide: faster; buttons only near the lower edge | PLAYER 1 to 4 | the answers are there: films `hands`; the gestures are the app's, as Video has them |
+| 51, 146, 147, C | light and dark, half black and half white, a fade between them | `../film/dots.py`, unchanged | there, as in Video |
+| 141, 142, 151, 156, 158, 161, 162 | what is said: on by default, none during an advertisement, also when it comes late | FILM flags 16 and 32, CAPTION; `said.py` for films that bring no words | there: films `film-words`, `film-said`; how it is written and where: the app |
+| 144, 157 | a film in full screen: whole, upright or sideways | PART with 1; the place Ink gets | there: films `large`, `film-full` |
+| 155 | a swipe brings the next Short | SCREENS: every page that goes from screen to screen says so; the app ends a swipe on one | this half there: web `snap`, `snap-inside` |
+| 164 | a thin line under the film | `page.py` LINE | there |
+| 168 | films in dark mode | the page is turned, the film is not | there: films `large` |
+| C | a film that stands keeps its last picture while he scrolls | the rows under it get its dots | there; Ink must let the film go when the paper moves |
+| 44 | the sound stays on the computer | `films.js`, "its sound" | there; never heard by anyone yet (tests are silent) |
 | 15 | he signs in once, in a normal window on the computer, and must not do it all again | signin.py, SIGNIN.md | the way is there: hands `fails` (with a pretend Chrome); **taking over what is there: with him** |
 | 191 | plain and correct English in every sentence | SAY | there |
 | 85, 97 | a page as a book for Books: its running text, pictures, tables, chapters, its language; a second time it is a second book | epub.py, chrome.js `article`; DO 5 | there: hands `keeps` |
@@ -44,12 +54,7 @@ From SPEC.md section 0 (the numbers), CLAUDE.md (C) and FOUNDATION.md (F), read 
 | C | nothing of ours takes the focus on his computer | --headless | there |
 
 ## Not met yet
-13 pictures that move (round 3). 15 taking over his sign-ins (written, only with him). 155 a swipe brings the next Short, and all other picks for films (round 3). 167 on Linux: written, never run. F6b a tap at the top: still to decide with him. And all that needs the Kindle's half (below): this half answers, but nobody asks yet.
-
-## Round 3: films (they come through ink/host/film)
-13 moving pictures that move: what is needed is only that their rectangle goes the way of a film (ink/host/film, FILM), for 2 or 3 rounds, then still; the page knows already which picture moves. 44 sound. 51, 146, 147, C: a film is never turned dark or light by itself in the middle; half black, half white: both white with a thin line; from light to dark a quick fade.
-133 to 136: tap, double tap, hold for the speed, the head of the film moves evenly, buttons only after a press near the lower edge. 141, 142, 151, 156, 158, 161, 162: captions: on, light Helvetica, small, as low as possible, under the film in full screen, none during an advert, also when they come late.
-144, 155: Shorts: the film whole, words beside it, comments below; **a swipe brings the next one** (see below). 157: a film in full screen lies sideways. 164: a thin line under the film. 168: a film in dark mode. C: a film that stands still keeps its last picture while he scrolls.
+15 taking over his sign-ins (written, only with him). 167 on Linux: written, never run. F6b a tap at the top: still to decide with him. And all that needs the Kindle's half (below): this half answers, but nobody asks yet.
 
 ## The Kindle's half
 19, 90, 114: the bar is hidden; a tap in the middle third of the top 60 rows shows it. 30: how loading looks. 42: scrolling in two parts, as an option at the end. 45, 46, 95, 176: one keyboard, 84 dots, his own row of signs. 53, 128, C: when the display flashes. 98, 116: his favourites and their order, out of the code into a file.
@@ -66,5 +71,5 @@ From SPEC.md section 0 (the numbers), CLAUDE.md (C) and FOUNDATION.md (F), read 
 | 24 (20 Dec, 13:52): in every direction. 36 (20 Dec, 14:47): up and down only | 36 at the normal size, 24 when it is larger |
 | 26, F: ripples where he presses; 22 Dec evening: out | dark, no ripples |
 | 90 (a tap at the very top), 114 (middle third, 60 rows), F6b (a tap at the top goes to the beginning, "to decide with him") | 114; F6b is still open |
-| 155 (21 Dec): a swipe brings the next Short. DESIGN.md: pages do not snap, the paper runs freely | **his pick; the design is mine.** To solve in round 3, for every page that goes from screen to screen (situation 37), not only for one site |
+| 155 (21 Dec): a swipe brings the next Short. DESIGN.md: pages do not snap, the paper runs freely | **his pick.** On every page that goes from screen to screen (situation 37): his finger moves the paper freely, a swipe ends on the next screen (SCREENS) |
 | 143, 144: YouTube only. 209, F8b: no rule for one site | F3: a site's name may stand in one file, only for what cannot be general |

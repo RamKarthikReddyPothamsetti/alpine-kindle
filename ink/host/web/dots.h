@@ -15,5 +15,7 @@ int dots_make(const uint8_t *px, int w, int h, const letters *l, int nl, picture
 int rows_bits(const uint8_t *dots, int w, int h, uint8_t *out);
 int rows_pack(const uint8_t *in, int n, uint8_t *out);
 
-/* colours.c. A picture of Chrome to w x h x 3 bytes of colour. */
+/* colours.c. A picture of Chrome to w x h x 3 bytes of colour; a piece of that in grey, of another size; where two of them differ. */
 int colours_from_png(const uint8_t *in, int w, int h, int bytes, int keep, uint8_t *out);
+void colours_piece(const uint8_t *rgb, int w, int h, const double at[4], int a, int b, int turned, uint8_t *out);
+void colours_differ(const uint8_t *p, const uint8_t *q, int w, int h, int cell, const double but[4], uint8_t *out);

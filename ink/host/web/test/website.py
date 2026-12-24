@@ -78,9 +78,17 @@ class Site:
                 if path == "/refuses": s.send_response(403); s.send_header("Content-Length", "0"); s.end_headers(); return
                 if path == "/file.zip": s.send_response(200); s.send_header("Content-Disposition", "attachment"); s.send_header("Content-Length", "3"); s.end_headers(); s.wfile.write(b"zip"); return
                 if path == "/more": time.sleep(.12); n = int(s.path.split("?")[1]); s.gives(items(n, n + 12).encode(), "text/html")
+                elif path.endswith((".mp4", ".vtt")): s.film(path)
                 elif path.endswith(".html") and os.path.exists(folder + path): s.gives(open(folder + path).read().replace("PORT", str(site.port)).encode(), "text/html")
                 else: super().do_GET()
             def gives(s, b, kind): s.send_response(200); s.send_header("Content-Type", kind + "; charset=utf-8"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+            def film(s, path):
+                """In pieces, as a player asks for them. /drip/...: 60 kB a second only."""
+                slow = path.startswith("/drip/"); d = open(folder + "/films/" + path.split("/")[-1], "rb").read(); n = len(d); m = re.match(r"bytes=(\d+)-(\d*)", s.headers.get("Range") or "")
+                if m: a = int(m[1]); d = d[a:int(m[2]) + 1 if m[2] else n]; s.send_response(206); s.send_header("Content-Range", "bytes %d-%d/%d" % (a, a + len(d) - 1, n))
+                else: s.send_response(200)
+                s.send_header("Accept-Ranges", "bytes"); s.send_header("Content-Type", "video/mp4" if path.endswith("mp4") else "text/vtt"); s.send_header("Content-Length", str(len(d))); s.end_headers()
+                for i in range(0, len(d), 12000 if slow else 1 << 20): s.wfile.write(d[i:i + (12000 if slow else 1 << 20)]); slow and time.sleep(.2)
             def translate_path(s, path): return folder + path.split("?")[0]
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads, request_queue_size = True, 64

@@ -1,5 +1,6 @@
 /* Chrome's picture, a PNG, to plain colours. Python's zlib has unpacked it; here the filter of each row is undone, by the rules of the PNG standard. */
 #include "dots.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,4 +29,33 @@ int colours_from_png(const uint8_t *in, int w, int h, int bytes, int keep, uint8
     }
     free(lines);
     return good ? 0 : -1;
+}
+
+/* The piece x0 y0 .. x1 y1 of a picture as a x b greys. turned: its top becomes the right edge. Where it gets smaller, all of it counts; where it gets larger, what lies between is worked out. */
+void colours_piece(const uint8_t *rgb, int w, int h, const double at[4], int a, int b, int turned, uint8_t *out) {
+    const int wide = turned ? b : a, high = turned ? a : b;
+    const double sx = (at[2] - at[0]) / wide, sy = (at[3] - at[1]) / high;
+    const int nx = sx > 1.01 ? (int)ceil(sx) : 1, ny = sy > 1.01 ? (int)ceil(sy) : 1;
+    for (int y = 0; y < high; y++) for (int x = 0; x < wide; x++) {
+        double sum = 0;
+        for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+            const double u = fmin(w - 1, fmax(0, at[0] + (x + (i + .5) / nx) * sx - .5)), v = fmin(h - 1, fmax(0, at[1] + (y + (j + .5) / ny) * sy - .5));
+            const int l = (int)u, t = (int)v, r = l + (l < w - 1), d = t + (t < h - 1);
+            const uint8_t *p[4] = {rgb + ((size_t)t * (size_t)w + (size_t)l) * 3, rgb + ((size_t)t * (size_t)w + (size_t)r) * 3, rgb + ((size_t)d * (size_t)w + (size_t)l) * 3, rgb + ((size_t)d * (size_t)w + (size_t)r) * 3};
+            const double g[4] = {(1 - (u - l)) * (1 - (v - t)), (u - l) * (1 - (v - t)), (1 - (u - l)) * (v - t), (u - l) * (v - t)};
+            for (int k = 0; k < 4; k++) if (g[k] > 0) sum += g[k] * (p[k][0] * 77 + p[k][1] * 150 + p[k][2] * 29) / 256;
+        }
+        out[turned ? x * a + (a - 1 - y) : y * a + x] = (uint8_t)(sum / (nx * ny) + .5);
+    }
+}
+/* Where do two pictures of the same size differ? One byte for each square of `cell` dots, row after row: does a colour in it differ by more than a shade or two (Chrome shrinks them, and rounds)?
+ * What touches the box `but` (x0 y0 x1 y1) does not count. */
+void colours_differ(const uint8_t *p, const uint8_t *q, int w, int h, int cell, const double but[4], uint8_t *out) {
+    const int across = (w + cell - 1) / cell;
+    memset(out, 0, (size_t)across * (size_t)((h + cell - 1) / cell));
+    for (int y = 0; y < h; y++, p += w * 3, q += w * 3) {
+        if (!memcmp(p, q, (size_t)w * 3)) continue;
+        const int from = y + 1 >= but[1] && y <= but[3] ? (int)but[0] - 1 : w, to = (int)but[2] + 1;
+        for (int i = 0; i < w * 3; i++) if (abs(p[i] - q[i]) > 3 && (i / 3 < from || i / 3 > to || but[2] <= but[0])) out[y / cell * across + i / 3 / cell] = 1;
+    }
 }

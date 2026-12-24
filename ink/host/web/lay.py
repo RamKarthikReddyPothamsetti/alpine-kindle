@@ -65,6 +65,25 @@ def rectangles(seen, w, h, lane=None):
     return out + [(STICKER, *f) for f in sorted([b for b in map(tuple, bars) if b[1] >= top and b[3] <= low] + rest, key=lambda f: (f[1], f[0])) if f[1] < low and f[3] > top]
 
 
+def beside(shapes, letters, x0, y0, w, h):
+    """What of a rectangle lies outside the round corners of the things in it, and in no other of them and no line of words: {row: [(from, to)]}, counted from its corner. shapes: as parts.py has them."""
+    out, rows = {}, []
+    def spans(shape, y):
+        """What of this row the shape covers, and what of it its corners leave free."""
+        x, top, sw, sh, corners, *_ = shape; v = (y + y0 + .5 - top) / sh; left = right = 0
+        for (rw, rh), above, side in zip(corners, (True, True, False, False), (0, 1, 1, 0)):
+            far = (rh - v if above else v - 1 + rh) / rh if rh else 0
+            if far > 0: far = rw * (1 - math.sqrt(max(0, 1 - far * far))) * sw; left, right = (max(left, far), right) if side == 0 else (left, max(right, far))
+        at = lambda x: min(max(round(x) - x0, 0), w); a, b = at(x + left), at(x + sw - right); return (a, b), [(at(x), a), (b, at(x + sw))]
+    if not any(c != (0, 0) for s in shapes for c in s[4]): return out
+    for y in range(h):
+        here = [spans(s, y) for s in shapes if s[1] <= y + y0 + .5 < s[1] + s[3]]; full = [c for c, _ in here] + [(a - x0, a + c - x0) for a, b, c, d in letters if b <= y + y0 < b + d]
+        free = [f for _, all in here for f in all if f[1] > f[0]]
+        for a, b in sorted(full): free = [p for c, d in free for p in ((c, min(d, a)), (max(c, b), d)) if p[1] > p[0]]
+        if free: out[y] = free
+    return out
+
+
 def cover(rects, h):
     """The rows of the window that nothing covers, and those that something does: two lists of (from, to). The row beside it counts, too: dots.c draws a line there where two grounds meet."""
     free, row = [], 0
@@ -145,7 +164,7 @@ def gone(before, now, rows, longer):
         at += n
     out.append((last[1], rows, last[2], abs(last[2] - longer) <= ALIKE)); pieces = []
     for a, b, d, sure in out:
-        by = whole(d); taken = [(p.to, p.to + p.many) for p in pieces]; a, b = max(a + by, 0), min(b, rows, rows + longer - by) + by; r = max(a, start)
+        by = whole(d); taken = [(p.to, p.to + p.many) for p in pieces]; a, b = max(a, -by, 0) + by, min(b, rows, rows + longer - by) + by; r = max(a, start)      # (a thing can begin above the page)
         for lies, g in itertools.groupby(there[max(a - start, 0):max(b - start, 0)], lambda e: e is NO or e is not None and abs(e - d) < WHOLE):
             n = sum(1 for _ in g); taken += [] if lies else [(r, r + n)]; r += n
         for a, b in between(taken, a, b):
@@ -173,5 +192,5 @@ def carried(before, now, place, view):
 
 def go_on(before, now, place, view):
     """How far down each thing has gone that he sees, from the top."""
-    his = sorted((b[1] + before.place, b[0], n) for n, b in before.boxes.items() if n in now.boxes and not held(b, now.boxes[n], before, now) and place <= b[1] + before.place < place + view)
+    his = sorted(((b[1] + before.place, b[0], n) for n, b in before.boxes.items() if n in now.boxes and not held(b, now.boxes[n], before, now) and place <= b[1] + before.place < place + view), key=lambda b: b[:2])
     return [round(now.boxes[n][1] + now.place - y) for y, _, n in his]

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Web's half on the computer (DESIGN.md, PROTOCOL.md): Chrome draws the pages, the Kindle shows them.
-  web serve              one of these runs all the time, beside `line serve`
+  web serve [films]      one of these runs all the time, beside `line serve`; films: those in a page go the way of a film of Video (else the page shows them itself, as well as it can). The app on the Kindle has to know PART and PLAYER for that
   web signin [https://]  a normal Chrome window, in which he signs in to websites, once (SIGNIN.md)
 One loop, no threads: it waits in chrome.turn(), for Chrome and for the line at once."""
 import fcntl, json, math, os, re, select, signal, socket, subprocess, sys, time, traceback, urllib.parse
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "line")]
 import door, epub, fast, keep, share, signin, system, talk
-from chrome import NO_KEYS, Engine, Gone
+from chrome import ALONE, Engine, Gone
+from films import Films
 from page import Page
 
-CHANNEL = 5
+CHANNEL, FILM = 5, 6
 SEARCH = system.settings().get("search", "")                            # his choice
 FAULTS, AGAIN = 60, 5                                                   # seconds: when it falls a second time so soon, we begin with an empty page; so long between two tries when Chrome does not even start
 SLOW = 10                                                               # seconds without an answer until he hears of it
@@ -28,13 +29,13 @@ def address(words):
 
 
 class Web:
-    def __init__(self, state, line, log, keys=NO_KEYS):
+    def __init__(self, state, line, log, keys=ALONE, with_films=False):
         self.keys, self.lock = keys, None                               # lock: while our Chrome uses the profile, no other may
         self.state, self.line, self.log, self.door, self.b, self.next_try = state, line, log, None, bytearray(), 0
         self.engine = self.page = self.shape = self.open = None         # shape: (w, h, scale, dark) of the Kindle; open: is the app in front there?
         self.talk, self.kept, self.kept_at, self.share_at, self.begun, self.slow_at = talk.Talk(self.send), self.saved(), 0, 0, 0, math.inf
         self.forgets()
-        self.fell, self.next_start = -FAULTS, 0
+        self.fell, self.next_start = -FAULTS, 0; self.films = Films(lambda type, m: self.send(type, m, FILM), self.talk, lambda: self.page, with_films)
 
     # ---- the line ----
     def enters(self):
@@ -54,14 +55,16 @@ class Web:
         for channel, type, m in door.records(self.b):
             if channel == door.CONTROL:
                 self.open = False                                       # a new line, or we are new: if Web is open there, it says so
-                if type == door.HERE: self.talk.who()
+                if type == door.HERE: self.talk.who(); self.films.line_begins()
+                else: self.films.here(False)
             elif channel == CHANNEL:
                 what = talk.heard(type, m)
                 if what: self.said(*what)
+            elif channel == FILM: self.films.asked(type, m)
         self.sends()
-    def send(self, type, m):
+    def send(self, type, m, channel=CHANNEL):
         """What is under way is limited (paper.py), and the socket holds more than that: this never waits long."""
-        r = memoryview(door.record(CHANNEL, type, m))
+        r = memoryview(door.record(channel, type, m))
         try:
             while self.door and r: r = r[self.door.send(r):]
         except OSError: self.leaves()
@@ -70,22 +73,24 @@ class Web:
     def said(self, name, v):
         page = self.page
         if name == "here": self.here(*v)
-        elif name == "away": self.open = False
+        elif name == "away": self.open = False; self.films.here(False, for_good=True)
         elif not page:
             if name == "go": self.kept = v[0], 0                        # Chrome is only starting: it begins there
         elif name == "got": page.paper.got(v[0])
         elif name == "at": page.at(*v)
         elif name == "want": page.want(*v)
         elif name == "go": self.goes(v[0])
+        elif name == "part": self.films.sees(*v)
+        elif name == "player": self.films.wishes(*v)
         elif name in DEEDS: page.deeds.append((name, v))
     def here(self, version, dark, size, w, h, edition, place):
         shape = (min(max(w, 200), 2000), min(max(h, 200), 2000), min(max(size, 100), 500) / 100, bool(dark))
-        self.open = True; self.forgets()
+        self.open = True; self.forgets(); self.films.here(True)
         if self.page:
             self.page.paper.here(edition); self.page.at(edition, place, 0, 0)      # he may have gone on while there was no line
             if shape != self.shape: self.page.deeds.append(("shape", shape))
         self.shape = shape
-    def forgets(self): self.told = self.layers = self.grabs = self.marks = self.field = self.share = self.standing = False      # what the Kindle was told last. False: nothing, so all of it is new. standing: the sentence that stands in the place of the page
+    def forgets(self): self.told = self.layers = self.grabs = self.screens = self.marks = self.field = self.share = self.standing = False      # what the Kindle was told last. False: nothing, so all of it is new. standing: the sentence that stands in the place of the page
     def goes(self, words):
         to = address(words)
         if not to: self.talk.say("Only addresses of websites can be opened here."); return
@@ -109,7 +114,7 @@ class Web:
             while paper.moved: T.moved(*paper.moved.pop(0))
             if now != self.told or page.goes: self.sends_page(now, *(page.goes or ("by", 0))); page.goes = None
             if paper.layer_lost: paper.layer_lost, self.layers = False, False
-            self.sends_layers()
+            self.sends_layers(); self.films.tells()
             if self.marks != page.marks or page.held: self.marks, page.held = page.marks, False; T.marked(*(page.marks or ()))
             if self.field != (page.written, page.field) or page.tapped: self.field = page.written, page.field; T.field(page.written, page.tapped, page.field); page.tapped = False
             while True:
@@ -129,6 +134,7 @@ class Web:
             if other: a, n = other[0], other[-1] - other[0] + 1; packed = fast.pack(b"".join(l.rows[a:a + n])); self.talk.rows(page.paper.edition, i + 1, page.paper.also(len(packed)), a, n, packed)
         self.layers = page.layers
         if self.grabs != page.others: self.grabs = page.others; self.talk.grabs(page.others)
+        if self.screens != page.screens: self.screens = page.screens; self.talk.screens(*(page.screens or (0, 0)))
 
     # ---- what leaves Web: a book for the Kindle, a page for his computer ----
     def hands_over(self, kind, title, *rest):
@@ -165,9 +171,10 @@ class Web:
         self.engine.chrome.turn(0)                                      # what has come meanwhile may change what is next
         while self.page.things: self.hands_over(*self.page.things.pop(0))
         while self.engine.opened: self.page.opens(self.engine.opened.pop(0))
+        due = self.films.turn()
         if self.open and self.page.turn(): self.sends(); return
         if not self.lock.still(): self.log("Chrome ends: he signs in."); self.stops(); return
-        self.sends(); self.keeps(); self.engine.chrome.turn(min(most, self.page.due() if self.open else most))
+        self.sends(); self.keeps(); self.engine.chrome.turn(min(most, due, self.page.due() if self.open else most))
     def falls(self, words):
         """Chrome has gone, or there is a fault of ours: it starts anew where he was. If it falls again soon, it is this page."""
         self.log(words); again, self.fell = self.page and time.monotonic() < self.fell + FAULTS, time.monotonic(); self.stops()
@@ -176,11 +183,12 @@ class Web:
         w, h, scale, dark = self.shape; self.lock = signin.Profile(self.state)
         if not self.lock.mine: self.next_start = time.monotonic() + 1; self.waits("You are signing in on your computer. Web goes on when that window is closed."); return
         self.waits("Chrome is starting on your computer ...", not self.told)      # (if Chrome had only fallen, he keeps what he sees)
-        try: self.engine = Engine(os.path.join(self.state, "profile"), w, h, scale, self.keys); self.beside()
+        try: self.engine = Engine(os.path.join(self.state, "profile"), w, h, scale, self.keys, self.films.on); self.engine.shot, self.engine.film, self.engine.window = self.films.shot, self.films.hears, self.films.window; self.beside()
         except (Gone, OSError) as e: self.lock.ends(); self.log("Chrome does not start: %s" % e); self.next_start = time.monotonic() + AGAIN; self.waits("Chrome does not start on your computer. Web tries again."); return
-        self.page = Page(self.engine.first, self.talk, w, h, dark); self.page.go(address(self.kept[0]) or "about:blank", self.kept[1])
+        self.page = Page(self.engine.first, self.talk, w, h, dark, self.films); self.page.go(address(self.kept[0]) or "about:blank", self.kept[1])
     def stops(self):
         self.keeps(at_once=True)
+        self.films.ends(); self.films.said_in.ends()
         if self.engine: self.engine.end(); self.lock.ends()
         self.engine = self.page = None
     def waits(self, words, stands=True):
@@ -189,12 +197,12 @@ class Web:
 
 def main(args):
     if args[:1] == ["signin"] and all(re.match(r"https?://", a) for a in args[1:]): return signin.window(system.STATE, args[1:])
-    if args != ["serve"]: print(__doc__); return 2
+    if args not in (["serve"], ["serve", "films"]): print(__doc__); return 2
     os.makedirs(system.STATE, 0o700, exist_ok=True); lock = open(os.path.join(system.STATE, "lock"), "w"); ends = []
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: print("web is already running."); return 1
     for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, lambda *_: ends.append(1))
-    web = Web(system.STATE, system.LINE, lambda words: print(words, flush=True), system.KEYS)      # no titles, no addresses
+    web = Web(system.STATE, system.LINE, lambda words: print(words, flush=True), system.KEYS, "films" in args)      # no titles, no addresses
     try:
         while not ends: web.turn()
     finally: web.stops()

@@ -3,6 +3,7 @@ import os, subprocess
 _notes = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
 STATE, LINE = os.path.join(_notes, "chalk", "web"), os.path.join(_notes, "chalk", "line")
 KEYS = ("--password-store=basic",)      # nobody is there who could open a keyring for Chrome
+PLACES = ["/usr/local/bin", "/usr/bin", os.path.expanduser("~/.local/bin")]
 CHROMES = ["/usr/bin/" + n for n in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")]
 FILES = os.path.expanduser("~/Kindle/From the Kindle")
 

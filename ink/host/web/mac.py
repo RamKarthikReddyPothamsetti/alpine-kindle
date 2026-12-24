@@ -3,6 +3,7 @@ import os, subprocess
 STATE = os.path.expanduser("~/Library/Application Support/Chalk/web")
 LINE = os.path.expanduser("~/Library/Application Support/Chalk/line")      # where `line serve` keeps its door
 KEYS = ()                                                                  # Chrome locks its cookies with the keychain, as he is used to
+PLACES = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]                # a program that the system starts has no PATH of his
 CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
 FILES = os.path.expanduser("~/Kindle/From the Kindle")                      # what comes from the Kindle for him
 

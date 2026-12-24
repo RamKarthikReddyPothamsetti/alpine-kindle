@@ -4,6 +4,7 @@ import heapq, itertools, math, os, shutil, struct, sys, tempfile, threading, tim
 here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.dirname(here), os.path.join(here, "..", "..", "..", "line")]
 import door
 import web
+from glass import Glass
 from web import Web
 
 W, H, STORE = 1072, 1448, 16384
@@ -31,7 +32,8 @@ class Kindle:
         self.store, self.came, self.edition, self.rows, self.place, self.flags, self.address, self.title = {}, {}, 0, 0, 0, 0, "", ""      # store: number % STORE -> (number, dots, edition)
         self.layers, self.grabs, self.says, self.pressed, self.bytes, self.log, self.strange = [], [], [], [], 0, [], 0
         self.speed, self.how, self.way, self.wanted, self.met = 0, 0, 1, None, []
-        self.wide, self.aside, self.marks, self.words, self.field, self.keys, self.written, self.right_up_to, self.sentence, self.loads, self.saved, self.shared, self.follows = w, 0, (0, [], ""), None, None, False, 0, 0, "", [], [], [], {}      # keys: is the keyboard open? written: the number of the last letter; right_up_to: the page has them up to this
+        self.reads = None; self.wide, self.aside, self.marks, self.words, self.field, self.keys, self.written, self.right_up_to, self.sentence, self.loads, self.saved, self.shared, self.follows = w, 0, (0, [], ""), None, None, False, 0, 0, "", [], [], [], {}      # keys: is the keyboard open? written: the number of the last letter; right_up_to: the page has them up to this
+        self.film, self.screens = Glass(self), None                      # screens: (first place, step)
         self.door = door.Door(state, self.comes); threading.Thread(target=self.wire, daemon=True).start()
 
     # ---- the wire: one thing after the other, as fast as the way allows ----
@@ -48,7 +50,7 @@ class Kindle:
         if self.cuts: return
         now = time.time()
         if self.every and now > self.still: self.free = max(now, self.free) + self.gap; self.still = self.free + self.every
-        self.free = max(now, self.free) + (len(m) + 4) / self.rate; self.later(self.free + self.delay, lambda: self.takes(type, m))
+        self.free = max(now, self.free) + (len(m) + 4) / self.rate; self.later(self.free + self.delay, lambda: self.film.takes(type, m) if channel == 6 else self.takes(type, m))
         if self.free - now > .05: time.sleep(self.free - now - .05)          # the line takes no more than it carries
     def say(self, type, *words):
         """As ink_talk does it: words with a space between them, at most 439 bytes."""
@@ -93,6 +95,7 @@ class Kindle:
                 self.keys = (self.keys or bool(tapped)) if kind else False; self.right_up_to = number; self.log.append((now, "field", kind, number))
             elif type == 22: stays, text = m[0], m[1:-1].decode(); self.says.append(text); self.sentence = text if stays else self.sentence
             elif type == 23: self.pressed.append((now, *BOX.unpack(m)))
+            elif type == 33: self.screens = tuple(v / 100 for v in struct.unpack("<II", m))
             elif type == 26: self.grabs = [struct.unpack_from("<HIHIB", m, 1 + i * 13) for i in range(m[0])]
             elif type == 27: self.here()
             elif type == 28:                                              # the rows it has, where they are now; they count from the PAGE on
@@ -103,6 +106,9 @@ class Kindle:
                         h = here.get(r % STORE)
                         if h and h[0] == r and h[2] == old: there[(r - first + to) % STORE] = r - first + to, h[1], new; self.came[r - first + to] = now
                 self.follows[new] = there; self.log.append((now, "moved", old, new, n))
+            elif type == 35: self.film.hears(m); self.log.append((now, "film", self.film.film and self.film.film["number"]))
+            elif type == 32: self.film.captions.append((now, *struct.unpack_from("<II", m), m[8:-1].decode(), self.film.at(now)))
+            elif type == 34: self.reads = (self.reads if self.reads and self.reads[0] else (1, "", 0)); self.reads = m[0], self.reads[1] + m[1:-1].decode(), self.reads[2] + 1
             elif type == 24: self.saved.append(m[:-1].decode())
             elif type == 31: self.shared.append(m[:-1].decode())
             elif type == 30: self.loads.append((now, m[0]))
@@ -113,11 +119,11 @@ class Kindle:
     # ---- what he does ----
     def here(self):
         if self.open: self.say(16, 1, self.dark, self.size, self.w, self.h, self.edition, self.place)
-    def opens(self): self.open = True; self.here()
-    def hides(self): self.open = False; self.say(17)
+    def opens(self): self.open = True; self.here(); self.film.covers(0)
+    def hides(self): self.open = False; self.say(17); self.film.covers(1)
     def cut(self):
         """The line breaks: what is under way is lost, both ways."""
-        with self.lock: self.queue.clear(); self.cuts = True; self.door.here(False)
+        with self.lock: self.queue.clear(); self.cuts = True; self.film.breaks(); self.door.here(False)
     def heals(self): self.cuts = False; self.door.here(True)
     def shape(self, **k):
         """He turns the Kindle, wants another size, or the dark. The rows it has are of no use then."""
@@ -141,6 +147,7 @@ class Kindle:
     def replaces(self, n, text): return self.writes(30, n, text)
     def moves(self, dx, dy): return self.writes(31, dx, dy)
     def tells(self):
+        self.film.lies()
         if self.speed: self.way = 1 if self.speed > 0 else -1
         self.say(18, self.edition, self.place, int(self.speed), self.how)
     def has(self, a, b): return all((r := self.store.get(i % STORE)) and r[0] == i and r[2] == self.edition for i in range(max(0, a), min(b, self.rows)))
@@ -192,14 +199,19 @@ class Kindle:
             return out
     def picture(self, path):
         cut = lambda r: (int.from_bytes(r, "big") >> self.row * 8 - self.aside - self.w & (1 << self.w) - 1).to_bytes((self.w + 7) // 8, "big") if r is not None else (b"\xaa\x55" * self.w)[:(self.w + 7) // 8]
-        with open(path, "wb") as f: f.write(b"P4 %d %d\n" % (self.w + 7 & ~7, self.h) + b"".join(map(cut, self.view())))
+        rows = [bytearray(cut(r)) for r in self.view()]; film = self.film.box and self.film.rows()
+        if film:                                                                            # Ink puts it in the middle of its place
+            w, h, dots = film; _, _, bw, bh, x, y = self.film.box; x, y = x + (bw - w) // 2, y + (bh - h) // 2; pad = -w % 8; wide = len(rows[0]) * 8; m = (1 << w) - 1 << wide - x - w
+            for i, d in enumerate(dots): rows[y + i] = (int.from_bytes(rows[y + i], "big") & ~m | int.from_bytes(d, "big") >> pad << wide - x - w).to_bytes(len(rows[0]), "big")
+        with open(path, "wb") as f: f.write(b"P4 %d %d\n" % (self.w + 7 & ~7, self.h) + b"".join(rows))
 
 
 class Pair:
     """Web's half in a thread of its own, and the pretend Kindle."""
-    def __init__(self, **k):
+    def __init__(self, films=False, **k):
+        self.films = films
         self.folder = tempfile.mkdtemp(); self.clip = []; web.system.FILES, web.system.to_clipboard = self.folder + "/shared", lambda png, words: self.clip.append((png, words))      # never his own folder, never his clipboard
-        self.kindle, self.notes = Kindle(self.folder, **k), []; self.web = Web(self.folder, self.folder, self.notes.append); self.stop = False; self.kindle.door.here(True)
+        self.kindle, self.notes = Kindle(self.folder, **k), []; self.web = Web(self.folder, self.folder, self.notes.append, with_films=films); self.stop = False; self.kindle.door.here(True)
         self.thread = None; self.runs()
     def runs(self):
         def loop():
@@ -220,7 +232,7 @@ class Pair:
     def calm(self, limit=10):
         """Until everything is painted, sent and taken, and Chrome's window is where he is."""
         def quiet():
-            p = self.web.page; return p and p.seen and not p.tab.loading and p.plan()[0] > time.monotonic() + .05 and p.moved_at > time.monotonic() + 1.5 and p.home == p.window == p.paper.place and not p.paper.under_way and not (p.tab.changed and p.pause < 1.5 and time.monotonic() < p.tab.changes_at + 2)
+            p = self.web.page; return p and p.seen and not p.tab.loading and p.plan()[0] > time.monotonic() + .05 and p.moved_at > time.monotonic() + 1.5 and p.home == p.window == p.paper.place and not p.paper.under_way and not any(t.last > time.monotonic() - 1.5 and t.wait < 1.5 and t.unseen for t in p.tab.moves.things)
         t = time.time()
         while time.time() - t < limit:
             if self.until(quiet, limit) is not None: time.sleep(.25)
@@ -228,5 +240,5 @@ class Pair:
         return None
     def again(self):
         """Web's half ends and starts again."""
-        self.halts(); self.web.stops(); self.web.leaves(); self.web = Web(self.folder, self.folder, self.notes.append); self.runs()
+        self.halts(); self.web.stops(); self.web.leaves(); self.web = Web(self.folder, self.folder, self.notes.append, with_films=self.films); self.runs()
     def end(self): self.halts(); self.web.stops(); self.kindle.close(); shutil.rmtree(self.folder, ignore_errors=True)

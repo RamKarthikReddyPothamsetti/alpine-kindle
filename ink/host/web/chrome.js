@@ -65,6 +65,21 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
     return [...found.values()].filter(Boolean);
   };
 
+  // Does it go from screen to screen, as the page wants it (we hold that off, see `calm`)? [the first place, from one to the next], or null. Its things lie one below the other, all alike, each nearly as high as the window.
+  const forced = new WeakMap(), jumps = lane => {
+    if (!forced.has(lane)) { calm.disabled = true; const kind = flow(lane, 'scrollSnapType'); calm.disabled = false; forced.set(lane, /mandatory/.test(kind) && !/^x|^inline/.test(kind)); }
+    return forced.get(lane);
+  };
+  const screens = lane => {
+    const [, top, , low] = lane === root() ? [0, 0, 0, innerHeight] : seen(lane);
+    for (let e = touched(innerWidth / 2, (top + low) / 2); inside(e) && e !== lane; e = above(e)) {
+      const way = flow(e, 'scrollSnapAlign').split(' ')[0], other = e.nextElementSibling ?? e.previousElementSibling; if (way === 'none' || !other) continue;
+      const r = e.getBoundingClientRect(), step = Math.abs(other.getBoundingClientRect().top - r.top); if (step < .6 * (low - top) || !jumps(lane)) return null;
+      return [((lane.scrollTop + r.top - top + (way === 'center' ? .5 : way === 'end' ? 1 : 0) * (r.height - low + top)) % step + step) % step, step];
+    }
+    return null;
+  };
+
   // ---- the window goes to a place and tells how the page lies there ----
   const frames = n => new Promise(done => { const late = setTimeout(done, 300), next = () => n-- ? requestAnimationFrame(next) : (clearTimeout(late), done()); next(); });
   const numbers = new WeakMap(); let count = 0;
@@ -93,7 +108,7 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
     if (his) told = stands.at, quiet = false;
     const box = lane && lane !== root() ? seen(lane) : null;
     const still = !changed; changed = false;
-    return { still, place: stands.at, way: Math.max(last, stands.at), aside: stands.aside, lane: number(lane), box, gone: [scrollX, scrollY], shut, itself, others: others(lane), refused: refused.splice(0), writes: /* a field has the cursor */ !!(w => w && (w.contentWindow || w.matches(':read-write')))(writes().e) };
+    return { still, place: stands.at, way: Math.max(last, stands.at), aside: stands.aside, lane: number(lane), box, gone: [scrollX, scrollY], shut, itself, others: others(lane), screens: lane && screens(lane), refused: refused.splice(0), writes: /* a field has the cursor */ !!(w => w && (w.contentWindow || w.matches(':read-write')))(writes().e) };
   };
   // Anything may have changed, also where he does not see it: said a moment later, once for all that happens meanwhile.
   let says = 0;
@@ -348,6 +363,7 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
     for (let next; (next = [...top.children].find(c => sum(c) > .75 * sum(top))) && !own.has(next);) top = next;
     return { top, letters: sum(top), own };
   };
+  const reads = () => { const { top, letters: all } = reading(); return told_as(all < LEAST ? everything() : everything().filter(([n]) => top.contains(n))).trim(); };      // the words of what one reads there; of the whole page, if that is nothing
   const readable = () => reading().letters >= LEAST;
   const same_words = s => s.replace(/[\W_]+/g, '').toLowerCase() || s.trim();
   let pictures = [];
@@ -405,5 +421,5 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
   // The field he writes in has the cursor no more.
   const leave = () => writes().e?.blur();
 
-  return { of: document, go, since, press, hold, hold_to, hold_off, marked, words, field, other, lent: () => lent, keep, found, text, on_glass, readable, article, picture, empties, takes: tree => { trees.set(lent, tree); }, leave };
+  return { of: document, go, since, press, hold, hold_to, hold_off, marked, words, field, other, lent: () => lent, keep, found, text, on_glass, reads, readable, article, picture, empties, takes: tree => { trees.set(lent, tree); }, leave };
 })();

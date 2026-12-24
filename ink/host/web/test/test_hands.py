@@ -1,6 +1,6 @@
 """What his hands do on a page, in a real Chrome without a window, with the pretend Kindle: words he marks, fields he writes in, two fingers. Situations 46 to 48 of SITUATIONS.md.
   test_hands.py [words] [fields] ...      without names: all"""
-import io, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, zipfile
+import io, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, zipfile
 from xml.etree import ElementTree
 here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [here, os.path.dirname(here)]
 import hands
@@ -223,7 +223,7 @@ def alone(site):
         r.open("advert"); r.pair.calm(); e, place = k.edition, k.place; ad = [round(v * 2) for v in r.js("(() => { const b = ad.getBoundingClientRect(); return [b.top, b.bottom] })()")]; rows, rate = watch(6.5); note("a changing advert, bytes a second", rate, "advert"); ok(len(rows) >= 3 and all_in(rows, ad) and (k.edition, k.place) == (e, place), "alone: an advert every 2 s: only its rows come: %s, it lies at %s" % ([(x[3], x[4]) for x in rows], ad))
         r.open("counter"); r.pair.calm(); rows, rate = watch(6); note("a counter, bytes a second", rate, "counter"); ok(len(rows) >= 4 and rate < 2000 and all(x[4] < 100 for x in rows), "alone: a counter goes on: %d times in 6 s, %.0f bytes a second" % (len(rows), rate))
         r.open("ball"); r.pair.calm(1); box = [round(v * 2) for v in r.js("(() => { const b = document.images[0].getBoundingClientRect(); return [b.top, b.bottom] })()")]; ink = sum(bin(int.from_bytes(k.store[y][1], "big")).count("1") for y in range(box[0] + 40, box[1] - 40)); share = ink / ((box[1] - box[0] - 80) * k.w); ok(share > .02, "alone: a moving picture is there: %.1f %% ink" % (share * 100))
-        first, _ = watch(6); then, rate = watch(8); note("a moving picture after a while, bytes a second", rate, "ball"); ok(len(first) > 2 and rate < 20000 and len({round(x[0], 1) for x in then}) <= 2, "alone: it moves, and comes to rest: %d, then %d" % (len(first), len(then)))
+        first, _ = watch(14); turns = {round(x[0], 1) for x in first}; then, rate = watch(8); times = {round(x[0], 1) for x in then}; note("a moving picture after a while, bytes a second", rate, "ball"); ok(1 < len(turns) <= 9 and not k.film.film and rate < 20000 and len(times) <= 4, "alone: it moves now and then, and more and more seldom: %d, then %d changes" % (len(turns), len(times)))
         r.open("messages"); r.pair.calm(); time.sleep(2); ok(k.place == k.rows - k.h, "alone: he is at the last message: %d of %d" % (k.place, k.rows)); had, t = k.rows, time.time(); r.pair.until(lambda: k.rows > had and k.place == k.rows - k.h and k.has(k.place, k.rows), 5); ok(k.place == k.rows - k.h and k.rows > had, "alone: a message comes, and he goes along: %d of %d" % (k.place, k.rows))
         k.jump(500); time.sleep(4); ok(k.place == 500 and k.has(500, 500 + k.h), "alone: he reads further up, and stays there: %d" % k.place)
         r.open("reloads"); k.jump(3000); r.pair.calm(); e = k.edition; r.pair.until(lambda: k.edition != e, 5); time.sleep(.6); ok(k.place == 3000 and k.has(3000, 3000 + k.h), "alone: a page loads itself again, and he stays: %d" % k.place)
@@ -348,7 +348,34 @@ def wire(site):
     finally: r.pair.end()
 
 
-PARTS = {"words": words, "fields": fields, "larger": larger, "ways": ways, "alone": alone, "keeps": keeps, "fails": fails, "moves": moves, "wire": wire, "lists": lists, "poster": poster}
+def given(site):
+    """What the Kindle's half has found: a tap that leads away before it is answered, round corners, the words of a page for "two fingers up"."""
+    import chrome
+    r = Hands(site); k = r.k; real = chrome.Tab.tap
+    def leads_away(tab, x, y):
+        """The next page is already on its way when Chrome should answer the tap."""
+        for kind, at in (("touchStart", [{"x": x, "y": y}]), ("touchEnd", [])): tab.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": at})
+        end = time.time() + 3
+        while not tab.gone_on() and time.time() < end: tab.chrome.turn(.01)
+        raise chrome.No("the page is becoming another one")
+    try:
+        r.name = "back after a tap that has no answer"; r.open("ball"); r.open("leads"); chrome.Tab.tap = leads_away; k.tap(*r.middle("Onwards")); ok(r.pair.until(lambda: k.title == "long", 6) is not None, r.name + ": the link leads on"); chrome.Tab.tap = real
+        r.pair.calm(); k.do(1); r.pair.until(lambda: k.title != "long", 6); ok(k.title == "leads", "%s: %s, not leads" % (r.name, k.title))
+        for dark in (0, 1):
+            r.name = "round things" + " in the dark" * dark; k.shape(dark=dark); r.open("rounds"); r.pair.calm(); time.sleep(.3); ok(len(k.layers) == 3, "%s: %d things stand" % (r.name, len(k.layers)))
+            for l in k.layers:
+                w, h, n = l["w"], l["h"], -l["w"] % 8; bit = lambda x, y: (int.from_bytes(l["rows"][y], "big") >> n + w - 1 - x & 1) ^ dark; round_ = h / 2
+                far = lambda x, y: ((max(round_ - x - .5, x + .5 - w + round_, 0)) ** 2 + (y + .5 - h / 2) ** 2) ** .5 - round_
+                outside = [(x, y) for y in range(h) for x in range(w) if far(x, y) > 3]; edge = [(x, y) for y in range(h) for x in range(w) if -4 < far(x, y) < 1.5]; ink = sum(bit(*p) for p in outside); line = {(x * 12 // w, y * 6 // h) for x, y in edge if bit(x, y)}; whole = {(x * 12 // w, y * 6 // h) for x, y in edge}
+                ok(len(outside) > 200 and not ink, "%s: nothing lies beside the round corners of the one at %d: %d dots" % (r.name, l["x"], ink)); ok(len(line) > .9 * len(whole), "%s: a line goes around the one at %d: %d of %d" % (r.name, l["x"], len(line), len(whole)))
+                ok(sum(bit(x, y) for y in range(h // 4, h * 3 // 4) for x in range(h // 2, w - h // 2 + 1)) > 60 if w > h else sum(bit(x, y) for y in range(h // 4, h * 3 // 4) for x in range(w // 4, w * 3 // 4)) > 60, "%s: what is written in it stays" % r.name)
+        k.shape(dark=0); r.name = "the words of the page"; k.go(site.at + "story.html"); r.pair.until(lambda: k.address.endswith("story.html") and k.flags & 8, 8); r.pair.calm(); k.reads = None; k.do(8); ok(r.pair.until(lambda: k.reads and not k.reads[0], 5) is not None, r.name + " come"); words = k.reads[1] if k.reads else ""; body = r.pair.web.page.tab.article()["body"]
+        plain = lambda s: re.sub(r"\W+", " ", s); own = plain(re.sub(r"&\w+;", " ", re.sub(r"<[^>]+>", " ", body))).split(); has = set(plain(words).split()); ok(len(words) > 400 and sum(w in has for w in own) > .97 * len(own), "%s: those that a book of it has: %d letters, %d of %d words" % (r.name, len(words), sum(w in has for w in own), len(own)))
+        r.js("document.body.innerHTML = '<p>' + 'A harbour at \u00e4 night. '.repeat(9000) + '</p>'"); r.pair.calm(); k.reads = None; k.do(8); r.pair.until(lambda: k.reads and not k.reads[0], 8); ok(k.reads and 90_000 < len(k.reads[1].encode()) <= 100_000 and k.reads[2] == 4 and k.reads[1].startswith("A harbour at \u00e4 night."), "%s: a long one comes in pieces, and not all of it: %s" % (r.name, k.reads and (len(k.reads[1]), k.reads[2])))
+    finally: chrome.Tab.tap = real; r.pair.end()
+
+
+PARTS = {"given": given, "words": words, "fields": fields, "larger": larger, "ways": ways, "alone": alone, "keeps": keeps, "fails": fails, "moves": moves, "wire": wire, "lists": lists, "poster": poster}
 folder = tempfile.mkdtemp()
 try:
     make(folder); hands.make(folder); site = Site(folder)
