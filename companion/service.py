@@ -442,10 +442,11 @@ class Service:
         if word == "tap": page.tap(*n)
         elif word == "drag":
             if not page.held: self.slid = client.a.slid if client.a else 0   # from here on it counts how far the page has gone
-            page.drag(*n); self.at = "drag"; self.soon(0); return
+            page.drag(n[0], n[1], n[2] - self.since(client), *n[3:]); self.at = "drag"; self.soon(0); return
         elif word == "pinch": self.at = "end"; page.pinch(*n)
         elif word == "swipe":
             if self.at or self.box: self.at = "end"
+            if page.held: n = (*n[:3], n[3] - self.since(client), *n[4:])
             if page.pulled(*n[:4]): page.reload(); self.say("Loading again")
             else: page.swipe(n[0], n[1], n[1] - n[3], n[4] is None or n[4] < browser.FLICK, n[0] - n[2])
         elif word == "scroll":
@@ -701,7 +702,7 @@ class Service:
         row, dragged = None, page.dragged() if at == "drag" else at if at == "end" else None
         if at in ("drag", "held") and client.a and client.a.any and not page.base and got.get("bars"):   # has a list moved its parts under his finger? What counts is what he sees
             client.a.drift(ahead.rows_at(got["y"], self.zoom), *got["bars"], got["bits"], [(max(0, r[1]), min(client.h, r[1] + r[3])) for r in (*got["pictures"], *(got.get("floats") or ()))])
-            if at == "drag": dragged = dragged[0] + client.a.slid - self.slid, dragged[1]
+            if at == "drag": dragged = dragged[0] + self.since(client), dragged[1]
             if client.a.ok: row = client.a.number(ahead.rows_at(got["y"], self.zoom) - client.a.slid)
         with self.cond:
             if client is not self.client: return
@@ -724,6 +725,8 @@ class Service:
         spans = [(max(0, y), min(h, y + b)) for x, y, a, b, *_ in got["pictures"]]
         return client.a.see(key, ahead.rows_at(got["y"], z), ahead.rows_at(got.get("len", 0), z) if fits else 0,
                             *got.get("bars", (0, 0)), got["bits"], spans, fits, [(max(0, y), min(h, y + b)) for x, y, a, b in got.get("floats") or ()])
+
+    def since(self, client): return client.a.slid - self.slid if client.a else 0   # so many rows has the page moved by itself since his finger landed: it has to be scrolled that much less
 
     def fixed(self, client, page, got):
         """What does not go along with his finger, as lines: rows at the top and the bottom, columns at the left and the right, and boxes that float over the page (it goes on under them)."""
