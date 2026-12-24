@@ -138,6 +138,11 @@ int glass_paint(glass *g, box b, int why, int pass, int full) {
     glass_pass_rows(g, b, why, pass);
     return glass_send_pass(g, b, why, pass, full);
 }
+/* Each box takes one of the display's places, or two. When those run short, all become one. */
+static int few(const glass *g, box part[8], int n) {
+    if (glass_held(g) + 2 * n > GLASS_PLACES) while (n > 1) part[0] = box_join(part[0], part[--n]);
+    return n;
+}
 /* The passes that glass_scan() found, each in a few boxes. took: its dots are written already, and nothing is in its way. around: in boxes that go around what moves.
  * Returns until when the next round has to wait, 0: there is nothing more to do. */
 typedef struct { double until; int sent; } round_done;            /* sent: all of it, and nothing failed */
@@ -152,8 +157,7 @@ static round_done passes(glass *g, box b, int why, const glass_tally *found, int
     for (int p = 0; p < GLASS_PASSES; p++) kinds += found->count[p] > 0;
     if (written) {                                            /* before the others: they would take it along */
         box part[8];
-        int n = glass_boxes(g, took, b, part);
-        if (glass_held(g) + 2 * n > GLASS_PLACES) while (n > 1) part[0] = box_join(part[0], part[--n]);
+        int n = few(g, part, glass_boxes(g, took, b, part));
         while (n > 0) failed |= !glass_send_pass(g, part[--n], why, took, took == GL16 && kinds == 1);
     }
     for (int p = 0; p < GLASS_PASSES; p++) {
@@ -167,7 +171,7 @@ static round_done passes(glass *g, box b, int why, const glass_tally *found, int
         }
         box part[8];
         int left = 0;
-        const int n = around ? glass_boxes_around(g, p, part, &left) : glass_boxes(g, p, b, part);
+        const int n = around ? glass_boxes_around(g, p, part, &left) : few(g, part, glass_boxes(g, p, b, part));
         more |= left;
         const glass_wave wave = glass_wave_of(g, p);
         /* it moves all dots of its box, so they must all stand still */

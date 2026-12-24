@@ -87,7 +87,7 @@ typedef struct {
     box b;
     int fields, on;                             /* on: nothing else has been drawn there since */
     glass_wave wave;
-    int known, slot, owed, hurry;               /* known: bits, whose `have` is right; owed: dots had to wait; hurry: said once */
+    int known, slot, owed;                      /* known: bits, whose `have` is right; owed: dots had to wait */
     double end[4];                              /* when each field (or one of the last four whole pictures) stands still */
     unsigned marker[4];                         /* and its refresh */
     double heard;                               /* the last picture that came, also one that was too soon */

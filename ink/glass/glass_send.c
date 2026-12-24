@@ -13,6 +13,7 @@
  *   5. The display holds 16 refreshes at once. When it is full, a page waits here and not in the driver, and only the
  *      newest is sent.
  *   6. A flash comes when nothing is unfinished and nothing moved for a while. */
+#include <math.h>
 #include <string.h>
 #include "glass_inside.h"
 #define FRAME 11.77             /* ms */
@@ -84,22 +85,21 @@ int glass_boxes_around(glass *g, int pass, box out[8], int *left) {
 
 /* ---- rule 2 ---- */
 double glass_read_by(const glass_run *r) { return r->unread ? r->sent + glass_reading(r->b) + 20 : 0; }
-/* Asks for all of them, not only the last: the last may have been joined with an early one and be read before those
- * between. */
+/* Asks whether the driver has read this one, and waits for that. start: since when is being asked. */
+static void ask_read(glass *g, glass_run *r, double start) {
+    g->out.taken(g->out.me, r->marker);
+    r->unread = 0;
+    const double now = glass_now(g), end = now + r->length;
+    /* it is read only now, so it is done later than reckoned. One that waits for others is read once more after them: that is in its end already */
+    if (now > start + 2 && r->end < end) r->end = end;
+}
+/* All of them, not only the last: the last may have been joined with an early one and be read before those between. */
 static void wait_until_read(glass *g, int all) {
-    double start = glass_now(g);
+    const double start = glass_now(g);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
         /* not all: those that must have been read by now. Else they would count for ever as some that may wait */
-        if (!r->unread || (!all && start < glass_read_by(r))) continue;
-        g->out.taken(g->out.me, r->marker);
-        r->unread = 0;
-        double now = glass_now(g);
-        if (now <= start + 2) continue;
-        /* it is read only now, so it is done later than reckoned. One that waits for others is read once more after them: that is
-         * in its end already */
-        double end = now + r->length;
-        if (r->end < end) r->end = end;
+        if (r->unread && (all || start >= glass_read_by(r))) ask_read(g, r, start);
     }
 }
 void glass_driver_ready(glass *g, glass_wave wave) {
@@ -107,6 +107,8 @@ void glass_driver_ready(glass *g, glass_wave wave) {
 }
 
 /* ---- rules 3 to 5 ---- */
+/* A picture of a film is marked as one that waits, for its dots stand still only by reckoning. But it is sent to begin at once. */
+static int begins_later(const glass_run *r) { return r->start > r->sent; }
 /* This one should be done by now: asks for that. One that waited for it cannot have begun before; how much later than reckoned it was done,
  * only an answer that took its time tells. */
 static void wait_and_forget(glass *g, int i) {
@@ -117,7 +119,7 @@ static void wait_and_forget(glass *g, int i) {
     const double now = glass_now(g);
     for (int k = 0; k < g->runs; k++) {
         glass_run *r = &g->run[k];
-        if (!r->waits || !touching(b, r->b) || r->start >= now || r->end <= now) continue;
+        if (!r->waits || !begins_later(r) || !touching(b, r->b) || r->start >= now || r->end <= now) continue;
         r->start = now;
         if (now > asked + 2) r->end = now + glass_reading(r->b) + r->length;
     }
@@ -149,28 +151,50 @@ int glass_held(const glass *g) {
     for (int i = 0; i < g->runs; i++) n += 1 + g->run[i].waits;
     return n;
 }
-/* How long a refresh is in the way of one in b: until its dots stand still. One that only touches b is in the way as long as it waits
- * itself, for the driver would make one of the two, whatever their kinds. 0: it is not. */
-static double in_the_way(const glass_run *r, box b) {
-    if (overlap(b, r->b)) return r->end;
-    return touching(b, r->b) && r->waits ? r->end : 0;
-}
+/* Until when the driver holds this one back, at the latest: then its dots move, and nothing is joined with it any more. 0: it never did. */
 double glass_held_until(const glass *g, const glass_run *r) {
     double start = r->start;
     if (!r->waits) return 0;
-    for (int i = 0; i < g->runs; i++) {                       /* it cannot have begun while an older one is not known to be done */
+    for (int i = 0; begins_later(r) && i < g->runs; i++) {    /* it cannot have begun while an older one is not known to be done */
         const glass_run *old = &g->run[i];
         if (old->marker < r->marker && old->round != r->round && old->end > start && touching(old->b, r->b)) start = old->end;
     }
     return start + glass_reading(r->b) + 15;
 }
+/* How long a refresh is in the way of one in b: until its dots stand still. One that only touches b is in the way as long as it waits
+ * itself, for the driver would make one of the two, whatever their kinds. 0: it is not. */
+static double in_the_way(const glass *g, const glass_run *r, box b) {
+    if (overlap(b, r->b)) return r->end;
+    return touching(b, r->b) && glass_now(g) < glass_held_until(g, r) ? r->end : 0;
+}
+/* Would the driver's one box lie over something that moves, and this one alone would not? The parts of a page around a film: joined, they would wait
+ * for the film, and the film for them. So the others are read first; what is read is not joined any more. Returns until when one of them is held back, for
+ * that one is not read before; else 0. */
+static double part_from_others(glass *g, box b, glass_wave wave) {
+    const box all = as_joined(g, b, wave);
+    const double now = glass_now(g);
+    int between = 0;
+    double held = 0;
+    if (inside(all, b)) return 0;
+    for (int i = 0; i < g->runs; i++) {
+        const glass_run *r = &g->run[i];
+        if (r->unread && is_wave(r, wave) && inside(r->b, all)) held = fmax(held, glass_held_until(g, r));
+        else between |= r->end > now && in_the_way(g, r, all) && !in_the_way(g, r, b);
+    }
+    if (!between) return 0;
+    if (held > now) return held;
+    for (int i = 0; i < g->runs; i++)
+        if (g->run[i].unread && is_wave(&g->run[i], wave) && inside(g->run[i].b, all)) ask_read(g, &g->run[i], now);
+    return 0;
+}
 double glass_blocked(glass *g, box b, glass_wave wave, int may_follow) {
     glass_forget(g);
-    double now = glass_now(g), until = 0;
+    double until = part_from_others(g, b, wave), now = glass_now(g);
+    if (until > 0) return until;
     b = as_joined(g, b, wave);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        double free = in_the_way(r, b);
+        double free = in_the_way(g, r, b);
         if (!free) continue;
         if (r->round == g->round && !r->waits) continue;      /* one round never sends the same dot twice */
         if (may_follow && (now >= glass_held_until(g, r) || (is_wave(r, wave) && !r->full))) continue;
@@ -201,10 +225,12 @@ int glass_send(glass *g, box b, glass_wave wave, int full) {
     double start = now;
     int waits = 0;
     /* It begins when the dots under it stand still: under all of the box that the driver makes of it and others. */
+    const box own = b;
     b = as_joined(g, b, wave);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!in_the_way(r, b) || r->round == g->round || r->end <= before) continue;
+        if (!in_the_way(g, r, b) || r->round == g->round || r->end <= before) continue;
+        if (r->unread && is_wave(r, wave) && !overlap(own, r->b)) continue;             /* the two go together, or side by side */
         waits = 1;
         double end = r->end;
         /* Of one kind there is one that moves and one that waits; all further ones are joined with that. */

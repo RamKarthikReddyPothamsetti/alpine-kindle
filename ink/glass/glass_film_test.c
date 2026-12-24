@@ -1,4 +1,4 @@
-/* glass_film_test: a film on the pretend display, among other things that happen. glass_film_test TABLE [quiet]
+/* glass_film_test: a film on the pretend display, among other things that happen. glass_film_test TABLE [quiet | dark]
  * Built with the small display (test.sh). */
 #include <math.h>
 #include <stdio.h>
@@ -7,7 +7,7 @@
 #include "glass_inside.h"
 #include "glass_sim.h"
 enum { W = GLASS_W, H = GLASS_H };
-static int checks, failed, quiet;
+static int checks, failed, quiet, night;
 #define OK(good, ...) do { checks++; if (!(good) && failed++ < 12 && !quiet) printf("FAIL line %d: ", __LINE__), printf(__VA_ARGS__), puts(""); } while (0)
 static glass g;
 static glass_sim s;
@@ -29,7 +29,7 @@ static void start(int degrees, unsigned sd) {
     memset(&next_one, 0, sizeof next_one);
     sim_reset(&s, sd), seed = sd * 7919 + 1;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) page[y][x] = (uint8_t)(rnd(4) ? 255 : rnd(256));
-    glass_open(&g, &out, 0), glass_warm(&g, degrees), s.told = &g.told;
+    glass_open(&g, &out, 0), glass_warm(&g, degrees), glass_dark(&g, night), s.told = &g.told;
     glass_show(&g, page[0], W, ALL, sd % 2 ? LOOK_TEXT : LOOK_PICTURE, 0);
     turns(s.clock + 3000);
 }
@@ -106,7 +106,7 @@ static int missing(const box b[4]) {
 }
 
 int main(int c, char **v) {
-    quiet = c > 2;
+    quiet = c > 2 && *v[2] == 'q', night = c > 2 && *v[2] == 'd';
     if (c < 2 || sim_open(&s, v[1], 0, 1, &out)) return 2;
     static const int warmth[] = {40, 32, 30, 28, 26, 24, 21, 18, 14, 10, 5, 0};
     if (!quiet) puts("  degrees  frames of the ink  pictures a second: four fields, whole");

@@ -29,30 +29,33 @@ static double begin(glass *g, box b, int fields, glass_wave wave) {
     f->on = 0;                                                 /* until it plays, its place is one like any other */
     if (overlap(b, g->unknown)) return now + 50;               /* the page has to be there first */
     for (int i = 0; i < g->jobs; i++)
-        if (overlap(b, g->job[i].b)) return g->job[i].due > now ? g->job[i].due : now + 5;
-    if (glass_unfinished(g, b)) {
-        if (!f->hurry) {                                       /* no need to wait until it rests: finish it */
-            f->hurry = 1;
-            FOR_CELLS(b, r, c) g->touched[r][c] = -1e18;
-        }
-        const double t = glass_finish_time(g);
-        return t > now ? t : now + 5;
-    }
+        if (overlap(b, g->job[i].b) && !inside(g->job[i].b, b)) return g->job[i].due > now ? g->job[i].due : now + 5;
     glass_driver_ready(g, wave);
     g->round++;
     const double until = glass_blocked(g, b, wave, 0);
+    /* What still waits inside its place would be gone at once, and take half a second of the film: it steps back, and the film takes its place. If the
+     * film does not come after all, it goes. */
+    for (int i = g->jobs - 1; i >= 0; i--) {
+        if (!inside(g->job[i].b, b)) continue;
+        if (until > 0) g->job[i].due = fmax(g->job[i].due, until + 30);
+        else glass_take_job(g, i);
+    }
     if (until > 0) return until;
     if (!box_empty(f->b) && !inside(f->b, b)) glass_film_end(g);
-    f->b = b, f->fields = fields, f->wave = wave, f->on = 1, f->known = f->hurry = 0;
+    f->b = b, f->fields = fields, f->wave = wave, f->on = 1, f->known = 0;
     memset(f->end, 0, sizeof f->end);
     return 0;
 }
-/* The bits of a field as they are on the glass: of one row. */
-static void read_row(const uint8_t *state, uint8_t *bits, int n, int step) {
+/* A field as it is on the glass, one row: which dots the driver believes to be black, and which grey. A dot that the fast mode left pale counts as
+ * what it looks like: when it turns, the film gives it enough, and one that stays is finished in a pause, or by the flash at the end. */
+static void read_row(const glass *g, const uint8_t *state, uint8_t *black, uint8_t *grey, int n, int step) {
     for (int i = 0; i < n; i++, state += 8 * step) {
-        unsigned v = 0;
-        for (int j = 0; j < 8; j++) v = v << 1 | (state[j * step] != WHITE);
-        bits[i] = (uint8_t)v;
+        unsigned b = 0, y = 0;
+        for (int j = 0; j < 8; j++) {
+            const int shine = g->shine[state[j * step]];
+            b = b << 1 | (shine != 255), y = y << 1 | (shine > 0 && shine < 255);
+        }
+        black[i] = (uint8_t)b, grey[i] = (uint8_t)y;
     }
 }
 /* Turns the marked dots of one row; from and to: what lies between the first and the last of them. */
@@ -90,7 +93,8 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
     /* Something beside it is just being finished, in two steps: the second one waits in the driver, and this picture would be joined with it. */
     for (int i = 0; i < g->runs; i++) {
         const glass_run *r = &g->run[i];
-        if (r->waits && r->end > now && touching(b, r->b) && !is_film(f, r)) return r->end;
+        const double held = glass_held_until(g, r);
+        if (held > now && touching(b, r->b) && !is_film(f, r)) return held;
     }
     /* A whole picture may wait in the driver, and there it would be joined with what comes beside it: so that goes first. */
     for (int i = 0; fields == 1 && i < g->jobs; i++)
@@ -108,15 +112,10 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
         const int y = fy + r * step;
         unsigned any = 0, left = 0;
         if (!known) {
-            read_row(g->state[y] + fx, have, wide, step);
-            /* a grey counts as black here, and is one of those that must be written */
-            for (int i = 0; i < wide; i++) turn[i] = have[i];
-            for (int i = 0; i < wide; i++) {
-                unsigned grey = 0;
-                for (int j = 0; j < 8; j++) grey = grey << 1 | (g->state[y][fx + (i * 8 + j) * step] != WHITE && g->state[y][fx + (i * 8 + j) * step] != BLACK);
-                turn[i] = (uint8_t)((have[i] ^ bits[i]) | grey);
-                any |= turn[i];
-            }
+            uint8_t grey[GLASS_W / 8];
+            read_row(g, g->state[y] + fx, have, grey, wide, step);
+            for (int i = 0; i < wide; i++) any |= turn[i] = (uint8_t)((have[i] ^ bits[i]) | grey[i]);    /* a grey is written in any case */
+            for (int i = 0; i < wide * 8; i++) g->want[y][fx + i * step] = bits[i / 8] >> (7 - i % 8) & 1 ? BLACK : WHITE;  /* also where nothing turns */
         } else
             for (int i = 0; i < wide; i++) any |= turn[i] = have[i] ^ bits[i];
         if (fields == 1) {
