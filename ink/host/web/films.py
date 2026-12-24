@@ -225,8 +225,9 @@ class Films:
         """Has the app taken it? Else the page itself shows it, as well as it can."""
         return bool(self.now and self.now.box and self.part and self.part[0] == self.now.number)
     def in_window(self, place):
-        """Where it is in a window that begins at this row: (x0, y0, x1, y1)."""
-        if not self.taken(): return 0, 0, 0, 0
+        """Where it is in a window that begins at this row, when its pictures are taken out of that: (x0, y0, x1, y1)."""
+        return self.lies(place) if self.taken() else (0, 0, 0, 0)
+    def lies(self, place):
         where, x, row, w, h = self.now.box; l = self.page().layers[where - 1] if 0 < where <= len(self.page().layers) else None; x, y = (x + l.x, row + l.y) if l else (x, row - place); return x, y, x + w, y + h
     def sight(self, key):
         """So many dots of it does he see."""

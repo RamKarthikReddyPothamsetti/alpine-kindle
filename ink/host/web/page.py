@@ -14,6 +14,7 @@ AROUND = 48                # dots around a thing with round corners while its do
 STIR, PATIENCE = .3, 60    # seconds until rows are looked at again that move by themselves where he does not see them: twice as long each time, up to this
 PIECES = 6                 # of a picture that is higher than the window, at most
 NORMAL, LARGEST = 1.08, 5  # times: he may make a page so much larger; what is hardly larger is as before
+SMALL = .02                   # of the window: a thing that can go away when a film would lie half over it
 LEAVE = 100                   # rows: so far from what he sees a picture may wait until it is seen whole
 PULLS, ANSWERS = ("key", "finger", "wheel"), .45        # what brings the next film; seconds until something of it is to be seen
 PULL = 100                    # dots: so far his finger goes for the next film
@@ -165,6 +166,7 @@ class Page:
         under_way = set(t.pictures); high, colours, parts = t.look(near, not his and not s.box and all(self.seen.boxes[n][4] for n in self.seen.stood)) if picture else (self.high, None, t.parts(near))
         if not his and self.deeds: return None
         if self.films.alone(): parts = parts._replace(pictures=[p for p in parts.pictures if p[2] * p[3] < .8 * self.w * high])      # what the page has behind its only film, for its looks
+        if colours and self.films.alone(): colours, parts = self.clears(colours, parts, self.films.lies(s.place), high)
         since = t.since(); under_way |= t.pictures                                           # also those that have begun or ended meanwhile
         if since == 2 and s.lane: self.soon = True; return None                              # it went somewhere while we looked: nothing fits together
         if (s.lane, s.aside) != self.lane:                                                   # another thing scrolls now, or the page has gone to the side
@@ -198,6 +200,20 @@ class Page:
         def known(n, h): seen, photo = self.photos.get(n, (0, 0)); return photo == 1 or seen >= int(h)
         rows = [(int(y), int(y + h)) for x, y, w, h, n, held in parts.pictures if held is None and lay.THIN < h < high - 2 * EDGE and (y < 0 or y + h > high) and not known(n, h)]
         return [(place + max(a, 0), place + min(b, high)) for a, b in rows if place + b < self.paper.place - LEAVE or place + a > self.paper.place + self.h + LEAVE]
+    def clears(self, colours, parts, film, high):
+        """The only film of a page: something small that it would lie half over goes away as a whole. (What stands at the edges is kept free by films.js; this came after that, or stands in the middle.)"""
+        x0, y0, x1, y1 = film
+        def half(b): x, y, a, c = b[0], b[1], b[0] + b[2], b[1] + b[3]; return x < x1 - 2 and a > x0 + 2 and y < y1 - 2 and c > y0 + 2 and not (x >= x0 - 2 and a <= x1 + 2 and y >= y0 - 2 and c <= y1 + 2) and b[2] * b[3] < SMALL * self.w * high
+        things = parts.letters + parts.pictures + parts.signs; gone = [b for b in things if half(b)]
+        grounds = {n for n, b in parts.boxes.items() if half(b) and not any(b[0] <= t[0] + t[2] / 2 < b[0] + b[2] and b[1] <= t[1] + t[3] / 2 < b[1] + b[3] and not half(t) for t in things)}; gone += [parts.boxes[n] for n in grounds]
+        if not gone: return colours, parts
+        out = bytearray(colours)
+        for b in gone:
+            a, c, top, low = max(0, int(b[0]) - 2), min(self.w, int(b[0] + b[2]) + 3), max(0, int(b[1]) - 2), min(high, int(b[1] + b[3]) + 3)
+            around = [(x, r) for r in range(top, low, 4) for x in (a - 2, c + 1)] + [(x, r) for x in range(a, c, 4) for r in (top - 2, low + 1)]
+            seen = collections.Counter(colours[(r * self.w + x) * 3:(r * self.w + x) * 3 + 3] for x, r in around if 0 <= x < self.w and 0 <= r < high and not (x0 <= x < x1 and y0 <= r < y1))
+            for r in range(top, low) if seen else (): out[(r * self.w + a) * 3:(r * self.w + c) * 3] = seen.most_common(1)[0][0] * (c - a)
+        return bytes(out), parts._replace(letters=[l for l in parts.letters if not half(l)], pictures=[p for p in parts.pictures if not half(p)], signs=[s for s in parts.signs if not half(s)], boxes={n: b for n, b in parts.boxes.items() if n not in grounds}, shapes=[s for s in parts.shapes if not half(s)])
     def with_film(self, dots, place, high):
         """Where a film is, Ink shows it. The rows there stay as they were, or show it as it stands; below it is a thin line."""
         box, still = self.films.on_paper(); row = (self.w + 7) // 8

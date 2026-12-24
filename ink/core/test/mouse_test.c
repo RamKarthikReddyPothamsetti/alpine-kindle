@@ -458,6 +458,9 @@ static void over_a_film(void) {
         uint8_t half[40] = {1, 0}; put32(half + 4, (uint32_t)number);
         film_hears(&k, 2, half, 40, 1), film_line(&k), begins[0] = 2, film_hears(&k, 1, begins, 12, 0);
         check(k.film.stream == 2, "the line broke in the middle of a picture: what comes next is heard from its first message on", k.film.stream, turned);
+        uint8_t parts[12 + 40] = {2, 0}; memset(parts + 12, 255, 40); /* a whole picture in two parts: 75 times 128 bytes as they were */
+        film_hears(&k, 2, parts, 52, 1), film_gone(&k, k.film.app), film_hears(&k, 2, parts + 12, size / 128 - 40, 0);
+        check(!k.film.store && !k.film.many, "he leaves in the middle of a picture: the rest of it is nowhere", k.film.many, turned);
     }
 }
 static void times(void) { /* from the message to the first refresh, on a page that stands */

@@ -28,7 +28,7 @@ void film_open(ink *k) { k->film.app = k->film.stream = -1; }
 /* The store is given back when no film is open. */
 static void drop(film *f) {
     if (f->store) munmap(f->store, FILM_STORE), f->store = 0;
-    f->stream = -1, f->runs = f->whole = f->again = f->later = f->many = f->primes = 0;
+    f->stream = -1, f->runs = f->whole = f->again = f->later = f->many = f->primes = 0, f->in.skip = 1; /* the rest of a picture that is half here has no place any more */
 }
 /* The page itself where the film has not come, or is smaller than its place. */
 static void hope_ends(ink *k) {
