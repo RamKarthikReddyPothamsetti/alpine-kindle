@@ -39,6 +39,9 @@ def film_args(w, h, fields, rate, x, y, dot, paper):
     return [w, h, fields, rate * 100, x, y, dot, "blue", 100, 8 if fields == 4 else 16, paper]
 
 
+def lie(page): return bool(getattr(page, "lies", False))                             # the app's whole view lies on its side
+def across(page): return lie(page) or bool(getattr(page, "side", False))             # the glass shows the page on its side: a film's pictures go there as they lie there
+
 class Clock:
     """Where the film is in Chrome, in ms, from what the last pictures said of themselves: the middle one of them is right, single ones can be a frame off.
     Three in a row that say something else are right, too: a player that has just begun, or whose sound has come, stumbles."""
@@ -420,10 +423,11 @@ class Live:
     def glass(self, a, v):
         """A visible rectangle a in the top frame's view, as glass dots (same steps as the live box)."""
         k = self.page.zoom * v[4]; l, t, r, b = ((a[0] - v[0]) * k, (a[1] - v[1]) * k, (a[2] - v[0]) * k, (a[3] - v[1]) * k)
-        if getattr(self.page, "side", False): l, t, r, b = self.page.w - b, l, self.page.w - t, r   # page -> glass
+        lies = lie(self.page); wide, high = (self.page.h, self.page.w) if lies else (self.page.w, self.page.h)
+        if across(self.page): l, t, r, b = wide - b, l, wide - t, r   # page -> glass
         X, Y = int(l + .5) // 8 * 8, int(t + .5)
-        W, H = min(int(r - X + 15.5) // 16 * 16, (self.page.w - X) // 16 * 16), min(int(b - Y + 1.5) // 2 * 2, (self.page.h - Y) // 2 * 2)
-        return X, Y, W, H, r - l, b - t
+        W, H = min(int(r - X + 15.5) // 16 * 16, (wide - X) // 16 * 16), min(int(b - Y + 1.5) // 2 * 2, (high - Y) // 2 * 2)
+        return (Y, wide - X - W, H, W, b - t, r - l) if lies else (X, Y, W, H, r - l, b - t)   # an app whose view lies on its side counts in that view
 
     def place(self, e):
         """(box in view dots, part of the film that it shows, in shares), or None: less than half of it is on the screen, or it is tiny. The box fits the steps of the line (8, 16, 2):
@@ -497,10 +501,10 @@ class Live:
         if runs and e.get("tube"): self.speak(e["tube"])
         if not shown or not app or not app.view: return
         film = self.film
-        side = bool(getattr(self.page, "side", False))
+        side = across(self.page)
         if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1] or getattr(film, "side", False) != side): self.hold(); film = None
         if film: self.beat(e, film, now)
-        elif e["s"] != "seek" and app.view[2:4] == [box[2], box[3]]: self.begin(e, at[1])
+        elif e["s"] != "seek" and app.view[2:4] == ([box[3], box[2]] if lie(self.page) else [box[2], box[3]]): self.begin(e, at[1])   # the app's film half says its place on the glass
 
     def rest_for(self, app): self.ask("pause()"); self.alone, self.paused = None, (time.monotonic(), app, self.eye)
     def go_on(self):   # only a video that we have stopped ourselves, and not after a long time
@@ -512,7 +516,7 @@ class Live:
         rate, fields, w, h = max(4, min(rate or RATE, self.most, 30)), fields or FIELDS, W // dot // 16 * 16, H // dot // 2 * 2
         if w < 16 or h < 2: return
         pace = max(0.05, float(e.get("pace") or 0))
-        side = bool(getattr(self.page, "side", False))
+        side = across(self.page)
         self.gen = (self.gen + 1) % 256
         self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part; self.film.side = side
         far = bool(e.get("far")); self.film.cut = self.cut(e) if far else None; self.look_on(far)

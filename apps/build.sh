@@ -52,7 +52,7 @@ if [ "$1" = app ] || [ "$1" = simapp ]; then
     [ -f "$B/src/ui/$NAME.c" ] || { echo "unknown app: $NAME" >&2; exit 2; }
     INC="-I. -I../desk -Ibooks -I$B/src/ui -I$B/third_party/stb"
     KEYS="" # an app with an inkkeys.c has InkOS's keyboard instead of Inkwell's: InkOS's own files, as they are
-    [ ! -f "$NAME/inkkeys.c" ] || KEYS="-D_GNU_SOURCE= $NAME/inkkeys.c $(ls ../ink/keys/*.c ../ink/kit/*.c | tr '\n' ' ')"
+    [ ! -f "$NAME/inkkeys.c" ] || KEYS="-D_GNU_SOURCE= -I../ink/kit $NAME/inkkeys.c ../ink/core/turn.c $(ls ../ink/keys/*.c ../ink/kit/*.c | tr '\n' ' ')"
     if [ "$1" = app ]; then
         "$ZIG" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -s -Wall -Wno-unused-function \
             $INC -o "out/$NAME" "$B/src/ui/$NAME.c" $KEYS -lm

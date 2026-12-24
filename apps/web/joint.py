@@ -5,6 +5,7 @@ import http.server, json, os, re, socket, subprocess, sys, tempfile, threading, 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); APPS = os.path.dirname(HERE); ROOT = os.path.dirname(APPS)
 sys.path[:0] = [os.path.join(ROOT, 'companion'), os.path.join(APPS, 'tests')]
+os.environ.setdefault("ALPINE_SIZE", "2")   # these pages count with 2 dots for a px
 import service  # noqa: E402
 service.browser.REACH = 0   # swipes move the page by exactly their length, so that places can be compared
 from test_harness import load_pgm, write_png_grey  # noqa: E402

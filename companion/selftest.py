@@ -2,6 +2,7 @@
 requests are answered here), a throw-away profile. Written by the author of the code: an independent test is still needed."""
 import base64, contextlib, io, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, zipfile
 import xml.etree.ElementTree as ET
+os.environ.setdefault("ALPINE_SIZE", "2")
 import browser, epub, link, moving, picture, service
 
 HERE = os.path.dirname(os.path.abspath(__file__))

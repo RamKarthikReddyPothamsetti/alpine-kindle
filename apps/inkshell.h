@@ -63,6 +63,9 @@ enum { INK_NONE, INK_APP, INK_SWALLOW, INK_HELD, INK_SHEET }; /* who gets it: no
 static int ink_fate;
 static int ink_new;   /* it came down and has not had its first report yet */
 static int ink_saved; /* /run/own/touch holds its newest place */
+static int ink_lies, ink_in_page; /* the app's page lies sideways; fb, W, H and PITCH are that page's now (ink_use) */
+static int ink_use(int page);
+static void ink_spot(int *x, int *y);
 static int ink_going; /* it asked for Home: the app ends once the rest of this read has been followed */
 /* Protocol B leaves out coordinates unchanged since this slot's last use, even for an ignored finger. */
 static int ink_slot, ink_own; /* the slot the records are about now; the slot of the finger we follow */
@@ -75,6 +78,7 @@ static void ink_loaded(void) { ink_x[0] = t_x, ink_y[0] = t_y; }
 static void ink_push_marked(event e, int moved) {
     if (ink_last.on) ink_last.on = 0, ink_push_marked(ink_last.e, ink_last.moved); /* the order stays */
     int at = evq_tail;
+    if (e.x != INK_CANCEL) ink_spot(&e.x, &e.y), ink_spot(&e.ux, &e.uy);
     evq_push(e);
     if (evq_tail != at) ink_ev_moved[at] = moved, ink_ev_mine[at] = 1;
 }
@@ -96,8 +100,13 @@ static int ink_event_moved(const event *e) {
 enum { EV_BACK = EV_MOVE + 1, EV_NEXT, EV_SEND };
 static int (*ink_gesture)(const event *);
 static void ink_set_gesture_handler(int (*fn)(const event *)) { ink_gesture = fn; }
+static int ink_tell_gesture(const event *e) {
+    int was = ink_use(1), took = ink_gesture && ink_gesture(e);
+    ink_use(was);
+    return took;
+}
 static int sh_host_send(void) {
-    return ink_gesture && ink_gesture(&(event){EV_SEND, 0, 0, 0, 0});
+    return ink_tell_gesture(&(event){EV_SEND, 0, 0, 0, 0});
 }
 
 /* Buffer the start of a stroke on the page, never on the keys. Two fingers arrive in
@@ -128,8 +137,8 @@ static void ink_can_turn(int on) { sh_can_turn = !!on; sh_turned = on && sh_stat
 static int ink_turned(void) { return sh_can_turn && sh_turned; }
 
 static int ink_kb_top, ink_home_swipe = 1;
-/* Top in app rows, kept in real rows. The Terminal includes its extra row. */
-static void ink_keyboard(int open, int top) { ink_kb_top = sh_keys_top = open ? top + ink_off : 0; }
+/* Top in app rows, kept in the rows that ink_side_py() counts: real ones, and those of a sideways page from its bottom edge. The Terminal includes its extra row. */
+static void ink_keyboard(int open, int top) { ink_kb_top = sh_keys_top = !open ? 0 : ink_in_page ? top + ink_real_h - H : top + ink_off; }
 static int ink_typing(void) { return ink_kb_top && !sh_sheet_up(); }
 /* 0: the app wants the bottom edge for itself (a drawing canvas). */
 static void ink_set_home_swipe(int on) { ink_home_swipe = on; }
@@ -226,6 +235,41 @@ static void ink_side_send(int top, int bottom, int wf, int full, int wait) {
     H = h, ink_raw = raw;
 }
 
+/* ---- an app whose whole page lies sideways ---------------------------------------------------------------------------
+ * It draws upright, as always, into a page of its own that is as wide as the glass is high: while the app runs fb, W, H and PITCH are the page's, while the
+ * shell runs they are the glass's, and ink_use() changes them wherever one calls the other. refresh() turns the part it sends onto the glass (ink_refresh,
+ * below); fingers and wheel come to the app in the page's places. The top margin is hidden meanwhile. Upright nothing of this is in the way. */
+static struct { unsigned char *fb; int w, h, pitch; } ink_idle; /* the page's or the glass's: the one that is not in use */
+static void (*ink_turner)(const unsigned char *page, unsigned char *glass, const int box[4]); /* x, y, w, h of the page */
+static int ink_use(int page) { /* returns what it was, to put it back */
+    int was = ink_in_page;
+    if (!ink_lies || page == was) return was;
+    typeof(ink_idle) now = {fb, W, H, PITCH};
+    fb = ink_idle.fb, W = ink_idle.w, H = ink_idle.h, PITCH = ink_idle.pitch;
+    ink_idle = now, ink_in_page = page;
+    return was;
+}
+/* The app's page lies sideways from now on, with rows `pitch` bytes apart, or is the glass again (0). Not while a sheet is up. Returns whether it lies so;
+ * what is on the screen is the app's to draw. */
+static void ink_bar_hide(void);
+static int ink_lie(int pitch, void (*turner)(const unsigned char *, unsigned char *, const int *)) {
+    unsigned char *page = 0;
+    if (!pitch == !ink_lies) return ink_lies;
+    if (!pitch) { ink_use(0), free(ink_idle.fb), ink_lies = 0, ink_side(0); return 0; }
+    if (!ink_on || ink_stays || !(page = malloc((size_t)pitch * W))) return 0;
+    ink_side(1);
+    if (!sh_side) { free(page); return 0; }
+    ink_bar_hide();
+    ink_idle.fb = page, ink_idle.w = ink_real_h, ink_idle.h = W, ink_idle.pitch = pitch;
+    ink_turner = turner, ink_lies = 1, ink_use(1);
+    return 1;
+}
+/* A place on the glass becomes the page's. */
+static void ink_spot(int *x, int *y) {
+    int down = (ink_in_page ? H : W) - 1 - *x;
+    if (ink_lies) *x = *y, *y = down;
+}
+
 /* Real rows top..bottom of the app's area, into the copy (same rows, same pitch). */
 static void ink_keep(int top, int bottom) {
     int base = ink_base();
@@ -303,11 +347,13 @@ static void sh_host_covers(int top, int bottom) {
     else ink_keep(top, bottom);
 }
 static void sh_host_uncover(void) { ink_put_back(); }
+static int (*ink_draws_all)(void); /* 1: the app draws the whole screen anew at once, for he has turned Rotate: the page as it was does not come back before */
 /* GC16, because Inkwell draws grey; full, so that nothing of the sheet stays. Not waited: the app goes on. */
 static void sh_host_closed(double when, int top, int bottom) {
     (void)when;
     if (fb == ink_copy) ink_put_back(); /* unless sh_host_uncover has */
-    if (ink_asked) ink_send(ink_base(), ink_real_h - 1, WF_GC16, 1, 0);
+    if (ink_draws_all && ink_draws_all()) {}
+    else if (ink_asked) ink_send(ink_base(), ink_real_h - 1, WF_GC16, 1, 0);
     else if (sh_side) ink_side_send(top, bottom, WF_GC16, 1, 0);
     else ink_send(top, bottom, WF_GC16, 1, 0);
     ink_asked = 0;
@@ -372,7 +418,9 @@ static void sh_host_leave(int code) {
  * the shell, and upstream's sleep runs. */
 static int ink_sleep(void) {
     if (!ink_on) return 0;
+    int was = ink_use(0);
     sh_sleep();
+    ink_use(was);
     return 1;
 }
 
@@ -602,10 +650,12 @@ static void ink_back_swipe(void) {
     ink_wake_due = 1;
 }
 
+static int ink_app_y(int y) { int a = y - ink_off; return a < 0 ? 0 : a; } /* a finger above the app is at app y 0 */
 /* One line from the Mac. */
 static void ink_rk_event(const rk_event *ev) {
     if (ev->type == RK_MOVE) {
-        ink_ptr_move(ev->dx, ev->dy), idle_touch();
+        if (ink_lies) ink_ptr_move(-ev->dy, ev->dx); else ink_ptr_move(ev->dx, ev->dy);
+        idle_touch();
         if (ink_mouse_down) ink_mq_add(MQ_MOVE, ink_ptr.x10 / 10, ink_ptr.y10 / 10);
         return;
     }
@@ -625,8 +675,10 @@ static void ink_rk_event(const rk_event *ev) {
         carry -= px * 10;
         if (!px) return;
         if (!ink_ptr.init) ink_ptr_move(0, 0), ink_ptr.vis = 0; /* its place, without the arrow */
-        int y = ink_ptr.y10 / 10 - ink_off;
-        ink_rk_busy = 1, ink_wheel(px, ink_ptr.x10 / 10, y < 0 ? 0 : y), ink_rk_busy = 0;
+        int x = ink_ptr.x10 / 10, y = ink_app_y(ink_ptr.y10 / 10), was = ink_use(1);
+        ink_spot(&x, &y);
+        ink_rk_busy = 1, ink_wheel(px, x, y), ink_rk_busy = 0;
+        ink_use(was);
         ink_wake_due = 1; /* the app may have something to draw */
         return;
     }
@@ -639,7 +691,7 @@ static void ink_rk_event(const rk_event *ev) {
         return;
     }
     int took = 0;
-    if (ink_key && !ink_rk_busy) { ink_rk_busy = 1; took = ink_key(ev); ink_rk_busy = 0; ink_wake_due = 1; }
+    if (ink_key && !ink_rk_busy) { int was = ink_use(1); ink_rk_busy = 1; took = ink_key(ev); ink_rk_busy = 0; ink_wake_due = 1; ink_use(was); }
     if (!took && ev->type == RK_KEY && ev->key == RK_K_ESC && !ev->mods) ink_back_swipe();
 }
 
@@ -701,7 +753,7 @@ static double ink_finish(void) {
 /* Every poll() of eink.h and of the app. Waits in slices of at most sh_wait_ms(), so the bar's check and the end of
  * "Sure?" come in time; returns as soon as a slice brings something, and 0 only once the whole timeout has passed.
  * A slice that brought only the Mac's pipe is read here, and the wait goes on, unless the Mac's keys made something for the app. */
-static int ink_poll(struct pollfd *p, nfds_t n, int timeout) {
+static int ink_poll_glass(struct pollfd *p, nfds_t n, int timeout) {
     if (!ink_on) return ink_slice(p, n, timeout);
     unsigned epoch = ink_epoch;
     double end = sh_dev_steady_ms() + timeout;
@@ -741,6 +793,12 @@ static int ink_poll(struct pollfd *p, nfds_t n, int timeout) {
     }
 }
 
+static int ink_poll(struct pollfd *p, nfds_t n, int timeout) {
+    int was = ink_use(0), r = ink_poll_glass(p, n, timeout), err = errno;
+    ink_use(was), errno = err;
+    return r;
+}
+
 /* ---- touch ---------------------------------------------------------------------------------------------------- */
 
 /* Drawing a backlog of key presses must not leave the panel unread until the app queue empties. */
@@ -750,7 +808,6 @@ static void ink_before_draw(void) { if (ink_typing()) ink_touch(0); }
  * keeps following it and its lift is seen (SPEC section 5.d). Every other finger is dropped, as upstream. */
 static int ink_keeps_finger(void) { ink_start.n = ink_last.on = 0; return ink_on && ink_fate == INK_SHEET; }
 
-static int ink_app_y(int y) { int a = y - ink_off; return a < 0 ? 0 : a; } /* a finger above the app is at app y 0 */
 static int ink_dx, ink_dy; /* from where the finger is to the key it means; its moves and its lift shift along */
 static int ink_on_key(int *x, int *y); /* ui.h: moves an app place on the keyboard onto the key it means; returns which, or -1 */
 static void ink_push(int type, int x, int y, int ux, int uy) {
@@ -837,7 +894,7 @@ static void ink_land(int quiet, double when, int push_down) {
     }
     ink_fate = whose == SH_HELD ? INK_HELD : whose == SH_TAKEN ? INK_SWALLOW : INK_APP;
     ink_dx = ink_dy = 0;
-    ink_keyed = ink_typing() && t_y >= ink_kb_top && ink_fate != INK_SWALLOW && !ink_in_synth;
+    ink_keyed = ink_typing() && py >= ink_kb_top && ink_fate != INK_SWALLOW && !ink_in_synth;
     if (ink_keyed) {
         int x = t_x, y = ink_app_y(t_y);
         ink_on_key(&x, &y), ink_dx = x - t_x, ink_dy = y - ink_app_y(t_y);
@@ -853,7 +910,7 @@ static void ink_move(int quiet, int many, double when) {
     if (r == SH_HOME) { ink_unsay(), ink_going = 1; return; }
     if (r == SH_GIVEN_UP) sh_drop(), ink_fate = INK_APP, ink_first_down(); /* from its landing on it is the app's */
     /* On the keys only a climb that may be the flick to Home waits: a cursor that has moved cannot be taken back. */
-    int now = ink_fate == INK_APP || (ink_fate == INK_HELD && ink_told && sh_at.y0 - t_y < SH_DEAD);
+    int now = ink_fate == INK_APP || (ink_fate == INK_HELD && ink_told && sh_at.y0 - ink_side_py(t_x, t_y) < SH_DEAD);
     if (now && !quiet && !many && !who_holding()) ink_push_move(); /* who */
 }
 
@@ -944,7 +1001,7 @@ static void ink_push_key(double when) {
 
 static double ink_held_ms; /* how long the finger of the last EV_TAP was down, by the panel's own clock */
 static void ink_lift(int quiet, double when) {
-    t_down = 0, ink_held_ms = when - sh_at.when, ink_swing = ink_swing_at(when, 0), ink_swing_x = ink_swing_at(when, 1);
+    t_down = 0, ink_held_ms = when - sh_at.when, ink_swing = ink_lies ? -ink_swing_at(when, 1) : ink_swing_at(when, 0), ink_swing_x = ink_swing_at(when, !ink_lies);
     if (!ink_in_synth) touch_save(); /* the file holds the panel's places: the mouse's are not */
     ink_saved = 1;
     int fate = ink_fate, r = sh_lift(ink_side_px(t_x, t_y), ink_side_py(t_x, t_y), when);
@@ -961,7 +1018,7 @@ static void ink_lift(int quiet, double when) {
         if (ink_keyed && when - sh_at.when > SH_FLICK_MS) nav = 0; /* a word slid over the keys ("people" begins at the right edge; his quickest took 270 ms) */
         if (nav) {
             event e = {nav > 0 ? EV_BACK : EV_NEXT, ink_x0, ink_app_y(ink_y0), t_x, ink_app_y(t_y)};
-            int took = ink_gesture && ink_gesture(&e);
+            int took = ink_tell_gesture(&e);
             if (took || nav < 0 || ink_keyed) {
                 if (ink_keyed || (fate == INK_APP && !ink_start.n))
                     ink_push_marked((event){EV_TAP, INK_CANCEL, INK_CANCEL, INK_CANCEL, INK_CANCEL}, sh_at.moved);
@@ -999,7 +1056,7 @@ static void ink_take(int slot) {
 static int ink_end_key(double when) {
     if (ink_fate == INK_HELD) {
         /* On its way up it may still be the flick to Home. Anything else is typing: the space bar lies there. */
-        if (sh_at.y0 - t_y >= SH_DEAD) return 0;
+        if (sh_at.y0 - ink_side_py(t_x, t_y) >= SH_DEAD) return 0;
         int slid = sh_at.moved >= SH_DEAD;
         sh_drop(), ink_first_down();
         if (slid) ink_push_move();
@@ -1020,7 +1077,7 @@ static void ink_roll(double when) {
     if (ink_pend.on && t_down) ink_pend_split();
     int s = ink_other;
     ink_other = -1;
-    if (!sh_fingers.f[s].down || ink_y[s] < ink_kb_top || sh_at.y0 < ink_kb_top) return;
+    if (!sh_fingers.f[s].down || ink_side_py(ink_x[s], ink_y[s]) < ink_kb_top || sh_at.y0 < ink_kb_top) return;
     if (!ink_end_key(when)) { if (ink_fate == INK_HELD) sh_fingers.f[s].counts = 0; return; }
     /* The old lift can also have come later in the same report. */
     ink_next_key(s, when);
@@ -1047,7 +1104,7 @@ static void ink_lost(int quiet) {
     ink_pend.on = 0;
 }
 
-/* Two fingers that move apart or together, for an app that sets ink_want_pinch. Places are real px. The app sees `on` while they move and `ended`
+/* Two fingers that move apart or together, for an app that sets ink_want_pinch. Places are real px, or those of a sideways page. The app sees `on` while they move and `ended`
  * once when one has lifted (it sets that back to 0); its own finger was cancelled when they set out. The screenshot's fingers both go down: while one
  * finger moves the same way as the other, or rests and the other has not gone far, it is no pinch yet. */
 enum { INK_PINCH = 40, INK_PINCH_ONE = 110, INK_PINCH_REST = 24, INK_PINCH_NEAR = 120 };
@@ -1060,7 +1117,7 @@ static void ink_pinch_turn(void) {
     else if (!ink_pinch.two || f[0] != ink_pinch.a || f[1] != ink_pinch.b) {
         ink_pinch.two = 1, ink_pinch.a = f[0], ink_pinch.b = f[1];
         ink_pinch.ax = ink_x[f[0]], ink_pinch.ay = ink_y[f[0]], ink_pinch.bx = ink_x[f[1]], ink_pinch.by = ink_y[f[1]];
-        ink_pinch.x0 = (ink_pinch.ax + ink_pinch.bx) / 2, ink_pinch.y0 = (ink_pinch.ay + ink_pinch.by) / 2;
+        ink_pinch.x0 = (ink_pinch.ax + ink_pinch.bx) / 2, ink_pinch.y0 = (ink_pinch.ay + ink_pinch.by) / 2, ink_spot(&ink_pinch.x0, &ink_pinch.y0);
         ink_pinch.far0 = hypot(ink_pinch.ax - ink_pinch.bx, ink_pinch.ay - ink_pinch.by);
         return;
     }
@@ -1076,7 +1133,7 @@ static void ink_pinch_turn(void) {
         sh_fingers.done = 1; /* nothing else from these fingers until both have lifted */
         if (ink_pinch.far0 < INK_PINCH_NEAR) ink_pinch.far0 = INK_PINCH_NEAR;
     }
-    ink_pinch.far = far, ink_pinch.x = (ax + bx) / 2, ink_pinch.y = (ay + by) / 2;
+    ink_pinch.far = far, ink_pinch.x = (ax + bx) / 2, ink_pinch.y = (ay + by) / 2, ink_spot(&ink_pinch.x, &ink_pinch.y);
 }
 
 /* Keep all slots current, but only the followed one moves the app's finger. The two-finger gestures count up and down as he holds it. */
@@ -1137,7 +1194,7 @@ static long ink_read_records(struct input_event *ev, long size) {
 
 /* input_events()'s hook: reads the touch panel as upstream does, in real px, and routes each finger. Returns 0
  * without the shell, and upstream's reading runs. */
-static int ink_touch(int quiet) {
+static int ink_touch_glass(int quiet) {
     enum { BATCH = 64 };
     struct input_event ev[BATCH];
     long n;
@@ -1206,4 +1263,32 @@ static int ink_touch(int quiet) {
 }
 
 #include "who.h" /* who */
+static int ink_touch(int quiet) {
+    int was = ink_use(0), took = ink_touch_glass(quiet);
+    ink_use(was);
+    return took;
+}
+
+/* This part of a sideways page onto the glass. A page that moves calls it itself, while the display is still busy with the picture before: the refresh that
+ * follows, of the same part, then only sends it. */
+static int ink_is_put;
+static void ink_put(int x, int y, int w, int h) {
+    if (!ink_in_page) return;
+    const unsigned char *page = fb;
+    if (x < 0) w += x, x = 0;
+    if (y < 0) h += y, y = 0;
+    if (x + w > W) w = W - x;
+    if (y + h > H) h = H - y;
+    if (w <= 0 || h <= 0) return;
+    ink_use(0), ink_turner(page, fb, (int[]){x, y, w, h}), ink_use(1), ink_is_put = 1;
+}
+/* refresh() for everything after this file: the app's, in the places of its page. */
+static void ink_refresh(int x, int y, int w, int h, int wf, int full, int wait) {
+    if (!ink_in_page) { refresh(x, y, w, h, wf, full, wait); return; }
+    int left = H - y - h;
+    if (!ink_is_put) ink_put(x, y, w, h);
+    ink_is_put = 0;
+    ink_use(0), refresh(left, x, h, w, wf, full, wait), ink_use(1);
+}
+#define refresh ink_refresh
 #endif

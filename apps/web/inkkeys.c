@@ -1,11 +1,12 @@
 /* inkkeys.c: see inkkeys.h. */
 #include "inkkeys.h"
-#include "../../ink/keys/keys.h"
+#include "../../ink/core/ink.h"
 #include <string.h>
 
 static keys k;
 static int kind;                          /* INKKEYS_... */
-static uint8_t page[PAGE_H * PAGE_W];     /* its picture, as a page of its own (as in ink/core/typing.h); only the rows from inkkeys_top() on are used */
+static uint8_t page[PAGE_H * PAGE_W];     /* its picture, as a page of its own (as in ink/core/typing.h), upright or sideways; only the rows from inkkeys_top() on are used */
+_Static_assert(INKKEYS_PITCH == WIRE_TURNED_STRIDE, "turn.c counts with it");
 
 /* What only Web's address line has: two more keys in InkOS's row of signs. In an empty line such a key goes there at once. */
 static const struct { const char *label, *address; } site[] = {{"youtube", "youtube.com"}, {"claude", "claude.ai"}};
@@ -69,19 +70,23 @@ void inkkeys_drop(void) { fingers_drop(&k); }
 void inkkeys_hide(void) { keys_hide(&k); }
 
 int inkkeys_draw(int b[4]) {
-    paper p = {page, PAGE_W, PAGE_H, PAGE_W, {0, keys_top(&k), PAGE_W, PAGE_H - keys_top(&k)}};
+    const key_board *a = layout_board(k.map.turned);
+    paper p = {page, a->w, a->h, a->w, {0, keys_top(&k), a->w, a->h - keys_top(&k)}};
     box c = keys_draw(&k, &p);
     b[0] = c.x, b[1] = c.y, b[2] = c.w, b[3] = c.h;
     return !box_empty(c);
 }
 void inkkeys_copy(unsigned char *to, int pitch, const int b[4]) {
     static const uint8_t grey[16] = {0, 0, 0, 0x55, 0x55, 0x55, 0x55, 0x55, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xFF, 0xFF, 0xFF}; /* as InkOS gives them to the display: ink/glass/glass_dots.c, keep_row() */
+    const int wide = layout_board(k.map.turned)->w;
     for (int y = 0; y < b[3]; y++) {
-        uint8_t row[PAGE_W]; /* the glass is slow to write dot by dot */
-        for (int x = 0; x < b[2]; x++) row[x] = grey[page[(b[1] + y) * PAGE_W + b[0] + x] >> 4];
+        uint8_t row[PAGE_H]; /* the glass is slow to write dot by dot */
+        for (int x = 0; x < b[2]; x++) row[x] = grey[page[(b[1] + y) * wide + b[0] + x] >> 4];
         memcpy(to + (size_t)y * (size_t)pitch, row, (size_t)b[2]);
     }
 }
+void inkkeys_lie(int sideways) { keys_turn(&k, sideways); }
+void inkkeys_turn(const unsigned char *from, unsigned char *glass, const int b[4]) { turn_page(from, glass, (box){b[0], b[1], b[2], b[3]}); }
 const char *inkkeys_spot(int i, int b[4]) {
     if (i >= k.map.n) return 0;
     const key_spot *s = &k.map.k[i];

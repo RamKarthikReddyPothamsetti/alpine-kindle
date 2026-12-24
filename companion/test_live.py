@@ -4,9 +4,11 @@ request is answered here), no sound to be heard (--mute-audio), throw-away profi
 import base64, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+os.environ.setdefault("ALPINE_SIZE", "2")
 import browser, live, video
 os.environ["ALPINE_CAPTIONS"] = "none"   # no test asks YouTube for captions
 
+WIDE = 1448, 1072                                          # the view with Rotate on
 W, H, BAR = 1072, 1344, 40                                 # the view, and the rows of the Kindle's bar above it
 FLAGS = ["--mute-audio", "--use-mock-keychain", "--host-resolver-rules=MAP * ~NOTFOUND", "--disable-background-networking", "--disable-component-update", *live.FLAGS]
 TMP = tempfile.mkdtemp(prefix="alpine-live-")
@@ -59,7 +61,8 @@ def number(dots, w, h, fields=4):
 # ---- the pretend app ----
 class Pretend:
     """Takes messages, checks them against the contract, keeps a clock, and notes how early each picture is."""
-    def __init__(self, sock, rate=21, fields=4, slow=0, deep=False, first="live 1"):
+    def __init__(self, sock, rate=21, fields=4, slow=0, deep=False, first="live 1", lies=False):
+        self.lies = lies
         self.c = socket.socket(socket.AF_UNIX); self.c.settimeout(60); self.c.connect(sock)
         self.rate, self.fields, self.slow, self.box, self.m, self.gen, self.pics, self.clocks, self.gens, self.faults, self.closed = rate, fields, slow, None, None, None, [], [], [], [], False
         self.cond, self.early, self.shown, self.left, self.mute = threading.Condition(), 9999, 0, 0, False
@@ -84,6 +87,7 @@ class Pretend:
             time.sleep(.5)
             if self.box and not self.mute: early, self.early = self.early, 9999; self.say("state %d %d %d" % (self.shown, self.left, early))
     def live(self, box):   # what Web's own line says
+        if self.lies and box[2]: box = (WIDE[1] - box[1] - box[3], box[0] - BAR, box[3], box[2])   # its view lies on its side, without the bar: the glass's own places
         with self.cond: self.box = box if box[2] else None; self.m = None
         if self.box and not self.mute: self.say("view %d %d %d %d 0 1 %d %d" % (box[0], box[1] + BAR, box[2], box[3], self.rate, self.fields))
     def wrong(self, text): self.faults.append(text)
@@ -155,10 +159,10 @@ def answer(p):
 
 class Mac:
     """live.py, its page, and what the service does between them: it passes the box on to the app."""
-    def __init__(self, app=True, flags=FLAGS, answer=answer, **more):
+    def __init__(self, app=True, flags=FLAGS, answer=answer, view=(W, H), **more):
         self.dir = tempfile.mkdtemp(prefix="p-", dir=TMP); self.log, self.boxes, self.said, self.app, self.t0 = [], [], [], None, time.time()
         self.li = live.Live(self.dir, self.tell, self.said.append, lambda t: self.log.append("%.2f %s" % (time.time() - self.t0, t))); self.li.start()
-        self.page = browser.Page(os.path.join(self.dir, "profile"), W, H, flags=flags, answer=answer, live=self.li)
+        self.page = browser.Page(os.path.join(self.dir, "profile"), *view, flags=flags, answer=answer, live=self.li)
         self.page.inline = True
         self.li.open(self.page)
         if app: self.join(**more)
@@ -399,6 +403,23 @@ def part_side():   # Rotate is on: a film in full screen lies on its side, its t
     mac.page.turned = False; until(lambda: mac.page.look() and not mac.page.side, 3); ok(a.until(lambda a: running(a, t) and a.m["w"] > a.m["h"], 5) and mac.js("innerWidth") == W // 2, "Rotate off: upright, still full screen", mac.box)
     mac.page.turned = True; until(lambda: mac.page.look() and mac.page.side, 3); mac.js("document.exitFullscreen(), 1"); until(lambda: mac.page.look() and not mac.page.side, 3); ok(not mac.page.side and mac.js("innerWidth") == W // 2, "out of full screen: upright")
     mac.js("globalThis.asked = 0, addEventListener('resize', () => asked++), 1"); mac.tap("#full"); time.sleep(1.2); n = mac.js("asked"); mac.js("document.exitFullscreen(), 1"); time.sleep(1.2); ok(mac.js("asked") >= n + 3, "the page's player is asked to measure itself again", (n, mac.js("asked"))); mac.end()
+
+def part_wide():   # Rotate is on: every page lies on its side, laid out for that, and so does a film in it, without being in full screen; its box is told in the page's places
+    f = film("wide.mp4", 60); url = site("wide.test", "<body style='margin:0;background:#fff'><div style='height:41px'></div>" + player("/wide.mp4", "margin-left:37px;width:500px;height:281px") + "<button id=full onclick='v.requestFullscreen()'>full</button>", f)
+    mac = Mac(view=WIDE, lies=True); a = mac.app; mac.go(url); mac.page.turned = True; ok(mac.js("[innerWidth, innerHeight, screen.orientation.type]") == [724, 536, "landscape-primary"], "the page is laid out for the wide view", mac.js("[innerWidth, innerHeight, screen.orientation.type]"))
+    def turned(p):   # as in part_side
+        w, h, n = a.m["w"] // 2, a.m["h"] // 2, 0
+        for i in range(BLOCKS):
+            x, rows = w - 1 - w // 10, range(int((i + .3) * h / BLOCKS), int((i + .7) * h / BLOCKS)); n = n * 2 + (sum(p[4][(y * w + x) // 8] >> (7 - (y * w + x) % 8) & 1 for y in rows) * 2 < len(rows))
+        return n
+    def right(text):
+        with a.cond: off = [abs(p[1] - turned(p) * 1000 / 30) for p in a.pics[8:]]
+        ok(len(off) > 10 and max(off) < 60, text, "%d pictures, at most %.0f ms off" % (len(off), max(off, default=0)))
+    t = time.time(); mac.js("document.querySelector('#v').play(), 1"); ok(a.until(lambda a: running(a, t) and len(a.pics) > 24, 6), "it runs in its page", (mac.box, a.m)); x, y, w, h = mac.box; mac.page.look()
+    ok(not mac.page.side and abs(x - 78) < 3 and abs(w - 993) < 4 and 82 - 16 < y <= 82 and y + h >= 82 + 562 and h <= 562 + 24, "its box is where it is in the page, a few dots larger for the steps of its places", mac.box); right("the right pictures, turned for the glass, on time")
+    t = time.time(); mac.tap("#full"); ok(until(lambda: mac.js("!!document.fullscreenElement"), 3), "full screen"); ok(a.until(lambda a: running(a, t) and a.m["h"] == WIDE[0] and len(a.pics) > 24, 6) and mac.page.look() and not mac.page.side, "over the whole width, and the page is not turned a second time", (mac.box, a.m)); right("there, too")
+    y = mac.js("document.exitFullscreen(), document.body.insertAdjacentHTML('beforeend', [...Array(80)].map((_, i) => `<p id=p${i}>line ${i}</p>`).join('')), document.querySelector('#p40').scrollIntoView(), 1"); time.sleep(.5)
+    first = lambda: mac.js("[...document.querySelectorAll('p')].findIndex(p => p.getBoundingClientRect().top > innerHeight / 6 - 20)"); was = first(); mac.page.refit(W, H, 2.0); time.sleep(.3); ok(mac.js("innerWidth") < 560 and abs(first() - was) < 3, "Rotate off: upright, at the same place of the page", (was, first(), mac.js("innerWidth"))); mac.end()
 
 def part_film():   # his fingers on a film: jumps, speed, pause, our own controls over its lower edge, the play head
     f = film("w.mp4", 60); html = "<body style='margin:0;background:#fff'><div id=box style='background:#fff;display:flex;align-items:center;height:302px'>" + player("/w.mp4", "width:100%;height:auto") + "</div><button id=full style='font:40px Georgia' onclick='box.requestFullscreen()'>full</button>" + words(30)

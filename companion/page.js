@@ -927,10 +927,22 @@ globalThis.alpine ??= (() => {
     words: { ...words, start: here(words.start), to: here(words.to) },
     to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
     blur: () => active()?.blur?.(),
-    // Another letter size moves everything: remember what was on top, and put it there again.
-    hold: () => { const r = reading() ? shadow : document; mark = [...r.elementsFromPoint(innerWidth / 2, innerHeight / 6)].find(e => !tools?.node.contains(e) && (INLINE.has(e.tagName) || tidy(e.textContent).length < 2000)) || null;
-      mark = mark && [mark, mark.getBoundingClientRect().top / innerHeight]; },
-    put: () => { if (mark?.[0].isConnected) (reading() ? host : document.scrollingElement || document.documentElement).scrollBy({ top: mark[0].getBoundingClientRect().top - mark[1] * innerHeight, behavior: 'instant' }); mark = null; },
+    // Another letter size, or a page turned on its side, moves everything: remember which spot of the text was on top, and put it there again. The spot lies in the innermost
+    // thing there that fits into the window and does not stand still itself: of a larger one (between two paragraphs one meets what holds them all) nobody knows where its middle goes.
+    hold: () => {
+      const r = reading() ? shadow : document, still = e => { for (; e; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true; return false; };
+      let best = null;
+      for (let y = innerHeight / 6; y < innerHeight; y += 12) {
+        const e = r.elementsFromPoint(innerWidth / 2, y).find(e => !tools?.node.contains(e) && !still(e)), b = e?.getBoundingClientRect();
+        if (b) best ||= [e, (y - b.top) / (b.height || 1), y / innerHeight];
+        if (b?.height <= innerHeight) { best = [e, (y - b.top) / (b.height || 1), y / innerHeight]; break; }
+      }
+      mark = best;
+    },
+    put: () => {
+      const [e, part, y] = mark ?? [], b = e?.isConnected && e.getBoundingClientRect(); mark = null;
+      if (b) (reading() ? host : document.scrollingElement || document.documentElement).scrollBy({ top: b.top + part * b.height - y * innerHeight, behavior: 'instant' });
+    },
     // The text of the whole page for an agent: the article if one is found, else the whole body; one block of text per paragraph (list item, heading, ...), and the blocks
     // that are on the screen now between two marker lines.
     plain: () => {

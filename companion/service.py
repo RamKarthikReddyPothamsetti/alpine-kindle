@@ -10,6 +10,7 @@ AGAIN = 60                   # a Chrome that dies twice within so many seconds i
 FETCH = 120                  # seconds for a film lookup before he is told it failed
 SLIDES = 600                 # seconds for making a book of slides before the child is stopped
 STOOD = 2                    # seconds that a film must have run at one place, and the page not moved since, for a clean refresh (a black flash) where it ended
+SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app calls normal and large
 MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
@@ -154,7 +155,8 @@ class Service:
         self.make_page, self.more, self.share, self.sharing = page, more, share, threading.Lock()
         self.visit, self.wanted = None, 0                     # the video whose page he is on; when he last did something that can lead to one
         self.films, self.getting = films, None               # films(): the list of the Video app (video.Films); the addresses of the video that is being fetched
-        self.page, self.client, self.zoom = None, None, 2.0
+        self.page, self.client, self.zoom = None, None, SIZES["2.0"]
+        self.shape = 0, 0, 0   # when the last app went, and its view
         self.box = self.after = None; self.stands = 0         # the film's box; where one has ended; since when it stood there
         self.cond, self.inbox, self.ending = threading.Condition(), collections.deque(), False
         self.due, self.later, self.acted, self.looked = None, [], 0, 0   # when to look at the page next, and when for sure; last touch, last look
@@ -218,6 +220,8 @@ class Service:
                     client = Client(conn, w, h)
                     with self.cond:
                         old, self.client = self.client, client
+                        at, *was = (time.time(), old.w, old.h) if old else self.shape
+                        client.flipped = time.time() - at < 3 and was == [h, w]   # the same app, whose view he has just turned: Rotate begins a new link
                         self.box = self.after = None
                         self.live.here(False)
                         self.inbox = collections.deque([("hello", ())]); self.cond.notify()   # what the old one still wanted is gone
@@ -228,7 +232,7 @@ class Service:
             if client:
                 client.close()
                 with self.cond:
-                    gone = self.client is client
+                    gone = self.client is client; self.shape = time.time(), client.w, client.h
                     if gone:
                         self.live.here(False); self.box = self.after = None
                         self.client = None; self.inbox.append(("bye", ())); self.cond.notify()
@@ -393,7 +397,7 @@ class Service:
         page = self.page
         if word == "turn":
             page.turned = parts[0] == "1"
-            his = time.time() - getattr(self.client, "born", 0) > 3   # right after connecting the app only tells where Rotate stands: no film goes to full screen for that
+            his = time.time() - getattr(self.client, "born", 0) > 3 or getattr(self.client, "flipped", False)   # right after connecting the app only tells where Rotate stands: no film goes to full screen for that
             self.turn_by = time.time() + 6 if page.turned and his and not self.in_full(page) and not self.film_full(page) else 0   # the film may still wait for the Control Panel to go
             self.soon(0, .2, .4, .7, 1, 1.5, 2, 2.5, 3, 4, 5)
             return
@@ -403,7 +407,7 @@ class Service:
         if word == "hello":
             self.getting = None
             page.watch(True)
-            if (client.w, client.h) != (page.w, page.h): page.resize(client.w, client.h, self.zoom)
+            if (client.w, client.h) != (page.w, page.h): page.refit(client.w, client.h, self.zoom)
             self.trail, self.exit, self.reopen = [], None, None   # a new app: nothing of the last one's reading is to come back
             self.live_state(client)
             self.acted = time.time(); self.soon(0); return
@@ -457,7 +461,7 @@ class Service:
         elif word == "reader":
             if not page.reader(parts[0] == "1", self.steps) and parts[0] == "1": self.say("No article was found on this page")
         elif word == "zoom":
-            if float(parts[0]) != page.zoom: self.zoom = float(parts[0]); page.set_zoom(self.zoom)
+            if SIZES[parts[0]] != page.zoom: self.zoom = SIZES[parts[0]]; page.set_zoom(self.zoom)
         elif word == "save": self.keep(page, client)
         elif word == "share": self.share_page(page, client)
         self.soon(0, 0.3, 1, 3)
@@ -623,8 +627,8 @@ class Service:
         return got["id"]
 
     def state_line(self, got, loading):
-        return "back=%d forward=%d reader=%d canread=%d zoom=%.1f loading=%d scale=%d video=%d" % (
-            *(bool(got.get(k)) for k in ("back", "forward", "reader", "canread")), self.zoom, loading,
+        return "back=%d forward=%d reader=%d canread=%d zoom=%s loading=%d scale=%d video=%d" % (
+            *(bool(got.get(k)) for k in ("back", "forward", "reader", "canread")), next(n for n, z in SIZES.items() if z == self.zoom), loading,
             self.page.larger() if self.page else 100, bool(got.get("video")))
 
     def live_box(self, box):   # from the film thread: stop at once, start only after the page is on the glass

@@ -88,7 +88,9 @@ static const struct { const char *name, *url; void (*icon)(float x, float y); } 
     {"YouTube", "https://www.youtube.com", fav_youtube},
     {"Wikipedia", "https://www.wikipedia.org", fav_wikipedia},
 };
-enum { FAVS = sizeof fav_all / sizeof *fav_all, FAV_COLS = 3, FAV_X = 56, FAV_Y = 160, FAV_W = 320, FAV_H = 302 };
+enum { FAVS = sizeof fav_all / sizeof *fav_all, FAV_X = 56, FAV_Y = 160, FAV_H = 302, FAV_LEAST = 320 };
+#define FAV_COLS ((W - 2 * FAV_X) / FAV_LEAST) /* 3 upright, 4 sideways */
+#define FAV_W ((W - 2 * FAV_X) / FAV_COLS)
 /* The place of the i-th on the page: a tap anywhere in it opens it. */
 static rect fav_cell(int i) { return (rect){FAV_X + i % FAV_COLS * FAV_W, FAV_Y + i / FAV_COLS * FAV_H, FAV_W, FAV_H}; }
 static int fav_at(int x, int y) {
@@ -106,7 +108,7 @@ static void fav_name(const char *name, int cx, int y) {
 /* The page into fb, which is W wide and H high: the caller sees to that. */
 static void fav_draw(void) {
     hand_page("Favourites");
-    hand_put(&who_Web, 900, HEADER_H - 5);
+    hand_put(&who_Web, W - 172, HEADER_H - 5);
     for (int i = 0; i < FAVS; i++) {
         rect r = fav_cell(i);
         hand_quiet++, fill(r.x + r.w / 2 - 84, r.y + 20, 168, 168, WHITE), hand_quiet--; /* no squares behind an icon */

@@ -62,6 +62,8 @@ ONE_TAB = """(() => {
 })();"""
 
 
+USUAL = float(os.environ.get("ALPINE_SIZE") or 2.15)   # dots for one of the page's px, as he sees a page when he has changed nothing (his, 24 Dec 2026: 7 % larger than 2; an upright page is 499 px wide then, a phone's layout for most sites); the tests count with 2
+
 class ChromeDead(Exception): pass
 class ChromeTimeout(Exception): pass
 class ChromeError(Exception): pass     # Chrome answered "no"; often only because the page is just changing
@@ -73,13 +75,13 @@ class Chrome:
     def __init__(self, profile, on_event, flags=()):
         to_r, self.w = os.pipe()
         self.r, from_w = os.pipe()
-        # A scale factor of 2, as at zoom 2.0: else Chrome draws the page in another size for each picture (59 ms instead of 15).
+        # The scale factor of the usual size: else Chrome draws the page in another size for each picture (59 ms instead of 15).
         # Chrome wants its pipes as 3 and 4. A small sh puts them there: no Python code runs between fork and exec, and no copy stays open.
         a, b = (fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 20) for fd in (to_r, from_w))
         self.p = subprocess.Popen(["/bin/sh", "-c", 'a=$1 b=$2; shift 2; eval "exec 3<&$a 4>&$b $a<&- $b>&-"; exec "$@"', "sh", str(a), str(b),
             CHROME, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
             "--hide-scrollbars", "--disable-smooth-scrolling",
-            "--force-device-scale-factor=2", *flags, "about:blank"],
+            "--force-device-scale-factor=%s" % USUAL, *flags, "about:blank"],
             pass_fds=(a, b), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         for fd in (to_r, from_w, a, b): os.close(fd)
         os.set_blocking(self.w, False)
@@ -196,7 +198,7 @@ def clean(url):
 
 class Page:
     """The one page. notify(kind, text) comes from Chrome's thread: "look" (something changed), "moved" (the same, seen in a preview), "loaded", "say" (with the text), "dead" (with this page)."""
-    def __init__(self, profile, w, h, zoom=2.0, notify=lambda kind, text="": None, flags=(), answer=None, live=None):
+    def __init__(self, profile, w, h, zoom=None, notify=lambda kind, text="": None, flags=(), answer=None, live=None):
         self.live, self.inline = live, False
         self.notify, self.answer = notify, answer          # answer: tests answer Chrome's requests here, without a network
         self.frame, self.frames, self.worlds = None, {}, {}   # main frame; sessions of frames of other sites; our world in each session
@@ -209,6 +211,7 @@ class Page:
         self.watching, self.previews, self.tones, self.verdicts, self.lit, self.short, self.looking = False, {}, {}, picture.Verdicts(), False, False, threading.Lock()
         self.quiet, self.edges, self.rows = 0.0, False, False   # rows: the client scrolls whatever scrolls here by itself. quiet: no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
+        zoom = zoom or USUAL
         self.w, self.h, self.zoom = w, h, zoom
         self.turned, self.side = False, False   # the Kindle's Rotate switch; the page lies sideways now
         self.clicked, self.stack = 0.0, []   # last tap; tabs from the main one to the pop-up in front
@@ -503,7 +506,7 @@ class Page:
             except ChromeError: time.sleep(0.05); continue
             if after == got["there"]: break   # else it goes on by itself: another picture
         else: return None
-        want = bool(self.turned and got.get("full") and not self.base)
+        want = bool(self.turned and got.get("full") and not self.base and not self.lies)
         if want != self.side:   # a film in full screen lies sideways while Rotate is on: Chrome gets the turned shape, and the next look shows it
             self.side, self.bits = want, None
             self.metrics(self.w)
@@ -594,6 +597,12 @@ class Page:
         return {"url": e[i]["url"], "title": e[i]["title"], "back": i > 0 and e[i - 1]["url"] != "about:blank", "forward": i + 1 < len(e)}
 
     # ---- what he does ----
+    @property
+    def lies(self): return self.w > self.h   # with Rotate on the app shows every page on its side: its view is that wide, and it turns our pictures itself, but not those of a film (live.py)
+
+    def refit(self, w, h, zoom):   # another view or another size of the letters, at the same place of the page
+        self.whole(); self.js("alpine.hold()"); self.resize(w, h, zoom); self.js("alpine.put()")
+
     def resize(self, w, h, zoom):
         self.w, self.h, self.zoom, self.bits = w, h, zoom, None
         self.metrics(w)
@@ -604,16 +613,15 @@ class Page:
         zoom = self.zoom if zoom is None else zoom; side = self.side if side is None else side
         width, height = math.ceil(w / zoom), math.ceil(h / zoom)
         out = {"width": width, "height": height, "deviceScaleFactor": zoom, "mobile": True}
-        if side:
-            out["width"], out["height"] = height, width
+        if side: out["width"], out["height"] = height, width
+        if out["width"] > out["height"]:
             out["screenOrientation"] = {"type": "landscapePrimary", "angle": 90}
         return out
 
     def metrics(self, w):
         self.chrome.call("Emulation.setDeviceMetricsOverride", self.shape(w))
 
-    def set_zoom(self, zoom):
-        self.whole(); self.js("alpine.hold()"); self.resize(self.w, self.h, zoom); self.js("alpine.put()")
+    def set_zoom(self, zoom): self.refit(self.w, self.h, zoom)
 
     def watch(self, on):   # tells us when the page looks different: Chrome sends a small preview then
         if on == self.watching: return

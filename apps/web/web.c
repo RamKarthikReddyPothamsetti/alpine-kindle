@@ -144,7 +144,14 @@ static int sign_over(void);
 static int turn_told, side, side_wait;
 static void side_change(int on);
 static void turn_tell(void);
-static void side_reset(void) { ink_side(0), side = 0, side_wait = 0; }
+/* With Rotate on every page lies sideways, and is laid out for that: the first line of a link tells the Mac a view of 1448 x 1072 (laid). Web draws into such a
+ * page as it does upright, and inkshell.h (ink_lie) turns the page onto the glass and the fingers back. Only a picture that the Mac has turned itself, a film in
+ * full screen (side), goes to the glass as it comes. Everything but live.h, which draws on the glass, counts in the places of the view. */
+static int laid;
+static void view_shape(void);
+static void side_reset(void) { if (side) side = 0, view_shape(); side_wait = 0; }
+static rect on_glass(rect r) { return ink_lies && r.w ? (rect){H - r.y - r.h, r.x, r.h, r.w} : r; }
+static rect on_page(rect r) { return ink_lies && r.w ? (rect){r.y, H - r.x - r.w, r.h, r.w} : r; }
 
 static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), still.w = 0, still_tones = 0, rest_tones = 0, screens++, screen_when = sh_dev_wall_ms(); }
 
@@ -203,10 +210,15 @@ static void video_turn(void) {
         if (!fits) busy_rest();
         /* A sheet, or keys over the film, can stay longer than the Mac waits for a view. */
         live_aside(sh_sheet_up() || ((keys || say[0] || bar_on) && !fits));
-        if (fits && !playing() && now_ms() >= film_when(now_ms())) live_box(vid.x, vid.y - lift + VIEW_Y, vid.w, vid.h);
+        if (fits && !playing() && now_ms() >= film_when(now_ms())) {
+            rect g = on_glass((rect){vid.x, vid.y - lift + VIEW_Y, vid.w, vid.h});
+            live_box(g.x, g.y, g.w, g.h);
+        }
         if (playing()) kept.w = 0;
     }
+    int was = ink_use(0);
     live_turn();
+    ink_use(was);
 }
 static double touched; /* the last event of a finger */
 static int lifted(int *y, int *h);
@@ -285,7 +297,7 @@ static unsigned char film_art[FILM_H][FILM_W];
 static double film_until;
 static int film_jump;
 static void film_put(void) {
-    rect b = live_hole;
+    rect b = on_page(live_hole);
     for (int j = 0; j < b.h; j++) {
         unsigned char *d = fb + (b.y + j) * PITCH + b.x;
         if (!eye.side) memcpy(d, film_art[j], b.w);
@@ -293,21 +305,23 @@ static void film_put(void) {
     }
 }
 static void film_hide(int cancel) {
-    rect b = live_hole;
+    rect b = on_page(live_hole);
     live_hole.w = film_jump = 0, film_until = 0;
     if (!b.w) return;
     /* The fields fill their own part. Elsewhere take the latest page, including any changes under the sign. */
     rect parts[4] = {b};
     int n = 1;
     if (live_have && !live_paused) {
-        rect m = {live_m.x, live_m.y - ink_off, live_m.w * live_m.dot, live_m.h * live_m.dot};
+        rect g = {live_m.x, live_m.y - ink_off, live_m.w * live_m.dot, live_m.h * live_m.dot}, m = on_page(g);
         n = tones_cut(parts, 0, b, m);
         if (cancel) { /* A sheet or a drag may stop the fields before another one comes. */
             int l = b.x > m.x ? b.x : m.x, r = b.x + b.w < m.x + m.w ? b.x + b.w : m.x + m.w;
             int t = b.y > m.y ? b.y : m.y, end = b.y + b.h < m.y + m.h ? b.y + b.h : m.y + m.h;
             if (l < r && t < end) {
-                for (int y = t; y < end; y++)
-                    memcpy(fb + y * PITCH + l, live_mem + (y - m.y) / live_m.dot * live_mem_row + (l - m.x), r - l);
+                for (int y = t; y < end; y++) for (int x = l; x < r; x++) {
+                    rect d = on_glass((rect){x, y, 1, 1});
+                    fb[y * PITCH + x] = live_mem[(d.y - g.y) / live_m.dot * live_mem_row + d.x - g.x];
+                }
                 ink_dark_off_for_this(1), refresh(l, t, r - l, end - t, WF_A2, 0, 0), ink_dark_off_for_this(0);
             }
         }
@@ -328,7 +342,8 @@ static void film_show(int rate, int jump, double now) {
     int u = jump ? (wide - w) * (jump < 0 ? 1 : 5) / 6 : (wide - w) / 2;
     int v = (high - h) / (jump ? 2 : 5);
     rect b = eye.side ? (rect){eye.x + high - v - h, eye.y + u, h, w} : (rect){eye.x + u, eye.y + v, w, h};
-    if (live_hole.w && (live_hole.x != b.x || live_hole.y != b.y)) film_hide(0);
+    rect hole = on_glass(b);
+    if (live_hole.w && (live_hole.x != hole.x || live_hole.y != hole.y)) film_hide(0);
     char text[32];
     if (jump) {
         film_jump += jump, film_until = now + 700;
@@ -343,7 +358,7 @@ static void film_show(int rate, int jump, double now) {
     fill(0, 0, w, h, BLACK), fill(3, 3, w - 6, h - 6, WHITE);
     ink_center(&f_ui_bold, 48, w / 2, (h - 48) / 2, text, BLACK, 0);
     fb = was, W = sw, H = sh, PITCH = pitch;
-    live_hole = b, film_put();
+    live_hole = hole, film_put();
     ink_dark_off_for_this(1), refresh(b.x, b.y, b.w, b.h, WF_A2, 0, 0), ink_dark_off_for_this(0);
 }
 /* Bytes from..to-1 of a row of dots onto the screen; outside the row it is white. */
@@ -356,7 +371,7 @@ static void dots_draw(unsigned char *d, const unsigned char *s, int from, int to
 }
 /* The view's dots inside the box (x and w in whole bytes), as far as nothing lies over them. */
 static void view_draw(int x, int y, int w, int h) {
-    rect b = live_hole;
+    rect b = on_page(live_hole);
     int under = b.w && x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y;
     for (int end = view_end() + lift; h > 0 && y < end && y < link_h; h--, y++) if (y - lift >= view_top()) dots_draw(fb + (y - lift + VIEW_Y) * PITCH + x, page_dots() + y * (link_w / 8), x / 8, (x + w) / 8);
     if (under) film_put();
@@ -366,7 +381,7 @@ static void view_draw(int x, int y, int w, int h) {
 static void view_clear(void) { fill(0, view_top(), W, view_end() - view_top(), WHITE); } /* what of the screen is the page's */
 /* While a finger drags: every row the Mac has sent, at its place in the page, so that a row stays there when the next picture begins further on.
  * Rows are counted from the top of the screen at the landing, `off` takes over what the swipe before has moved. */
-enum { TALL = 16384 }; /* 2.2 MB: the rows of a drag, and since `place` the rows that the Mac sends for later (below) */
+enum { TALL = 16384 }; /* 2.2 MB, sideways 3: the rows of a drag, and since `place` the rows that the Mac sends for later (below) */
 static struct { unsigned char *rows; int is[TALL], aside[TALL], off, news, paged; } tall; /* news: a row that stands on the screen has changed; paged: off counts the page's rows (a `place` was known) */
 static void tall_wipe(void) { for (int i = 0; i < TALL; i++) tall.is[i] = 1 << 30; }
 static void tall_clear(void) { tall_wipe(), tall.off = 0, tall.paged = 0; }
@@ -455,6 +470,7 @@ static void drag_draw(void) {
     }
     /* The page did not go along and he pulls on: it is at its top, and a lift from here loads it again (the Mac's PULL). */
     if (drag.told && page.scale <= 100 && stand.t < link_h && abs(drag.base) < GEST_DEAD && drag.d * 2 >= link_h) ink_center(&f_ui_bold, 34, W / 2, VIEW_Y + by / 2 - 20, "Let go to load again", BLACK, 0);
+    ink_put(0, view_top(), W, end - view_top());
     view_wait(), way_step(white);
     view_refresh(0, view_top(), W, end - view_top(), WF_A2, 0);
     drag.shown = drag.d, drag.ashown = drag.a, tall.news = 0;
@@ -480,7 +496,8 @@ static void mark_turn(double now) {
     if (mark.on && !mark.down && now >= mark.off) mark_off(1);
 }
 static int drag_moved(void) { return drag.on && (tall.news || abs(drag.d - drag.shown) >= 8 || abs(drag.a - drag.ashown) >= 8); }
-enum { DRAW_MS = 14, AHEAD_MS = 240, AHEAD_MOST = 480 };
+#define DRAW_MS (ink_lies ? 30 : 14) /* sideways the page is turned, too */
+enum { AHEAD_MS = 240, AHEAD_MOST = 480 };
 /* How fast the page goes with the finger, in dots per ms, over the last 90 ms. */
 static double drag_speed(double now) {
     static struct { double t; int d; } was[8];
@@ -635,7 +652,6 @@ static void pinch_draw(void) {
     int top = view_top(), end = view_end(), f = pinch_by(), was = -1, x0 = ink_pinch.x0, y0 = ink_app_y(ink_pinch.y0) - VIEW_Y, x1 = ink_pinch.x, y1 = ink_app_y(ink_pinch.y) - VIEW_Y, row = link_w / 8;
     still.w = 0;
     ink_before_draw();
-    view_wait();
     for (int x = 0; x < W; x++) from[x] = (int)floor(x0 + (x - x1) * 1000.0 / f);
     for (int y = top; y < end; y++) {
         unsigned char *d = fb + (y + VIEW_Y) * PITCH;
@@ -648,6 +664,7 @@ static void pinch_draw(void) {
         }
         was = sy;
     }
+    ink_put(0, top, W, end - top), view_wait();
     view_refresh(0, top, W, end - top, WF_A2, 0);
     pinched = (int)ink_pinch.far;
     if (++drag.steps % 3 == 0) wholes++;
@@ -689,11 +706,13 @@ static const int tools_web[] = {T_BACK, T_FORWARD, T_ADDRESS, T_RELOAD, T_SAVE, 
 static int claude; /* `web @claude`: not a page but the Claude app's window on the Mac (companion/appwin.py) */
 #define TOOLS (claude ? 6 : 7)
 static int tool_id(int at) { return claude ? tools_claude[at] : tools_web[at]; } /* the at-th from the left */
-static const int tools_x[] = {0, 92, 184, 700, 792, 884, 976, 1072}; /* the browser bar's edges: Back, Forward, Address, Reload, Save, Zoom (Aa), To Mac */
+/* The browser bar's edges: Back, Forward, Address, Reload, Save, Zoom (Aa), To Mac. The address takes what a wider page has more. */
+#define WIDER (W - 1072)
+static int tools_x(int i) { static const int x[] = {0, 92, 184, 700, 792, 884, 976, 1072}; return x[i] + (i > 2 ? WIDER : 0); }
 static int tool_at(int x) {
     x = clamp(x, W);
     if (claude) return tool_id(x * TOOLS / W);
-    for (int i = 0; i < TOOLS; i++) if (x >= tools_x[i] && x < tools_x[i + 1]) return tools_web[i];
+    for (int i = 0; i < TOOLS; i++) if (x >= tools_x(i) && x < tools_x(i + 1)) return tools_web[i];
     return T_BACK;
 }
 static int tools_y(void) { return STRIP; } /* under the rows that hide it */
@@ -701,7 +720,7 @@ static rect tool_rect(int id) {
     int i = 0;
     while (i < TOOLS - 1 && tool_id(i) != id) i++;
     if (claude) { int x = (i * W + TOOLS - 1) / TOOLS; return (rect){x, tools_y(), ((i + 1) * W + TOOLS - 1) / TOOLS - x, TOOL_H}; }
-    return (rect){tools_x[i], tools_y(), tools_x[i + 1] - tools_x[i], TOOL_H};
+    return (rect){tools_x(i), tools_y(), tools_x(i + 1) - tools_x(i), TOOL_H};
 }
 static int tool_can(int i) {
     if (i == T_CLEAN || i == T_BACK) return 1; /* Back with nothing left to go back to leaves the app */
@@ -805,7 +824,7 @@ static void tools_draw(void) {
     fill(0, 0, W, BAR_H, WHITE);
     hand_quiet--;
     hand_on(), pen_seed(20);
-    pen_line(PEN_P({508, 27}, {536, 13}, {536, 13}, {564, 26}), 5, 1.0f, 1); /* a tap up here folds it away */
+    pen_line(PEN_P({W / 2 - 28.f, 27}, {W / 2.f, 13}, {W / 2.f, 13}, {W / 2 + 28.f, 26}), 5, 1.0f, 1); /* a tap up here folds it away */
     if (claude) {
         for (int at = 0; at < TOOLS; at++) {
             int i = tool_id(at);
@@ -824,17 +843,17 @@ static void tools_draw(void) {
         hand_put(&icon_Forward, 138, cy);
         if (!tool_can(T_FORWARD)) pale_rect(92, top, 92, TOOL_H);
         hand_on(), pen_seed(62);
-        hand_box(194, top + 8, 590, 48, 4, 0);
+        hand_box(194, top + 8, 590 + WIDER, 48, 4, 0);
         char host[128], fit[128];
         site_name(host, sizeof host);
-        text_fit(&f_ui, 28, host, 476, fit, sizeof fit);
+        text_fit(&f_ui, 28, host, 476 + WIDER, fit, sizeof fit);
         kbd_ink(&f_ui, 28, 214, top + 16, fit, BLACK, !tool_can(T_ADDRESS));
         hand_on(), pen_seed(63);
-        reload_icon(742, cy);
-        if (!tool_can(T_ADDRESS)) pale_rect(194, top + 4, 590, 56);
+        reload_icon(742 + WIDER, cy);
+        if (!tool_can(T_ADDRESS)) pale_rect(194, top + 4, 590 + WIDER, 56);
         hand_on(), pen_seed(23);
-        hand_put(&icon_Save, 838, cy);
-        if (!tool_can(T_SAVE)) pale_rect(792, top, 92, TOOL_H);
+        hand_put(&icon_Save, 838 + WIDER, cy);
+        if (!tool_can(T_SAVE)) pale_rect(792 + WIDER, top, 92, TOOL_H);
         rect zr = tool_rect(T_ZOOM);
         if (tool_on(T_ZOOM)) {
             hand_quiet++, fill(zr.x, zr.y, zr.w, zr.h, BLACK), hand_quiet--;
@@ -846,8 +865,8 @@ static void tools_draw(void) {
             if (!tool_can(T_ZOOM)) pale_rect(zr.x, zr.y, zr.w, zr.h);
         }
         hand_on(), pen_seed(25);
-        hand_put(&icon_ToMac, 1024, cy);
-        if (!tool_can(T_MAC)) pale_rect(976, top, 96, TOOL_H);
+        hand_put(&icon_ToMac, 1024 + WIDER, cy);
+        if (!tool_can(T_MAC)) pale_rect(976 + WIDER, top, 96, TOOL_H);
     }
     bar_rule(0, W, 4.5f); /* the line under the buttons */
     if (loading) bar_rule(0, W / 3, 9.0f); /* while the page loads, a thick part grows from the left */
@@ -1024,13 +1043,13 @@ static void page_draw(void) {
     say_draw();
 }
 /* From the offline page (or at the start): GC16, which leaves nothing of its greys, but no flash. */
-static void page_show(void) {
+static void page_show(int flash) {
     if (ink_on) ink_bar_hide();
     screen_new();
     offline = 0;
     fill(0, 0, W, H, WHITE);
     page_draw();
-    view_refresh(0, 0, W, H, WF_GC16, 0);
+    view_refresh(0, 0, W, H, WF_GC16, flash);
 }
 
 /* ---- talking to the Mac ------------------------------------------------------------------------------------------ */
@@ -1069,9 +1088,13 @@ static void film_act(fh_act a, double now) {
 }
 /* Only the Mac knows if there is a page to go back to. Without it there is none. */
 static void go_back(void) { if (link_st != LINK_ON || offline) exit(0); tell("back\n"); }
+static int view_turns(void) { return !side && ink_turned() != laid; } /* he has turned Rotate, and the page has not followed yet */
+static void view_turn(void);
 /* Where Rotate stands, once after the Mac's ok and at each change, not while a sheet is up. */
 static void turn_tell(void) {
-    if (link_st != LINK_ON || sh_sheet_up()) return;
+    if (sh_sheet_up()) return;
+    if (view_turns()) view_turn();
+    if (link_st != LINK_ON) return;
     int t = ink_turned() ? 1 : 0;
     if (t != turn_told) tell("turn %d\n", t), turn_told = t;
 }
@@ -1180,7 +1203,9 @@ static void board_says(const inkkeys_out *o, int n) {
 static double event_ms(const event *e) {
     double now = now_ms();
     for (int i = ink_ways - 1; ink_on && i >= 0; i--) {
-        if (ink_way[i].x != e->ux || ink_way[i].y != e->uy + ink_off) continue;
+        int x = ink_way[i].x, y = ink_way[i].y - ink_off;
+        ink_spot(&x, &y);
+        if (x != e->ux || y != e->uy) continue;
         double age = sh_dev_wall_ms() - (e->type == EV_TAP ? sh_at.when + ink_held_ms : e->type == EV_DOWN ? sh_at.when : ink_way[i].t);
         return age > 0 && age < 3000 ? now - age : now;
     }
@@ -1242,8 +1267,9 @@ static void shelf_title(char *to, int cap, const char *name) {
 
 /* ---- the offline page ----------------------------------------------------------------------------------------------- */
 
-enum { SHELF_Y = 400 + TOOL_H, ROW_H = 100, ROWS = 8 };
-static const rect try_btn = {1072 - MARGIN - 240, 190 + TOOL_H, 240, 84};
+enum { SHELF_Y = 400 + TOOL_H, ROW_H = 100 };
+#define ROWS min(8, (H - SHELF_Y - 64) / ROW_H) /* sideways 5 */
+#define try_btn ((rect){W - MARGIN - 240, 190 + TOOL_H, 240, 84})
 static rect off_back(void) { return (rect){back_btn.x, back_btn.y + TOOL_H, back_btn.w, back_btn.h}; }
 static char reason[200], reason_shown[200]; /* what the Mac said with its "no"; "" = nobody answers there */
 static int shelf_first;  /* the first row's article, counted from the newest */
@@ -1260,7 +1286,7 @@ static void offline_header(void) {
     hand_write("Web", 152, TOOL_H + 110, 3.7f, 0, 1);
     hand_on(), pen_seed(95);
     pen_lines(PEN_P({0, TOOL_H + HEADER_H - 1.f}, {400, TOOL_H + HEADER_H - 3.f}, {(float)W, TOOL_H + HEADER_H - 1.f}), 5.5f, 1.3f, 1);
-    hand_put(&who_Web, 900, TOOL_H + HEADER_H - 5);
+    hand_put(&who_Web, W - 172, TOOL_H + HEADER_H - 5);
 }
 static void offline_draw(void) {
     char s[300], fit[300];
@@ -1287,10 +1313,10 @@ static void offline_draw(void) {
     }
     if (bar_on) tools_draw();
 }
-static void offline_show(void) {
-    int flash = keys != KEYS_OFF;
+static void offline_show(int flash) {
+    if (keys) flash = 1;
     side_reset();
-    if (ink_on) ink_bar_show();
+    if (ink_on && !ink_lies) ink_bar_show();
     screen_new();
     if (keys) keys_gone();
     say[0] = 0, offline = 1, keep(reason_shown, sizeof reason_shown, reason);
@@ -1300,7 +1326,7 @@ static void offline_show(void) {
     view_refresh(0, 0, W, H, WF_GC16, flash);
 }
 /* Draws it only when it has something new to say: it is tried again every 5 s. */
-static void offline_turn(void) { if (!offline || strcmp(reason, reason_shown)) offline_show(); }
+static void offline_turn(void) { if (!offline || strcmp(reason, reason_shown)) offline_show(0); }
 
 /* Another app has the screen until it ends: path, or else old, with one argument. */
 static void app_run(const char *path, const char *old, const char *name, const char *arg) {
@@ -1323,7 +1349,7 @@ static void shelf_open(const char *name) {
     char path[sizeof DOCS + sizeof shelf[0]];
     snprintf(path, sizeof path, DOCS "%s", name);
     app_run("/root/apps/books", "/usr/local/bin/books", "books", path);
-    offline_show();
+    offline_show(0);
 }
 
 /* ---- the connection ---------------------------------------------------------------------------------------------------- */
@@ -1341,16 +1367,42 @@ static void try_now(void) {
 }
 /* The connection ended (L_END), the Kindle slept (L_SLEPT), or the Mac has been silent for too long (L_SILENT). */
 enum { L_END, L_SLEPT, L_SILENT };
-static void lost(int how) {
-    if (link_st == LINK_ON) fprintf(stderr, how == L_SILENT ? "web: the Mac does not answer\n" : "web: the connection ended\n");
+static void link_forget(void) {
     side_reset(), video_close(), link_close();
     frame_waits = focus = focus_news = rest.w = spot_came = 0;
     memset(&page, 0, sizeof page), page.scale = 100, memset(&stand, 0, sizeof stand);
     memset(&ah, 0, sizeof ah), link_ahead = 0, tall_wipe(); /* a new connection starts with nothing */
+}
+static void lost(int how) {
+    if (link_st == LINK_ON) fprintf(stderr, how == L_SILENT ? "web: the Mac does not answer\n" : "web: the connection ended\n");
+    link_forget();
     if (how == L_SILENT) next_try = now_ms() + RETRY;
     else if (how == L_SLEPT || now_ms() - last_try >= RETRY) try_now(); /* often the Mac's side has only started again: the page stays */
     if (link_st == LINK_OFF) offline_turn();
     else if (keys == KEYS_FIELD) keys_close(); /* the page's field is not known any more */
+}
+
+/* The view gets the form that Rotate and the film ask for. What was in it, and on the page, had the other one. */
+static void view_shape(void) {
+    int lies = ink_lie(laid && !side ? INKKEYS_PITCH : 0, inkkeys_turn), w = W / 8 * 8, h = ink_on && !ink_stays && !lies ? ink_real_h : H;
+    ink_side(side || lies);
+    if (w == link_w) return;
+    link_w = w, link_h = h, have = fresh = 0, memset(view, 0, w / 8 * h), ah_drop(), memset(&stand, 0, sizeof stand);
+    inkkeys_lie(lies), fill(0, 0, W, H, WHITE);
+}
+/* Rotate: the Mac is told the other view by a new link, so no picture for the old one can come any more. He goes on where he was; an address half typed stays. */
+static void view_turn(void) {
+    int away = offline;
+    link_forget(), screen_new();
+    if (keys == KEYS_FIELD) keys_gone();
+    zone = Z_NONE, say[0] = 0, vid_restore_on = 0;
+    ink_pinch.on = ink_pinch.two = ink_pinch.ended = pinched = 0;
+    laid = ink_turned(), view_shape();
+    if (favs_on) favs_make(), have = 1;
+    if (keys) ink_keyboard(1, board_top());
+    try_now();
+    if (away || link_st == LINK_OFF) offline_show(1);
+    else page_show(1);
 }
 
 /* The text after "word ", or 0 if the line starts with another word. */
@@ -1500,7 +1552,7 @@ static void film_run(void) {
     app_run(VIDEO, 0, "video", id);
     screen_new();
     fill(0, 0, W, H, WHITE), page_draw();
-    if (ink_on) { if (!ink_hidden) ink_bar(); ink_send(0, ink_real_h - 1, WF_GC16, 1, 0); } /* the bar too if shown: the film had the whole screen */
+    if (ink_on && !ink_lies) { if (!ink_hidden) ink_bar(); ink_send(0, ink_real_h - 1, WF_GC16, 1, 0); } /* the bar too if shown: the film had the whole screen */
     else refresh(0, 0, W, H, WF_GC16, 1, 0);
     wholes = 0, view_marker = marker, view_busy = now_ms() + GC16_MS;
     try_now();
@@ -1521,7 +1573,7 @@ static void mac_says(const char *s) {
         }
         return;
     }
-    if (offline) page_show(); /* only now: a Mac that says "ok" and then nothing is no Mac */
+    if (offline) page_show(0); /* only now: a Mac that says "ok" and then nothing is no Mac */
     if ((t = after(s, "side"))) { if (!strcmp(t, "0") || !strcmp(t, "1")) side_change(t[0] - '0'); }
     else if ((t = after(s, "state"))) state_line(t);
     else if (!strcmp(s, "leave")) exit(0);
@@ -1698,7 +1750,7 @@ static void link_turn(int ready) {
         if (got == LINK_NOTHING) break;
         if (got == LINK_A_LINE) { mac_says(link_line); continue; }
         if (link_pic.n == 0) { ah_store(); continue; } /* rows for later: no panel, no `shown`, and the next line may follow at once */
-        if (offline) page_show();
+        if (offline) page_show(0);
         frame_waits = 1;
     }
     if (!frame_waits && !link_pic.left && !link_line_n) {
@@ -1734,7 +1786,7 @@ static void last_load(void) {
 /* The connection closes before the Kindle sleeps. Called by every way to sleep: the panel's button gets here through the
  * night picture. */
 static void night(void) { video_close(), link_close(), inkkeys_hide(), coast_stop(&run.c), drag.on = drag.glide = 0, carry = 0, zone = Z_NONE, slept = 1; }
-static void night_draw(void) { night(), draw_night(); }
+static void night_draw(void) { int was = ink_use(1); night(), ink_use(was), draw_night(); } /* the shell asks: the night picture is the glass's */
 static void sleep_web(void) {
     if (pressed.px) unsnap(&pressed); /* a pressed look would still be there after the wake */
     night(), sleep_now();
@@ -1748,7 +1800,7 @@ static void tool_tap(int i) {
         if (playing()) busy_rest(), view_draw(vid.x, vid.y, vid.w, vid.h);
         press_forget(), tools_draw();
         wholes = 0;
-        if (ink_on) ink_send(0, ink_real_h - 1, WF_GC16, 1, 0); /* with the bar, as the panel's button; not waited for */
+        if (ink_on && !ink_lies) ink_send(0, ink_real_h - 1, WF_GC16, 1, 0); /* with the bar, as the panel's button; not waited for */
         else refresh(0, 0, W, H, WF_GC16, 1, 0);
         view_marker = marker, view_busy = now_ms() + GC16_MS;
         return;
@@ -1780,9 +1832,11 @@ static void bar_turn(void) {
     view_refresh(0, 0, W, BAR_H, WF_A2, 0);
 }
 
+/* Back or forward, from the page's own edges. gest.h knows only the glass's. */
+static int nav_of(const event *e) { return ink_lies ? gest_edge(e->x, e->ux - e->x, e->uy - e->y, W) : gest_nav(e); }
 /* A finger that landed in the view and has lifted. */
 static void view_lift(const event *e) {
-    int x = clamp(e->x, link_w), y = clamp(e->y + lift - VIEW_Y, link_h), nav = gest_nav(e);
+    int x = clamp(e->x, link_w), y = clamp(e->y + lift - VIEW_Y, link_h), nav = nav_of(e);
     if (side) { /* no drag, no glide, no swipe, no page up or down, no bar: a tap is the page's */
         if (gest_moved(e)) { if (nav > 0) go_back(); else if (nav < 0) web_forward(); return; }
         if (stopped) return;
@@ -1824,7 +1878,7 @@ static void view_lift(const event *e) {
     else tell("tap %d %d\n", x, y);
 }
 static void offline_lift(const event *e) {
-    if (gest_moved(e) && gest_nav(e) > 0) exit(0);
+    if (gest_moved(e) && nav_of(e) > 0) exit(0);
     int i = shelf_at(e->x, e->y);
     if (gest_moved(e)) {
         int dy = e->uy - e->y;
@@ -1832,7 +1886,7 @@ static void offline_lift(const event *e) {
         if (abs(dy) < GEST_DEAD || abs(dy) < abs(e->ux - e->x)) return;
         if (dy < 0 ? shelf_first + ROWS >= nshelf : !shelf_first) return;
         shelf_first += dy < 0 ? ROWS : -ROWS;
-        offline_show();
+        offline_show(0);
     } else if (hit(off_back(), e->x, e->y)) exit(0);
     else if (hit(try_btn, e->x, e->y)) { press_off(), try_now(); if (link_st == LINK_OFF) offline_turn(); }
     else if (i >= 0) shelf_open(shelf[nshelf - 1 - shelf_first - i]);
@@ -1983,11 +2037,12 @@ static void web_wheel(int dy, int x, int y) {
  * drag, glide, wheel or mark under way ends without drawing, and the keys close; nothing of the old picture is
  * drawn again before that next frame. */
 static void side_change(int on) {
+    int had = have;
     on = !!on;
     if (on == side) return;
     film_cancel(), eye.side = on;
-    ink_side(on);
     side = on, side_wait = 1;
+    view_shape();
     if (on) {
         bar_on = 0, press_forget(), zone = Z_NONE;
         memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&way, 0, sizeof way);
@@ -2000,7 +2055,7 @@ static void side_change(int on) {
         }
         rest.w = 0, rest_tones = 0, still.w = 0, still_tones = 0, vid_restore_on = 0;
     }
-    if (have && !offline && !sh_sheet_up()) view_wait(), fill(0, 0, W, H, WHITE), view_refresh(0, 0, W, H, WF_A2, 0); /* white at once: the film may be there before the page round it */
+    if (had && !offline && !sh_sheet_up()) view_wait(), fill(0, 0, W, H, WHITE), view_refresh(0, 0, W, H, WF_A2, 0); /* white at once: the film may be there before the page round it */
 }
 
 /* The Mac's editing keys (editkeys.h). In the address line they edit its text; in a field of the page they go to Chrome as `key NAME a|m` (companion/SPEC.md), which does the editing:
@@ -2193,17 +2248,18 @@ int main(int argc, char **argv) {
     atexit(inkkeys_hide);
     want_moves = ink_want_pinch = 1, page.scale = 100; /* for the space bar, and for a press that becomes a swipe */
     signal(SIGPIPE, SIG_IGN);
-    if (link_view(W / 8 * 8, (ink_on && !ink_stays ? ink_real_h : H)) || !(view = calloc(link_w / 8, link_h)) || !(favs = calloc(link_w / 8, link_h)) || !(tall.rows = malloc(TALL * (link_w / 8)))) return 1;
+    if (link_view(W / 8 * 8, (ink_on && !ink_stays ? ink_real_h : H)) || !(view = calloc(link_w / 8, link_h)) || !(favs = calloc(link_w / 8, link_h)) || !(tall.rows = malloc(TALL * (max(link_w, link_h) / 8)))) return 1; /* room for either way */
     tall_wipe();
+    laid = ink_turned(), view_shape();
     link_ahead_on = !getenv("INK_WEB_AHEAD") || atoi(getenv("INK_WEB_AHEAD")); /* =0: for the tests, as an old Kindle */
     if (ink_on) ink_night = night_draw;
     idle_hook = sleep_web;
-    ink_key = web_key, ink_wheel = web_wheel;
+    ink_key = web_key, ink_wheel = web_wheel, ink_draws_all = view_turns;
     if (!claude) atexit(last_save); /* the last page stays the browser's; of a chat nothing is kept */
     atexit(side_reset);
     if (!wanted && !claude) last_load(); /* the last page's picture is not this site */
     try_now();
-    if (link_st == LINK_OFF) offline_show();
-    else page_show();
+    if (link_st == LINK_OFF) offline_show(0);
+    else page_show(0);
     for (;;) turn();
 }
