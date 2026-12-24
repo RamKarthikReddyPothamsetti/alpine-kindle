@@ -477,6 +477,8 @@ static void way_told(void) {
                        (int)way.late, way.up ? (int)(way.up - way.t[0]) : -1, way.lift, s);
     memset(&way, 0, sizeof way);
 }
+/* A row of the page that is missing; beyond the page's top and end there is nothing to miss. */
+static int tall_lacks(int p) { return tall.is[p & (TALL - 1)] != p && !(ah.ok && tall.paged && (p < ah.f || p >= ah.l)); }
 /* The page where the finger is. What the Mac has not sent yet is white. Drawn while the picture before is still on its way: then the panel never waits. */
 static void drag_draw(void) {
     int by = drag.d - drag.base, end = view_end(), white = 0;
@@ -488,7 +490,7 @@ static void drag_draw(void) {
             continue;
         }
         int p = y - drag.d + tall.off, i = p & (TALL - 1);
-        if (tall.is[i] != p) memset(to, WHITE, W), white++;
+        if (tall.is[i] != p) memset(to, WHITE, W), white += tall_lacks(p);
         else {
             int aside = (int)lround((drag.a - tall.aside[i]) / 8.0);
             dots_draw(to, tall.rows + i * (link_w / 8), -aside, link_w / 8 - aside);
@@ -557,7 +559,6 @@ static void drag_lift(int d, int a) {
 /* The Mac is slow now and then. Then the page does not run away into white: it goes with the finger as long as two thirds of the view are there, stands, and follows as soon
  * as the rows come. What lies beyond the page's top and end is no white of that kind, nor is it when the Mac has answered and sent no more: the page ends there. */
 enum { WHITE_MOST = 3, GLIDE_WAITS = 1500 };
-static int tall_lacks(int p) { return tall.is[p & (TALL - 1)] != p && !(ah.ok && tall.paged && (p < ah.f || p >= ah.l)); }
 /* Past the page's end it gives only a third of the way, and goes back when he lets go. (At the top he pulls to load it again: all of the way.) */
 static int tall_ends(int d) {
     if (!ah.ok || !tall.paged || page.scale > 100 || drag.glide || tall.is[(ah.l + 8) & (TALL - 1)] == ah.l + 8) return d;

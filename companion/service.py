@@ -773,7 +773,7 @@ class Service:
         main, key = got.get("main"), ((page.arrived, st["url"]), z, got["reader"], round(page.scale * 100))
         if client.rows: got, fits, key = {**got, "y": main["y"], "len": main["len"], "bars": main["bars"]} if main else got, bool(main) and not page.base and abs(page.scale - 1) < .005, (*key, main and main["id"])
         spans = [(max(0, y), min(h, y + b)) for x, y, a, b, *_ in got["pictures"]]
-        return client.a.see(key, ahead.rows_at(got["y"], z), ahead.rows_at(got.get("len", 0), z) if fits else 0,
+        return client.a.see(key, ahead.rows_at(got["y"], z), max(h, ahead.rows_at(got.get("len", 0), z)) if fits else 0,
                             *got.get("bars", (0, 0)), got["bits"], spans, fits, [(max(0, y), min(h, y + b)) for x, y, a, b in (*(got.get("floats") or ()), *(got.get("hides") or ()))], told)
 
     def since(self, client): return client.a.slid - self.slid if client.a else 0   # so many rows has the page moved by itself since his finger landed: it has to be scrolled that much less

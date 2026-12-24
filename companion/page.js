@@ -538,9 +538,11 @@ globalThis.alpine ??= (() => {
 
   // ---- the one thing that scrolls up and down here, for a Kindle that said `rows 1`: the window when it has at least half a view to go, else the big list. null: nothing does ----
   const lanes = new WeakMap(); let laneCount = 0;
+  // All of the page is on the view: nothing goes on below. (A large frame may scroll by itself, and nobody here knows how far.)
+  const whole = root => !reading() && root.scrollHeight <= innerHeight + 1 && !covered() && ![...document.querySelectorAll('iframe, frame, embed, object')].some(e => { const r = e.getBoundingClientRect(); return r.width * r.height * 4 > innerWidth * innerHeight; });
   const scroller = (z, getBars) => {
     const root = document.scrollingElement || document.documentElement, e = reading() || globalThis.alpineTube.short() || (scrolls() && root.scrollHeight > 1.5 * innerHeight) ? null : list();
-    if (!e) { lane = null; return scrolls() && !globalThis.alpineTube.short() ? { id: 0, y: scrollY, len: root.scrollHeight, bars: getBars() } : null; }
+    if (!e) { lane = null; return (scrolls() || whole(root)) && !globalThis.alpineTube.short() ? { id: 0, y: scrollY, len: root.scrollHeight, bars: getBars() } : null; }
     lane = e;
     if (!lanes.has(e)) lanes.set(e, ++laneCount);
     const bars = around(e, z);

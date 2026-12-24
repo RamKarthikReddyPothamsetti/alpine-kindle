@@ -219,7 +219,7 @@ class Page:
         self.turned, self.side = False, False   # the Kindle's Rotate switch; the page lies sideways now
         self.clicked, self.stack = 0.0, []   # last tap; tabs from the main one to the pop-up in front
         self.script = "\n".join(open(os.path.join(HERE, name)).read() for name in ("tube.js", "page.js"))
-        self.chrome = Chrome(profile, self.event, ["--window-size=%d,%d" % self.size(), *flags])
+        self.chrome = Chrome(profile, self.event, ["--window-size=%d,%d" % self.size(), *flags, *(["--mute-audio"] if os.environ.get("ALPINE_SILENT") else [])])   # ALPINE_SILENT=1: for tests with real films, at night
         c = self.chrome
         try:
             major = c.call("Browser.getVersion", session=None, limit=30)["product"].split("/")[1].split(".")[0]   # the first answer takes a while
