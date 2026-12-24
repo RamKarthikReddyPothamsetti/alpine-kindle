@@ -1,8 +1,10 @@
-# Where the new computer half of Web stands (24 Dec 2026, morning; round 3, points 1 and 2, and the faults that the Kindle's half has found)
-Not committed. How to run the tests: the first lines of `test.sh`. Nothing here has been on the Kindle yet.
-**To start it:** `python3 ink/host/web/web.py serve`, while `line serve` runs. That is Web without films (a page shows them itself, now and then a new picture). With the word `films` after it they go the way of a film of Video; for that the app on the Kindle has to know FILM (35), PART and PLAYER.
-**Together with the Kindle's half** as it stands in the copy n-webglass, unchanged: its `sh test.sh joint` 55 checks, 0 failed; its tour through all made-up pages 303 checks, 3 failed: three addresses in a row led nowhere after the page that loads itself again every 2.5 s. Looked into with a fourth one: the app sent no GO at all, so the address is lost there while he types.
-**Last runs of all of it:** `test.sh` 7328 checks, 0 failed. Before films could be switched off: test_hands.py 692, 0 failed; films by chance 197, 0 failed; test_films.py 792, 7 failed (a picture 280 and 491 ms late, 18.7 instead of 21 a second and a speed of 188 % while others were compiling; two were faults of the test, put right since, but not run again). Not run again since the round corners: test_web.py all, test_chance.py 0 60, chance.py 0 80.
+# Where the computer half of Web stands (24 Dec 2026, midday)
+**In use on his Kindle since 24 Dec, with films** (`web.py serve films`, kept up by `alpine on`; its log is companion/run/on.log). How to run the tests: the first lines of `test.sh`.
+**Since the last whole run of the tests** much was built the same day at his wish, with short looks and single tests instead of whole runs. What changed: nothing moves by itself (DESIGN.md, "What moves by itself"); a page that is nothing but a film; nothing is laid into a film that runs; a tap plays a GIF; the picture he tapped stands in for the film until it comes; three windows ahead; a fault costs one picture and not Chrome; a change is shown when it is over; pale grounds behind signs are white; a new half begins where he is.
+**Run on 24 Dec:** test_moves 1516, test_dots 1371, test_paper 592, test_lay 828 checks, 0 failed; of test_films the pages that the new rules touch. **Not run since:** test_web.py, test_hands.py, test_chance.py, the whole of test_films.py.
+**In the log, no word of what he reads:** "a page, ms after his finger", "he waits for ... rows", "a film: 720 x 1280 for a place of 677 x 1204", "A fault: ..." with the lines of our code.
+**On his Kindle, 24 Dec:** eight pages opened: half of them whole within 0.42 s, the worst 1.08 s. YouTube gives films larger than their place on the glass.
+**Missing, though Web of before had it:** an address sent from the computer opens on the Kindle (`alpine send https://...`); a lecture on YouTube saved as a book of its slides.
 
 ## Round 3: films, what moves by itself, and what the Kindle's half has found
 **Built:** `films.js` (in every document of the page: what plays, its pictures, its sound, later by the lag), `films.py` (which film, where, its pictures and its clock to Ink on channel 6), `said.py` (what is said, when the page brings no words: asks ../film), `moves.py` (when what moves by itself is worth another look). Dots by ../film/dots.py, unchanged. How and why: DESIGN.md, "Films" and "What moves by itself".
@@ -20,7 +22,7 @@ At the top of PROTOCOL.md, "New since 2258306". Channel 6: STOP and the ninth by
 ### Numbers
 21 pictures a second; late 10 ms as a rule (491 at worst, see above); a whole picture 18 ms after he stops it (Wi-Fi 73, poor Wi-Fi 394), a new one 23 ms after he goes on, 114 ms after his tap on a film that waits; the lag 250 ms (poor Wi-Fi 940); the next short film stands whole 1.2 s after the swipe has begun. The Mac was short of memory (10.4 GB swapped) and other helpers were building.
 ### Open in round 3
-- Never on the Kindle, and nobody has heard the sound: tests are silent. That it leaves the page together with the picture is measured (24 ms off).
+- Nobody has checked by ear that sound and picture fit: tests are silent. That it leaves the page together with the picture is measured (24 ms off).
 - Only films are held back: other sound of the page (a radio, an `audio`) is heard at once, as ever. In a film whose pictures the browser keeps to itself (another site without its permission) the sound can't wait: there the lag is 150 ms, so his ears are that much ahead; and when such a page sets a stopped film going by itself, up to a quarter of a second of it is heard.
 - Protected films (a paid service) show nothing: he is told so.
 - What lies over a film is found only in the document of the film. A sign of the page around a frame lies under the film.

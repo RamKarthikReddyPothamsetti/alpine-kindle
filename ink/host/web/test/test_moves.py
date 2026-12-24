@@ -31,6 +31,10 @@ looks, _ = life([(square(4, 4, 2, 1), every(1, 1, 60))], 60, [30]); ok(all(any(t
 looks, _ = life([(square(8, 8, 2, 2), every(.05, 1, 60))], 60); ok(4 <= len(looks) <= 12 and max(b - a for a, b in zip(looks, looks[1:])) <= 21, "a small thing that turns: %d looks" % len(looks))
 looks, _ = life([(square(0, 0, 16, 9), every(.033, 1, 120))], 120); ok(4 <= len(looks) <= 12, "a large one that never rests: %d looks" % len(looks))
 looks, _ = life([(square(0, 0, 16, 9), every(.033, 1, 30))], 60); ok(30 < looks[-1] < 32, "it is shown when it has come to rest: %.1f" % looks[-1])
+# a look in the middle of a change: that is known, and the end of it is still looked at
+m = Moves(); m.changes(square(3, 11, 4, 1), 5); m.look(5.1); ok(m.changing(5.1) == [(11 * SQUARE, 12 * SQUARE)] and 5.3 <= m.due(5.1) < 5.7, "in the middle of a change: %s, the next look at %.1f" % (m.changing(5.1), m.due(5.1)))
+m.look(5.5); ok(not m.changing(5.5) and m.due(5.5) == math.inf, "and then it is over")
+m = Moves(); m.changes(square(0, 0, 4, 4), 1); m.changes(square(0, 0, 4, 4), 2); m.changes(square(0, 0, 4, 4), 2.4); ok(not m.changing(2.5), "what goes on for long is shown as it is")
 # what moves as a film does
 _, m = life([(square(2, 3, 9, 5), every(.05, 0, 3)), (square(14, 20, 1, 1), every(.5, 0, 3))], 3); ok(m.films(3) == [(2 * SQUARE, 3 * SQUARE, 11 * SQUARE, 8 * SQUARE)], "one film: %s" % m.films(3))
 _, m = life([(square(2, 3, 3, 3), every(.1, 0, 3)), (square(8, 9, 5, 4), every(.1, 0, 3))], 3); ok(m.films(3) == [(512, 576, 832, 832), (128, 192, 320, 384)], "two of them, the larger first: %s" % m.films(3))

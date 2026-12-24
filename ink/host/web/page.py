@@ -188,13 +188,17 @@ class Page:
         self.seen, self.high = now, high
         if not picture: self.films.looked(parts, s, None, high); return s
         self.looked = time.monotonic()
+        changing = self.changing(looked, s.place) if his else []
         if his: t.moves.look(looked); t.film_at = self.films.in_window(s.place)
-        paper.look(s.place, dots, [(s.place + a, s.place + b) for a, b in hidden], lay.replaced(old, now, high), wide, [] if his or self.tried == s.place else self.cut(parts, s.place, high))
+        paper.look(s.place, dots, [(s.place + a, s.place + b) for a, b in hidden], lay.replaced(old, now, high), wide, changing if his else [] if self.tried == s.place else self.cut(parts, s.place, high))
         if under_way: self.waits = [w for w in self.waits if w[0] != s.place][-8:] + [(s.place, s.place + high, under_way)]
         if since and not his: self.moved.append((s.place, s.place + high)); self.later()     # it was still changing there
         if his: self.stands(rects if hidden else [], high, colours, parts); self.others = [(x0, s.place + y0, x1 - x0, y1 - y0, ways) for x0, y0, x1, y1, ways in s.others]; self.screens = s.screens if self.w == self.glass else None      # (a larger page is wider than the glass: he goes about in it freely)
         self.films.looked(parts, s, colours if his else None, high)
         return s
+    def changing(self, looked, place):
+        """Rows that he has, and where something is just changing by itself: they stay as they are until that has come to its end, so that he never sees the old and the new one half over each other. What his finger has set going he sees at once."""
+        return [] if looked < self.touched + HURRY else [(r, r + 1) for a, b in self.tab.moves.changing(looked) for r in range(place + a, place + b) if r in self.paper.painted]
     def cut(self, parts, place, high):
         """Rows out of his sight, of pictures that this window does not show whole though it could, and never has: what they are is not known yet. They are painted when it does."""
         def known(n, h): seen, photo = self.photos.get(n, (0, 0)); return photo == 1 or seen >= int(h)

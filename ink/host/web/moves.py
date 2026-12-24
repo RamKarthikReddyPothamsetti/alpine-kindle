@@ -7,6 +7,7 @@ OWN = .4                   # so seldom do we look again because something change
 REST, SOON, LONGEST = .3, 1.5, 5      # still for so long: it has come to rest; what changes again so soon goes on; and for so long nobody has to wait for what stands there in the end
 LIVE = 10                  # for so long what rests between its changes (a counter) is shown each time; then it counts as what goes on
 EACH, MOST = 5, 60         # until the next look at most: so much for each square that it moves, and never more than that
+AMID, YOUNG = .2, 1        # what has changed so shortly before a look was perhaps in the middle of it; and a change that began so short a while ago is most likely one from here to there: only its end is worth showing
 OFTEN, WATCHED = 4, 1.2    # so many changes in so long: it moves as a film does
 
 
@@ -18,13 +19,14 @@ class Thing:
     def meets(self, other): self.squares.update(other.squares); self.unseen |= other.unseen; self.wait, self.still = max(self.wait, other.wait), max(self.still, other.still)
     def due(self, now, looked):
         if not self.unseen: return math.inf
+        if now < self.since + YOUNG: return max(looked + OWN, min(self.last + REST, self.since + YOUNG))
         calm = REST if now - self.since < LIVE else max(REST, min(SOON, self.wait)); return max(looked + OWN, min(self.last + calm, looked + self.wait, min(self.squares[s] for s in self.unseen) + self.still))
     def look(self, now, before):
         going = now - self.last < REST or now - self.since > LIVE
         if self.unseen and self.since < before and going:
             if now >= min(self.squares[s] for s in self.unseen) + self.still: self.still = min(LONGEST, 2 * self.still)
             self.wait = max(OWN, min(MOST, EACH * len(self.squares), 2 * self.wait))
-        self.unseen = set()
+        self.unseen = {s for s in self.unseen if self.squares[s] > now - AMID}      # it may have been in the middle of a change then: the end of that has still to be seen
 
 
 class Moves:
@@ -39,9 +41,12 @@ class Moves:
             for t in same[1:]: same[0].meets(t)
             same[0].changes(one, now)
     def look(self, now):
-        """We look at the whole window."""
+        """We have looked at the whole window; now: when that began."""
         for t in self.things: t.look(now, self.looked)
         self.things = [t for t in self.things if now - t.last <= SOON]; self.looked = now
+    def changing(self, now):
+        """Where something was in the middle of a change when a look began: rows of the window, as (from, to)."""
+        return [(min(y for _, y in t.squares) * SQUARE, (max(y for _, y in t.squares) + 1) * SQUARE) for t in self.things if t.last > now - AMID and t.since > now - YOUNG]
     def touched(self, now):
         """He does something: what goes on begins anew."""
         for t in self.things: t.since, t.wait, t.still = now, OWN, SOON
