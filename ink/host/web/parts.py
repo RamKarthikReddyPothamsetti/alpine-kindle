@@ -3,9 +3,9 @@ All places are dots, from the top left corner of the window, whatever scrolls.""
 import collections
 
 FREE, STICKS, FIXED = 0, 1, 2      # a box goes along with the page; it sticks to an edge of the window when it would leave it; it was placed by the window
-Parts = collections.namedtuple("Parts", "letters pictures boxes frames holders shapes")
+Parts = collections.namedtuple("Parts", "letters pictures boxes frames holders shapes signs")
 """letters: (x, y, w, h, colour, signs, holder); pictures: (x, y, w, h, number of the element, holder); boxes: {number: (x, y, w, h, FREE .., holder)} of all that paint something, so much of them as the frames around them (a list that scrolls) do not cut off.
-holder: the number of the element that sticks or was placed by the window and in which it lies, None: it goes along with the page. holders: {number: (x, y)}, all of them. frames: {number: (x, y, FREE .., holder)}: pages of other sites in this one. shapes: (x, y, w, h, corners, holder) of all that paints a ground or a picture and is held; corners: how round they are, from the top left one clockwise, each as (share of the width, share of the height)."""
+holder: the number of the element that sticks or was placed by the window and in which it lies, None: it goes along with the page. holders: {number: (x, y)}, all of them. frames: {number: (x, y, FREE .., holder)}: pages of other sites in this one. shapes: (x, y, w, h, corners, holder) of all that paints a ground or a picture and is held; corners: how round they are, from the top left one clockwise, each as (share of the width, share of the height). signs: (x, y, w, h, holder) of small drawings that stand for a word."""
 
 WANTED = ["visibility", "opacity", "background-image", "-webkit-text-fill-color", "fill", "background-color", "border-top-width", "border-bottom-width", "position", "overflow-y", "clip-path", "clip", "mask-image", "border-left-width", "padding-left", "padding-top",
           "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "padding-right", "padding-bottom", "border-right-width"]
@@ -18,7 +18,7 @@ HOLDS = {"sticky": STICKS, "fixed": FIXED}
 def parts(chrome, page, at=(0, 0, FREE, None), near=None, scrolled=None, lane=None, scale=1):
     """at: where this page's own window lies, and what holds it there; near: (from, to), nothing above and below is wanted. scrolled: how far the page has, exactly (Chrome tells it here in whole numbers only). lane: the frame in which it scrolls, that one cuts nothing off. scale: dots for each of the page's own units."""
     s = chrome.call("DOMSnapshot.captureSnapshot", {"computedStyles": WANTED, "includePaintOrder": True}, page); word = s["strings"]
-    letters, pictures, boxes_of, others, holders, shapes, starts, todo = [], [], {}, {}, {}, [], {0: at}, list(range(len(s["documents"])))
+    letters, pictures, boxes_of, others, holders, shapes, drawn, starts, todo = [], [], {}, {}, {}, [], [], {0: at}, list(range(len(s["documents"])))
     top, low = near or (-1e9, 1e9)
     for i in todo:
         d = s["documents"][i]; nodes, lay, boxes = d["nodes"], d["layout"], d["textBoxes"]
@@ -64,6 +64,7 @@ def parts(chrome, page, at=(0, 0, FREE, None), near=None, scrolled=None, lane=No
             if node in fields and l: edge = min(h / 8, 6); letters.append((x + edge, y + edge, w - 2 * edge, h - 2 * edge, colour(l[3]), False, held(node)[1]))
             is_picture = name in PICTURES or (l and "url(" in l[2])
             if is_picture: pictures.append((*(within(x, y, w, h, l, scale) if name in PICTURES and l else (x, y, w, h)), number[node], held(node)[1]))
+            if name == "svg" and w * h < GROUND * scale ** 2: drawn.append((x, y, w, h, held(node)[1]))
             paints = l and (not l[5].endswith((", 0)", "transparent")) or l[6:8] != ["0px", "0px"])
             if held(node)[1] is not None and (is_picture or paints): shapes.append((*(round_cut(node) or (x, y, w, h, corners(l[16:20], w, h, scale) if l else SQUARE)), held(node)[1]))
             if is_picture or words[k] >= 0 or paints:
@@ -74,7 +75,7 @@ def parts(chrome, page, at=(0, 0, FREE, None), near=None, scrolled=None, lane=No
             if w < 1 or h < 1 or y + h < top or y > low or gone(node) or covered(k, node, x + dx, y, w, h): continue
             l, line = style(k), piece(word[words[k]], a, n)
             if line.strip() and (not l or l[0] != "hidden"): letters.append((x + dx, y, w, h, colour(l[4 if word[names[parent[node]]] in SVG_WORDS else 3] if l else ""), signs(line), held(node)[1]))
-    return Parts(letters, pictures, boxes_of, others, holders, shapes)
+    return Parts(letters, pictures, boxes_of, others, holders, shapes, drawn)
 
 
 SQUARE = ((0, 0),) * 4

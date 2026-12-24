@@ -267,7 +267,7 @@ class Page:
     def dots(self, colours, parts, x0, y0, w, h, row, his):
         """This piece of the window as (dots, and where the window can have cut something, see fast.dots); row: the page's row at its top, None: it is of no page. A picture is a photo or it is none, wherever the window cuts it: the largest part that we have seen says so; and once a photo, always one."""
         pictures = pictures_in(parts.pictures, x0, y0, w, h); rows = [min(p[1] + p[3], h) - max(p[1], 0) for p in pictures]; known = [self.photos.get(p[4], (0, -1)) for p in pictures]
-        dots, photos, wide = fast.dots(colours, w, h, letters_in(parts.letters, x0, y0, w, h), [(*p[:4], -1 if k[1] != 1 and (n > k[0] or (his and n == k[0])) else k[1]) for p, n, k in zip(pictures, rows, known)], self.page_box(row) + boxes_in(parts.boxes, x0, y0, w, h), range(h) if row is None else self.paper.born(row, h), self.dark)
+        dots, photos, wide = fast.dots(colours, w, h, letters_in(parts.letters + [(*s[:4], None, 2, s[4]) for s in parts.signs], x0, y0, w, h), [(*p[:4], -1 if k[1] != 1 and (n > k[0] or (his and n == k[0])) else k[1]) for p, n, k in zip(pictures, rows, known)], self.page_box(row) + boxes_in(parts.boxes, x0, y0, w, h), range(h) if row is None else self.paper.born(row, h), self.dark)
         for p, n, k, photo in zip(pictures, rows, known, photos):
             self.photos[p[4]] = max(n, k[0]), photo
             if photo != k[1] != -1 and row is not None: self.paper.clear.difference_update(range(row + p[1], row + p[1] + p[3]))      # what he has of it already was made with the other answer

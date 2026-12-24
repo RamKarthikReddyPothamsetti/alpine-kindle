@@ -90,28 +90,31 @@ static const struct { const char *name, *url; void (*icon)(kit_pen *, float x, f
     {"YouTube", "https://www.youtube.com", fav_youtube},
     {"Wikipedia", "https://www.wikipedia.org", fav_wikipedia},
 };
-enum { MANY = sizeof all / sizeof *all, COLS = 3, LEFT = 56, TOP = 230, CELL_W = 320, CELL_H = 288 };
-static box cell(int i) { return (box){LEFT + i % COLS * CELL_W, TOP + i / COLS * CELL_H, CELL_W, CELL_H - 6}; }
-const char *favs_at(int x, int y, box *dark) {
-    for (int i = 0; i < MANY; i++) if (box_has(cell(i), x, y)) return *dark = cell(i), all[i].url;
+enum { MANY = sizeof all / sizeof *all, LEFT = 56, TOP = 230, CELL_H = 288 };
+static box cell(int page, int i) { /* on a page so wide: three beside each other, or five when he has turned it */
+    const int cols = page > WIRE_W ? 5 : 3, w = (page - 2 * LEFT) / cols;
+    return (box){LEFT + i % cols * w, TOP + i / cols * CELL_H, w, CELL_H - 6};
+}
+const char *favs_at(int page, int x, int y, box *dark) {
+    for (int i = 0; i < MANY; i++) if (box_has(cell(page, i), x, y)) return *dark = cell(page, i), all[i].url;
     return 0;
 }
-static void name(paper *p, const char *t, int x, int y) { /* in two lines where one is too narrow */
+static void name(paper *p, const char *t, int x, int y, int room) { /* in two lines where one is too narrow */
     char a[64];
     const char *cut = strrchr(t, ' ');
-    if (!cut || kit_hand_width(t, 35) <= CELL_W - 24) { kit_hand(p, t, (float)x, (float)y, 35, KIT_MIDDLE); return; }
+    if (!cut || kit_hand_width(t, 35) <= room) { kit_hand(p, t, (float)x, (float)y, 35, KIT_MIDDLE); return; }
     snprintf(a, sizeof a, "%.*s", (int)(cut - t), t);
     kit_hand(p, a, (float)x, (float)y, 35, KIT_MIDDLE), kit_hand(p, cut + 1, (float)x, (float)y + 44, 35, KIT_MIDDLE);
 }
 void favs_draw(paper *p) {
     for (int i = 0; i < MANY; i++) {
-        box b = cell(i);
+        box b = cell(p->w, i);
         if (box_empty(box_cut(b, p->clip))) continue;
         kit_bare(p, (box){b.x + b.w / 2 - 84, b.y + 12, 168, 168}); /* no squares behind an icon */
         kit_pen k = kit_take(p, 700 + (unsigned)i * 40);
         all[i].icon(&k, b.x + b.w / 2.f, b.y + 96.f);
-        name(p, all[i].name, b.x + b.w / 2, b.y + 228);
+        name(p, all[i].name, b.x + b.w / 2, b.y + 228, b.w - 24);
     }
     const char *more = "For another page, tap the middle of the top edge.";
-    kit_text(p, KIT_PLAIN, 28, (p->w - kit_width(KIT_PLAIN, 28, more)) / 2, 1398, more, kit_now()->hint);
+    kit_text(p, KIT_PLAIN, 28, (p->w - kit_width(KIT_PLAIN, 28, more)) / 2, p->h - 50, more, kit_now()->hint);
 }

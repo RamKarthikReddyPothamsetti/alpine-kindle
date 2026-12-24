@@ -8,6 +8,7 @@ from system import stop
 from chrome import No
 from dots import AUTO, Dots, unpack
 
+SETTLED = 3                                             # seconds: then a film has its place, and most often the sharpness that it keeps
 PICTURED, COMES, EVEN = 100 * 100, 12, 40               # dots: smaller pictures are signs; seconds: a film begins so long after he has tapped its picture, or none does; steps of grey: a place that shows less than that shows nothing
 FILM, PICTURE, CLOCK, SHELL = 1, 2, 3, 4                # to Ink
 PLACE, GOT, LOST, COVER, STOP = 1, 2, 3, 4, 5           # from Ink
@@ -138,6 +139,7 @@ class Films:
         self.last_stop = self.last_wish = 0                                                    # the numbers of his last stop (from Ink) and of the last thing he did with a film (from the app), as they count them: they come back in CLOCK and FILM, so that the Kindle knows which of our words are older than that
         self.now = self.place = self.part = self.stream = None; self.covered = self.away = self.shy = False      # place: what Ink has given us; part: the same, from the app
         self.boxes, self.wished, self.fresh, self.ids = {}, None, set(), itertools.count(1)                            # boxes: {key: (where the picture of this film is, as page.on_paper gives it; which part of the picture that is)}; wished: where he has tapped last: (layer, x, row)
+        self.log, self.sharp = lambda words: None, None                                         # sharp: what we have written down last of how many dots a film has
         self.glance = self.tapped_on = None                                                    # glance: what he sees, as Chrome painted it: (colours, high, the pictures in it); tapped_on: (until when, that, the picture in it that he has tapped)
         self.stops(); self.forgets()
     def forgets(self): self.told, self.caption = None, None                                    # what he was told last
@@ -437,7 +439,7 @@ class Films:
         if not f: return math.inf
         if f.stood and time.monotonic() > f.stood + STANDS or not f.key and time.monotonic() > f.since + LONG: self.chooses(); f = self.now
         if not f: return math.inf
-        self.waits()
+        self.waits(); self.logs()
         if self.due: self.whole(self.held[1])
         if self.starts and time.monotonic() > self.starts + GLASS: self.goes_on()
         if f.stopped and not self.page().elsewhere() and time.monotonic() > f.stopped + BACK:
@@ -455,6 +457,11 @@ class Films:
         """Chrome needs more of the film before it can go on, and that takes long."""
         f, now = self.now, time.monotonic(); s = f.state; f.waits = (f.waits or now) if s["wants"] and not s["runs"] else None
         if f.waits and now > f.waits + WAITS and now > f.told + AGAIN: f.told = now; self.talk.say("Getting more of the film ...")
+    def logs(self):
+        """Once for a film, and when it gets sharper or less so: how many dots it has, and how many its place on the glass. No word of what it is."""
+        f = self.now; s = f and f.state
+        if not f or not f.key or not f.box or not self.stream or (f.key, s["w"], s["h"]) == self.sharp or time.monotonic() < f.since + SETTLED: return
+        self.sharp = f.key, s["w"], s["h"]; w, h = (max(self.place.wide, self.place.high), min(self.place.wide, self.place.high)) if self.part[5] else (round(f.box[3] / f.cut[2]), round(f.box[4] / f.cut[3])); self.log("a film: %d x %d for a place of %d x %d" % (s["w"], s["h"], w, h))
     def tells(self):
         """FILM for the app, whenever something of it changes; after PAGE, because its place counts for that one."""
         f = self.now

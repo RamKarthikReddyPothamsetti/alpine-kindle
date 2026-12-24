@@ -1,6 +1,6 @@
 /* A page is ground, things that stand on it, and photos.
  *  - An area is all that runs together without a step in colour (a colour gradient, too, is one area).
- *  - It is GROUND when words stand on it, when it is wide, when it is a strip of the ground of something large, or when it is the largest of all. Ground is white. Where two grounds meet there is a thin line.
+ *  - It is GROUND when words or a sign stand on it, when it is wide, when it is a strip of the ground of something large, or when it is the largest of all. Ground is white. Where two grounds meet there is a thin line.
  *  - What stands on the ground is black, or a pattern of dots, by how much it stands out from the ground nearest to it. Letters are always black.
  *  - A picture is a photo when much of what stands on its ground is neither one flat colour nor the edge of one. Photos keep their shades.
  * No size of the window and no place in it plays a part, so the same rows of a page give the same dots again. */
@@ -117,6 +117,21 @@ static int32_t under(const sheet *s, const letters *l, part p) {
     return -1;
 }
 
+/* The ground of a sign: the area that has most of the dots just outside its box. -1: none has. */
+static int32_t around(const sheet *s, part p) {
+    int32_t best = -1;
+    int all = 0, most = 0;
+    for (int turn = 0; turn < 2; turn++)           /* the votes; then they are taken back */
+        for (int k = 0; k < 2 * (p.x1 - p.x0 + p.y1 - p.y0); k++) {
+            const int wide = p.x1 - p.x0, across = k < 2 * wide, i = across ? k : k - 2 * wide, x = across ? p.x0 + i / 2 : i & 1 ? p.x1 + 1 : p.x0 - 2, y = !across ? p.y0 + i / 2 : i & 1 ? p.y1 + 1 : p.y0 - 2;
+            if (x < 0 || y < 0 || x >= s->w || y >= s->h || s->photo[y * s->w + x]) continue;
+            area *a = s->a + s->of[y * s->w + x];
+            if (turn) a->votes = 0;
+            else if (all++, ++a->votes > most) most = a->votes, best = s->of[y * s->w + x];
+        }
+    return most * 2 > all ? best : -1;
+}
+
 /* What this column of a box shows from y0 to y1: the area that has most of it, or -1 when none has much. q: the colour of that area in every row; where something else lies there, the last one before it. */
 static int32_t side(const sheet *s, int x, int y0, int y1, const uint8_t **q) {
     int32_t best = -1;
@@ -165,8 +180,9 @@ static void grounds(sheet *s, const letters *l, int nl, const box *b, int nb) {
     of_large(s, b, nb);
     for (int i = 0; i < nl; i++) {
         const part p = cut(s, l[i].x, l[i].y, l[i].w, l[i].h);
-        const int32_t g = under(s, l + i, p);
+        const int32_t g = l[i].signs == 2 ? around(s, p) : under(s, l + i, p);
         if (g >= 0) s->a[g].ground = 1;
+        if (l[i].signs == 2) continue;
         for (int y = p.y0; y < p.y1; y++)
             for (int x = p.x0; x < p.x1; x++) {
                 const int32_t k = s->of[y * w + x];
@@ -372,7 +388,7 @@ int dots_make(const uint8_t *px, int w, int h, const letters *l, int nl, picture
             }
             out[i] = on;
         }
-    for (int i = 0; i < nl; i++) words(&s, l + i, out);
+    for (int i = 0; i < nl; i++) if (l[i].signs != 2) words(&s, l + i, out);
     for (int y = 0, i = 0; y < h; y++)       /* a thin line where two grounds meet */
         for (int x = 0; x < w; x++, i++) {
             if (s.near[i] < 0) continue;

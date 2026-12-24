@@ -329,7 +329,7 @@ class Tab:
         # else the same row would look different from another place. It is higher by as much, so that nothing he sees is missing.
         self.w, self.h, self.scale, self.step = w, h, scale, (fractions.Fraction(self.engine.scale).limit_denominator(100) / fractions.Fraction(scale).limit_denominator(100)).denominator
         uw, uh = units(w, h + self.step - 1, scale); self.high = round(uh * scale)
-        self.send("Emulation.setDeviceMetricsOverride", {"width": uw, "height": uh, "deviceScaleFactor": scale, "mobile": False})
+        self.send("Emulation.setDeviceMetricsOverride", {"width": uw, "height": uh, "screenWidth": uw, "screenHeight": uh, "deviceScaleFactor": scale, "mobile": False})      # (a site chooses by the screen, too, how sharp a film it sends)
     def go(self, place, his=False):
         """The window to this place (None: it stays), or up to `step` rows above it. his: he is there now; else we only look, and the page does not notice."""
         if place is not None: self.stood.append((time.time(), None))
@@ -355,10 +355,10 @@ class Tab:
                 if n not in all.frames: continue                    # it lies in another frame, or not in sight
                 more = parts(self.chrome, session, all.frames[n], span, scale=self.engine.scale)
             except No: continue                                     # it has just gone
-            all.letters.extend(more.letters); all.pictures.extend((*p[:4], (frame, p[4]), p[5]) for p in more.pictures); all.boxes.update({(frame, i): b for i, b in more.boxes.items()}); all.shapes.extend(more.shapes)
+            all.letters.extend(more.letters); all.pictures.extend((*p[:4], (frame, p[4]), p[5]) for p in more.pictures); all.boxes.update({(frame, i): b for i, b in more.boxes.items()}); all.shapes.extend(more.shapes); all.signs.extend(more.signs)
         if k != 1:
             dots = lambda b: (b[0] * k, b[1] * k, b[2] * k, b[3] * k, *b[4:])
-            all = Parts([dots(l) for l in all.letters], [dots(p) for p in all.pictures], {n: dots(b) for n, b in all.boxes.items()}, all.frames, {n: (x * k, y * k) for n, (x, y) in all.holders.items()}, [dots(p) for p in all.shapes])
+            all = Parts([dots(l) for l in all.letters], [dots(p) for p in all.pictures], {n: dots(b) for n, b in all.boxes.items()}, all.frames, {n: (x * k, y * k) for n, (x, y) in all.holders.items()}, [dots(p) for p in all.shapes], [dots(p) for p in all.signs])
         self.known = all, near, self.gone, pictures; return all
     def moved_on(self, near):
         """The parts as `parts` gave them last, where they lie now: the page has scrolled, and what the window holds is asked for. None: something may have changed."""
@@ -372,7 +372,7 @@ class Tab:
         finally:
             for a in asked.values(): self.chrome.forget(a)
         def now(p): x, y = ways[p[-1]]; return (p[0] + x, p[1] + y, *p[2:])
-        return Parts([now(l) for l in old.letters], [now(p) for p in old.pictures], {n: now(b) for n, b in old.boxes.items()}, old.frames, old.holders, [now(p) for p in old.shapes])
+        return Parts([now(l) for l in old.letters], [now(p) for p in old.pictures], {n: now(b) for n, b in old.boxes.items()}, old.frames, old.holders, [now(p) for p in old.shapes], [now(p) for p in old.signs])
     def since(self):
         """Since `go`: 0 nothing, 1 the page has changed, 2 it has gone somewhere by itself."""
         return self.js("since")

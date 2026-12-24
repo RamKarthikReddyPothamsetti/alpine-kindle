@@ -26,6 +26,7 @@ enum { RETRY = 5000, SILENT = 10000,                /* ms: he is told nothing fo
        PRESSED = 120,                               /* a tap near the edge: so long we wait to hear whether something lies there */
        ECHO = 250,                                  /* what he typed is in the page now, but its rows are not here yet: so long our own letters stay */
        NOTE = 5000, SHORT_NOTE = 1500,
+       WHY = 1000,                                  /* he looks at white for so long: he is told why */
        READING = 10000,                             /* so long the words of the page may take; Ink waits 15 s for what we send */
        SEL_STEP = 40 };                             /* ms: so often the computer hears where a finger is that marks words */
 enum { PAGE, FAVS, OFFLINE, SAYS };                 /* what he sees. SAYS: a sentence of the computer, where the page would be */
@@ -100,7 +101,9 @@ typedef struct {
     struct { int is, x, y, lifted, goes, n; double told; spot box[BOXES]; char link[URL]; } sel; /* goes: his finger is at x, y now, and the computer has not heard of it; told: when it last heard */
     int quoted;                                     /* the words that are marked are in `out`; -1: there are none; 0: the computer has not said it yet */
     int doing[3]; const char *tool[3]; kit_menu menu;
-    char note[400]; double note_until;
+    char note[400]; double note_until; int note_y;  /* until 0: it stays; y: its middle, 0: at the bottom */
+    double white; int waiting;                      /* since then rows are missing that he should see; the note says so */
+    int near;                                       /* Ink says that a computer is there, though perhaps not our half */
     box over;                                       /* what lies over the page: the menu, a note */
 
     char shelf[SHELF][NAME]; int saved;             /* the articles he kept as books, the newest first */
@@ -191,6 +194,7 @@ void   web_strip(ink_app *, paper *, int from, int to);
 void   page_paint(const web *, paper *, int row);   /* what he sees of the page itself, and nothing of ours. row: of the glass, that is row 0 of this paper */
 enum { HIT_NONE, HIT_PAGE, HIT_FOLD, HIT_BACK, HIT_FORWARD, HIT_ADDRESS, HIT_RELOAD, HIT_SAVE, HIT_ZOOM, HIT_COMPUTER, HIT_MENU, HIT_FAV, HIT_TRY, HIT_ROW, HIT_LEAVE, HIT_FILM };
 int    web_hit(web *, int x, int y, int row, box *dark, int *which);
+int    page_hole(const web *, box *hole);           /* the largest piece of white, on the glass, where rows are missing that he should see. 0: none that is worth a word */
 box    note_box(const web *);
 int    lines_of(const char *, int px, int room, int from[NOTE_LINES + 1], int most); /* where each line begins; from[their number]: the end */
 void   line_draw(paper *, const char *, const int *from, int px, int x, int align, int y, uint8_t ink); /* one of them. align: as in kit.h */
@@ -199,7 +203,7 @@ box    menu_covers(const web *);
 box    loading_box(const web *);
 
 /* favs.c */
-const char *favs_at(int x, int y, box *dark);
+const char *favs_at(int page, int x, int y, box *dark);     /* page: how wide it is */
 void   favs_draw(paper *);
 
 /* shelf.c */

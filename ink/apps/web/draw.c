@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-static const kit_head heads[] = {[FAVS] = {.title = "Favourites", .who = &who, .who_x = 900}, [OFFLINE] = {.title = "Web", .who = &who, .who_x = 900}};
-static const box try_button = {WIRE_W - MARGIN - 250, 262, 250, 84};
+static kit_head head(const web *w) { return (kit_head){.title = w->shows == FAVS ? "Favourites" : "Web", .who = &who, .who_x = ink_all(w->a).w - 172}; }
+static box try_button(const web *w) { return (box){ink_all(w->a).w - MARGIN - 250, 262, 250, 84}; }
 /* The bar: where each tool begins, and what it looks like. */
 static const struct { int hit, x, end, sign; } tools[] = {{HIT_BACK, 0, 92, SIGN_BACK}, {HIT_FORWARD, 92, 184, SIGN_FORWARD}, {HIT_ADDRESS, 184, 700, SIGN_NONE}, {HIT_RELOAD, 700, 792, SIGN_RELOAD}, {HIT_SAVE, 792, 884, SIGN_SAVE},
     {HIT_ZOOM, 884, 976, SIGN_NONE}, {HIT_COMPUTER, 976, WIRE_W, SIGN_SEND}};
@@ -53,7 +53,7 @@ void page_paint(const web *w, paper *p, int row) {
     for (int i = 0; i < w->s.layers; i++) if (layer_here(&w->s.layer[i])) surface(w, p, &w->s.layer[i], w->s.layer[i].x - w->x, layer_y(w, &w->s.layer[i]) - row);
 }
 static void shelf_rows(const web *w, paper *p, int from, int to) {
-    if (!w->saved) kit_empty(p, (box){0, -from, WIRE_W, 600}, "Articles you save appear here.", 0);
+    if (!w->saved) kit_empty(p, (box){0, -from, p->w, 600}, "Articles you save appear here.", 0);
     for (int i = from / KIT.row_one; i < w->saved && i * KIT.row_one < to; i++) {
         char title[NAME];
         shelf_title(w->shelf[i], title, sizeof title), kit_row_draw(p, i * KIT.row_one - from, from, &(kit_row){.name = title, .last = i == w->saved - 1});
@@ -156,9 +156,9 @@ static int short_note(const web *w) { return kit_hand_width(w->note, KIT.label) 
 box note_box(const web *w) {
     const box all = ink_all(w->a);
     int low = (w->keys ? wire_keys_top(w->a->turned) : all.h) - 20, from[NOTE_LINES + 1];
-    if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(all.w - n) / 2, low - 84, n, 88}; }
+    if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(all.w - n) / 2, w->note_y ? w->note_y - 44 : low - 84, n, 88}; }
     int h = lines_of(w->note, NOTE_PX, NOTE_W - 72, from, NOTE_LINES) * NOTE_H + 56;
-    return (box){(all.w - NOTE_W) / 2, low - h, NOTE_W, h};
+    return (box){(all.w - NOTE_W) / 2, w->note_y ? w->note_y - h / 2 : low - h, NOTE_W, h};
 }
 static void note_draw(const web *w, paper *p) {
     box b = note_box(w);
@@ -174,17 +174,17 @@ static void middle(paper *p, const char *s) { /* where the page would be */
     int from[NOTE_LINES + 1];
     for (int i = 0, n = lines_of(s, 34, NOTE_W, from, NOTE_LINES); i < n; i++) line_draw(p, s, from + i, 34, p->w / 2, KIT_MIDDLE, p->h * 44 / 100 + i * 48, kit_now()->hint);
 }
-static void offline_draw(paper *p) {
-    kit_header(p, &heads[OFFLINE]);
+static void offline_draw(const web *w, paper *p) {
     kit_text(p, KIT_BOLD, 40, MARGIN, 256, "Your computer isn't connected.", kit_now()->text);
     kit_text(p, KIT_PLAIN, 31, MARGIN, 312, "Web tries again every few seconds.", kit_now()->hint);
-    kit_button(p, try_button, "Try again", KIT_FREE), kit_rule(p, 0, WIRE_W, SHELF_TOP - 6, KIT.pen_carry, 95);
+    kit_button(p, try_button(w), "Try again", KIT_FREE), kit_rule(p, 0, p->w, SHELF_TOP - 6, KIT.pen_carry, 95);
 }
 void web_draw(ink_app *a, paper *p, box part) {
     web *w = a->me;
-    if (w->shows == OFFLINE) offline_draw(p);
+    const kit_head h = head(w);
+    if (w->shows == OFFLINE) kit_header(p, &h), offline_draw(w, p);
     else if (w->film.full) kit_fill(p, part, kit_now()->board), film_draw(w, p);
-    else if (w->shows == FAVS) kit_header(p, &heads[FAVS]), loading_draw(w, p), favs_draw(p);
+    else if (w->shows == FAVS) kit_header(p, &h), loading_draw(w, p), favs_draw(p);
     else if (w->shows == SAYS || !w->have) kit_fill(p, part, kit_now()->board), middle(p, w->shows == SAYS ? w->says : "Waiting for your computer");
     else if (w->laid.h) for (int i = 0; i < 2; i++) { /* bars that stay above and below Ink's paper */
         paper q = *p;
@@ -220,10 +220,11 @@ int web_hit(web *w, int x, int y, int row, box *dark, int *which) {
     }
     if (film_has(w, x, y, dark)) return HIT_FILM;
     if (w->shows == PAGE || w->shows == SAYS) return w->shows == PAGE && w->have ? HIT_PAGE : HIT_NONE;
-    if (row < 0 && !kit_header_hit(&heads[w->shows], x, y, dark)) return HIT_LEAVE;
-    if (w->shows == FAVS) return favs_at(x, y, dark) ? HIT_FAV : HIT_NONE;
-    if (row < 0) { if (kit_hit(try_button, x, y)) return HIT_NONE; *dark = try_button; return HIT_TRY; }
+    const kit_head h = head(w);
+    if (row < 0 && !kit_header_hit(&h, x, y, dark)) return HIT_LEAVE;
+    if (w->shows == FAVS) return favs_at(all.w, x, y, dark) ? HIT_FAV : HIT_NONE;
+    if (row < 0) { if (kit_hit(try_button(w), x, y)) return HIT_NONE; *dark = try_button(w); return HIT_TRY; }
     if ((*which = row / KIT.row_one) >= w->saved) return HIT_NONE;
-    *dark = (box){0, *which * KIT.row_one, WIRE_W, KIT.row_one - 2};
+    *dark = (box){0, *which * KIT.row_one, all.w, KIT.row_one - 2};
     return HIT_ROW;
 }

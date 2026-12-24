@@ -60,7 +60,7 @@ static void page_says(web *w, bytes *b) {
     const int was = w->y, new = (other && !along) || w->shows != PAGE || w->waits;
     if (aside != 65535) w->x = aside;
     w->y = flags & IS_ALONG ? w->y + by : place, w->s.near = w->y, w->shows = PAGE, w->have = 1;
-    if (new) { if (!w->load.answer) w->load.answer = now_ms(); if (!w->waits) page_waits(w, READY); page_comes(w); return; }
+    if (new) { note(w, "", 0); if (!w->load.answer) w->load.answer = now_ms(); if (!w->waits) page_waits(w, READY); page_comes(w); return; }
     if (along && w->moving) { /* under his finger, or on its way: it goes on from there */
         if (w->laid.h) w->shift += by;
         w->hand.y += by, w->hand.y0 += by, w->hand.cy.from += by, w->hand.cy.end += by;
@@ -195,7 +195,7 @@ static void reads_say(web *w, bytes *b) {
 void web_hears(web *w, int type, const uint8_t *at, int n) {
     bytes b = {at, n, 0};
     if (type < PAGE_IS) { line_says(w, type); return; }
-    if (!w->there) w->there = 1, line_new(w);
+    if (!w->there) w->there = w->near = 1, line_new(w);
     w->silent = 0;
     if (type == PAGE_IS || type == SAY || type == LOADING) w->goes[0] = 0;
     switch (type) {

@@ -40,12 +40,13 @@ class Web:
         self.keys, self.lock = keys, None                               # lock: while our Chrome uses the profile, no other may
         self.state, self.line, self.log, self.door, self.b, self.next_try = state, line, log, None, bytearray(), 0
         self.engine = self.page = self.shape = self.open = None         # shape: (w, h, scale, dark) of the Kindle; open: is the app in front there?
+        self.reads = False                                              # it has a page there
         self.talk, self.kept, self.kept_at, self.share_at, self.begun, self.slow_at = talk.Talk(self.send), self.saved(), 0, 0, 0, math.inf
         self.hole = -math.inf                                           # when we last wrote that he waits for rows
         self.finger, self.load = -math.inf, None                       # when he did something last; for the log: {what of the next page was when}
         self.forgets()
         self.faults = []                                                # when there was one of late
-        self.fell, self.next_start = -FAULTS, 0; self.films = Films(lambda type, m: self.send(type, m, FILM), self.talk, lambda: self.page, with_films)
+        self.fell, self.next_start = -FAULTS, 0; self.films = Films(lambda type, m: self.send(type, m, FILM), self.talk, lambda: self.page, with_films); self.films.log = log
 
     # ---- the line ----
     def enters(self):
@@ -105,10 +106,11 @@ class Web:
         elif name in DEEDS: page.deeds.append((name, v))
     def here(self, version, dark, size, w, h, edition, place):
         shape = (min(max(w, 200), 2000), min(max(h, 200), 2000), min(max(size, 100), 500) / 100, bool(dark))
-        self.open = True; self.forgets(); self.films.here(True)
+        self.open, self.reads = True, bool(edition); self.forgets(); self.films.here(True)
         if self.page:
             self.page.paper.here(edition); self.page.at(edition, place, 0, 0)      # he may have gone on while there was no line
             if shape != self.shape: self.page.deeds.append(("shape", shape))
+        elif edition and self.kept[0]: self.kept = self.kept[0], place          # we are new, and he has gone on in what he had: we begin where he is
         self.shape = shape
     def forgets(self): self.told = self.layers = self.grabs = self.screens = self.marks = self.field = self.share = self.standing = False      # what the Kindle was told last. False: nothing, so all of it is new. standing: the sentence that stands in the place of the page
     def goes(self, words):
@@ -217,7 +219,7 @@ class Web:
     def starts(self):
         w, h, scale, dark = self.shape; self.lock = signin.Profile(self.state)
         if not self.lock.mine: self.next_start = time.monotonic() + 1; self.waits("You are signing in on your computer. Web goes on when that window is closed."); return
-        self.waits("Chrome is starting on your computer ...", not self.told)      # (if Chrome had only fallen, he keeps what he sees)
+        self.waits("Chrome is starting on your computer ...", not self.reads)      # (what he can read he keeps meanwhile)
         try: self.engine = Engine(os.path.join(self.state, "profile"), w, h, scale, self.keys, self.films.on); self.engine.shot, self.engine.film, self.engine.window = (lambda *a, does=does: self.safely(does, *a) for does in (self.films.shot, self.films.hears, self.films.window)); self.beside()
         except (Gone, OSError) as e: self.lock.ends(); self.log("Chrome does not start: %s" % e); self.next_start = time.monotonic() + AGAIN; self.waits("Chrome does not start on your computer. Web tries again."); return
         self.page = Page(self.engine.first, self.talk, w, h, dark, self.films); self.page.go(address(self.kept[0]) or "about:blank", self.kept[1])

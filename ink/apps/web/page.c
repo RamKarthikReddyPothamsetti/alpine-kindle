@@ -101,6 +101,14 @@ int page_missing(const web *w, int from, int to, int down, int *a, int *b) {
     else { while (from < to && store_row(&w->s, to - 1)) to--; *a = *b = to; while (*a > from && !store_row(&w->s, *a - 1)) --*a; }
     return *a < *b;
 }
+int page_hole(const web *w, box *hole) {
+    enum { SMALL = 200 };
+    if (w->shows != PAGE || !w->have || w->waits || w->film.full) return 0;
+    const box free = page_window(w);
+    int a, b, n = 0;
+    for (int from = w->y + free.y; page_missing(w, from, w->y + free.y + free.h, 1, &a, &b); from = b) if (b - a > n) n = b - a, *hole = (box){0, a - w->y, free.w, n};
+    return n >= SMALL;
+}
 static void at(web *w, int speed, int how) {
     if (!how && w->told.edition == w->s.edition && w->told.y == w->y && !w->told.how) return;
     if (w->s.edition) tell(w, SAY_AT, "%u %d %d %d", w->s.edition, w->y, speed, how);

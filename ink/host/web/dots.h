@@ -1,7 +1,7 @@
 /* Colours to black and white dots, by one rule for every page. See DESIGN.md. */
 #include <stdint.h>
 
-typedef struct { int x, y, w, h; uint8_t r, g, b, signs; } letters;  /* one line of words as Chrome laid it out, and its colour; signs: coloured ones (emoji) are among them */
+typedef struct { int x, y, w, h; uint8_t r, g, b, signs; } letters;  /* one line of words as Chrome laid it out, and its colour; signs: 1 coloured ones (emoji) are among them; 2: no words, but a small drawing that stands for one: only what it stands on counts */
 typedef struct { int x, y, w, h, photo; } picture;            /* img, video, canvas, a background that is a file. photo: 1 it is one, 0 it is a drawing or nearly nothing, -1 not known: dots_make finds out and writes the answer here */
 
 typedef struct { int x, y, w, h; } box;                        /* whatever paints something, whole, also where the window ends: so large is what a strip of ground belongs to */

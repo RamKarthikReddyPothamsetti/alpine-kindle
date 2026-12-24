@@ -13,7 +13,7 @@ double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); ret
 
 /* ---- the computer ---- */
 
-static const char NO_COMPUTER[] = "Your computer isn't connected.";
+static const char NO_COMPUTER[] = "Your computer isn't connected.", WAITING[] = "Waiting for your computer ...";
 void tell(web *w, int what, const char *fmt, ...) {
     char s[WIRE_TEXT];
     va_list ap;
@@ -53,6 +53,7 @@ static void gone(web *w) { /* what he reads stays, as far as its rows are here *
     if (w->a->visible && w->keys != KEYS_ADDRESS) nobody(w);
 }
 void line_says(web *w, int type) { /* from Ink: 0 nobody is there, 1 somebody is (what was said last may be lost), 2 our half has just come */
+    if (w->near != (type != 0)) w->near = type != 0, note(w, "", 0);
     w->film.wished = -1e9;                          /* what we said last may never have arrived: what the computer says from now on is so */
     if (!type) gone(w); else if (w->a->visible && type <= 2) here(w);
 }
@@ -68,8 +69,23 @@ void over_new(web *w) {
     else ink_over(w->a, box_empty(box_cut(b, film_picture(w))) ? film_covers(w) : b), ink_change(w->a, w->over), ink_change(w->a, b); /* there it need not be told what lies over the page, only what lies over a film: one thing */
     w->over = b;
 }
-void note(web *w, const char *text, int ms) { snprintf(w->note, sizeof w->note, "%s", text), w->note_until = text[0] ? now_ms() + ms : 0, over_new(w); }
+void note(web *w, const char *text, int ms) { /* in the middle of the white, if there is any, else at the bottom */
+    box hole;
+    const int white = page_hole(w, &hole);
+    snprintf(w->note, sizeof w->note, "%s", text), w->note_until = ms ? now_ms() + ms : 0, w->note_y = white ? hole.y + hole.h / 2 : 0, w->waiting = 0, over_new(w);
+}
 static void note_off(web *w) { if (w->note[0]) note(w, "", 0); }
+/* Rows that he should see are missing, or the computer was asked twice and says nothing: whatever the reason is, he is told, until that is over. */
+static int is_mute(const web *w) { return w->silent && now_ms() >= w->silent + RETRY + WHY; }
+static void waits_told(web *w) { note(w, w->near ? WAITING : NO_COMPUTER, 0), w->waiting = 1; }
+static void white_new(web *w) {
+    box hole, b = note_box(w);
+    const int white = w->a->visible && page_hole(w, &hole);
+    if (!white) w->white = 0; else if (!w->white) w->white = now_ms();
+    if (!w->waiting) return;
+    if (!white && !is_mute(w)) note_off(w);
+    else if (white && !w->moving && box_cut(b, hole).h < b.h) waits_told(w); /* he has gone on: it stands in the white that he sees now */
+}
 
 /* ---- words, and a link he holds ---- */
 
@@ -125,7 +141,7 @@ static void act(web *w, int what) {
 /* ---- the keyboard, and an address ---- */
 
 static void bar_new(web *w) { ink_change(w->a, (box){0, 0, WIRE_H, BAR_H}); }
-void fingers_new(web *w) { ink_can_turn(w->a, w->shows == PAGE), ink_can_pinch(w->a, w->shows == PAGE && !w->keys && w->there && !w->film.full ? ink_all(w->a) : (box){0, 0, 0, 0}); }
+void fingers_new(web *w) { ink_can_turn(w->a, 1), ink_can_pinch(w->a, w->shows == PAGE && !w->keys && w->there && !w->film.full ? ink_all(w->a) : (box){0, 0, 0, 0}); }
 void keys_tell(web *w) {
     char before[WIRE_TEXT] = "", after[WIRE_TEXT] = "";
     if (w->kind != INK_PASSWORD) text_near(w->keys == KEYS_ADDRESS ? &w->address : &w->line, before, after, 200);
@@ -237,7 +253,7 @@ static void tapped(web *w, int x, int y, int row) {
     switch (hit) {
     case HIT_PAGE: tapped_page(w, x, y); break;
     case HIT_FILM: film_tapped(w, x, y); break;
-    case HIT_FAV: if ((url = favs_at(x, y, &dark))) go_to(w, url); break;
+    case HIT_FAV: if ((url = favs_at(ink_all(w->a).w, x, y, &dark))) go_to(w, url); break;
     case HIT_TRY: here(w); break;
     case HIT_ROW: shelf_open(w, which); break;
     case HIT_LEAVE: if (!go_back(w)) ink_leave(w->a); break;
@@ -271,7 +287,8 @@ static void other(web *w, const wire *m) {
 /* ---- the clock ---- */
 
 static void alarm_set(web *w) {
-    const double now = now_ms(), due[] = {w->note_until, w->waits, w->comes, hand_next(w), w->tap.edge ? w->tap.landed + PRESSED : 0, w->sel.goes ? w->sel.told + SEL_STEP : 0, w->want.at && !w->moving && !w->waits ? w->want.at + AGAIN : 0, w->a->visible ? w->next_ask : 0, film_next(w), w->sends ? w->sends_until : 0};
+    white_new(w);
+    const double now = now_ms(), due[] = {w->note_until, w->white && !w->note[0] ? w->white + WHY : 0, w->silent && !w->note[0] ? w->silent + RETRY + WHY : 0, w->waits, w->comes, hand_next(w), w->tap.edge ? w->tap.landed + PRESSED : 0, w->sel.goes ? w->sel.told + SEL_STEP : 0, w->want.at && !w->moving && !w->waits ? w->want.at + AGAIN : 0, w->a->visible ? w->next_ask : 0, film_next(w), w->sends ? w->sends_until : 0};
     double t = 0;
     for (size_t i = 0; i < sizeof due / sizeof *due; i++) if (due[i] && (!t || due[i] < t)) t = due[i];
     ink_timer(w->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
@@ -279,6 +296,7 @@ static void alarm_set(web *w) {
 static void clock_turn(web *w) {
     const double now = now_ms();
     if (w->note_until && now >= w->note_until) note_off(w);
+    if (!w->note[0] && ((w->white && now >= w->white + WHY) || is_mute(w))) waits_told(w);
     if (w->waits && now >= w->waits) w->pinched = 0, page_comes(w);
     if (w->comes && now >= w->comes) field_lands(w);
     if (w->tap.edge && now >= w->tap.landed + PRESSED) page_turned(w);
@@ -300,11 +318,14 @@ void shows(web *w, int what) {
     w->shows = what, w->lift = w->moving = 0, w->waits = w->pinched = 0, w->hand.is = w->hand.runs = 0;
     sel_off(w), fingers_new(w), over_new(w), film_lies(w), page_lay(w, 1), ink_change(w->a, ink_all(w->a));
 }
+static void shelf_lay(web *w, int go) { /* the articles are a paper of Ink's, below what stands above them */
+    const box all = ink_all(w->a);
+    const int rows = w->saved * KIT.row_one, h = all.h - SHELF_TOP;
+    w->laid = (box){0, SHELF_TOP, all.w, h}, ink_paper(w->a, w->laid, rows > h ? rows : h, go);
+}
 void offline(web *w) {
     if (w->shows == OFFLINE) return;
-    keys_away(w), shelf_read(w), w->bar = 0, shows(w, OFFLINE);
-    int rows = w->saved * KIT.row_one, h = WIRE_H - SHELF_TOP;
-    w->laid = (box){0, SHELF_TOP, WIRE_W, h}, ink_paper(w->a, w->laid, rows > h ? rows : h, 0);
+    keys_away(w), shelf_read(w), w->bar = 0, shows(w, OFFLINE), shelf_lay(w, 0);
 }
 static int begin(web *w) { /* once. 0: no memory */
     w->size = 200, w->loading = 100, w->work_room = 200000, store_open(&w->s, WIRE_W);
@@ -320,7 +341,7 @@ static void on_show(ink_app *a, const char *place, int kind) {
         w->away = 1, w->shape.dark = a->dark != 0, last_load(w), shows(w, PAGE);
     }
     if (kind == WIRE_NIGHT) return;                 /* only the picture for the sleep */
-    if (w->shows == OFFLINE) shelf_read(w), ink_change(a, ink_all(a));
+    if (w->shows == OFFLINE) shelf_read(w), shelf_lay(w, INK_STAY), ink_change(a, ink_all(a));
     if (a->turned && w->shape.w == WIRE_W && !w->film.full && film_here(w)) film_full(w, 2); /* Rotate turns the film that he watches, not the page */
     if (!a->turned && w->film.full == 2) film_full(w, 0);
     if (w->away || other_shape(w)) here(w);         /* else he has only turned a film */
@@ -336,7 +357,8 @@ static box on_thing(ink_app *a, int x, int y, int row) {
     web *w = a->me;
     box dark = {0, 0, 0, 0};
     int which, hit = web_hit(w, x, y, row, &dark, &which);
-    note_off(w), w->tap.on = w->tap.is = w->tap.edge = 0;
+    if (!w->waiting) note_off(w);
+    w->tap.on = w->tap.is = w->tap.edge = 0;
     if (!hand_stops(w) && hit == HIT_PAGE && !w->sel.is && !w->waits && w->keys != KEYS_ADDRESS)
         w->tap.on = 1, w->tap.landed = now_ms(), w->tap.at = spot_at(w, x, y), finger_says(w, SAY_TOUCH, w->tap.at); /* what lies there comes with PRESSED */
     alarm_set(w);
