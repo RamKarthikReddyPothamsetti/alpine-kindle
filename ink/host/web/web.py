@@ -140,7 +140,7 @@ class Web:
         p, now = page.paper, time.monotonic()
         if edition != p.edition or now < self.hole + 1: return
         self.hole = now; rows = range(max(0, first), min(to, p.rows)); flying = {r for _, _, some, _ in p.under_way for r in some or ()}; there = [r for r in rows if r in p.painted]
-        self.log("he waits for %d rows, %d below the first he sees: %d not painted yet, %d under way, %d painted and not sent, %d sent and not taken" % (len(rows), first - p.place, len(rows) - len(there), sum(r in flying for r in there), sum(p.due(r) and r not in flying for r in there), sum(not p.due(r) and r not in flying for r in there)))
+        self.log("he waits for %d rows, %d below the first he sees: %d not painted yet, %d under way (the first since %d ms, %d kB in all), %d painted and not sent, %d sent and not taken" % (len(rows), first - p.place, len(rows) - len(there), sum(r in flying for r in there), max((now - m[3] for m in p.under_way if set(m[2] or ()) & set(rows)), default=0) * 1000, sum(m[1] for m in p.under_way) >> 10, sum(p.due(r) and r not in flying for r in there), sum(not p.due(r) and r not in flying for r in there)))
     def sends_page(self, now, how, much):
         page = self.page; self.told = now; aside, page.aside = page.aside, None; edition, rows, size, flags, address, title, loading = now; self.talk.page(edition, rows, much, page.w, self.talk.STAYS if aside is None else aside, size, flags | loading * self.talk.UNDER_WAY | (how == "by") * self.talk.ALONG, address, title); self.standing = None
         if page.seen and page.tab.failed: self.talk.say(page.tab.failed, stays=True)
