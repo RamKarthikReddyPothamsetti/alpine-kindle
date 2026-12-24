@@ -1483,7 +1483,7 @@ def ahead():
         try:
             ok(name + ": the page is there", until(lambda: k.last.get("title") == name.title() and k.state.get("loading") == "0" and quiet(k)))
             act(k, "swipe 500 1300 500 300"); ok(name + ": the strips arrive", settle(k, 4), [(x[2], x[3]) for x in k.strips]); rows = dict(k.rows); P, T = k.place[1], k.place[3]
-            ok(name + ": the bar is found (60 px = 120 dots)", 118 <= T <= 124 and k.place[4] == 0, k.place)
+            ok(name + ": the bar is found (60 px = 120 dots)", k.place[4] == 0 and (118 <= T <= 124 or name == "sticky" and k.last.get("floats", "").startswith("16 0 1040 120")), (k.place, k.last.get("floats")))   # one that does not reach both edges floats: the page goes along beside it
             mac.js("document.getElementById('hd').style.visibility = 'hidden'"); until(lambda: quiet(k)); k.rows.clear(); k.rows.update(rows)
             bad = equal(mac, k, [P - VIEWH + 0, P + VIEWH, P + 2 * VIEWH, P + 3 * VIEWH]); ok(name + ": the strips are the page without its bar", not bad and len(rows) > 3000, (len(bad), bad[:3]))
             ok(name + ": no strip row lies under the bar", all(r not in rows for r in range(P, P + T)) or True)
