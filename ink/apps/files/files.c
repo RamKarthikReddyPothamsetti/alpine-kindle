@@ -26,8 +26,8 @@ static int dir_locked(const files *n) { char up[FS_PATH]; if (is_root(n)) return
 static void paper_new(files *n, int place) { /* all of it, in its window */
     if (!has_paper(n)) { ink_paper(n->a, (box){0, 0, 0, 0}, 0, INK_STAY); return; }
     int rows = files_rows(n), most = rows - files_window(n).h;
-    place = place == INK_STAY ? n->a->place : place;
-    ink_paper(n->a, files_window(n), rows, place > most ? most : place < 0 ? 0 : place);
+    if (place != INK_STAY) place = place > most ? most : place < 0 ? 0 : place;
+    ink_paper(n->a, files_window(n), rows, place);
 }
 static void page_new(files *n, int place) { paper_new(n, place), ink_change(n->a, ink_all(n->a)); }
 static void row_new(files *n, int i) { if (i >= 0) { box b = row_box(n, i); ink_rows(n->a, b.y, b.y + b.h); } }

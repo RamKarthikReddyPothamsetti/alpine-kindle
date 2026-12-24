@@ -74,6 +74,9 @@ static void lost(ink *k, int i, const char *why) {
         char at[300];
         place_path(k, a->name, "", at), unlink(at);
     }
+    const int wanted = k->wants == i;
+    char name[sizeof a->name];
+    memcpy(name, a->name, sizeof name);
     a->sock = a->memory = -1, a->pid = 0;
     if (a->state == LEAVING && a->keep) a->state = KEPT;
     else forget(k, i);
@@ -86,7 +89,8 @@ static void lost(ink *k, int i, const char *why) {
     }
     char program[200];
     int old;
-    if (front) apps_home(k);
+    if (wanted) apps_open(k, name);
+    else if (front) apps_home(k);
     else if (home && listed(k, k->set.home, &old, program) && !old) start(k, k->set.home, program, i); /* behind what he is looking at */
     else if (k->cards) k->due = now; /* one card less */
 }
@@ -101,6 +105,26 @@ void apps_quit(ink *k, int i, int keep) {
 }
 
 /* ---- to and from the front ---- */
+
+void apps_behind(ink *k, int i) {
+    app *a = &k->apps[i];
+    roll *r = &a->paper;
+    if (r->run.on || r->finger) roll_to(r, r->top);
+    a->used = ink_now(k);
+    if (a->state != OPEN) return;
+    if (r->seen && (a->told != roll_end(r) || a->goal >= 0)) a->told = roll_end(r), a->goal = -1, apps_say(k, i, (wire){.what = WIRE_MOVED, .at = r->window, .value = a->told});
+    a->saved = 0, apps_ask(k, i, (wire){.what = WIRE_HIDE});
+}
+int apps_unsaved(const ink *k) {
+    int n = 0;
+    for (int i = 0; i < APPS; i++) n |= i != k->front && (k->apps[i].state == OPEN || k->apps[i].state == LEAVING) && !k->apps[i].is_new && !k->apps[i].saved;
+    return n;
+}
+void apps_leave(ink *k, int i) {
+    const int to = k->apps[i].before;
+    if (to >= 0 && to != i && k->apps[to].state == OPEN) apps_go(k, to, 1);
+    else apps_home(k);
+}
 
 void apps_give(ink *k, int i, wire m, int fd) {
     if (k->apps[i].sock >= 0 && wire_send(k->apps[i].sock, &m, fd)) k->apps[i].asked = -1e9; /* it has not read hundreds of messages: apps_look() ends it */
@@ -151,17 +175,14 @@ void apps_go(ink *k, int i, int settle) {
     app *a = &k->apps[i];
     int was = k->front;
     double now = ink_now(k);
+    k->wants = -1;
     if (a->state == KEPT || a->state == LEAVING) { char name[32]; memcpy(name, a->name, sizeof name), apps_open(k, name); return; }
     if (k->sheet) { if (k->sheet->closed) k->sheet->closed(k->sheet->me); k->sheet = 0; }
     if (was == i && k->due) return; /* on its way already */
+    ink_finger_ends(k);
     k->cards = 0, k->front = i, k->went = now;
     if (settle) apps_settle(k, i);
-    gesture unused[8];
-    touch_drop(&k->touch, 0, now, unused); /* a finger that is still down belonged to the page before */
-    if (was >= 0 && was != i) {
-        k->apps[was].used = now, k->apps[was].saved = 0, coast_stop(&k->apps[was].paper.run), k->apps[was].paper.finger = 0;
-        if (k->apps[was].state == OPEN) apps_ask(k, was, (wire){.what = WIRE_HIDE});
-    }
+    if (was >= 0 && was != i) apps_behind(k, was);
     if (a->state == OPEN && (was != i || a->is_new)) apps_show(k, i);
     k->due = a->state == OPEN && a->page >= 0 ? now + (a->leaves || a->turned != apps_lies(k, a) ? NAME_MS : SHOW_MS) : a->since + NAME_MS > now ? a->since + NAME_MS : now;
 }
@@ -193,16 +214,19 @@ void apps_open(ink *k, const char *name) {
     const int there = listed(k, name, &old, program);
     if (!there || !old) { /* an old one goes first: what is open here under its name is the one for without the computer */
         if (i >= 0 && k->apps[i].state != KEPT && k->apps[i].state != LEAVING) { apps_go(k, i, 1); return; }
-        if (i >= 0 && k->apps[i].state == LEAVING) lost(k, i, "he wants it again before it has gone"); /* its last words came with HIDE */
+        if (i >= 0 && k->apps[i].state == LEAVING) {
+            k->wants = k->apps[i].saved ? -1 : i;
+            if (k->wants == i) return; /* its last words come with SAVED */
+            lost(k, i, "he wants it again before it has gone");
+        }
         if (!there) { ink_log(k, "no such app", name, 0); return; }
     }
     if (old) {
         mouse_gone(k);
         if (k->sheet && k->sheet->closed) k->sheet->closed(k->sheet->me);
-        if (k->front >= 0) k->apps[k->front].used = ink_now(k), apps_ask(k, k->front, (wire){.what = WIRE_HIDE});
-        k->front = -1, k->sheet = 0, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
-        gesture unused[8];
-        touch_drop(&k->touch, 0, ink_now(k), unused);
+        k->sheet = 0, k->wants = -1, ink_finger_ends(k);
+        if (k->front >= 0) apps_behind(k, k->front);
+        k->front = -1, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
         ink_log(k, "old app", name, 0);
         k->h.let_go(k->h.me);
         fflush(0);
@@ -317,7 +341,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_DUE: ring_hears(k, i, m->kind, m->id, (long)(uint32_t)m->value, m->text); break;
     case WIRE_SET: if (front) power_set(k, m->kind, m->value); break;
     case WIRE_PRESSED: ink_pressed(k, a, m); break;
-    case WIRE_SAVED: a->saved = 1, a->leaves = m->kind == 1, k->memory_at = 0, place_put(k, a, m->value, m->text); break;
+    case WIRE_SAVED: a->saved = 1, a->leaves = m->kind == 1, k->memory_at = 0, place_put(k, a, m->value, m->text); if (k->wants == i) lost(k, i, "has saved, and he wants it again"); break;
     case WIRE_KEYS:
         if (m->kind < 0 || m->kind > 4) break;
         memcpy(a->typed.text, m->text, sizeof a->typed.text), a->typed.text[WIRE_TEXT - 1] = 0;
@@ -334,9 +358,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (k->old) k->old_from = i;
         break;
     case WIRE_LEAVE:
-        if (!front) break;
-        if (a->before >= 0 && a->before != i && k->apps[a->before].state == OPEN) apps_go(k, a->before, 1);
-        else apps_home(k);
+        if (front) apps_leave(k, i);
         break;
     default: break; /* what a newer app says that we do not know yet */
     }
@@ -416,12 +438,13 @@ void apps_reap(ink *k) {
 
 /* ---- patience and memory ---- */
 
+static int last_words(const app *a) { return a->saved ? QUIT_MS : PATIENCE; } /* what he did is not on the disk yet: then it has as long as for any answer */
 void apps_look(ink *k, double now) {
     int leaving = 0, victim = -1;
     for (int g = 0; g < GUESTS; g++) if (k->guests[g].sock >= 0 && now - k->guests[g].since > QUIT_MS) close(k->guests[g].sock), k->guests[g].sock = -1;
     for (int i = 0; i < APPS; i++) {
         app *a = &k->apps[i];
-        if (a->state == LEAVING && now - a->since > QUIT_MS) lost(k, i, "did not end by itself");
+        if (a->state == LEAVING && now - a->since > last_words(a)) lost(k, i, "did not end by itself");
         else if ((a->state == OPEN || a->state == STARTING) && a->asked && now - a->asked > PATIENCE) lost(k, i, "does not answer");
         leaving |= a->state == LEAVING;
     }
@@ -442,7 +465,7 @@ double apps_next(ink *k) {
     for (int g = 0; g < GUESTS; g++) if (k->guests[g].sock >= 0) next = fmin(next, k->guests[g].since + QUIT_MS);
     for (int i = 0; i < APPS; i++) {
         const app *a = &k->apps[i];
-        if (a->state == LEAVING) next = fmin(next, a->since + QUIT_MS);
+        if (a->state == LEAVING) next = fmin(next, a->since + last_words(a));
         else if (a->state != FREE && a->state != KEPT && a->asked) next = fmin(next, a->asked + PATIENCE);
     }
     return next;

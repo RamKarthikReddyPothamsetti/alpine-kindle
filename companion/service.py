@@ -9,7 +9,7 @@ FAR = 20                     # seconds: a video he has seen that much of goes on
 AGAIN = 60                   # a Chrome that dies twice within so many seconds is not started again at once
 FETCH = 120                  # seconds for a film lookup before he is told it failed
 SLIDES = 600                 # seconds for making a book of slides before the child is stopped
-AGAIN = 5                    # looks in a row, at most, while something that floats over the page is changing its size
+LOOKS = 5                    # looks in a row, at most, while something that floats over the page is changing its size
 STOOD = 2                    # seconds that a film must have run at one place, and the page not moved since, for a clean refresh (a black flash) where it ended
 SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app calls normal and large
 MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom", "wide")
@@ -45,6 +45,7 @@ class Client:
         self.cleans, self.moves = [], None                   # boxes that get a clean refresh; the place where a picture plays
         self.n, self.shown = 0, 0                            # last frame sent, last frame that it has on its screen
         self.live, self.pending = False, None                 # inline video, and its box waiting for the last shown
+        self.turned = False                                  # its Rotate switch (`turn`): off until it says so
         self.rows = False                                    # it scrolls by itself whatever scrolls here (`rows 1`): asks for places with `scroll`
         self.fixed = self.fixed_want = self.row = None
         self.ahead, self.a = 0, None                         # it keeps rows for later (`ahead 1`; 2: its first row may have any number); what we know of that page (ahead.Ahead)
@@ -179,6 +180,7 @@ class Service:
         self.at = None                                      # a finger drags the page ("drag": not answered yet, "held"), or has just let go ("end")
         self.touched, self.hold, self.vs = 0, 0, itertools.count(1)   # his last line; no step of read ahead before then; the numbers V takes
         self.died, self.down, self.back_to = 0, False, 0     # for a dead Chrome; the saved place, until it is reached
+        self.unsaid = []                                     # books saved while no app was there: the next one is told
         self.last, self.remembered, self.saving = {}, None, threading.Lock()   # what the last look found; what state.json holds
         self.steps_file = os.path.join(os.path.dirname(self.state), "reader.json")   # beside state.json: his text settings in the reading view, three small numbers
         self.steps = self.steps_load()
@@ -304,7 +306,7 @@ class Service:
             while not self.ending:
                 with self.cond:
                     if not self.inbox and not self.ending:
-                        times = [t for t in (self.due, self.peek, self.next_move(), self.next_ahead(), *self.later) if t] if self.client else []
+                        times = [t for t in (self.due, self.peek, self.next_move(), self.next_ahead(), *self.later) if t] if self.client and self.page else []   # without a page (sign-in, a Chrome that keeps stopping) nobody takes what is due, and it would never wait
                         self.cond.wait(max(0, min([time.time() + 1, *times]) - time.time()))   # at least once a second, for the sign-in window
                     got, more = self.inbox.popleft() if self.inbox else None, len(self.inbox) > 0
                 try:
@@ -361,6 +363,7 @@ class Service:
         except (ChromeDead, ChromeTimeout, ChromeError, OSError) as e:
             self.log("Chrome did not start: %s: %s" % (type(e).__name__, e)); self.lost(); return False
         self.log("Chrome: started in %.0f ms" % ((time.time() - began) * 1e3))
+        self.page.turned = c.turned   # a Chrome that has started again: the app does not say it once more
         self.live.open(self.page)
         self.page.watch(True)
         url, y = self.load()
@@ -412,7 +415,7 @@ class Service:
         if not client: return
         page = self.page
         if word == "turn":
-            page.turned = parts[0] == "1"
+            page.turned = client.turned = parts[0] == "1"
             his = time.time() - getattr(self.client, "born", 0) > 3 or getattr(self.client, "flipped", False)   # right after connecting the app only tells where Rotate stands: no film goes to full screen for that
             self.turn_by = time.time() + 6 if page.turned and his and not self.in_full(page) and not self.film_full(page) else 0   # the film may still wait for the Control Panel to go
             self.soon(0, .2, .4, .7, 1, 1.5, 2, 2.5, 3, 4, 5)
@@ -421,7 +424,10 @@ class Service:
         if getattr(page, "side", False) and word in ("drag", "swipe", "pinch"):
             page.held = None; self.at = None; return   # sideways the page does not scroll
         if word == "hello":
-            self.getting = None
+            self.getting = self.at = None   # a finger of the last link lifts no more
+            page.turned = False   # a new link says it only when it is on
+            with self.cond: names, self.unsaid = self.unsaid, []
+            for name in names: client.line("saved", name)
             page.watch(True)
             if (client.w, client.h) != (page.w, page.h):
                 if self.wide: self.zoom = client.w / browser.WIDE
@@ -460,7 +466,7 @@ class Service:
             page.drag(n[0], n[1], n[2] - self.since(client), *n[3:]); self.at = "drag"; self.soon(0); return
         elif word == "pinch": self.at = "end"; page.pinch(*n)
         elif word == "swipe":
-            if self.at or self.box: self.at = "end"
+            self.at = "end"   # always: the Kindle waits for it, also after a swipe so quick that no `drag` came before it, or one that moves nothing
             if page.held: n = (*n[:3], n[3] - self.since(client), *n[4:])
             if page.pulled(*n[:4]): page.reload(); self.say("Loading again")
             else: page.swipe(n[0], n[1], n[1] - n[3], n[4] is None or n[4] < browser.FLICK, n[0] - n[2])
@@ -746,7 +752,7 @@ class Service:
             client.picture(got["bits"], at=dragged, place=where, spot=spot, fixed=self.fixed(client, page, got), row=row)
             if self.after and not self.box: client.clean([self.after]); self.after = None
         self.again = self.again + 1 if got.get("changes") else 0
-        if 0 < self.again <= AGAIN: self.soon(.12)   # a bar was just growing or going: of its two places one is wrong, and what lies there would stand still under his next swipe
+        if 0 < self.again <= LOOKS: self.soon(.12)   # a bar was just growing or going: of its two places one is wrong, and what lies there would stand still under his next swipe
         self.remember(st["url"], got["y"])
 
     # ---- read ahead: the Kindle keeps rows of the page above and below its picture, so that a swipe is drawn from its own memory ----
@@ -848,7 +854,9 @@ class Service:
         client.line("side", "1" if side else "0", once=True)
         client.line("state", self.state_line({**got, **st}, self.page.loading), once=True)
         if st["url"] == "about:blank": return   # nothing is open yet
+        was = client.told.get("url")
         client.line("url", browser.START if st["url"] == browser.START_URL else st["url"], once=True)
+        if client.told["url"] != was: client.told["eye"] = line_of("eye", "0 0 0 0")   # with another address the app forgets where the film stands: live_state says it again
         client.line("title", got.get("title") or st["title"], once=True)
         self.live_state(client)
 
@@ -890,11 +898,16 @@ class Service:
         def work():   # beside the engine: he can read on
             try:
                 name = self.save(epub.file_name(article["title"]), epub.make(article, page.fetch))
-                self.log("saved an article"); client.line("saved", name)
+                self.log("saved an article"); self.saved(name)
             except Exception as e:
                 self.log("saving failed: %s" % type(e).__name__); self.say("The article could not be saved")
             finally: self.saving.release()
         threading.Thread(target=work, daemon=True).start()
+
+    def saved(self, name):   # to the app that is there now: he may have turned the screen or closed Web since he asked
+        with self.cond:
+            if self.client: self.client.line("saved", name)
+            else: self.unsaid.append(name)
 
     def keep_slides(self, page, client):
         if not self.saving.acquire(blocking=False): self.say("Still saving the last one"); return
@@ -929,7 +942,7 @@ class Service:
                 name = os.path.splitext(os.path.basename(path))[0]
                 with open(path, "rb") as f: data = f.read()
                 saved = self.save(name, data)
-                self.log("saved slides"); client.line("saved", saved)
+                self.log("saved slides"); self.saved(saved)
             except Exception as e:
                 self.log("saving slides failed: %s" % type(e).__name__); self.say("The slides could not be saved")
             finally:

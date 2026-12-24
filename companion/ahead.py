@@ -134,11 +134,18 @@ class Ahead:
         if len(self.rows) > 24000: self.rows = {p: r for p, r in self.rows.items() if abs(p - P) < 9000}
 
     # ---- the picture at rest ----
+    def further(self, key, P, T, B, bits, skip):
+        """Is it the same page further on, though its address is another one (a long list names the place he has come to)? He has scrolled, and the picture lies on the rows that were sent."""
+        if not self.ok or key[0] == self.key[0] or key[0][0] != self.key[0][0] or key[1:] != self.key[1:] or P - self.slid == self.P: return False
+        t, d, ink = self.lies(P - self.slid, T, self.h - B, bits, skip)
+        return t >= COMPARE and ink >= COMPARE // 2 and d * 10 <= t
+
     def see(self, key, P, L, T, B, bits, spans, ok, floats=()):
         """The picture he has now: P its first row, L the page's length (0: the page does not scroll here), T and B the rows at its top and bottom that belong
         to bars that stay, bits its dots, spans where pictures lie in it as (top, bottom), ok: nothing is against read ahead, floats: rows
         (top, bottom) on which something floats over the page: what the page has there is fetched, too. Gives the `place` to tell."""
         now = time.time()
+        if self.further(key, P, T, B, bits, (*spans, *floats)): self.key = key
         if self.key is None or key[0] != self.key[0]: self.off, self.strikes, self.slid = False, [], 0   # another document
         P, L = P - self.slid, L and L - self.slid
         if self.key is not None and key != self.key: self.new()

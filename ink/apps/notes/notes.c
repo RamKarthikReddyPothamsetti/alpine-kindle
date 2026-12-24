@@ -26,8 +26,7 @@ static void paper_new(notes *n, int place) { /* all of it, in its window */
     box c = n->page == NOTE ? cursor_box(n) : (box){0, 0, 0, 0};
     n->cur_from = c.y, n->cur_to = c.y + c.h;
     int most = n->rows - notes_window(n).h;
-    place = place == INK_STAY ? n->a->place : place;
-    place = place > most ? most : place < 0 ? 0 : place;
+    if (place != INK_STAY) place = place > most ? most : place < 0 ? 0 : place;
     ink_paper(n->a, notes_window(n), n->rows, place);
 }
 static void page_new(notes *n, int place) { paper_new(n, place), ink_change(n->a, ink_all(n->a)); }

@@ -23,7 +23,11 @@ static void wave(sonnet *s, int picture) { s->waves = picture > CRAB_PICTURES ? 
 
 static int inside(int v, int most) { return v > most ? most : v < 0 ? 0 : v; }
 static int place_for(const sonnet *s, int place) { return inside(s->page == TALK && s->follow >= 0 ? s->follow : place, s->rows - window_box(s).h); }
-static void paper_new(sonnet *s, int place) { s->rows = paper_rows(s), s->went = place_for(s, place), ink_paper(s->a, window_box(s), s->rows, s->went); }
+static void paper_new(sonnet *s, int place) {
+    s->rows = paper_rows(s);
+    if (place != INK_STAY || (s->page == TALK && s->follow >= 0)) place = place_for(s, place);
+    ink_paper(s->a, window_box(s), s->rows, place), s->went = s->a->place;
+}
 static void page_new(sonnet *s, int place) {
     if (s->page == RENAME) ink_paper(s->a, (box){0, 0, 0, 0}, 0, 0); else paper_new(s, place);
     ink_change(s->a, ink_all(s->a));
@@ -31,12 +35,12 @@ static void page_new(sonnet *s, int place) {
 static void says_away(sonnet *s) {
     if (!s->says[0]) return;
     s->says[0] = s->undo[0] = 0, s->says_until = 0;
-    if (s->page == LIST) page_new(s, s->a->place); else ink_change(s->a, says_box(s));
+    if (s->page == LIST) page_new(s, INK_STAY); else ink_change(s->a, says_box(s));
 }
 static void say(sonnet *s, const char *t, const char *undo) { /* undo: the talk that Undo brings back, or "" */
     int came = s->page == LIST && !s->says[0];
     snprintf(s->says, sizeof s->says, "%s", t), snprintf(s->undo, sizeof s->undo, "%s", undo), s->says_until = now_ms() + LINE_MS, alarm_set(s);
-    if (came) page_new(s, s->a->place); else ink_change(s->a, says_box(s));
+    if (came) page_new(s, INK_STAY); else ink_change(s->a, says_box(s));
 }
 
 /* ---- a talk as a text: what the computer said, then what waits, and the answer that is being written behind its question ---- */
@@ -106,7 +110,7 @@ static void refresh(sonnet *s) { /* the talk is another one now, but he stays wh
     uint64_t was = s->answering;
     if (s->page != TALK) return;
     if (s->holds || s->menu_n) { s->stale = 1; return; } /* what he chooses must not run away */
-    said_make(s), paper_new(s, s->a->place);
+    said_make(s), paper_new(s, INK_STAY);
     if (!was != !s->answering) ink_change(s->a, (box){0, 0, ink_all(s->a).w, TOP});
 }
 static void grows(sonnet *s) { /* a bit more of the answer */
@@ -303,7 +307,7 @@ static void do_item(sonnet *s, int what) {
     if (what == DO_SHARE_ALL) share_talk(s, id);
     if (what == DO_REMOVE) {
         kit_fit(KIT_BOLD, 30, s->k.item[row].title, 380, title, sizeof title), snprintf(t, sizeof t, "\u201C%s\u201D is in the trash.", title);
-        wishes(s, GONE, id, ""), page_new(s, s->a->place), say(s, t, id);
+        wishes(s, GONE, id, ""), page_new(s, INK_STAY), say(s, t, id);
     }
 }
 
@@ -347,7 +351,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     char id[ID];
     if (hit == HIT_YES) { do_item(s, DO_REMOVE); return; }
     if (hit != HIT_MENU && (s->menu_n || s->holds)) { menu_away(s); return; }
-    if (hit == HIT_UNDO) { memcpy(id, s->undo, ID), says_away(s), wishes(s, BACK, id, ""), page_new(s, a->place); return; }
+    if (hit == HIT_UNDO) { memcpy(id, s->undo, ID), says_away(s), wishes(s, BACK, id, ""), page_new(s, INK_STAY); return; }
     if (hit != HIT_NONE) says_away(s);
     switch (hit) {
     case HIT_BACK: if (s->page == TALK && !s->from_outside) list_open(s); else if (s->page == RENAME) rename_ends(s, 0); else ink_leave(a); break;
@@ -464,14 +468,14 @@ static void talked(ink_app *a, int type, const char *t, int n) {
         s->computer = type > 0;
         if (s->computer) connected(s); else s->expects = 0;
         if (was == s->computer) return;
-        if (s->page == LIST) page_new(s, a->place); else refresh(s), ink_change(a, (box){0, 0, ink_all(s->a).w, TOP});
+        if (s->page == LIST) page_new(s, INK_STAY); else refresh(s), ink_change(a, (box){0, 0, ink_all(s->a).w, TOP});
     } else if (n >= DOC) return;
     else if (type == SAY_TALKS) {
         if (s->expects) s->expects--;
         if (!s->expects) keep_granted(&s->k);
         if (s->menu_n && s->row >= 0) menu_away(s); /* its row may be somewhere else now */
         keep_list(&s->k, t, n);
-        if (s->page == LIST) paper_new(s, a->place); else ink_change(a, says_box(s));
+        if (s->page == LIST) paper_new(s, INK_STAY); else ink_change(a, says_box(s));
     } else if (type == SAY_TALK) talk_came(s, t, n);
 }
 static int take(int fd, char *to, int room) { int n = 0; for (ssize_t r; fd >= 0 && n < room && (r = pread(fd, to + n, (size_t)(room - n), n)) > 0;) n += (int)r; return n; }

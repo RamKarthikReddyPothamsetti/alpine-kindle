@@ -224,7 +224,7 @@ static void show(ink_app *a, const char *place, int kind) {
     ink_can_turn(a, 1);
     world_read(&s->w); /* the numbers are as of now */
     if (kind == WIRE_NEW && sscanf(place, "%d", &page) == 1 && page >= 0 && page < PAGES) s->page = (enum page)page;
-    page_new(a, a->place); /* Ink keeps the place on the paper */
+    page_new(a, INK_STAY); /* Ink keeps the place on the paper */
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) { snprintf(place, WIRE_TEXT, "%d", (int)((settings *)a->me)->page); }
 static box thing(ink_app *a, int x, int y, int row) {

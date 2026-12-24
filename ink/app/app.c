@@ -248,16 +248,20 @@ int ink_run(ink_app *a, const ink_calls *on, void *me) {
 void ink_can_turn(ink_app *a, int can) { if (a->can != !!can) a->can = !!can, say_can(a), shape(a); }
 void ink_can_pinch(ink_app *a, box part) { a->pinch = box_cut(part, ink_all(a)), say_pinch(a); }
 void ink_change(ink_app *a, box part) { a->dirty = box_join(a->dirty, box_cut(part, ink_all(a))); }
+static void place_set(ink_app *a, int place) { /* where there are rows */
+    int last = a->rows - a->window.h;
+    a->place = place > last ? last : place;
+    if (a->place < 0) a->place = 0;
+}
 void ink_paper(ink_app *a, box window, int rows, int place) {
     a->window = box_cut((box){0, window.y, WIRE_H, window.h}, ink_all(a)), a->rows = rows;
     if (place != INK_STAY) a->place = place;
+    else if (a->window.h) place_set(a, a->place); /* Ink does the same with the place it has */
     say_paper(a, 1, place), ink_change(a, a->cover); /* to stay is Ink's business: his finger may have moved it meanwhile */
 }
 void ink_grow(ink_app *a, int rows) { a->rows = rows, say_paper(a, 0, INK_STAY), ink_change(a, a->cover); }
 void ink_go(ink_app *a, int place) {
-    int last = a->rows - a->window.h;
-    a->place = place > last ? last : place;
-    if (a->place < 0) a->place = 0;
+    place_set(a, place);
     say_paper(a, 0, a->place), ink_change(a, a->cover);
 }
 void ink_over(ink_app *a, box b) {

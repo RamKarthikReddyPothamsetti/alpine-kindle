@@ -35,7 +35,7 @@
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
 enum {
     PATIENCE = 10000,    /* ms: an app that has not answered for so long is ended */
-    BYE_MS = 500,        /* when Ink ends: so long the app he sees may take to save */
+    BYE_MS = 3000,       /* when Ink ends: so long the apps may take to save. It goes on as soon as all have */
     QUIT_MS = 2000,      /* so long it has for its last words */
     SHOW_MS = 80,        /* an app he comes back to may paint what is new, so that the glass changes only once */
     READS_MS = 14,       /* so long after it was asked to the display reads a picture */
@@ -112,6 +112,7 @@ typedef struct ink {
     touch touch; touch_rules rules;
     app apps[APPS];
     int order[APPS], many;                        /* the open apps, the one used last first, without Home */
+    int wants;                                    /* he wants this app again, but it is still saving: then it starts anew. -1: none */
     int front, code;                              /* -1: none; what Ink ends with, -1: it goes on */
     int door;
     struct { int sock; wire_in in; double since; } guests[GUESTS]; /* connected, but they have not said who they are */
@@ -155,6 +156,7 @@ void ink_sheet(ink *, sheet *);                   /* this sheet comes over the p
 void ink_sheet_typed(ink *, const wire *);        /* what he typed is for the open sheet */
 void ink_finger(ink *, const touch_raw *, double now); /* a finger did this; 0: only time went on, until now */
 void ink_gesture(ink *, const gesture *);
+void ink_finger_ends(ink *);                      /* a finger that is still down belonged to the page before: that page hears its end, and the next one nothing of it */
 int  ink_rolls(const app *, int x, int y);        /* a finger here would move its paper */
 void ink_asks(ink *, int system);                 /* one of WIRE_RESTART ...: he has to say yes */
 static inline paper ink_paper(const ink *k, uint8_t *px) { box all = wire_page(k->turned); return (paper){px, all.w, all.h, wire_stride(k->turned), all}; } /* these dots as a page of the shape he sees now */
@@ -170,6 +172,9 @@ void apps_give(ink *, int i, wire m, int fd);     /* the same, with a file */
 void apps_ask(ink *, int i, wire m);              /* the same, and it has to answer */
 void apps_show(ink *, int i);                     /* he sees it now, in this look */
 void apps_quit(ink *, int i, int keep);
+void apps_behind(ink *, int i);                   /* he no longer sees it: it hears where its paper stopped, and HIDE */
+int  apps_unsaved(const ink *);                   /* does one that he has left still write down what he did? */
+void apps_leave(ink *, int i);                    /* back from it: to the app that opened it, or Home */
 int  apps_wait(ink *, struct pollfd *, int most);
 void apps_hear(ink *, const struct pollfd *, int n);
 void apps_reap(ink *);

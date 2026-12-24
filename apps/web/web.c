@@ -1140,7 +1140,7 @@ static void page_show(int flash) {
 
 /* Something he did. The Mac may have nothing to say to it, but after a while it is asked if it is still there. */
 __attribute__((format(printf, 1, 2))) static void tell(const char *fmt, ...) {
-    char s[sizeof typed + 16];
+    char s[LINK_LINE + 16]; /* the longest is `go` with the page's own address (Reload): cut off, it would run into the next line */
     va_list ap;
     if (link_st != LINK_ON) return;
     va_start(ap, fmt);

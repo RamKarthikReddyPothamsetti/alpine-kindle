@@ -27,8 +27,8 @@ static void alarm_set(sketch *n) {
 static void paper_new(sketch *n, int place) { /* the list is a paper that scrolls; a drawing is not */
     if (n->page == DRAW) { ink_paper(n->a, (box){0, 0, 0, 0}, 0, INK_STAY); return; }
     int most = sketch_rows(n) - sketch_window(n).h;
-    place = place == INK_STAY ? n->a->place : place;
-    ink_paper(n->a, sketch_window(n), sketch_rows(n), place > most ? most : place < 0 ? 0 : place);
+    if (place != INK_STAY) place = place > most ? most : place < 0 ? 0 : place;
+    ink_paper(n->a, sketch_window(n), sketch_rows(n), place);
 }
 static void page_new(sketch *n, int place) { paper_new(n, place), ink_change(n->a, ink_all(n->a)); }
 static void menu_away(sketch *n) {

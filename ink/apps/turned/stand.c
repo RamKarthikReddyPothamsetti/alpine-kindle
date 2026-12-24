@@ -2,6 +2,7 @@
  * of app/app.c. What it is told comes on stdin, one thing a line; it answers each line with one line:
  *   show [PLACE]  he opens the app        turn 0|1   Rotate            tap X Y, hold X Y   a finger; hold ends with its lifting
  *   swipe X Y FAR a finger that goes so far to the right (or left, -FAR)
+ *   runs ROW      the same, but the paper still runs: the app has not heard where it is
  *   type WORDS, key NAME, enter           go ROW     he scrolls there   talk TYPE WORDS     its half on the computer says so (\n: a line end)
  *   ring ID       what the app has told Ink to ring with this number rings now
  *   given PATH    the next `show` finds this file waiting               dark 0|1
@@ -16,7 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static struct { char given[1024], opened[256], bad[200]; int bads, papers, shown; } s;
+static struct { char given[1024], opened[256], bad[200]; int bads, papers, shown, runs; } s; /* runs: Ink has the paper there already; 0: where the app thinks */
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void bad(const char *what) { if (!s.bads++) snprintf(s.bad, sizeof s.bad, "%s", what); }
 /* As app.c: in the other shape the paper and what lay over it are forgotten, and so is all that has a place. */
@@ -92,6 +93,7 @@ static void said(ink_app *a, char *line) {
         a->place = x < 0 ? 0 : x > last(a) ? last(a) : x; if (a->on->moved) a->on->moved(a, a->place);
     }
     else if (!strcmp(line, "ring")) { if (a->on->rang) a->on->rang(a, x, (long)time(0), ""); }
+    else if (!strcmp(line, "runs")) s.runs = x;
     else if (!strcmp(line, "given")) snprintf(s.given, sizeof s.given, "%s", rest);
     else if (!strcmp(line, "dark")) kit_use(x ? KIT_DARK : KIT_DAY), a->on->show(a, "", WIRE_AGAIN);
     else if (!strcmp(line, "talk")) {
@@ -147,7 +149,7 @@ void ink_leaves(ink_app *a) { a->leaves = 1; }
 void ink_change(ink_app *a, box part) { (void)a, (void)part; }
 void ink_paper(ink_app *a, box window, int rows, int place) { /* to stay is Ink's business: at a place that is still there */
     a->window = window, a->rows = rows, s.papers++;
-    if (place != INK_STAY) a->place = place;
+    if (place != INK_STAY || s.runs) a->place = place != INK_STAY ? place : s.runs, s.runs = 0;
     a->place = a->place > last(a) ? last(a) : a->place < 0 ? 0 : a->place;
     if (window.h && window.w != ink_all(a).w) bad("the paper is not as wide as the page");
 }

@@ -64,6 +64,10 @@ def turns(a, name, place=True, back=True, wide=True):
     if back: ok(a.page() == p, '%s: turned back it is the page it was' % name)
     return q
 
+def stays(a, name, *what):
+    """The app lays its list anew (`what`) while his finger moves it, and the app knows only where it was: it stays under his finger."""
+    a.do('go 100', 'runs 250', *what); ok(a.state()['place'] == 250, '%s does not jump back under his finger: %s' % (name, a.state()))
+
 def same_words(a, name, first, step, left, tall, tries=9):
     """The words at the top stay there: where a paragraph begins at the top, its first words are the same dots, only further to the right. `left`: how far."""
     found = moved = 0
@@ -76,7 +80,7 @@ LONG = ''.join('Paragraph %d says a little about paper and ink, ' % i + 'and goe
 def notes(program):
     a = App(program, INK_NOTES='DIR/n', INK_TRASH='DIR/trash', INK_NOTES_OWN='DIR/own')
     a.write('n/a.txt', 'A long one\n' + LONG); [a.write('n/n%02d.txt' % i, 'Note %d\nwith a line' % i, 90000 * (i + 1)) for i in range(30)]
-    a.do('show', 'go 900'); q = turns(a, 'the list'); a.say('turn 1'); a.say('tap 1300 119'); ok(a.state()['keys'], 'the button at the right edge of a turned header works'); a.do('back', 'back', 'turn 0')
+    a.do('show'); stays(a, 'the list', 'show'); a.say('go 900'); q = turns(a, 'the list'); a.say('turn 1'); a.say('tap 1300 119'); ok(a.state()['keys'], 'the button at the right edge of a turned header works'); a.do('back', 'back', 'turn 0')
     a.do('go 0', 'tap 400 300'); turns(a, 'a note'); a.say('go 1803'); turns(a, 'far down in a note'); same_words(a, 'a note', 88 + 54 * 40, 54, 68, 50)
     a.say('turn 1'); one = a.state()['place']; a.say('turn 0'); a.say('turn 1'); ok(a.state()['place'] == one, 'to and fro is the same row'); a.say('go %d' % (one + 540)); two = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == two, 'also after he scrolled the turned page')
     a.do('tap 700 400', 'type Xy'); s = a.state(); ok(s['keys'] and s['y'] + s['high'] == 528, 'he types on the turned page, above the keyboard: %s' % s); a.do('turn 0'); s = a.state(); ok(s['keys'] and s['y'] + s['high'] == 846, 'and goes on upright: %s' % s)
@@ -88,7 +92,7 @@ def sonnet_files(a):
     a.write('own/talk00.talk', part('talk', 'talk00') + ''.join(part('me', 'What about number %d? ' % i + 'Tell me more. ' * (i % 5 * 3)) + part('ai', '# Answer %d\n' % i + LONG[i * 700:i * 700 + 900]) for i in range(12)))
 def sonnet(program):
     a = App(program, INK_SONNET_OWN='DIR/own'); sonnet_files(a)
-    a.do('show', 'wait 3000', 'go 500'); turns(a, 'the list'); a.do('go 0', 'tap 400 270'); turns(a, 'a talk, at its last question')
+    a.do('show', 'wait 3000'); stays(a, 'the list', 'talk 1 '); a.do('talk 0 ', 'go 500'); turns(a, 'the list'); a.do('go 0', 'tap 400 270'); turns(a, 'a talk, at its last question')
     a.say('go 2000'); turns(a, 'far up in a talk'); same_words(a, 'a talk', 24 + 54 * 40, 54, 68, 48, 24)
     a.do('turn 1', 'tap 700 1010', 'type Hello'); s = a.state(); ok(s['keys'] and s['y'] + s['high'] <= 528, 'he types on the turned page, above the keyboard: %s' % s); a.do('turn 0'); s = a.state(); ok(s['keys'] and s['y'] + s['high'] <= 846, 'and goes on upright: %s' % s)
     a.do('turn 1', 'hold 400 330'); s = a.state(); ok(s['cover'] and not s['keys'], 'marked above the keys of a turned page: they make room for the menu: %s' % s); a.page(); a.do('turn 0'); ok(not a.state()['cover'], 'a menu goes when he turns the page'); a.do('back')
@@ -111,7 +115,7 @@ def files_files(a):
     [os.utime(a.dir + '/us/f%02d' % i, (1766000000, 1766000000)) for i in range(6)]
 def files(program):
     a = App(program, INK_FILES_ROOT='DIR/us', INK_FILES_TRASH='DIR/us/.trash'); files_files(a); y = lambda i: 214 + i * 184 + 60
-    a.do('show', 'go 500'); q = turns(a, 'the list'); a.do('go 0', 'turn 1', 'tap 1300 119'); ok(a.page().row(119) != q.row(119), 'the button at the right edge of a turned header works'); a.do('tap 1300 %d' % y(1)); one = a.page(); ok(one.dark(40, y(1) - 40, 150, y(1) + 80) != one.dark(40, y(2) - 40, 150, y(2) + 80), 'he chooses with a tap at the right end of a row'); a.say('turn 0'); a.say('turn 1'); ok(a.page() == one, 'what he has chosen stays chosen'); a.do('back', 'turn 0')
+    a.do('show'); stays(a, 'the list', 'show'); a.say('go 500'); q = turns(a, 'the list'); a.do('go 0', 'turn 1', 'tap 1300 119'); ok(a.page().row(119) != q.row(119), 'the button at the right edge of a turned header works'); a.do('tap 1300 %d' % y(1)); one = a.page(); ok(one.dark(40, y(1) - 40, 150, y(1) + 80) != one.dark(40, y(2) - 40, 150, y(2) + 80), 'he chooses with a tap at the right end of a row'); a.say('turn 0'); a.say('turn 1'); ok(a.page() == one, 'what he has chosen stays chosen'); a.do('back', 'turn 0')
     a.do('tap 400 %d' % y(6)); turns(a, 'a text'); a.say('go 1803'); turns(a, 'far down in a text'); same_words(a, 'a text', 46 + 46 * 40, 46, 68, 40)
     a.do('go 1803', 'turn 1'); one = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == one, 'to and fro is the same row'); a.say('go %d' % (one + 460)); two = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == two, 'also after he scrolled the turned page'); a.do('turn 0', 'back')
     a.do('hold 400 %d' % y(1), 'turn 1'); p = a.page(); a.do('hold 400 %d' % y(1)); ok(a.page() != p, 'a menu goes when he turns the page, and opens there, too'); a.do('back', 'turn 0')
@@ -121,7 +125,7 @@ def settings_files(a): pass
 def settings(program):
     a = App(program); a.say('show'); turns(a, 'Settings'); a.do('turn 1', 'tap 1400 440'); q = a.page(); a.do('back', 'turn 0', 'tap 500 445'); ok(turns(a, 'Battery') == q, 'a row opens at its right end, too')
     a.do('turn 1', 'tap 760 290'); p = a.page(); ok(p.row(290) != q.row(290), 'a switch beside the graph works'); a.do('turn 0', 'back')
-    a.do('tap 500 595', 'go 300'); turns(a, 'This Kindle'); a.do('turn 1', 'go 5000'); q = a.page(); ok(q.reach(W - 300, W)[1] > H - 80, 'its buttons are as wide as the page'); a.end()
+    a.do('tap 500 595'); stays(a, 'This Kindle', 'show'); a.say('go 300'); turns(a, 'This Kindle'); a.do('turn 1', 'go 5000'); q = a.page(); ok(q.reach(W - 300, W)[1] > H - 80, 'its buttons are as wide as the page'); a.end()
 
 WIFI = dict(INK_WIFI_DIR='DIR', INK_WIFI_OFF='DIR/off', INK_WIFI_PROBE='none', INK_CAMPUS_SETTINGS='DIR/campus.conf', INK_CAMPUS_STATE='DIR/campus', INK_CAMPUS_PROGRAM='DIR/none', INK_CAMPUS_LOG='DIR/log')
 def wifi_files(a): a.write('campus', 'badcert ' + 'ab' * 32 + '\n')

@@ -18,7 +18,7 @@ static void nothing(int sig) { (void)sig; } /* an ended child only has to interr
 static void sideways_path(const ink *k, char out[300]) { snprintf(out, 300, "%s/.sideways", k->set.places); }
 int ink_open(ink *k, const host *h, const settings *s) {
     memset(k, 0, sizeof *k);
-    k->h = *h, k->set = *s, k->front = k->back_to = k->code = -1;
+    k->h = *h, k->set = *s, k->front = k->back_to = k->code = k->wants = -1;
     k->old_from = -1;
     for (int i = 0; i < APPS; i++) k->apps[i].sock = k->apps[i].memory = k->apps[i].before = -1;
     for (int i = 0; i < GUESTS; i++) k->guests[i].sock = -1;
@@ -42,15 +42,13 @@ int ink_open(ink *k, const host *h, const settings *s) {
     else apps_home(k);
     return 0;
 }
-/* It ends on purpose: the app he sees may still save its place, then all go. After a crash nobody says this, and they wait for the next Ink. */
+/* It ends on purpose: the app he sees, and one he has just left, may still save; then all go. After a crash nobody says this, and they wait for the next Ink. */
 static void goodbye(ink *k) {
     double most = ink_now(k) + BYE_MS;
     struct pollfd p[1 + GUESTS + APPS];
-    app *a = front(k);
-    if (a && a->state == OPEN) {
-        a->saved = 0, apps_say(k, k->front, (wire){.what = WIRE_HIDE});
-        while (!a->saved && a->state == OPEN && ink_now(k) < most) { int n = apps_wait(k, p, 1 + GUESTS + APPS); poll(p, (nfds_t)n, 20), apps_hear(k, p, n); }
-    }
+    if (k->front >= 0) apps_behind(k, k->front);
+    k->front = k->wants = -1;
+    while (apps_unsaved(k) && ink_now(k) < most) { int n = apps_wait(k, p, 1 + GUESTS + APPS); poll(p, (nfds_t)n, 20), apps_hear(k, p, n); }
     for (int i = 0; i < APPS; i++) if (k->apps[i].sock >= 0) apps_say(k, i, (wire){.what = WIRE_QUIT});
 }
 void ink_close(ink *k) {
@@ -190,6 +188,7 @@ static void sheet_says(ink *k, int what, box changed) {
     if (what >= SHEET_STOCK) k->code = what;
 }
 static void sheet_comes(ink *k, sheet *s, double now) {
+    ink_finger_ends(k);
     sheet_away(k);
     if (k->cards) k->cards = 0, again(k);
     if (k->zoom.is) zoom_off(k), again(k);
@@ -253,7 +252,7 @@ static void neighbour(ink *k, int way) {
 static void sleep_begins(ink *k, double now) {
     if (k->night || k->old || now - k->woke < WOKE_MS) return;
     int was = k->front, home = -1;
-    mouse_gone(k);
+    mouse_gone(k), ink_finger_ends(k);
     k->night = 1, k->night_at = now + WOKE_MS;
     apps_home(k);
     home = k->front, k->back_to = was == home ? -1 : was;
@@ -263,8 +262,7 @@ static void sleep_begins(ink *k, double now) {
 static void sleeps(ink *k, double now) {
     gesture unused[8];
     if (k->night == 1 && (!k->due || now >= k->night_at)) k->night = 2, k->night_at = now + 2 * WOKE_MS, glass_flash(&k->glass);
-    int unsaved = k->back_to >= 0 && k->apps[k->back_to].state == OPEN && !k->apps[k->back_to].saved; /* the app he comes from heard HIDE: its last words shall be on the disk */
-    if (k->night != 2 || ((unsaved || glass_next(&k->glass) < 1e17) && now < k->night_at)) return;
+    if (k->night != 2 || ((apps_unsaved(k) || glass_next(&k->glass) < 1e17) && now < k->night_at)) return;
     ink_log(k, "sleeps", "", 0);
     sync(); /* nothing half-written may wait in memory: the battery may run out */
     power_sleeps(k);
@@ -353,6 +351,7 @@ void ink_gesture(ink *k, const gesture *g) {
         return;
     }
     if (!a) return;
+    if (g->what == BACK && a->state == STARTING) { apps_leave(k, k->front); return; } /* it cannot hear him yet */
     switch (g->what) {
     case TAP:
         if (k->finger.stops || too_early(k)) return;
@@ -387,6 +386,10 @@ void ink_gesture(ink *k, const gesture *g) {
     case PINCH_BEGIN: case PINCH: case PINCH_END: zoom_finger(k, g), tell(k, passed[g->what], g); return;
     default: if (g->what < (int)sizeof passed && passed[g->what]) tell(k, passed[g->what], g);
     }
+}
+void ink_finger_ends(ink *k) {
+    gesture g[8];
+    for (int i = 0, n = touch_drop(&k->touch, 0, ink_now(k), g); i < n; i++) ink_gesture(k, &g[i]);
 }
 /* What a finger can mean depends on what is on the glass. What is off here is left to the app. */
 static void rules(ink *k) {

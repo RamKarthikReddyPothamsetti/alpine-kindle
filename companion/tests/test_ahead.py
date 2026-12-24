@@ -100,6 +100,20 @@ def b12_another_page_begins_anew():
     assert a.see("doc", 900, 5000, 0, 0, words(9000, 300), [], True)[0] == 2
 
 
+@test
+def b15_an_address_that_changes_while_he_scrolls_keeps_the_rows():
+    """A long list names the place he has come to in its address: the same V, or all that was sent is thrown away after each swipe. Another page in the same document is a new one."""
+    for page, v_after in ((900, 1), (9000, 2)):
+        v = [0]
+        def nxt(): v[0] += 1; return v[0]
+        a = ahead.Ahead(80, 300, nxt, any=True); a.see(((1, "/list"), 2), 900, 5000, 0, 0, words(900, 300), [], True)
+        side, place, first, stop = a.plan(); assert a.cut(side, place, 0, 0, first, stop, words(place, 300))
+        assert a.see(((1, "/list/2"), 2), 1040, 5000, 0, 0, words(page + 140, 300), [], True)[0] == v_after, page
+        assert (901 in a.rows) == (v_after == 1), page   # a row above the picture
+    # he has not scrolled: another page, though it looks the same here
+    assert a.see(((1, "/list/3"), 2), 1040, 5000, 0, 0, words(9140, 300), [], True)[0] == 3
+
+
 def main():
     names = sys.argv[1:]; failed = 0
     for fn in TESTS:

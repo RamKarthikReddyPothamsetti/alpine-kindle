@@ -55,7 +55,6 @@ static void rows_show(books *n, int rows, int place) { /* the shelf or the marks
     n->rows_turned = n->a->turned;
     box w = rows_window(n);
     int all = rows * row_high(n), most = all > w.h ? all - w.h : 0;
-    if (place == INK_STAY) place = n->a->place;
     ink_over(n->a, (box){0, 0, 0, 0}), ink_paper(n->a, w, all > w.h ? all : w.h, place > most ? most : place), look_new(n);
 }
 static void shelf_show(books *n, int place) {

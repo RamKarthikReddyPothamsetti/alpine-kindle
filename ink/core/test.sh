@@ -7,9 +7,10 @@ sh build.sh mac "$T/bin" || { echo "1 checks, 1 failed"; exit 1; }
 "$T/bin/roll_test" > "$T/roll"
 "$T/bin/mouse_test" > "$T/mouse" 2>&1 # the mouse as a finger, the arrow, the wheel
 "$T/bin/power_test" > "$T/power" 2>&1 # the saver, the limit for charging, what is due
+"$T/bin/leave_test" > "$T/leave" 2>&1 # he leaves, comes back and sleeps quicker than an app can save
 { python3 test/test_ink.py "$T/bin" > "$T/ink"; touch "$T/go"; } &
 N=0
-broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test; mouse:PART: that part of mouse_test)
+broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test; leave: leave_test; mouse:PART: that part of mouse_test)
     N=$((N + 1))
     turn; (
         D="$T/$N"; mkdir -p "$D/ink" && mkdir "$D/ink/apps" && cp -R ../apps/start.c ../apps/settings "$D/ink/apps/" && cp -R ../png ../app ../kit ../keys ../line ../text ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh test "$D/ink/core/"
@@ -18,7 +19,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
         cp "$D/new" "$D/ink/$2"
         QUICK=1 sh "$D/ink/core/build.sh" mac "$D/bin" > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
         while [ ! -e "$T/go" ]; do sleep .2; done # one after the other: the tests are about time
-        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; elif [ "${4%:*}" = mouse ]; then "$D/bin/mouse_test" 24 20261223 "${4#*:}" > "$D/log" 2>&1; elif [ "$4" = power ]; then "$D/bin/power_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
+        if [ "$4" = roll ]; then "$D/bin/roll_test" > "$D/log" 2>&1; elif [ "${4%:*}" = mouse ]; then "$D/bin/mouse_test" 24 20261223 "${4#*:}" > "$D/log" 2>&1; elif [ "$4" = power ]; then "$D/bin/power_test" > "$D/log" 2>&1; elif [ "$4" = leave ]; then "$D/bin/leave_test" > "$D/log" 2>&1; else python3 test/test_ink.py "$D/bin" "$4" > "$D/log" 2>&1; fi
         [ $? = 0 ] && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$T/broken$N" 2>&1 &
 }
@@ -44,7 +45,8 @@ broken "it is turned the wrong way round" core/turn.c 's/from + (N - 1 - i) \* W
 broken "turned, but not the next time" core/apps.c 's/a->wish ? " turned" : ""/""/' turn_kept
 broken "a tap on what lies over the paper is for the row under it" core/ink.c 's/ || box_has(a->cover, g->x0, g->y0)) row = -1;/) row = -1;/' over
 broken "to go somewhere paints everything" app/app.c 's/    say_paper(a, 0, a->place), ink_change(a, a->cover);/    say_paper(a, 1, a->place), ink_change(a, a->cover);/' over
-broken "it sleeps before the app has saved" core/ink.c 's/((unsaved || glass_next/((glass_next/; s/int unsaved =/int unsaved __attribute__((unused)) =/' old
+broken "it sleeps before the app has saved" core/ink.c 's/((apps_unsaved(k) || glass_next/((glass_next/' leave
+broken "an app that is still saving is killed" core/apps.c 's/k->wants = k->apps\[i\].saved ? -1 : i;/k->wants = -1;/' leave
 broken "only the app he sees hears of a new file" core/share.c 's/if (k->apps\[i\].state == OPEN) apps_say/if (i == k->front) apps_say/' share
 broken "a pinch goes away from his fingers" core/zoom.c 's/k->zoom.y0 + (y + .5 - k->zoom.y)/k->zoom.y + (y + .5 - k->zoom.y)/' zoom
 broken "the blocky page goes before the sharp one is there" core/zoom.c 's/k->zoom.is = ZOOM_ENDS, k->zoom.until = .*/ends(k);/' zoom
@@ -94,8 +96,8 @@ broken "the wheel presses the paper" core/mouse.c 's/if (paper) roll_by(paper, d
 broken "the wheel never lets go of the paper" core/mouse.c 's/now >= m->wheel.until) wheel_ends/0) wheel_ends/' mouse:wheel
 broken "the wheel draws on a canvas" core/mouse.c 's/drags = !(a->can \& WIRE_PEN);/drags = 1;/' mouse:wheel
 wait
-cat "$T/roll" "$T/mouse" "$T/power" "$T/ink" "$T"/broken*
-set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power") $(tail -1 "$T/mouse" | sed 's/mouse: //')
+cat "$T/roll" "$T/mouse" "$T/power" "$T/leave" "$T/ink" "$T"/broken*
+set -- $(tail -1 "$T/roll" | sed 's/roll: //') $(tail -1 "$T/ink") $(tail -1 "$T/power") $(tail -1 "$T/mouse" | sed 's/mouse: //') $(tail -1 "$T/leave" | sed 's/leave: //')
 F=$(cat "$T"/broken* | grep -vc '^noticed')
-echo "$(($1 + $5 + $9 + ${13} + N)) checks, $(($3 + $7 + ${11} + ${15} + F)) failed"
-[ $(($3 + $7 + ${11} + ${15} + F)) = 0 ]
+echo "$(($1 + $5 + $9 + ${13} + ${17} + N)) checks, $(($3 + $7 + ${11} + ${15} + ${19} + F)) failed"
+[ $(($3 + $7 + ${11} + ${15} + ${19} + F)) = 0 ]

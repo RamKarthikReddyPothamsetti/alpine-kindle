@@ -36,7 +36,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | Ink says | |
 | :-- | :-- |
 | SHOW | he sees you now. kind 0: again, 1: first time since your start (value, text: your place), 2: paint the picture for the sleep. more 1: the dark look, 0: the light one (it may come while he sees you: paint everything anew). w, h: the page he wants, 1072 x 1448, or 1448 x 1072 when he has turned it. Answer with FRAME or READY |
-| HIDE | he left, or the Kindle goes to sleep: it waits up to 3 seconds for the SAVED of the app in front. Save, answer SAVED, and paint nothing until SHOW. After a sleep SHOW comes, kind 0 |
+| HIDE | he left, or the Kindle goes to sleep: it waits up to 3 seconds for the SAVED of every app he has left; so does Ink when it ends. Save, answer SAVED, and paint nothing until SHOW. After a sleep SHOW comes, kind 0 |
 | SHOWN | frame `id` is taken: the other page is yours again |
 | WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344, of a turned page r % 3216; never goes round its end. w: as in PAPER; one of the other shape was asked before the turn: do nothing |
 | MOVED | the paper rests; value: the first row he sees; w: as in PAPER. kind 1, only for an app that said CAN 64: it is on its way; value: the first row he sees now; more: the one where it will come to rest, as far as Ink knows. Up to 7 times a second |

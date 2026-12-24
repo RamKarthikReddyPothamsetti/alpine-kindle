@@ -56,6 +56,7 @@ fi
 $CC -o "$OUT/nasty" test/nasty.c $APP
 $CC -o "$OUT/roll_test" test/roll_test.c roll.c -lm
 $CC -o "$OUT/power_test" test/power_test.c power_pretend.c $CORE -lm
+$CC -I../glass -o "$OUT/leave_test" test/leave_test.c ../glass/glass_sim.c power_pretend.c $CORE -lm
 $CC -I../glass -o "$OUT/mouse_test" test/mouse_test.c ../glass/glass_sim.c power_pretend.c $CORE -lm
 $CC -o "$OUT/bench" test/bench.c film.c half.c near.c mouse.c ${GLASS#* } zoom.c view.c turn.c look.c roll.c ../png/png.c ../app/wire.c $KIT -lm
 [ "$1" = mac ] || $CC -o "$OUT/ink" kindle.c world.c power_kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm

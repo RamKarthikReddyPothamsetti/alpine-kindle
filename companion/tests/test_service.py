@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks for companion/service.py findings, without a real Chrome. Run: python3 companion/tests/test_service.py [NAME ...]"""
-import os, sys, threading, time, types
+import os, socket, sys, tempfile, threading, time, types
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
 import service
@@ -161,6 +161,108 @@ def b21_video_fetch_and_slides_timeout():
         else: service.SLIDES = old_slides
         for p in started:
             if p.poll() is None: p.kill(); p.wait()
+
+
+class Page:
+    """As much of browser.Page as do(), ready() and tell() ask for."""
+    loading, side, base, held, short, zoom, dead, fetch = False, False, None, None, False, 2.0, False, None
+    def __init__(self, *a, **k): self.w, self.h, self.turned, self.moving = 16, 24, False, types.SimpleNamespace(touched=lambda: None)
+    def watch(self, on): pass
+    def first(self): pass
+    def stop(self): pass
+    def pulled(self, *a): return False
+    def swipe(self, *a): pass
+    def larger(self): return 100
+    def js(self, what): return False
+
+def whole(page=None):
+    """A service with a client whose other end is `ear`: no socket file, no Chrome, no engine."""
+    folder = tempfile.TemporaryDirectory()
+    svc = service.Service("", "", os.path.join(folder.name, "state.json"), log=lambda *a: None, page=Page)
+    svc.folder, svc.page = folder, page
+    svc.live = types.SimpleNamespace(eye_out=(8, 100, 400, 300), open=lambda page: None, stop=lambda: None, playing=lambda: False)
+    a, svc.ear = socket.socketpair(); svc.ear.settimeout(.3); svc.client = service.Client(a, 16, 24)
+    return svc
+
+def heard(svc):   # the lines that have come, until nothing more does
+    got = b""
+    try:
+        while True: got += svc.ear.recv(65536)
+    except socket.timeout: return got.decode().splitlines()
+
+
+@test
+def b22_every_swipe_is_answered():
+    """A quick swipe at the page's end: no `drag` came before it and nothing moves. Without an answer the Kindle waits on, and no film begins there."""
+    svc = whole(Page()); c = svc.client
+    svc.do("swipe", ("8", "20", "8", "4", "300"))
+    c.want = c.have = bytes(48); c.full = False
+    c.picture(bytes(48), at=svc.at)
+    assert "at end 0" in heard(svc), svc.at
+
+
+@test
+def b23_a_new_link_starts_upright():
+    """Rotate on and off again: the second one is a new link, that says nothing of Rotate."""
+    page = Page(); svc = whole(page); page.turned = True
+    svc.do("hello", ())
+    assert page.turned is False
+
+
+@test
+def b24_a_new_link_starts_without_a_finger():
+    """The link broke while his finger was down: its lift never comes, and `held` would keep the place and all rows for later back."""
+    svc = whole(Page()); svc.at = "held"
+    svc.do("hello", ())
+    assert svc.at is None, svc.at
+
+
+@test
+def b25_a_chrome_that_starts_again_knows_rotate():
+    svc = whole(Page()); svc.do("turn", ("1",))
+    svc.page = None; svc.open = lambda url: None
+    assert svc.ready(None) and svc.page.turned is True
+
+
+@test
+def b26_the_films_place_is_told_again_after_another_address():
+    svc = whole(Page()); st = {"url": "https://a.test/1", "title": "x", "back": False, "forward": False}
+    svc.tell(svc.client, st, {}); svc.tell(svc.client, st, {})
+    assert heard(svc).count("eye 8 100 400 300") == 1
+    svc.tell(svc.client, {**st, "url": "https://a.test/2"}, {}); lines = heard(svc)
+    assert "eye 8 100 400 300" in lines[lines.index("url https://a.test/2"):], lines
+
+
+@test
+def b27_a_saved_book_is_told_to_the_app_that_is_there():
+    """He turned the screen while the article was made: the link that asked is gone."""
+    svc = whole(Page()); asked, gate = svc.client, threading.Event()
+    svc.page.js = lambda what: {"title": "Book"} if "article" in what else False
+    svc.save = lambda name, data: gate.wait(3) and "Book.epub"
+    make, service.epub.make = service.epub.make, lambda *a: b""
+    try:
+        svc.keep(svc.page, asked); other = whole(); svc.client = other.client; gate.set()
+        assert "saved Book.epub" in heard(other)
+        svc.client = None; svc.saved("Two.epub"); svc.client = other.client; svc.do("hello", ())   # or he had closed Web
+        assert "saved Two.epub" in heard(other)
+    finally: service.epub.make = make
+
+
+@test
+def b28_chrome_that_dies_twice_in_a_minute_waits():
+    svc = whole(); svc.died = time.time() - 30
+    svc.lost()
+    assert svc.down is True, "started again and again"
+
+
+@test
+def b29_no_page_no_hurry():
+    """The sign-in window is open and a look was due: the engine waits, and does not run round and round."""
+    asked = []; svc = whole(); svc.signing_in = lambda: asked.append(1) or True
+    svc.due, svc.down = time.time() - 1, "sign-in"
+    t = threading.Thread(target=svc.run, daemon=True); t.start(); time.sleep(.4)
+    with svc.cond: svc.ending = True; svc.cond.notify()
+    t.join(3); assert len(asked) < 5, len(asked)
 
 
 def main():
