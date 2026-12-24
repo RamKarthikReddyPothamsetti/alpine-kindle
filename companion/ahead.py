@@ -6,8 +6,8 @@ A list that is built while he scrolls moves as a whole when it learns how high i
 `slid` says by how many rows the two differ. Places that come in and `plan` are the page's own, all others are our numbers."""
 import math, time
 
-WISHES = ((1, 1), (1, 2), (-1, 1), (1, 3))   # the strips he is most likely to want: (side, how many views away), with the side he went to last as 1
-STEPS = 14           # strips for one V at most: the four that are wished, and room for the gaps that a bar leaves
+WISHES = ((1, 1), (1, 2), (-1, 1), (1, 3), (1, 4))   # the strips he is most likely to want: (side, how many views away), with the side he went to last as 1
+STEPS = 14           # strips for one V at most: the five that are wished, and room for the gaps that a bar leaves
 EDGE = 120           # so many rows that can be compared, from the picture's upper or lower end on, tell whether the rows beyond it still belong to this page
 COMPARE = 60         # rows that must lie on rows sent before, before a difference says anything
 FAR = 8192           # more rows than the Kindle keeps
@@ -16,6 +16,10 @@ FIRST = 1000000      # the number of the page's first row for a Kindle that take
 STRIKES = 3          # so many V changes within a minute because the rows differed from what was sent: this page is no use for read ahead
 
 
+def hollow(bits, row, top=0, bottom=0):
+    """Is there nothing at all between the bars, all of it white or all of it black? A list that is being built again looks like that for a moment."""
+    b = bits[top * row:len(bits) - bottom * row]
+    return len(b) >= 300 * row and len(b) in (b.count(b"\0"), b.count(b"\xff"))
 def rows_at(css, zoom): return math.floor(css * zoom + .5)
 
 
@@ -34,26 +38,33 @@ class Ahead:
 
     def new(self):
         """What was sent before may no longer be right."""
-        self.v, self.rows, self.cov, self.steps, self.T, self.B = self.next_v(), {}, [], 0, 0, 0
+        self.v, self.rows, self.cov, self.had, self.steps, self.T, self.B = self.next_v(), {}, [], [], 0, 0, 0
 
     # ---- the rows that are there, as pieces [a, b): sorted, never touching ----
-    def add(self, a, b):
-        if a >= b: return
+    @staticmethod
+    def joined(cov, a, b):
+        if a >= b: return cov
         out = []
-        for x, y in self.cov:
+        for x, y in cov:
             if y < a or x > b: out.append((x, y))
             else: a, b = min(a, x), max(b, y)
-        self.cov = sorted(out + [(a, b)])
+        return sorted(out + [(a, b)])
+    def add(self, a, b): self.cov = self.joined(self.cov, a, b)
+    def anew(self, first=0, stop=0):
+        """Something around may have changed: all of it is fetched once more. The Kindle keeps what it has (`had`), but for the rows first .. stop - 1, and what it lacks is fetched first."""
+        for a, b in self.cov: self.had = self.joined(self.had, a, b)
+        if first < stop: self.had = [p for x, y in self.had for p in ((x, min(y, first)), (max(x, stop), y)) if p[0] < p[1]]
+        self.cov, self.steps = [], 0
 
-    def gap_after(self, a, b):   # the first row of [a, b) that is not there, or None
-        for x, y in self.cov:
+    def gap_after(self, a, b, cov=None):   # the first row of [a, b) that is not there, or None
+        for x, y in self.cov if cov is None else cov:
             if y <= a: continue
             if x > a: break
             a = y
         return a if a < b else None
 
-    def gap_before(self, a, b):  # the last row of [b, a) that is not there, or None
-        for x, y in reversed(self.cov):
+    def gap_before(self, a, b, cov=None):  # the last row of [b, a) that is not there, or None
+        for x, y in reversed(self.cov if cov is None else cov):
             if x >= a: continue
             if y < a: break
             a = x
@@ -96,6 +107,14 @@ class Ahead:
         best = max(votes, key=lambda k: (near(k), votes[k]), default=0)
         return best if near(best) >= max(40, n * .6) and near(best) > 2 * near(0) else 0, n
 
+    def shifted(self, P, lo, hi, bits, skip, t, d, told):
+        """(by, quiet): what `moved` finds, put right by what the page itself says (told: how far the rows above and below the picture have moved, None: it does not know).
+        quiet: nothing around has moved and most of the picture is as before: only something in it has changed (a head that got smaller), and all that was sent stays right."""
+        by = self.moved(P, lo, hi, bits, skip)[0]
+        if told is None or abs(told[0] - told[1]) > 2: return by, False
+        if abs(told[0]) <= 2: return (0, True) if d * 2 <= t else (by, False)
+        return by or (-told[0] if t < COMPARE else 0), False   # nothing but photos in view: the dots cannot tell
+
     def parted(self, above, below, slid):
         """What the page itself says: the rows just above the picture have moved by `above` since the last one, those just below it by `below`; the numbers were put right by as much as `slid`
         has changed since. The rows of a side that has moved otherwise are wrong. (The dots alone do not tell it where a picture lies.)"""
@@ -105,7 +124,7 @@ class Ahead:
             if abs(off) <= 2 or not any(first <= p < stop for p in (*self.rows, *(x for x, _ in self.cov))): continue
             self.gone.append((first, stop))
             self.rows = {p: r for p, r in self.rows.items() if not first <= p < stop}
-            self.cov, self.steps = [], 0
+            self.anew(first, stop)
 
     def torn(self, P, lo, hi, bits, skip):
         """A part of the page has grown or shrunk (a picture has come, a list is being built): what lies beyond the changed end of this picture was sent for another page,
@@ -117,17 +136,17 @@ class Ahead:
             if d * 4 < t: continue
             self.gone.append((first, stop))
             self.rows = {p: r for p, r in self.rows.items() if not first <= p < stop}
-            self.cov, self.steps = [], 0
+            self.anew(first, stop)
 
-    def drift(self, P, T, B, bits, skip):
+    def drift(self, P, T, B, bits, skip, told=None):
         """A picture while the page moves, its first row at P: has the page moved as a whole meanwhile? Then `slid` is right again. Its rows are kept to compare with; the Kindle asks
         for them once more when it rests."""
         if not (self.any and self.ok): return
         P, hi, row = P - self.slid, self.h - B, self.row; t, d, _ = self.lies(P, T, hi, bits, skip)
         if t < COMPARE or d * 10 > t:
-            by, _ = self.moved(P, T, hi, bits, skip)
+            by, quiet = self.shifted(P, T, hi, bits, skip, t, d, told)
             self.slid -= by; P += by
-            self.torn(P, T, hi, bits, skip)
+            if not quiet: self.torn(P, T, hi, bits, skip)
         self.at = P
         for j in range(T, hi):
             if not any(a <= j < b for a, b in skip): self.rows[P + j] = bits[j * row:(j + 1) * row]
@@ -140,7 +159,7 @@ class Ahead:
         t, d, ink = self.lies(P - self.slid, T, self.h - B, bits, skip)
         return t >= COMPARE and ink >= COMPARE // 2 and d * 10 <= t
 
-    def see(self, key, P, L, T, B, bits, spans, ok, floats=()):
+    def see(self, key, P, L, T, B, bits, spans, ok, floats=(), told=None):
         """The picture he has now: P its first row, L the page's length (0: the page does not scroll here), T and B the rows at its top and bottom that belong
         to bars that stay, bits its dots, spans where pictures lie in it as (top, bottom), ok: nothing is against read ahead, floats: rows
         (top, bottom) on which something floats over the page: what the page has there is fetched, too. Gives the `place` to tell."""
@@ -149,7 +168,7 @@ class Ahead:
         if self.key is None or key[0] != self.key[0]: self.off, self.strikes, self.slid = False, [], 0   # another document
         P, L = P - self.slid, L and L - self.slid
         if self.key is not None and key != self.key: self.new()
-        elif L and self.L and L != self.L: self.cov, self.steps = [], 0   # it has grown or shrunk somewhere (a list that is built while he scrolls does all the time). What the Kindle has is most likely right and better than white: it keeps it, V stays, and the rows around are fetched anew. If they are wrong, the comparison below notices
+        elif L and self.L and L != self.L: self.anew()   # it has grown or shrunk somewhere (a list that is built while he scrolls does all the time). What the Kindle has is most likely right and better than white: it keeps it, V stays, and the rows around are fetched anew. If they are wrong, the comparison below notices
         self.key = key; own, low = T, B   # the bars of this picture
         if L: self.L = L
         self.fits = ok = bool(ok and L > 0)
@@ -161,11 +180,12 @@ class Ahead:
         T, B, h, row = self.T, self.B, self.h, self.row
         if ok:
             if self.P is not None and P != self.P: self.dir = 1 if P > self.P else -1
-            skip = (*spans, *floats); t, d, ink = self.lies(P, own, h - low, bits, skip)
+            skip = (*spans, *floats); t, d, ink = self.lies(P, own, h - low, bits, skip); quiet = False
             if self.any and (t < COMPARE or d * 10 > t):
-                by, _ = self.moved(P, own, h - low, bits, skip)
-                if by: self.slid -= by; P += by; self.L += by; self.cov, self.steps = [], 0; t = 0   # what lies around may have moved less: it is fetched anew
-            if t >= COMPARE and t < d * 10 and d * 2 <= ink: self.cov, self.steps = [], 0; self.torn(P, own, h - low, bits, skip)   # a part of it is new: the rows around are fetched anew
+                by, quiet = self.shifted(P, own, h - low, bits, skip, t, d, told)
+                if by: self.slid -= by; P += by; self.L += by; self.anew(); t = 0   # what lies around may have moved less: it is fetched anew
+            if quiet: pass
+            elif t >= COMPARE and t < d * 10 and d * 2 <= ink: self.anew(); self.torn(P, own, h - low, bits, skip)   # a part of it is new: the rows around are fetched anew
             elif t >= COMPARE and d * 10 > t:   # most of it: what was sent does not belong to this page any more
                 self.strikes = [s for s in self.strikes if now - s < 60] + [now]
                 if len(self.strikes) >= STRIKES: self.off = ok = False
@@ -194,15 +214,18 @@ class Ahead:
         lo, hi = P + T, P + h - B   # the rows that the picture at rest has
         r = self.gap_after(lo, hi)
         if r is not None: return 1, P + own, r, hi   # what floats over the picture at rest hides the page: one picture without it
-        for side, k in WISHES:
-            if side * self.dir > 0:
-                end = min(L - B, hi + k * S)    # (below the page's end nothing is to be seen: the bar covers it)
-                r = self.gap_after(hi, end)
-                if r is not None: return 1, max(F, r - T - lap) + own, r, min(end, r + S)
-            else:
-                start = max(F + T, lo - k * S)
-                r = self.gap_before(lo, start)
-                if r is not None: return -1, max(F, r + 1 - h + B + lap) + own, max(start, r + 1 - S), r + 1
+        every = self.had
+        for a, b in self.cov if every else (): every = self.joined(every, a, b)
+        for cov in (every, self.cov) if every else (self.cov,):   # what the Kindle lacks altogether, then what may look different now
+            for side, k in WISHES:
+                if side * self.dir > 0:
+                    end = min(L - B, hi + k * S)    # (below the page's end nothing is to be seen: the bar covers it)
+                    r = self.gap_after(hi, end, cov)
+                    if r is not None: return 1, max(F, r - T - lap) + own, r, min(end, r + S)
+                else:
+                    start = max(F + T, lo - k * S)
+                    r = self.gap_before(lo, start, cov)
+                    if r is not None: return -1, max(F, r + 1 - h + B + lap) + own, max(start, r + 1 - S), r + 1
         return None
 
     def cut(self, side, P, T, B, first, stop, bits, spans=()):

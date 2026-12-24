@@ -114,6 +114,42 @@ def b15_an_address_that_changes_while_he_scrolls_keeps_the_rows():
     assert a.see(((1, "/list/3"), 2), 1040, 5000, 0, 0, words(9140, 300), [], True)[0] == 3
 
 
+@test
+def b16_what_the_kindle_lacks_comes_first():
+    """The page has grown somewhere (a list does all the time while he scrolls): all around may look different and is fetched once more, but first the rows that he would see as white."""
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    a = ahead.Ahead(80, 1000, nxt, True, True); page = [words(i, 1) for i in range(20000)]; at = lambda p: b"".join(page[p:p + 1000])
+    see = lambda p, L: a.see("doc", p, L, 0, 0, at(p), [], True)
+    see(0, 9000); side, place, first, stop = a.plan(); assert first == 1000 and a.cut(side, place, 0, 0, first, stop, at(place))
+    a.at = 0; see(300, 9000 + 700)   # it has grown
+    side, place, first, stop = a.plan(); assert (side, first) == (1, 1840), first   # not 1300: the Kindle has that
+    assert a.cut(side, place, 0, 0, first, stop, at(place))
+    for _ in range(9):
+        plan = a.plan()
+        if not plan: break
+        side, place, first, stop = plan; a.cut(side, place, 0, 0, first, stop, at(place))
+    assert a.gap_after(1300, 1840) is None   # and then that is brought again as well
+    a.anew(1500, 1600); assert a.gap_after(1300, 3000, a.had) == 1500 and a.gap_after(1600, 3000, a.had) is None   # rows known to be wrong count as missing
+
+
+@test
+def b17_a_head_that_gets_smaller_moves_nothing():
+    """Reddit, 25 Dec 2026: at the first touch its head gets 9 rows smaller. The words in it lie 9 rows higher, but the page says that nothing around has moved: all that was sent stays right."""
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    for told, slid, there in (((0, 0), 0, True), (None, None, False)):
+        a = ahead.Ahead(80, 1000, nxt, True, True); page = [words(i, 1) for i in range(9000)]; at = lambda p: b"".join(page[p:p + 1000])
+        a.see("doc", 0, 9000, 0, 0, at(0), [(260, 1000)], True); side, place, first, stop = a.plan(); assert a.cut(side, place, 0, 0, first, stop, at(place))
+        less = b"".join(page[9:69] + [words(20000 + i, 1) for i in range(9)] + page[69:1000]); n = a.v
+        a.see("doc", 0, 9000, 0, 0, less, [(260, 1000)], True, (), told)
+        if told: assert (a.v, a.slid, a.gone) == (n, 0, []) and a.gap_after(1000, 1800) is None, (a.v, a.slid, a.gone)
+    # nothing but photos in view, and the page says that all of it has moved by 300
+    a = ahead.Ahead(80, 1000, nxt, True, True); a.see("doc", 2000, 9000, 0, 0, at(2000), [(0, 1000)], True); a.cut(1, 3000, 0, 0, 3000, 4000, at(3000)); n = a.v
+    a.see("doc", 2300, 9300, 0, 0, at(2000), [(0, 1000)], True, (), (300, 300)); a.parted(300, 300, 0)
+    assert (a.v, a.slid, a.P, a.gone) == (n, 300, 2000, []), (a.v, a.slid, a.P, a.gone)
+
+
 def main():
     names = sys.argv[1:]; failed = 0
     for fn in TESTS:

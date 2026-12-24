@@ -205,6 +205,18 @@ def greys(png, w, h):
     if pw != w: grey = b"".join(grey[y * pw:y * pw + w] for y in range(h))
     return grey[:w * h]
 
+def even(table, some, ground=None):
+    """One and the same shade on a good part of a picture is no photo but a ground: a window of another site, a screenshot, a slide. As dots it would be dirt behind the words,
+    so the nearly black ones become black and the nearly white ones white. ground: the picture is turned over (verdict()), and its table with it: then nothing is done here."""
+    if ground is not None or not some: return table
+    least, dark, light = max(8, len(some) // 10), -1, 256
+    for v, n in enumerate(map(some.count, range(256))):
+        if n < least: continue
+        if v < 72: dark = v
+        elif v > 214 and light > 255: light = v
+    if dark < 0 and light > 255: return table
+    dark, light = dark + 8 if dark >= 0 else -1, light - 8
+    return bytes(0 if v <= dark else 255 if v >= light else table[v] for v in range(256))
 def to_bits(png, w, h, pictures=(), tones=None, verdicts=None): return to_dots(greys(png, w, h), w, h, pictures, tones, verdicts)
 
 def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
@@ -255,6 +267,7 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
                 if len(tones) > 400: tones.clear()
                 tones[name] = known
         table = known[1] if clear is None else follows(known[1], clear)
+        if clear is None: table = even(table, some, ground)
         for at in range((y0 - top) * w, (y1 - top) * w, w): band[at + x0:at + x1] = grey[top * w + at + x0:top * w + at + x1].translate(table)
     # ffmpeg's own error diffusion into 1 bit smears each row (ffmpeg 9); its palette filter with black and white does it right.
     row = w // 8

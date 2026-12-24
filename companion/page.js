@@ -490,8 +490,23 @@ globalThis.alpine ??= (() => {
     if (reading() || v.scale > 1.01) return [0, 0, 0, 0];
     if (globalThis.alpineTube.short()) return [Math.round(vh * z), 0, 0, 0];
     const e = list();
+    if (!e && covered()) { floating = []; return [Math.round(vh * z), 0, 0, 0]; }
     if (e) { floating = []; const r = e.getBoundingClientRect(); return [...around(e, z), Math.ceil(Math.max(0, r.left) * z), Math.ceil(Math.max(0, innerWidth - r.right) * z)]; }
     return scrolls() ? [...getBars(), ...sides(z)] : [0, 0, 0, 0];
+  };
+  // A large window lies over the page (cookies, a sign-in, a question): most of the view belongs to something fixed, or a good part of it to a fixed frame, of which nobody here can
+  // know how far it scrolls. Then nothing goes along with his finger: what scrolls is in that window, and the pictures show it.
+  const covered = () => {
+    const w = innerWidth, vh = innerHeight; let most = 0;
+    for (const y of [.3, .5, .7]) for (let e = under(w / 2, y * vh); e && e !== document.body && e !== document.documentElement; e = e.assignedSlot || e.parentElement || e.getRootNode().host) {
+      if (e.nodeType !== 1 || getComputedStyle(e).position !== 'fixed') continue;
+      const r = e.getBoundingClientRect(), high = Math.min(vh, r.bottom) - Math.max(0, r.top), wide = Math.min(w, r.right) - Math.max(0, r.left);
+      if (wide < .5 * w) break;
+      if (high > .6 * vh) most++;
+      else if (high > .3 * vh && (e.tagName === 'IFRAME' || [...e.querySelectorAll('iframe')].some(f => { const q = f.getBoundingClientRect(); return q.width * q.height > .6 * wide * high; }))) return true;
+      break;
+    }
+    return most === 3;
   };
   // The same at the left and at the right: a column that stands still while the page goes on beside it (a site's menu). Only where nothing that moves lies in that column, too.
   const sides = z => {

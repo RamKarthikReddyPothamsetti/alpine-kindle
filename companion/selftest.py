@@ -73,7 +73,7 @@ class Kindle:
                 elif word == "quote": self.check(re.fullmatch(r"(words|before|after) .*|end", text), line)
                 elif word == "leave": self.check(line == "leave", "leave with something after it: " + line)
                 elif word == "place":
-                    m = re.fullmatch(r"(\d+) (\d+) (\d+) (\d+) (\d+)", text); self.check(m and not self.expect, line)
+                    m = re.fullmatch(r"(\d+) (\d+) (\d+) (\d+) (\d+)(?: \d+)?", text); self.check(m and not self.expect, line)
                     if m:
                         v, p, l, t, b = (int(n) for n in m.groups()); self.check(t + b < H, line)
                         if l == 0 or v != self.v: self.rows.clear()
@@ -1222,6 +1222,25 @@ def dark():
     finally: moving.PLAY = play; k.close(); mac.stop()
 
 
+def bares():
+    """Reddit, 25 Dec 2026: the list is built again after a look further down, and for a moment nothing at all is there, all of it black. That is not shown, and nothing is thrown away for it."""
+    PAGES["https://bares.test/"] = VIEW + "<title>Bares</title><style>html{background:#000}#l{background:#fff}</style><div id=l>" + LONG + """</div>"""
+    BARE = "(ms => { const l = document.getElementById('l'); l.style.visibility = 'hidden'; if (ms) setTimeout(() => l.style.visibility = '', ms); })(%d)"
+    mac = Mac(); k = Kindle(mac.sock, ahead=True); k.big = True; k.say("ahead 2"); k.say("rows 1"); seen, real = [], k.frame
+    def frame(line): real(line); seen.append(len(set(bytes(k.screen))))
+    k.frame = frame
+    try:
+        ok("the page is there", go(mac, k, "https://bares.test/", "Bares")); time.sleep(2.5); seen.clear(); n = len(k.strips)
+        ok("rows for later have come", n >= 3, n)
+        for ms in (300, 500, 700): mac.js(BARE % ms); time.sleep(1.6)
+        ok("an empty moment is never shown", 1 not in seen, seen); ok("and what was sent for later still counts", all(v == k.v for _, v, *_ in k.strips), (k.v, [s[1:] for s in k.strips]))
+        ok("they are the page's, not the empty moment's", all(sum(any(r) and set(r) != {255} for r in [k.rows[p] for p in k.rows if a <= p < a + h]) > 60 for _, v, a, h in k.strips[-3:]), k.strips[-3:])
+        ok("one page, one number", len({v for _, v, *_ in k.strips}) == 1, [s[1:] for s in k.strips])
+        mac.js(BARE % 0); ok("when it stays empty it is shown after a second", until(lambda: 1 in seen[-1:], 4), seen[-3:])
+        ok("no error in the log", not any("rror" in l for l in mac.log), mac.log[-3:]); ok("everything the Kindle got was as agreed", not k.wrong, k.wrong[:5])
+    finally: k.close(); mac.stop()
+
+
 def strips():
     """His fault of 20 Dec 2026, 15:27: while the finger moves the page, a light drawing had dark strips at its top and bottom. Every picture on the way is looked at."""
     draw = lambda moves: ("<svg width=480 height=300 style='display:block;margin:400px 28px'><rect width=480 height=300 fill='#131313'/><circle cx=90 cy=90 r=22 fill='#ddd'/>"
@@ -1428,18 +1447,18 @@ def ahead():
             for j in range(VIEWH):
                 if top + j in rows and rows[top + j] != bits[j * row:(j + 1) * row]: bad.append(top + j)
         return bad
-    # a long page, opened in its middle: all rows from one view above to three below, and how fast they come
+    # a long page, opened in its middle: all rows from one view above to four below, and how fast they come
     mac = Mac({"url": "https://long.test/", "y": 2000}); k = Kindle(mac.sock, ahead=True)
     try:
         ok("the page is there", until(lambda: k.last.get("title") == "Long" and k.state.get("loading") == "0" and quiet(k)))
         c = mac.page.chrome; main = lambda e: c.send("Runtime.evaluate", {"expression": e, "returnByValue": True}).get()["result"].get("value")
         main("window.n = 0; addEventListener('scroll', () => n++); document.addEventListener('scroll', () => n++, true); addEventListener('scrollend', () => n++)")
         ok("place: the page's row, the page's length, no bars", k.place and k.place[1] > 0 and k.place[2] == mac.js("document.scrollingElement.scrollHeight") * 2 and k.place[3:] == (0, 0), k.place); P = k.place[1]
-        want = set(range(P - VIEWH, P)) | set(range(P + VIEWH, P + 4 * VIEWH))
-        ok("all four strips arrive", until(lambda: want <= set(k.rows), 10) and quiet(k), (P, len(want - set(k.rows)))); sf = strips(k)
+        want = set(range(P - VIEWH, P)) | set(range(P + VIEWH, P + 5 * VIEWH))
+        ok("all five strips arrive", until(lambda: want <= set(k.rows), 10) and quiet(k), (P, len(want - set(k.rows)))); sf = strips(k)
         last = max(f[0] for f in k.frames if f[0] < sf[0][0]); firsts = [round((t - last) * 1e3) for t, *_ in sf]; print("      ms from the last picture to each strip: %s" % firsts)
         ok("the first strip comes within 500 ms of the last picture", firsts[0] < 500, firsts); ok("every strip is a whole view or less", all(h <= VIEWH for *_, h in sf))
-        ok("rows from one view above to three below, no row sent twice", sum(h for *_, h in sf) == len(want), (sum(h for *_, h in sf), len(want), [(s[2], s[3]) for s in sf]))
+        ok("rows from one view above to four below, no row sent twice", sum(h for *_, h in sf) == len(want), (sum(h for *_, h in sf), len(want), [(s[2], s[3]) for s in sf]))
         ok("the page got no scroll event from it", main("n") == 0, main("n")); ok("and stands where it was", mac.js("scrollY") * 2 == P, (mac.js("scrollY"), P))
         time.sleep(1); ok("and no new picture came of it", not [f for f in k.frames if f[0] > sf[-1][0]], len(k.frames))
         bad = equal(mac, k, [P - VIEWH, P + VIEWH, P + 2 * VIEWH, P + 3 * VIEWH]); ok("they are the rows that scrolling there shows", not bad, (len(bad), bad[:3]))
@@ -1577,6 +1596,9 @@ PAGES["https://sides.test/"] = VIEW + "<title>Sides</title><style>body{margin:0}
     + "<div id=own style='height:120px;border:1px solid'>own</div>" + LONG + "<script>let x0; own.addEventListener('touchstart', e => x0 = e.touches[0].clientX); own.addEventListener('touchend', e => document.title = 'own ' + Math.round(e.changedTouches[0].clientX - x0))</script>"
 PAGES["https://chips.test/"] = VIEW + "<title>Chips</title><style>body{margin:0}</style><div style='position:sticky;top:0;height:300px;background:#ccc;z-index:2'>film</div><div style='position:fixed;top:348px;height:0;width:100%;transform:translateY(-48px);z-index:1'><div style='height:44px;background:#fff'>All</div></div>" + LONG
 PAGES["https://innerlist.test/"] = VIEW + "<title>List</title><style>body{margin:0;overflow:hidden}</style><div style='height:300px;font:60px Georgia'>A film</div><div id=list style='height:424px;overflow-y:auto'>" + LONG + "</div>"
+PAGES["https://tallinner.test/"] = VIEW + "<title>Ask</title><style>body{margin:0;background:#052962;color:#fff}</style>" + LONG
+PAGES["https://asks.test/"] = VIEW + "<title>Asks</title>" + LONG + "<div style='position:fixed;left:0;right:0;bottom:0;height:52%'><iframe id=f src='https://tallinner.test/' style='width:100%;height:100%;border:0'></iframe></div>"
+PAGES["https://wall.test/"] = VIEW + "<title>Wall</title>" + LONG + "<div style='position:fixed;inset:0;background:#0008'><div style='position:absolute;inset:20px;background:#fff;font:40px Georgia'>Sign in to go on</div></div>"
 PAGES["https://m.youtube.com/shorts/one"] = VIEW + "<title>One</title><p style='font:60px Georgia'>A Short</p><script>addEventListener('keydown', e => document.title += ' ' + e.key)</script>"
 
 def sides():
@@ -1588,12 +1610,16 @@ def sides():
         act(k, "swipe 800 480 500 480 200"); ok("a row of buttons goes on by a little more than the finger", until(lambda: 200 < at("free") < 260, 3), at("free"))
         ok("the page itself has not moved", mac.js("scrollY") == 0)
         k.say("swipe 800 640 400 640 200"); ok("a row moved by the site's own code gets the finger", until(lambda: k.last.get("title") == "own -200", 4), k.last.get("title"))
-        ok("a page with nothing that stands still", k.last.get("still") == "0 0", k.last.get("still"))
-        ok("a row held by something without a height", go(mac, k, "https://chips.test/", "Chips") and until(lambda: k.last.get("still") == "688 0", 3), k.last.get("still"))
-        ok("a list inside the page", go(mac, k, "https://innerlist.test/", "List") and until(lambda: k.last.get("still") == "600 0", 3), k.last.get("still"))
+        ok("a page with nothing that stands still", k.last.get("still") == "0 0 0 0", k.last.get("still"))
+        ok("a row held by something without a height", go(mac, k, "https://chips.test/", "Chips") and until(lambda: k.last.get("still") == "688 0 0 0", 3), k.last.get("still"))
+        ok("a list inside the page", go(mac, k, "https://innerlist.test/", "List") and until(lambda: k.last.get("still") == "600 0 0 0", 3), k.last.get("still"))
         k.say("drag 500 1200 -200"); time.sleep(.3); k.say("swipe 500 1200 500 1000 600"); ok("goes with the finger", until(lambda: mac.js("document.querySelector('#list').scrollTop") > 90, 3))
-        act(k, "swipe 500 1200 500 1000 600"); time.sleep(.5); ok("it is told once, and not taken back at each look", [l[1] for l in k.lines].count("still 600 0") == 1, [l[1] for l in k.lines if l[1].startswith("still")])
-        ok("a Short", go(mac, k, "https://m.youtube.com/shorts/one", "One") and until(lambda: k.last.get("still") == "%d 0" % H, 3), k.last)
+        act(k, "swipe 500 1200 500 1000 600"); time.sleep(.5); ok("it is told once, and not taken back at each look", [l[1] for l in k.lines].count("still 600 0 0 0") == 1, [l[1] for l in k.lines if l[1].startswith("still")])
+        ok("a window that asks, in a frame of another site: nothing goes along", go(mac, k, "https://asks.test/", "Asks") and until(lambda: k.last.get("still") == "%d 0 0 0" % H, 4), k.last.get("still"))
+        n = len(k.frames); k.say("drag 500 1100 -200"); time.sleep(.3); k.say("swipe 500 1100 500 900 600"); ok("and what is in it scrolls", until(lambda: len(k.frames) > n, 3) and mac.js("scrollY") == 0, mac.js("scrollY"))
+        ok("a window over all of the page", go(mac, k, "https://wall.test/", "Wall") and until(lambda: k.last.get("still") == "%d 0 0 0" % H, 4), k.last.get("still"))
+        mac.js("document.querySelector('div[style*=inset]').remove()"); ok("and when it has gone the page moves again", until(lambda: k.last.get("still") == "0 0 0 0", 4), k.last.get("still"))
+        ok("a Short", go(mac, k, "https://m.youtube.com/shorts/one", "One") and until(lambda: k.last.get("still") == "%d 0 0 0" % H, 3), k.last)
         k.say("drag 500 1200 -200"); time.sleep(.2); k.say("drag 500 1200 -300"); k.say("swipe 500 1200 500 800 300"); ok("up brings the next, once", until(lambda: k.last.get("title") == "One ArrowDown", 4), k.last.get("title"))
         k.say("swipe 500 400 500 800 300"); ok("down brings the last one", until(lambda: k.last.get("title") == "One ArrowDown ArrowUp", 4), k.last.get("title"))
         k.say("swipe 500 400 500 460 300"); time.sleep(.5); ok("a small move does nothing", k.last.get("title") == "One ArrowDown ArrowUp", k.last.get("title"))
@@ -1639,7 +1665,7 @@ def rows():
         ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
     finally: k.close(); mac.stop()
 
-SUITES = {"rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "wide": wide, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
+SUITES = {"rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "bares": bares, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "wide": wide, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
 
 def main(names):
     if names:
