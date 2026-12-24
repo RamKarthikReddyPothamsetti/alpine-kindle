@@ -12,6 +12,7 @@
 #include "kbd.h"
 #include "web/link.h"
 #include "web/inkkeys.h"
+#include "web/inkpanel.h"
 #include "coast.h"
 #include "web/favs.h"
 #include <limits.h>
@@ -2235,7 +2236,24 @@ static void turn(void) {
     video_turn();
 }
 
+#ifndef __linux__ /* the tests on the Mac: InkOS's Control Panel asks the stand-in's Kindle */
+static void pretend_facts(char *time, char *date, char *net, int n[5]) {
+    static const int dbm[] = {0, -85, -70, -45};
+    sh_status s;
+    sh_status_now(&s);
+    snprintf(time, 16, "%s", s.time), snprintf(date, 24, "%s", s.date), snprintf(net, 36, "%s", s.wifi ? s.ssid : "");
+    n[0] = s.batt, n[1] = s.charging, n[2] = !sh_dev_wifi_off_marked(), n[3] = dbm[s.wifi & 3], n[4] = s.mac;
+}
+static int pretend_light(int level) {
+    if (level >= 0) sh_dev_light_set(ctl_light_for_level(level)), sh_dev_light_save(ctl_light_for_level(level));
+    return level >= 0 ? level : ctl_level_for_light(sh_dev_light_get());
+}
+#endif
 int main(int argc, char **argv) {
+#ifndef __linux__
+    inkpanel_pretend(pretend_facts, pretend_light, sh_dev_wifi_switch);
+#endif
+    sh_own = &inkpanel;
     claude = argc > 1 && !strcmp(argv[1], "@claude");
     if (claude) setenv("INK_WEB_PORT", "18084", 0);
     else if (argc > 1) wanted = argv[1];

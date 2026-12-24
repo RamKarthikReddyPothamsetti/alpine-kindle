@@ -217,12 +217,12 @@ static void ink_side(int on) {
     sh_side = on;
 }
 static void ink_side_begin(void) {
-    ink_side_lies = 1, ink_side_x = sh_up == SH_PANEL ? ink_real_h - W : 0;
+    ink_side_lies = 1, ink_side_x = sh_own_up() ? (ink_real_h - W) / 2 : sh_up == SH_PANEL ? ink_real_h - W : 0; /* InkOS's lies in the middle of a turned page */
     sh_fb = ink_side_art, sh_pitch = W, sh_h = W;
 }
 static void ink_side_end(void) { if (ink_side_lies) ink_side_lies = 0, sh_fb = ink_screen, sh_pitch = PITCH, sh_h = ink_real_h; }
 static void ink_side_put(int top, int bottom) {
-    int from = sh_up == SH_PANEL ? 24 : 0, to = W - from; /* beside the panel the page shows */
+    int from = sh_own_up() ? sh_own_x0 : sh_up == SH_PANEL ? 24 : 0, to = sh_own_up() ? sh_own_x1 : W - from; /* beside the panel the page shows */
     for (int c = from; c < to; c++) {
         unsigned char *line = ink_screen + (size_t)(ink_side_x + c) * PITCH;
         for (int y = top; y <= bottom; y++) line[W - 1 - y] = ink_side_art[(size_t)y * W + c];
@@ -335,8 +335,16 @@ static int ink_open(void) {
 
 static void sh_host_refresh_rows(int top, int bottom, const char *what) {
     (void)what;
-    if (ink_side_lies) { ink_side_put(top, bottom), ink_side_send(top, bottom, WF_A2, 0, 1); return; }
-    ink_send(top, bottom, WF_A2, 0, !ink_typing());
+    int wf = sh_own_up() ? 7 : WF_A2; /* DU4: it has four greys */
+    if (ink_side_lies) { ink_side_put(top, bottom), ink_side_send(top, bottom, wf, 0, 1); return; }
+    ink_send(top, bottom, wf, 0, !ink_typing());
+}
+/* The app's rows under the sheet are in the copy, as the glass has them. */
+static void sh_host_under(unsigned char *to, int x, int y, int w) {
+    int base = ink_base();
+    if (ink_side_lies) for (int i = 0; i < w; i++) { int row = ink_side_x + x + i - base; to[i] = row < 0 ? 255 : ink_copy[(size_t)row * PITCH + W - 1 - y]; }
+    else if (y < base) memset(to, 255, (size_t)w);
+    else memcpy(to, ink_copy + (size_t)(y - base) * PITCH + x, (size_t)w);
 }
 static void sh_host_flash(void) { if (ink_side_lies) ink_side_put(sh_top, sh_bottom); ink_send(0, ink_real_h - 1, WF_GC16, 1, 1); }
 static void sh_host_repaint(int top, int bottom) { (void)top; (void)bottom; }

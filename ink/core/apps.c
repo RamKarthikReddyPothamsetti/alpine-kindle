@@ -196,7 +196,7 @@ void apps_open(ink *k, const char *name) {
         ink_log(k, "old app", name, 0);
         k->h.let_go(k->h.me);
         fflush(0);
-        if ((k->old = fork()) == 0) { setpriority(PRIO_PROCESS, 0, 0), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
+        if ((k->old = fork()) == 0) { setpriority(PRIO_PROCESS, 0, 0), setenv("INKOS", "1", 1), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
         return;
     }
     if ((i = find(k, name)) < 0) for (i = 0; i < APPS && k->apps[i].state != FREE; i++) {}
@@ -395,7 +395,8 @@ void apps_reap(ink *k) {
         if (code == 0 && from >= 0) { /* "back": to the page that opened it. 13 is "home"; anything else is a crash */
             char name[sizeof k->apps[from].name];
             memcpy(name, k->apps[from].name, sizeof name), apps_open(k, name);
-        } else apps_home(k);
+        } else if (code == 15) apps_open(k, "wifi"); /* he held Wi-Fi in its Control Panel */
+        else apps_home(k);
         glass_flash(&k->glass);
     }
 }

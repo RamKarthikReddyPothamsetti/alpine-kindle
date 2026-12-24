@@ -51,8 +51,9 @@ if [ "$1" = app ] || [ "$1" = simapp ]; then
     fi
     [ -f "$B/src/ui/$NAME.c" ] || { echo "unknown app: $NAME" >&2; exit 2; }
     INC="-I. -I../desk -Ibooks -I$B/src/ui -I$B/third_party/stb"
-    KEYS="" # an app with an inkkeys.c has InkOS's keyboard instead of Inkwell's: InkOS's own files, as they are
-    [ ! -f "$NAME/inkkeys.c" ] || KEYS="-D_GNU_SOURCE= -I../ink/kit $NAME/inkkeys.c ../ink/core/turn.c $(ls ../ink/keys/*.c ../ink/kit/*.c | tr '\n' ' ')"
+    KEYS="" # an app with an inkkeys.c has InkOS's keyboard and Control Panel (inkpanel.c) instead of Inkwell's: InkOS's own files, as they are
+    [ ! -f "$NAME/inkkeys.c" ] || KEYS="-D_GNU_SOURCE= -I../ink/kit $NAME/inkkeys.c $NAME/inkpanel.c ../ink/core/turn.c ../ink/core/panel.c ../ink/core/ask.c ../ink/touch/touch.c $(ls ../ink/keys/*.c ../ink/kit/*.c | tr '\n' ' ')"
+    [ -z "$KEYS" ] || [ "$1" != app ] || KEYS="$KEYS ../ink/core/world.c" # the Kindle's own light and Wi-Fi
     if [ "$1" = app ]; then
         "$ZIG" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static -s -Wall -Wno-unused-function \
             $INC -o "out/$NAME" "$B/src/ui/$NAME.c" $KEYS -lm

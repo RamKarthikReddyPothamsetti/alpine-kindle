@@ -83,14 +83,14 @@ def turned_and_back():
         if l.startswith("tap") and late: late.pop(); m.show(c); return True
         return False
     m = mac(answer)
-    r = run("turned", OPEN_PANEL + "tap 650 306\nwait 500\ntap 536 1100\nwait 900\ndump\n" + tap(700, 500) + "dump", m, rotate_on=False)
+    r = run("turned", OPEN_PANEL + "tap 354 290\nwait 1400\ndump\n" + tap(700, 500) + "dump", m, rotate_on=False)
     check("turned: one link for each way", r.hellos == [UPRIGHT, SIDEWAYS], r.hellos)
     check("turned: before the new picture nothing but the word that it is awaited", r.held[0].count(0) < 9000 and 0 not in rows(r.held[0], 0, 300), r.held[0].count(0))
     sent = [l for l in r.refreshes() if "wf=GC16" in l]
     check("turned: the closing panel does not bring the old page back: one clean picture, the new way", len(sent) == 2, sent)
     m = mac()
     gx, gy = at(1300, 10).split(), at(1300, 260)
-    r = run("back again", f"swipe {gx[0]} {gx[1]} {gy} 200\nwait 900\ndump\n" + f"tap {at(WIDE - HIGH + 650, 306)}\nwait 500\n" + tap(100, 900) + "wait 600\ndump", m)
+    r = run("back again", f"swipe {gx[0]} {gx[1]} {gy} 200\nwait 900\ndump\n" + f"tap {at((WIDE - HIGH) // 2 + 354, 290)}\nwait 1700\ndump", m)
     check("back again: the first line names the upright view", r.hellos == [SIDEWAYS, UPRIGHT], r.hellos)
     check("back again: the upright page, dot for dot", r.px[1] == picture(m))
 

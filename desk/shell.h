@@ -313,6 +313,8 @@ static __attribute__((unused)) int sh_wifi_level(int was, int dbm) {
 #include <unistd.h>
 #include "../apps/share.h" /* share_file: a screenshot also goes to the Mac (queue, quick) */
 #include "pen.h"  /* the bar and the panel are drawn by hand, as everything */
+#include "own_panel.h"
+static const own_panel *sh_own; /* a Control Panel that the app brings; 0: the shell's */
 #include "shot.h" /* shot_png: writes the screen as a PNG file, under a hidden name first */
 
 /* ---- what the host defines (see the top of this file) ------------------------------------------------------ */
@@ -772,10 +774,10 @@ static void sh_panel_status(void) {
 static void sh_bar_check(void) {
     if (sh_dev_steady_ms() < sh_next_bar) return;
     sh_next_bar = sh_dev_steady_ms() + 1000;
-    if (!sh_bar_up && sh_up != SH_PANEL) return;
+    if (!sh_bar_up && (sh_up != SH_PANEL || sh_own)) return;
     sh_status s;
     sh_status_now(&s);
-    if (sh_up == SH_PANEL && (!sh_same_status(&s, &sh_line) || strcmp(s.time, sh_line.time) ||
+    if (sh_up == SH_PANEL && !sh_own && (!sh_same_status(&s, &sh_line) || strcmp(s.time, sh_line.time) ||
                               strcmp(s.date, sh_line.date) || strcmp(s.ssid, sh_line.ssid))) {
         sh_line = s;
         sh_panel_status();
@@ -825,7 +827,25 @@ static void sh_panel_draw(void) {
     sh_status_now(&sh_line), sh_panel_status(), sh_slider_draw(), sh_switch_draw(), sh_buttons_draw();
 }
 
+/* An app may bring a Control Panel of its own (own_panel.h). Then the shell only opens it, gives it the finger, and does what it says. */
+static int sh_own_finger, sh_own_x0, sh_own_x1; /* a finger of it is down; the columns it lies in */
+static void sh_host_under(unsigned char *to, int x, int y, int w); /* the page below the sheet, w dots of row y from x on */
+static int sh_own_up(void) { return sh_own && sh_up == SH_PANEL; }
+static void sh_own_show(void) {
+    int b[4];
+    if (sh_own_up() && sh_own->draw(sh_host_under, sh_fb, sh_pitch, b)) sh_host_refresh_rows(b[1], b[1] + b[3] - 1, "own panel");
+}
+static void sh_own_does(int what, double when);
+
 static void sh_panel_open(void) {
+    if (sh_own) {
+        int b[4];
+        sh_own->open(sh_dev_steady_ms(), sh_can_turn ? sh_turned : -1, sh_dark, b), sh_own_finger = 0;
+        sh_up = SH_PANEL, sh_top = b[1], sh_bottom = b[1] + b[3] - 1, sh_own_x0 = b[0], sh_own_x1 = b[0] + b[2];
+        sh_host_covers(sh_top, sh_bottom), sh_own_show();
+        fprintf(sh_logf(), "panel opens\n");
+        return;
+    }
     int light = sh_dev_light_get();
     sh_level = ctl_level_for_light(light), sh_wifi = !sh_dev_wifi_off_marked(), sh_armed = 0;
     sh_up = SH_PANEL, sh_top = SH_PANEL_TOP, sh_bottom = SH_PANEL_BOTTOM;
@@ -916,7 +936,7 @@ static int sh_hidden_left, sh_hidden_glance; /* a hidden bar's top-band landing:
 static struct { int on, x, y; double lift; } sh_first; /* the last tap on the bar right of "Alpine" */
 
 /* The shell lets go of the followed finger, and forgets the bar's first tap. */
-static void sh_drop(void) { sh_zone = SH_ZONE_HOST, sh_sliding = sh_second = sh_pictureless = sh_first.on = 0; }
+static void sh_drop(void) { if (sh_own_finger) sh_own_finger = 0, sh_own->finger(sh_dev_steady_ms(), OWN_GONE, sh_at.x, sh_at.y); sh_zone = SH_ZONE_HOST, sh_sliding = sh_second = sh_pictureless = sh_first.on = 0; }
 
 /* Sleeps until the power button. The host shows its sleeping screen before, and its page after. Nothing that was
  * open, held, armed or waited for is left after the wake, and no finger counts as down: a lift may have been lost. */
@@ -933,6 +953,25 @@ static void sh_sleep(void) {
     sh_host_sleep(0);
 }
 
+static void sh_own_does(int what, double when) {
+    static const char *const says[] = {"", "close", "sleep", "dark mode", "screenshot", "clean screen", "rotate", "networks", "restart", "power off"};
+    if (what != OWN_STAYS) fprintf(sh_logf(), "panel: %s\n", says[what]);
+    switch (what) {
+    case OWN_CLOSES: sh_close(when); break;
+    case OWN_SLEEP: sh_sleep(); break;
+    case OWN_DARK: sh_dark_put(!sh_dark), sh_own_show(), sh_host_flash(); break;
+    case OWN_SHOT: sh_shot_button(when); break;
+    case OWN_CLEAN: sh_close(when), sh_host_flash(); break;
+    case OWN_TURN: if (sh_state_put_file(SH_TURN_FILE, !sh_turned)) sh_turned = !sh_turned; sh_close(when); break;
+    case OWN_NETWORKS: sh_close(when); if (getenv("INKOS")) sh_host_leave(15); break; /* InkOS opens its page of networks then (ink/core/apps.c); nobody else has one */
+    case OWN_RESTART: sh_host_leave(11); break;
+    case OWN_OFF: sh_host_leave(12); break;
+    default: break;
+    }
+}
+/* When it happened, on the steady clock: a change waits to be read while the screen is drawn. */
+static double sh_steady(double when) { double ago = sh_dev_wall_ms() - when; return sh_dev_steady_ms() - (ago > 0 && ago < 2000 ? ago : 0); }
+
 /* A landing while a sheet is up: the page under it never reacts. */
 static void sh_sheet_landing(int x, int y, double when) {
     static const char *const what[] = {"close", "brightness", "Wi-Fi switch", "nothing", "clean screen", "Sleep button", "restart", "power off", "Screenshot button", "Dark mode", "Rotate"};
@@ -941,6 +980,7 @@ static void sh_sheet_landing(int x, int y, double when) {
         sh_close(when);
         return;
     }
+    if (sh_own) { sh_own_finger = 1, sh_own_does(sh_own->finger(sh_steady(when), OWN_LANDS, x, y), when); return; }
     int a = ctl_action_at(x, y);
     if (a == CTL_ROTATE && !sh_can_turn) return;
     fprintf(sh_logf(), "tap %d,%d on the panel: %s\n", x, y, what[a]);
@@ -1000,6 +1040,7 @@ static int sh_landing(int x, int y, double when, int home) {
  * waited together. Returns SH_HOME, SH_GIVEN_UP or SH_NOTHING. */
 static int sh_place(int x, int y, double when) {
     sh_path_add(&sh_at, x, y);
+    if (sh_own_finger) { sh_own_does(sh_own->finger(sh_steady(when), OWN_MOVES, x, y), when); return SH_NOTHING; }
     int hidden = sh_zone == SH_ZONE_HIDDEN;
     int pull = hidden ? SH_HIDDEN_PULL : SH_PULL;
     if (sh_pictureless && sh_at.reach - sh_at.y0 >= pull) sh_pictureless = 0, sh_glance_missing();
@@ -1028,6 +1069,7 @@ static int sh_follow(void) {
         return SH_OPENED;
     }
     if (sh_sliding) sh_slider_to(sh_at.x);
+    if (sh_own_finger) sh_own_show();
     return SH_NOTHING;
 }
 
@@ -1051,6 +1093,7 @@ static int sh_bar_lift(double when) {
 /* The followed finger lifted at x, y (the place may be new; when = wall clock, ms). Returns SH_HOME, SH_GIVEN_UP,
  * SH_OPENED, SH_TAP, SH_SHORT or SH_NOTHING. */
 static int sh_lift(int x, int y, double when) {
+    if (sh_own_finger) { sh_path_add(&sh_at, x, y), sh_own_finger = 0, sh_zone = SH_ZONE_HOST, sh_own_does(sh_own->finger(sh_steady(when), OWN_LIFTS, x, y), when), sh_own_show(); return SH_NOTHING; }
     int flick = sh_zone == SH_ZONE_FLICK, r = sh_place(x, y, when);
     if (!r) r = sh_follow();
     int zone = sh_zone;
@@ -1085,6 +1128,7 @@ static int sh_report(void) {
 /* At the end of every turn of the host's loop. */
 static void sh_tick(void) {
     if (sh_armed && sh_dev_steady_ms() - sh_armed_when >= SH_ARM_MS) sh_arm(0, 0); /* "Sure?" was not answered in time */
+    if (sh_own_up()) sh_own_does(sh_own->tick(sh_dev_steady_ms()), sh_dev_wall_ms()), sh_own_show();
     if (sh_wipe_due && sh_dev_steady_ms() >= sh_wipe_due) sh_wipe_due = 0, sh_host_flash();
     if (sh_shot_due && sh_dev_steady_ms() >= sh_shot_due) sh_shot_now();
     if (sh_note && sh_dev_steady_ms() >= sh_note_until) {
@@ -1099,6 +1143,7 @@ static int sh_wait_ms(void) {
     double now = sh_dev_steady_ms(), ms = 1000;
     if (sh_next_bar - now < ms) ms = sh_next_bar - now;
     if (sh_armed && sh_armed_when + SH_ARM_MS - now < ms) ms = sh_armed_when + SH_ARM_MS - now;
+    if (sh_own_up() && sh_own->next() - now < ms) ms = sh_own->next() - now;
     if (sh_shot_due && sh_shot_due - now < ms) ms = sh_shot_due - now;
     if (sh_wipe_due && sh_wipe_due - now < ms) ms = sh_wipe_due - now;
     if (sh_note && sh_note_until - now < ms) ms = sh_note_until - now;

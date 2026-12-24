@@ -160,16 +160,13 @@ def rotate_at_start_and_again_after_new_link():
 
 @test
 def rotate_later():
-    """Rotate turned on in the Control Panel later; turn 1 only after the panel has closed."""
+    """Rotate turned on in InkOS's Control Panel: it closes, and the page turns at once."""
     mac = make_mac()
-    r = Run("rotate later", "wait 1500\nswipe 900 10 900 250 200\nwait 900\ntap 650 306\nwait 500\ntap 536 1100\nwait 900\n", mac)
+    r = Run("rotate later", "wait 1500\nswipe 900 10 900 250 200\nwait 900\ntap 354 290\nwait 1400\n", mac)
     turns = [l for l in r.lines if l.startswith("turn")]
     check("turn 1 told once after Rotate in the panel", turns == ["turn 1"], turns)
 
     mac = make_mac()
-    r = Run("rotate while panel open", "wait 1500\nswipe 900 10 900 250 200\nwait 900\ntap 650 306\nwait 1500\n", mac)
-    turns = [l for l in r.lines if l.startswith("turn")]
-    check("no turn line while the panel is still up", turns == [], turns)
 
 
 @test
