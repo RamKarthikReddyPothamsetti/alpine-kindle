@@ -27,6 +27,7 @@ enum { TOOL_H = 64, STRIP = 40, STRIP_TAP = 60, BAR_H = STRIP + TOOL_H, VIEW_Y =
 enum { GAIN = 150 };     /* percent: the page goes this much further than the finger (his wish, 20 Dec 2026); not where he has zoomed in */
 enum { EDGE_LEFT = GEST_EDGE }; /* a finger that lands this near to the left edge means Back, also in a page he has zoomed into */
 enum { MARK_MS = 70, MARK_STAYS = 1000, RETRY = 5000, SILENT = 10000, DOUBT = 5000, SAY_MS = 5000, CLEAR_MS = 1000, CALM_MS = 3000 }; /* CALM: no finger for so long, then a black flash of a box disturbs nobody */
+#define MOVED_ONE 12 /* so many moved pictures wear the screen like a new one. Measured on 25 Dec 2026, since every dot that has moved gets its last pushes (panel.h): after 20 pages and 60 swipes without a flash only a breath was left */
 #define WHOLE_MAX 12 /* every 12th picture of the whole view comes with a full flash (every 6th in dark mode) */
 #define LAST "/tmp/web.last"
 #define DOCS "/mnt/us/documents/"
@@ -509,7 +510,7 @@ static void drag_draw(void) {
     view_wait(), way_step(white);
     view_refresh(0, view_top(), W, end - view_top(), WF_A2, 0);
     drag.shown = drag.d, drag.ashown = drag.a, tall.news = 0;
-    if (++drag.steps % 3 == 0) wholes++; /* a moved picture leaves less behind than a new one */
+    if (++drag.steps % MOVED_ONE == 0) wholes++;
 }
 static void mark_on(void) {
     if (side_wait || !mark.w || mark.on || keys || drag.on) return;
