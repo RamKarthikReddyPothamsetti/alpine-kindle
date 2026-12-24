@@ -6,6 +6,7 @@
  *   type WORDS, key NAME, enter           go ROW     he scrolls there   talk TYPE WORDS     its half on the computer says so (\n: a line end)
  *   ring ID       what the app has told Ink to ring with this number rings now
  *   given PATH    the next `show` finds this file waiting               dark 0|1
+ *   hide          he leaves; the answer is what Ink keeps of it: ROW PLACE
  *   page FILE     what he sees now, as a PGM picture                    wait MS             timers and what the app watches go on meanwhile
  *   state         one line about everything; `bad` counts what an app must never do                 end */
 #include "app.h"
@@ -102,6 +103,7 @@ static void said(ink_app *a, char *line) {
         *to = 0;
         if (a->on->talked) a->on->talked(a, x, t, (int)(to - t));
     }
+    else if (!strcmp(line, "hide")) { char at[WIRE_TEXT] = ""; a->on->hide(a, at), printf("%d %s\n", a->place, at); return; }
     else if (!strcmp(line, "end")) a->over = 1;
     else if (!strcmp(line, "page")) { puts(page(a, rest) ? "ok" : "no such file"); return; }
     else if (!strcmp(line, "state")) {

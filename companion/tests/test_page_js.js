@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
 const { makeEnvironment, Element, Text } = require('./fakedom.js');
-const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
+const SOURCE = ['tube.js', 'page.js'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');   // together, as browser.py loads them
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
@@ -182,14 +182,14 @@ test('p13_strips_cached_same_scroll', () => {
 
 test('p14_bars_computed_once_per_look', () => {
   const env = makeEnvironment({ visualViewport: { pageLeft: 0, pageTop: 0, scale: 1, offsetLeft: 0, offsetTop: 0, width: 535, height: 672 } });
-  const doc = env.document;
-  for (let i = 0; i < 2; i++) {
-    const v = new Element('video', doc, { rect: { left: i * 120, top: 100, width: 100, height: 100 } }); v.controls = true; doc.body.append(v);
-  }
+  const doc = env.document, add = i => { const v = new Element('video', doc, { rect: { left: i * 120, top: 100, width: 100, height: 100 } }); v.controls = true; doc.body.append(v); };
+  add(0);
   let points = 0; doc.elementsFromPoint = () => { points++; return []; };
   vm.runInNewContext(SOURCE, env);
   points = 0; env.alpine.look(2, []);
-  assert(points <= 130, 'bars() rescanned per video in one look: ' + points);
+  const one = points; for (let i = 1; i < 4; i++) add(i);
+  points = 0; env.alpine.look(2, []);
+  assert(points < one + 40, 'bars() rescanned per video in one look: ' + one + ', then ' + points);   // it asks at 42 points
 });
 
 test('p18_refused_capped', () => {
@@ -249,6 +249,50 @@ test('p21_hidden_photo_not_duplicated', async () => {
   assert.strictEqual(await p, true);
   const html = env.alpine.article().html;
   assert.strictEqual((html.match(/<img /g) || []).length, 1, html);
+});
+
+// A page with one film, from [tag, class, address or null, ...what is in it]; 'film' is the film, 'time' the time a link may hold. Gives the address the Video app is sent to, if the film's own does not play.
+function belongs(page, href = 'https://a.test/') {
+  const u = new URL(href), env = makeEnvironment({ location: { href, protocol: u.protocol, host: u.host, hostname: u.hostname, pathname: u.pathname, search: '', hash: '' } }), doc = env.document;
+  let film; doc.baseURI = href;
+  const build = p => {
+    if (p === 'film') { film = new Element('video', doc, { src: 'https://cdn.test/f.mp4', rect: { left: 0, top: 0, width: 300, height: 200 } }); return film; }
+    if (typeof p === 'string') return new Element(p, doc);
+    const [tag, name, to, ...inside] = p, e = new Element(tag, doc, { ...(name && { class: name }), ...(to && { href: to }) });
+    e.append(...inside.map(build)); return e;
+  };
+  doc.body.append(...page.map(build));
+  doc.elementFromPoint = () => film; doc.elementsFromPoint = () => [film];
+  vm.runInNewContext(SOURCE, env);
+  return env.alpine.movie(10, 10).from[1];
+}
+const timed = (who, n, ...more) => ['div', 'cell', null, ['article', 'x', null, ['a', '', `/${who}`], ['div', 'top', null, ['a', '', `/${who}/status/${n}`, 'time'], ['a', '', `/${who}/status/${n}/numbers`]], ...more]];
+
+test('p22_a_film_belongs_to_its_post', () => {
+  const quote = ['div', 'quote', null, 'time', 'film'];
+  assert.strictEqual(belongs([['div', 'feed', null, timed('bo', 2), timed('al', 1, ['div', 'body', null, 'film']), timed('cy', 3)]]), 'https://a.test/al/status/1', 'under its time');
+  assert.strictEqual(belongs([['div', 'feed', null, timed('bo', 2), timed('al', 1, quote)]]), 'https://a.test/al/status/1', 'a film in what it quotes');
+  assert.strictEqual(belongs([['ul', '', null, ['li', '', null, ['h3', '', null, ['a', '', '/one']], 'film'], ['li', '', null, ['h3', '', null, ['a', '', '/two']]]]]), 'https://a.test/one', 'under its heading');
+  assert.strictEqual(belongs([['main', '', null, ['p-post', '', null, ['a', '', '/u/al'], ['a', '', '/u/al/p/1'], 'film'], ['hr', ''], ['p-post', '', null, ['a', '', '/u/bo'], ['a', '', '/u/bo/p/2']]]]), 'https://a.test/u/al/p/1', 'the longest address');
+  const news = 'https://a.test/news/today';
+  assert.strictEqual(belongs([['div', 'text', null, 'film', ['p', '', null, ['a', '', '/news/b']], ['p', '', null, ['a', '', '/news/c']]], ['div', 'more', null, ['a', '', '/news/d']]], news), news, 'one film in one article is the page');
+});
+
+test('p23_a_film_in_a_list_in_a_list', () => {
+  const said = (n, ...more) => ['li', '', null, ['a', '', `/al/status/1/answer/${n}`, 'time'], ...more], answers = (...film) => ['ul', '', null, said(7), said(8, ...film)];
+  assert.strictEqual(belongs([['div', 'feed', null, timed('al', 1, answers(), 'film'), timed('bo', 2, answers())]]), 'https://a.test/al/status/1', 'beside the answers');
+  assert.strictEqual(belongs([['div', 'feed', null, timed('al', 1, answers('film')), timed('bo', 2, answers())]]), 'https://a.test/al/status/1/answer/8', 'in one of the answers');
+});
+
+test('p24_rows_sent_ahead_have_no_floating_button', () => {
+  const env = makeEnvironment(), doc = env.document;
+  const round = new Element('button', doc, { text: '+', rect: { left: 460, top: 560, width: 56, height: 56 } }); Object.assign(round.computed, { position: 'fixed', transform: 'none' }); doc.body.append(round);
+  doc.elementsFromPoint = (x, y) => x > 460 && y > 560 && y < 616 ? [round] : [];
+  doc.documentElement.scrollHeight = 5000;
+  vm.runInNewContext(SOURCE, env);
+  env.alpine.look(2, [], true, false, true);
+  env.alpine.laneAway(900, 2, false); assert.strictEqual(round.style.getPropertyValue('opacity'), '0', 'it is in the rows, and once more on the screen');
+  env.alpine.laneBack(0); assert.strictEqual(round.style.getPropertyValue('opacity'), '', 'it did not come back');
 });
 
 (async () => {

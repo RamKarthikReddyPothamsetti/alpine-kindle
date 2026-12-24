@@ -232,10 +232,12 @@ class Ahead:
         """A picture was taken with its first row at P and bars of T and B: gives (a, b, dots) of the rows to send, or None. Rows that this picture cannot give
         count as done: else the same place would be asked for again and again."""
         self.steps += 1
-        P -= self.slid
+        P -= self.slid; had, self.had = self.had, []   # if this gives nothing, the old rows it was laid beside may be wrong themselves: then it goes on from the picture outwards
         if self.any:
             n, d, ink = self.lies(P, T, self.h - B, bits, spans)
-            if d >= 20 and d * 2 > ink:   # the page has moved on the way there
+            lap = (T, min(self.h - B, first - P)) if side > 0 else (max(T, stop - P), self.h - B)   # the rows beside those that are wanted: are they right, only something further on has changed
+            _, off, on = self.lies(P, *lap, bits, spans)
+            if d >= 20 and d * 2 > ink and (on < 20 or off * 4 > on):   # the page has moved on the way there
                 by, n = self.moved(P, T, self.h - B, bits, spans)
                 if not by and n >= 40: return None   # (else what lay there looks different now, a picture has come: the strip is right)
                 P += by
@@ -253,6 +255,6 @@ class Ahead:
         if not piece: return None
         a, b = max(piece[0], lo), min(piece[1], hi)
         if a >= b: return None
-        self.add(a, b)
+        self.had = had; self.add(a, b)
         for r in range(a, b): self.rows[r] = bits[(r - P) * self.row:(r - P + 1) * self.row]
         return a, b, bits[(a - P) * self.row:(b - P) * self.row]

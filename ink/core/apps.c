@@ -106,19 +106,33 @@ void apps_quit(ink *k, int i, int keep) {
 
 /* ---- to and from the front ---- */
 
+enum { HEARD = -1 }; /* the number of the PING behind each MOVED. zoom.c counts its own up from 1, and all others are 0 */
+void apps_moved(ink *k, int i) {
+    app *a = &k->apps[i];
+    const int end = roll_end(&a->paper);
+    if (!a->paper.seen || (a->told == end && a->goal < 0)) return;
+    a->told = end, a->goal = -1, a->unheard++;
+    apps_say(k, i, (wire){.what = WIRE_MOVED, .at = a->paper.window, .value = end}), apps_ask(k, i, (wire){.what = WIRE_PING, .id = HEARD});
+}
 void apps_behind(ink *k, int i) {
     app *a = &k->apps[i];
     roll *r = &a->paper;
     if (r->run.on || r->finger) roll_to(r, r->top);
     a->used = ink_now(k);
     if (a->state != OPEN) return;
-    if (r->seen && (a->told != roll_end(r) || a->goal >= 0)) a->told = roll_end(r), a->goal = -1, apps_say(k, i, (wire){.what = WIRE_MOVED, .at = r->window, .value = a->told});
+    apps_moved(k, i);
     a->saved = 0, apps_ask(k, i, (wire){.what = WIRE_HIDE});
 }
 int apps_unsaved(const ink *k) {
     int n = 0;
     for (int i = 0; i < APPS; i++) n |= i != k->front && (k->apps[i].state == OPEN || k->apps[i].state == LEAVING) && !k->apps[i].is_new && !k->apps[i].saved;
     return n;
+}
+void apps_from(ink *k, int i) {
+    const int to = k->front;
+    if (i < 0 || to < 0 || i == to) return;
+    for (int j = i; j >= 0; j = k->apps[j].before) if (k->apps[j].before == to) { k->apps[j].before = k->apps[to].before; break; } /* the way to it came from there: cut out, or Back would go round for ever */
+    k->apps[to].before = i;
 }
 void apps_leave(ink *k, int i) {
     const int to = k->apps[i].before;
@@ -291,7 +305,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     int front = k->front == i;
     double now = ink_now(k);
     box b = {within(m->at.x, 0, WIRE_H), within(m->at.y, 0, 1 << 28), within(m->at.w, 0, WIRE_H), within(m->at.h, 0, 1 << 28)};
-    a->asked = 0;
+    a->asked = a->steps = 0;
     switch (m->what) {
     case WIRE_FRAME:
         if (m->kind != 0 && m->kind != 1) break;
@@ -313,7 +327,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_PAPER:
         b = box_cut((box){0, b.y, WIRE_H, b.h}, wire_page(wire_lies(b)));
         roll_paper(&a->paper, b, within(m->value, 0, 1 << 28), m->more, m->kind);
-        a->told = m->more >= 0 ? m->more : a->told;
+        if (m->more >= 0) a->told = a->unheard ? -1 : m->more; /* a MOVED on the way to it names another place: then it is told once more */
         if (front && m->kind && a->page >= 0 && !k->due) k->due = now + FIRST_MS; /* header and rows come up together */
         if (front && a->page >= 0 && b.h && !apps_scrolls(a)) k->due = now + NAME_MS; /* the page in this shape is on its way, and the one he sees has lost its rows */
         break;
@@ -341,7 +355,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_TALK: half_talk(k, i, m); break;
     case WIRE_FILM: film_place(k, i, m); break;
-    case WIRE_PONG: if (front) zoom_hears(k, m->id); break;
+    case WIRE_PONG: if (m->id == HEARD) a->unheard--; else if (front) zoom_hears(k, m->id); break;
     case WIRE_SYSTEM: if (front) ink_asks(k, m->kind); break;
     case WIRE_DUE: ring_hears(k, i, m->kind, m->id, (long)(uint32_t)m->value, m->text); break;
     case WIRE_SET: if (front) power_set(k, m->kind, m->value); break;
@@ -359,7 +373,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_OPEN:
         if (!front) break; /* nobody else may take the glass away from him */
         apps_open(k, m->text);
-        if (k->front >= 0 && k->front != i) k->apps[k->front].before = i;
+        apps_from(k, i);
         if (k->old) k->old_from = i;
         break;
     case WIRE_LEAVE:
@@ -415,33 +429,36 @@ void apps_hear(ink *k, const struct pollfd *p, int n) {
         }
     }
 }
+static void old_ends(ink *k, int code) { /* -1: it crashed, or could not be started */
+    k->old = 0;
+    ink_log(k, "old app has ended", "", code);
+    if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
+    if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
+    const int was_dark = k->dark;
+    /* he may have used the same two switches in its Control Panel */
+    if (k->set.old_turned) ink_sideways(k, !access(k->set.old_turned, F_OK));
+    if (k->set.old_dark && k->dark != !access(k->set.old_dark, F_OK)) k->dark = !k->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY);
+    glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark), glass_warm(&k->glass, k->h.degrees(k->h.me));
+    /* It ended in good order, so what it left is known, and the next page comes like any other. In the dark the display itself turns what those apps draw: there the memory says what is on the glass only when the app has seen to it. */
+    const int seen_to = k->set.old_shown && !unlink(k->set.old_shown);
+    const int known = (code == 0 || code == 13 || code == 15) && (seen_to || (!k->dark && !was_dark)) && glass_found(&k->glass);
+    int from = k->old_from;
+    k->old_from = -1;
+    if (code == 0 && from >= 0) { /* "back": to the page that opened it. 13 is "home"; anything else is a crash */
+        char name[sizeof k->apps[from].name];
+        memcpy(name, k->apps[from].name, sizeof name), apps_open(k, name);
+    } else if (code == 15) apps_open(k, "wifi"); /* he held Wi-Fi in its Control Panel */
+    else apps_home(k);
+    if (!known) glass_flash(&k->glass);
+}
 void apps_reap(ink *k) {
     int status;
+    if (k->old < 0) old_ends(k, -1); /* fork() failed: nobody else would ever say that it has ended */
     for (pid_t p; (p = waitpid(-1, &status, WNOHANG)) > 0;) {
         for (int i = 0; i < APPS; i++) if (k->apps[i].pid == p && k->apps[i].state == STARTING) lost(k, i, "ended before it said a word");
         sonnet_reaped(k, p), sight_reaped(k, p);
-        if (p != k->old) continue;
-        k->old = 0;
-        int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-        ink_log(k, "old app has ended", "", code);
-        if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
-        if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
-        const int was_dark = k->dark;
-        /* he may have used the same two switches in its Control Panel */
-        if (k->set.old_turned) ink_sideways(k, !access(k->set.old_turned, F_OK));
-        if (k->set.old_dark && k->dark != !access(k->set.old_dark, F_OK)) k->dark = !k->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY);
-        glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark), glass_warm(&k->glass, k->h.degrees(k->h.me));
-        /* It ended in good order, so what it left is known, and the next page comes like any other. In the dark the display itself turns what those apps draw: there the memory says what is on the glass only when the app has seen to it. */
-        const int seen_to = k->set.old_shown && !unlink(k->set.old_shown);
-        const int known = (code == 0 || code == 13 || code == 15) && (seen_to || (!k->dark && !was_dark)) && glass_found(&k->glass);
-        int from = k->old_from;
-        k->old_from = -1;
-        if (code == 0 && from >= 0) { /* "back": to the page that opened it. 13 is "home"; anything else is a crash */
-            char name[sizeof k->apps[from].name];
-            memcpy(name, k->apps[from].name, sizeof name), apps_open(k, name);
-        } else if (code == 15) apps_open(k, "wifi"); /* he held Wi-Fi in its Control Panel */
-        else apps_home(k);
-        if (!known) glass_flash(&k->glass);
+        if (p == k->old) old_ends(k, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        if (k->code >= 0) return;
     }
 }
 

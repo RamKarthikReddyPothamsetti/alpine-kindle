@@ -101,6 +101,8 @@ typedef struct {
     int goal, told, saved, keep, placed, whole, before; /* where it was told that its paper is going, -1: it rests; the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
     struct { int kind, at; char text[WIRE_TEXT]; } typed; /* the keyboard it wants, 0 none; what stands around the cursor, which is after `at` bytes */
     int half, unsaid;                             /* the channel on which it speaks with its half on the computer, 0: none; a message was lost (half.c) */
+    int unheard;                                  /* so many MOVED it may not have read yet: where it goes meanwhile it could not know of them */
+    int steps;                                    /* so many steps of his finger were sent since it last said anything */
     int more, clip;                               /* it wants every gesture (HELLO); the clipboard it knows (share.copies) */
     double since, asked, used, second; int heard; /* started or told to quit; the oldest question without an answer (0: none); last seen by him; messages in this second */
 } app;
@@ -174,6 +176,8 @@ void apps_give(ink *, int i, wire m, int fd);     /* the same, with a file */
 void apps_ask(ink *, int i, wire m);              /* the same, and it has to answer */
 void apps_show(ink *, int i);                     /* he sees it now, in this look */
 void apps_quit(ink *, int i, int keep);
+void apps_from(ink *, int i);                     /* app i has opened the one in front: Back leads to it */
+void apps_moved(ink *, int i);                    /* it hears where its paper rests, if it does not know */
 void apps_behind(ink *, int i);                   /* he no longer sees it: it hears where its paper stopped, and HIDE */
 int  apps_unsaved(const ink *);                   /* does one that he has left still write down what he did? */
 void apps_leave(ink *, int i);                    /* back from it: to the app that opened it, or Home */

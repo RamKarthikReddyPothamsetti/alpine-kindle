@@ -119,7 +119,9 @@ def files(program):
     a.do('tap 400 %d' % y(6)); turns(a, 'a text'); a.say('go 1803'); turns(a, 'far down in a text'); same_words(a, 'a text', 46 + 46 * 40, 46, 68, 40)
     a.do('go 1803', 'turn 1'); one = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == one, 'to and fro is the same row'); a.say('go %d' % (one + 460)); two = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == two, 'also after he scrolled the turned page'); a.do('turn 0', 'back')
     a.do('hold 400 %d' % y(1), 'turn 1'); p = a.page(); a.do('hold 400 %d' % y(1)); ok(a.page() != p, 'a menu goes when he turns the page, and opens there, too'); a.do('back', 'turn 0')
-    a.do('go 0', 'hold 400 %d' % y(1), 'tap 536 %d' % (y(1) + 306)); s = a.state(); ok(s['keys'], 'a new name'); turns(a, 'a new name'); a.do('turn 1', 'type Xy'); p = a.page(); ok(a.state()['keys'] and p.dark(56, 436, 1392, 456) > 3000, 'the field is above the keyboard'); a.do('turn 0', 'back'); a.end()
+    a.do('go 0', 'hold 400 %d' % y(1), 'tap 536 %d' % (y(1) + 306)); s = a.state(); ok(s['keys'], 'a new name'); turns(a, 'a new name'); a.do('turn 1', 'type Xy'); p = a.page(); ok(a.state()['keys'] and p.dark(56, 436, 1392, 456) > 3000, 'the field is above the keyboard'); a.do('turn 0', 'back')
+    a.do('go 500', 'tap 400 %d' % (y(6) - 500), 'go 1803'); left = a.say('hide').split(' ', 1); b = App(program, INK_FILES_ROOT=a.dir + '/us', INK_FILES_TRASH=a.dir + '/us/.trash')
+    b.say('show ' + left[1]); ok(left[0] == '1803' and b.state()['place'] == 500, 'left from inside a text, and started anew: the list is where it was, not where the text was: %s, %d' % (left, b.state()['place'])); b.end(); a.end()
 
 def settings_files(a): pass
 def settings(program):
@@ -149,7 +151,7 @@ def books_files(a):
     a.write('docs/Letters.pdf', '%PDF letters', 1); a.write('docs/A novel.epub', 'PK novel', 2); [a.write('docs/Another book %02d.pdf' % i, '%%PDF %d' % i, 10 + i) for i in range(18)]; os.makedirs(a.dir + '/own'); os.makedirs(a.dir + '/reader')
 def books(program):
     a = App(program, **BOOKS); books_files(a); row = lambda i: 306 + 184 * i; wide = lambda: a.state()['turned']
-    a.do('show', 'go 700'); turns(a, 'the shelf'); a.do('go 0', 'turn 1', 'hold 1000 306'); p = a.page(); a.do('turn 0', 'turn 1'); ok(a.page() != p, 'a menu goes when he turns the page'); a.do('tap 1300 306', 'wait 100'); ok(not wide(), 'a file lies as it did when he read it last'); a.do('tap 540 900', 'tap 130 74'); ok(wide(), 'and so does the shelf'); a.say('turn 0')
+    a.do('show', 'go 700'); turns(a, 'the shelf'); a.do('go 0', 'turn 1', 'hold 1000 306'); p = a.page(); a.do('turn 0', 'turn 1'); ok(a.page() != p, 'a menu goes when he turns the page'); a.do('tap 1300 306', 'wait 100'); ok(wide(), 'Rotate is one switch: a file lies as the shelf did'); a.do('tap 540 900', 'tap 130 74'); ok(wide(), 'and so does the shelf'); a.say('turn 0')
     for name, i in (('a PDF', 0), ('a text', 1)):
         a.do('tap 400 %d' % row(i), 'wait 200'); turns(a, name + ', page by page', wide=i == 1); a.do('tap 540 900', 'tap 800 314', 'wait 300'); s = a.state(); ok(s['high'] == W + 376, name + ' scrolls: %s' % s)
         all_rows = s['rows']; a.do('go 9000', 'wait 300'); q = turns(a, name + ' that scrolls'); a.say('turn 1'); t = a.state(); ok(t['rows'] != all_rows and q.dark(0, 0, H, W) > 20000, name + ' is laid out for the turned page: %d rows, not %d' % (t['rows'], all_rows))

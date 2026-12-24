@@ -63,7 +63,7 @@ class FakeChrome:
         return FakeWait({"id": self.n, "result": r}, then)
     def call(self, method, params=None, session="page", limit=None): return self._do(method, params, session).get(limit)
     def send(self, method, params=None, session="page", then=None): return self._do(method, params, session, then)
-    def give_up(self, *methods): pass
+    def give_up(self, *methods, session=None): pass
     def waiting(self): return 0
     def no_answers(self): pass
     def stop(self): self.dead = True

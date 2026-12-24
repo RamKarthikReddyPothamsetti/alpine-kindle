@@ -258,8 +258,10 @@ int words_save(word_store *s, word_hand hand[2], const char *file) {
     char *cut = strrchr(dir, '/');
     if (cut) cut[cut == dir] = 0;
     int fd = open(cut ? dir : ".", O_RDONLY | O_CLOEXEC), busy = 0, good = 0;
-    for (int i = 0; i < TRIES && fd >= 0 && (busy = flock(fd, LOCK_EX | LOCK_NB) && errno == EWOULDBLOCK); i++) usleep(WAIT_US);
+    if (fd < 0) return 0; /* the folder is away: that is not he who threw the file away */
+    for (int i = 0; i < TRIES && (busy = flock(fd, LOCK_EX | LOCK_NB) && errno == EWOULDBLOCK); i++) usleep(WAIT_US);
     if (!busy) good = save(s, hand, file);
-    if (fd >= 0) { if (good) fsync(fd); close(fd); } /* so that the new name survives a power cut */
+    if (good) fsync(fd); /* so that the new name survives a power cut */
+    close(fd);
     return good;
 }

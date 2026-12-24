@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -22,7 +23,7 @@ static ink k;
 static char dir[300];
 static int ready[2], quiet[2]; /* ready: there is always something to read, so poll() never waits; quiet: never, so `cat` starts and stays */
 static touch_raw queue[8]; static int queued, button, slept, saved_then, ends;
-typedef struct { int sock, shown, place, late, saves, cancels, backs, gone; double hidden; wire_in in; } other; /* late: so many ms it needs to save */
+typedef struct { int sock, shown, place, late, saves, cancels, backs, gone, deaf; double hidden; wire_in in; } other; /* late: so many ms it needs to save; deaf: it is busy, and reads nothing */
 static other o[MANY];
 
 static void says(int i, wire m) { if (wire_send(o[i].sock, &m, -1)) o[i].gone = 1; }
@@ -30,7 +31,7 @@ static void others(void) {
     for (int i = 0; i < MANY; i++) {
         other *a = &o[i];
         wire m; int fd, got = 0;
-        while (!a->gone && (got = wire_take(a->sock, &a->in, &m, &fd, 0)) == 1) {
+        while (!a->gone && !a->deaf && (got = wire_take(a->sock, &a->in, &m, &fd, 0)) == 1) {
             if (fd >= 0) close(fd);
             if (m.what == WIRE_PING) says(i, (wire){.what = WIRE_PONG, .id = m.id});
             if (m.what == WIRE_SHOW) says(i, (wire){.what = WIRE_FRAME, .kind = a->shown ^= 1, .at = wire_page(0), .id = 1});
@@ -81,7 +82,7 @@ static void begin(void) {
     for (int i = 0; i < 3; i++) snprintf(at[i], sizeof at[i], "%s/%s", dir, (const char *const[]){"nowhere/socket", "apps", "places"}[i]);
     mkdir(at[2], 0700);
     FILE *f = fopen(at[1], "w");
-    if (f) fputs("home new /bin/cat\none new /bin/cat\ntwo new /bin/cat\n", f), fclose(f);
+    if (f) fputs("home new /bin/cat\none new /bin/cat\ntwo new /bin/cat\nthree old /bin/cat\n", f), fclose(f);
     settings set = {.socket = at[0], .apps = at[1], .places = at[2], .home = "home", .again = 1, .hw = power_world_pretend(dir)};
     host h = {0, take, nothing, waits, next, now, room, one, one, sleeps, shot};
     sim_reset(&s, 1), s.hiccups = 0, queued = button = slept = ends = 0;
@@ -138,6 +139,26 @@ int main(void) {
 
     begin(), drag(), ink_sheet(&k, &late_sheet), finger(1, 500, 600), finger(0, 500, 560), wait_ms(1000);
     check(!k.apps[ONE].paper.finger && !sheet_heard, "a sheet comes while he drags the paper: this finger is not for the sheet, and lets the paper go", sheet_heard), end();
+
+    begin(), o[ONE].deaf = 1, drag(), finger(0, 500, 660), wait_ms(4000);
+    o[ONE].place = 100, says(ONE, (wire){.what = WIRE_PAPER, .at = {0, HEAD, WIRE_W, WIRE_H - HEAD}, .value = ROWS, .more = 100}), wait_ms(20), o[ONE].deaf = 0, wait_ms(1500);
+    check(k.apps[ONE].paper.top == 100 && o[ONE].place == 100, "it goes to a row while Ink says that the paper rests at another: both mean the same row", o[ONE].place), end();
+
+    begin(), says(ONE, (wire){.what = WIRE_OPEN, .text = "two"}), wait_ms(300), says(TWO, (wire){.what = WIRE_OPEN, .text = "one"}), wait_ms(300);
+    says(ONE, (wire){.what = WIRE_LEAVE}), wait_ms(300), check(k.front == TWO, "Back: to the app that opened it", k.front);
+    says(TWO, (wire){.what = WIRE_LEAVE}), wait_ms(300), check(k.front == HOME_, "and Back again: Home, not round in a circle", k.front), end();
+
+    struct rlimit most; getrlimit(RLIMIT_NPROC, &most);
+    begin(), setrlimit(RLIMIT_NPROC, &(struct rlimit){0, most.rlim_max}), apps_open(&k, "three"), setrlimit(RLIMIT_NPROC, &most), check(k.old < 0, "no process can be started", k.old), wait_ms(100);
+    check(!k.old && k.front == HOME_, "an old app that cannot be started: Home, and not a glass that waits for it", k.front), end();
+
+    begin(), apps_go(&k, TWO, 1), wait_ms(1500), o[TWO].deaf = 1, finger(1, 300, 700);
+    for (int i = 0; i < 400; i++) finger(1, 300 + i % 40 * 10, 700);
+    finger(0, 300, 700), o[TWO].deaf = 0, wait_ms(300);
+    check(k.apps[TWO].state == OPEN && !o[TWO].gone, "a long stroke while the app saves: it is not ended", k.apps[TWO].state), end();
+
+    begin(), finger(1, 500, 60), wait_ms(150), k.turned = 1, finger(1, 501, 61);
+    check(o[ONE].cancels == 1, "the page turns under a finger: the app hears that it has ended", o[ONE].cancels), end();
 
     printf("leave: %d checks, %d failed\n", checks, failed);
     char rm[340]; snprintf(rm, sizeof rm, "rm -rf '%s'", dir); if (system(rm)) {}

@@ -18,6 +18,7 @@ R=100 E=24 S=short
 [ "$1" = all ] && R=1000 E=1 S=
 python3 test/program.py "$T/k" "$T/p" > "$T/program" 2>&1 & A=$!
 python3 test/wire.py "$T/k" "$T/i" > "$T/wire" 2>&1; count "$T/wire" "the Kindle's end against strangers"
+python3 test/ways.py > "$T/ways" 2>&1; count "$T/ways" "one way silent, the next one wrong"
 python3 test/run.py "$T/k" "$T/r" random $R > "$T/random" 2>&1; count "$T/random" "random breaks"
 python3 test/run.py "$T/k" "$T/c" crash $E > "$T/crash" 2>&1; count "$T/crash" "an end at any step"
 python3 test/pages.py "$T/pages" > "$T/page" 2>&1; count "$T/page" "a page he sent"

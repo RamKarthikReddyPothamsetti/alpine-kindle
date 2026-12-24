@@ -24,13 +24,13 @@ typedef struct {
     kept_look look; int looked;                                   /* looked: he or his last file of this kind has chosen */
     kept_cut cut;
 } kept_head;
-typedef struct { kept_head h; kept_mark mark[MARKS_MOST]; int marks, used; char room[MARKS_ROOM]; } kept;
+typedef struct { kept_head h; kept_mark mark[MARKS_MOST]; int marks, used; char room[MARKS_ROOM]; int unread; } kept; /* unread: its file is there, but could not be read to its end */
 
 void kept_name(const char *path, char out[32]);                   /* the name of its file */
 int  kept_load(kept *, const char *own, const char *before, const char *path); /* before: the folder of v1.0. 0: he never opened it; then it is empty, with its path */
 int  kept_read(const char *own, const char *name, kept_head *);   /* only the head, by the name of the file: for the shelf. 0: none */
-int  kept_before(const char *before, const char *path, kept_head *);/* the same from v1.0 */
-int  kept_save(const kept *, const char *own);                    /* 0, or errno */
+int  kept_before(const char *before, const char *path, kept_head *);/* the same from v1.0. -1: it is there, but cannot be read */
+int  kept_save(const kept *, const char *own);                    /* 0, or errno. Never over a file that could not be read: his marks are still in it */
 int  kept_moved(const char *own, const char *name, const char *path); /* the book of this file lies there now */
 uint64_t kept_print(const char *path);                            /* 0: it cannot be read */
 int  kept_add(kept *, int kind, double at, long long when, const char *text, const char *note); /* its number, in the order of the book; -1: no room */

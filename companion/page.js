@@ -310,8 +310,27 @@ globalThis.alpine ??= (() => {
   // A drawing that plays by itself (round and round, or short and silent) is no film. A stream (blob:) is one, also when it begins without sound.
   const watched = v => !v.loop && (film(v) || /^blob:/.test(v.currentSrc || v.src));
   const PLAYER = '.html5-video-player, #movie_player, #player, #player-container-id, ytm-player, ytd-player';
+  // The post a film belongs to, in a page with many: the nearest box around it that repeats, which is to say that beside it stands one of its kind, and each has an address of its own. A post's
+  // address lies under its time, else under its heading, else it is the longest. What repeats once more inside the box (the answers below a post) has addresses too, but not the box's. null: none.
+  const post = v => {
+    const TITLE = 'h1, h2, h3, h4, h5, h6', page = location.href.split('#')[0], known = new Map();
+    const once = (e, find) => { if (!known.has(e)) known.set(e, find()); return known.get(e); };
+    const links = box => once(box, () => [...(box.matches('a[href]') ? [box] : []), ...box.querySelectorAll('a[href]')].filter(a => a.host === location.host && web(a.href) && !(a.hash && a.href.split('#')[0] === page))
+      .map(a => ({ a, at: a.href, way: a.pathname.split('/').filter(Boolean), rank: a.querySelector('time') ? 2 : a.closest(TITLE) || a.querySelector(TITLE) ? 1 : 0 })));
+    const alike = (a, b) => a.at !== b.at && a.rank === b.rank && (a.rank > 0 || (a.way.length === b.way.length && a.way.some((part, i) => part === b.way[i])));
+    const names = e => (e.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+    const kin = e => [...(e.parentNode?.children || [])].filter(b => b !== e && b.tagName === e.tagName && (names(b).some(n => names(e).includes(n)) || !(names(b).length || names(e).length)));
+    const inner = (l, box) => { for (let e = l.a; e && e !== box; e = e.parentElement) if (kin(e).some(b => links(b).some(m => alike(l, m)))) return true; return false; };
+    const own = box => links(box).filter(l => !inner(l, box)).sort((a, b) => b.rank - a.rank || b.way.length - a.way.length)[0];
+    for (const box of upward(v)) {
+      if (links(box).length > 300) return null;   // no longer one of many, but most of the page
+      const mine = own(box);
+      if (mine && kin(box).some(b => { const other = own(b); return other && alike(mine, other); })) return mine.at;
+    }
+    return null;
+  };
   // {from: addresses to try, in this order; at: seconds it has played; title}, or null. Small pictures of videos in a list are links: they stay links.
-  const movie = (x, y) => {
+  const movie = (x, y, tapped) => {
     const top = !reading() && under(x, y);
     if (!top) return null;
     const answer = (from, v) => (from = [...new Set(from.filter(web))]).length ? { from, at: Math.floor(v?.currentTime || 0), title: document.title } : null;
@@ -328,8 +347,7 @@ globalThis.alpine ??= (() => {
     let box = v; const size = r => r.width * r.height, mine = size(v.getBoundingClientRect());   // the player around it, with its own buttons
     while (box.parentElement && size(box.parentElement.getBoundingClientRect()) <= mine * 1.35) box = box.parentElement;
     if (press && press !== v && !box.contains(press)) return null;
-    const post = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(location.hostname) && [...(above(v, 'article')?.querySelectorAll('a[href*="/status/"]') || [])].map(a => a.href.replace(/(\/status\/\d+).*/, '$1'))[0];
-    return answer([v.currentSrc || v.src, post || location.href], v);   // its own address is surely this one; the page may have several
+    return answer([v.currentSrc || v.src, (tapped && post(v)) || location.href], v);   // its own address is surely this one; the page may have several
   };
 
   const taken = v => v === globalThis.alpineLive?.eye();
@@ -1038,7 +1056,7 @@ globalThis.alpine ??= (() => {
 
   let mark = null;
   return {
-    moves, place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
+    moves, place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here((x, y) => movie(x, y, true)),
     pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
     press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
     look: (z, moving, ahead, live, rows) => {
@@ -1063,9 +1081,9 @@ globalThis.alpine ??= (() => {
     back: y => { try { unseen(false); scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150, apart = false; } },
     lane: laneAt, laneTo,
     laneAway: (y, z, live) => { quiet = performance.now() + 3000, apart = true;
-      try { const [, at] = laneTo(y), b = lane ? around(lane, z) : bars(z); return { at, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
+      try { const [, at] = laneTo(y), b = lane ? around(lane, z) : bars(z); unseen(true); return { at, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
       catch (e) { quiet = performance.now() + 150, apart = false; throw e; } },
-    laneBack: y => { try { return laneTo(y); } finally { quiet = performance.now() + 150, apart = false; } },
+    laneBack: y => { try { unseen(false); return laneTo(y); } finally { quiet = performance.now() + 150, apart = false; } },
     words: { ...words, start: here(words.start), to: here(words.to) },
     to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
     blur: () => active()?.blur?.(),

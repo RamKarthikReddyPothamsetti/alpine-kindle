@@ -9,6 +9,7 @@ W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -I../../app -I../../kit"
 A="../../../third_party/puff/puff.c ../notes/files.c ../../text/text.c ../../text/note.c ../../app/app.c ../../app/wire.c"
 N=0
 cc $W -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/dict" test/dict.c dict.c ../../../third_party/puff/puff.c && python3 -c 'import sys; sys.path.insert(0, "test"); import files; files.dictionary(sys.argv[1] + "/words/small")' "$T" && "$T/dict" "$T/words" > "$T/dictionary" 2>&1 || echo "FAILED: the dictionary" >> "$T/dictionary"
+mkdir "$T/marks" && cc $W -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/keep" test/keep.c keep.c -lm && "$T/keep" "$T/marks" >> "$T/dictionary" 2>&1 || echo "FAILED: the file of a book" >> "$T/dictionary"
 broken() { # what is broken, the file, the sed command, the test that must notice
     N=$((N + 1))
     turn; (
@@ -41,5 +42,5 @@ wait
 cat "$T/dictionary" "$T/all" "$T/turned" "$T"/broken*
 set -- $(tail -1 "$T/all") $(tail -1 "$T/turned")
 B=$(cat "$T/dictionary" "$T"/broken* | grep -c '^FAILED')
-echo "$(($1 + $5 + N + 1)) checks, $(($3 + $7 + B)) failed"
+echo "$(($1 + $5 + N + 2)) checks, $(($3 + $7 + B)) failed"
 [ $(($3 + $7 + B)) = 0 ]

@@ -71,7 +71,7 @@ static void brings(ink *k, ring_one *e) {
     if (!a || a->state == KEPT || a->state == LEAVING) apps_open(k, e->app);
     else if (a->state == OPEN && k->front != i) apps_go(k, i, 1);
     if ((i = app_index(k, e->app)) < 0) { e->told = -1; return; } /* there is no such app: it rings without it, and is not asked again */
-    if (k->front >= 0 && k->front != was && was >= 0) k->apps[k->front].before = was;
+    apps_from(k, was);
     if (k->apps[i].state != OPEN) return; /* it is starting: asked again in a moment */
     wire m = {.what = WIRE_RANG, .id = e->id, .value = (int32_t)(uint32_t)e->when};
     snprintf(m.text, sizeof m.text, "%s", e->text);

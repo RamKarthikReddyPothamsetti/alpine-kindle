@@ -218,6 +218,22 @@ def b20_fetch_missing_data_and_join():
     assert got == b"ab", (got, calls)
 
 
+@test
+def b21_a_window_that_closes_itself_leaves_nobody_waiting():
+    r, w = os.pipe()
+    c = Chrome.__new__(Chrome)
+    c.r, c.w, c.lock, c.dead, c.gone, c.open, c.n, c.session = r, w, threading.Lock(), False, False, {}, 0, "window"
+    p = Page.__new__(Page)
+    p.chrome, p.live, p.frames, p.worlds = c, None, {}, {}
+    p.lost_tab, p.hidden_tab = lambda s: s == "window", lambda s: None
+    asked, other = c.send("Runtime.evaluate"), c.send("Runtime.evaluate", session="behind")
+    p.event({"method": "Target.detachedFromTarget", "params": {"sessionId": "window"}})
+    try: asked.get(.2); raise AssertionError("an answer from a window that is gone")
+    except ChromeError: pass   # and not ChromeTimeout
+    assert not other.done.is_set(), "the page behind it still answers"
+    os.close(r); os.close(w)
+
+
 def main():
     names = sys.argv[1:]; failed = 0
     for fn in TESTS:

@@ -119,13 +119,14 @@ class Chrome:
 
     def send(self, method, params=None, session="page", then=None):
         """Sends without waiting. session: "page", None for the browser itself, or a session's id. then(answer or None) runs in the reading thread."""
-        wait = Wait(method, then)
+        if session == "page": session = self.session
+        wait = Wait(method, then, session)
         with self.lock:
             if self.dead or (self.gone and session): raise ChromeDead(method)
             self.n += 1
             self.open[self.n] = wait
             m = {"id": self.n, "method": method, "params": params or {}}
-            if session: m["sessionId"] = self.session if session == "page" else session
+            if session: m["sessionId"] = session
             data, end = memoryview(json.dumps(m).encode() + b"\0"), time.time() + LIMIT
             while data:
                 try: ready = select.select([], [self.w], [], max(0, end - time.time()))[1]
@@ -138,8 +139,8 @@ class Chrome:
 
     def call(self, method, params=None, session="page", limit=None): return self.send(method, params, session).get(limit)
 
-    def give_up(self, *methods):   # these questions get no answer any more, or much too late
-        with self.lock: left = [self.open.pop(n) for n, w in list(self.open.items()) if w.method in methods]
+    def give_up(self, *methods, session=None):   # these questions, or all to a session that has ended, get no answer any more, or much too late
+        with self.lock: left = [self.open.pop(n) for n, w in list(self.open.items()) if w.method in methods or session and w.session == session]
         for wait in left: wait.answer({"error": {"message": "the page has changed"}})
 
     def waiting(self):   # for how long somebody has been waiting for an answer
@@ -163,7 +164,7 @@ class Chrome:
 
 class Wait:
     """An open question to Chrome."""
-    def __init__(self, method, then): self.method, self.then, self.since, self.done, self.m = method, then, 0, threading.Event(), None
+    def __init__(self, method, then, session=None): self.method, self.then, self.session, self.since, self.done, self.m = method, then, session, 0, threading.Event(), None
     def answer(self, m):
         self.m = m; self.done.set()
         if self.then: self.then(m)
@@ -409,6 +410,7 @@ class Page:
                 if not self.lost_tab(p["sessionId"]):
                     self.frames.pop(p["sessionId"], None); self.worlds.pop(p["sessionId"], None)
                     for rec in getattr(self, "stack", ())[:-1]: rec["frames"].pop(p["sessionId"], None); rec["worlds"].pop(p["sessionId"], None)
+                self.chrome.give_up(session=p["sessionId"])   # a window that closed itself, a frame that went: Chrome answers nothing for it any more
             elif method == "Log.entryAdded" and p["entry"]["source"] == "security" and p["entry"]["text"].startswith("Not allowed to "):
                 scheme = re.search(r": ?([a-z-]+):", p["entry"]["text"])   # Chrome itself stopped a page that went to file:, data: or chrome:
                 self.refuse(scheme[1] if scheme else "such")

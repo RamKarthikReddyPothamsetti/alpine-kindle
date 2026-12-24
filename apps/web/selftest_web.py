@@ -25,13 +25,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APPS = os.path.dirname(HERE)
 ROOT = os.path.dirname(APPS)
 sys.path[:0] = [HERE, os.path.join(APPS, "tests")]
+import fake_mac  # noqa: E402
+fake_mac.H = 1408  # INK_BAR_STAYS: the view reaches from the shell's margin to the glass's end; our bar lies over it
 from fake_mac import FakeMac, H, Page, W, box, drawn, pack  # noqa: E402
 from test_harness import load_pgm, write_png_grey  # noqa: E402
 
 SIM = os.path.join(APPS, "out", "sim-web")
 BAR, SW, SH = 40, 1072, 1448
-WHOLE = "refresh top=40 bottom=1383 left=0 right=1071 wf=A2 full=0"
-FLASH_VIEW = "refresh top=40 bottom=1383 left=0 right=1071 wf=GC16 full=1"
+WHOLE = "refresh top=40 bottom=1447 left=0 right=1071 wf=A2 full=0"
+FLASH_VIEW = "refresh top=40 bottom=1447 left=0 right=1071 wf=GC16 full=1"
 FLASH_APP = "refresh top=40 bottom=1447 left=0 right=1071 wf=GC16 full=1"
 FLASH_ALL = "refresh top=0 bottom=1447 left=0 right=1071 wf=GC16 full=1"
 CALM_APP = "refresh top=40 bottom=1447 left=0 right=1071 wf=GC16 full=0"
@@ -81,7 +83,7 @@ class Run:
                 dumps.append(os.path.join(self.root, f"dump{n}.pgm"))
                 l = "dump " + dumps[-1]
             lines.append(l)
-        full = dict(os.environ, SIM_ROOT=self.root, INK_SHELL_DIR=os.path.join(ROOT, "desk", "out"), INK_SHOT_DIR=self.root,
+        full = dict(os.environ, SIM_ROOT=self.root, INK_BAR_STAYS="1", INK_SHELL_DIR=os.path.join(ROOT, "desk", "out"), INK_SHOT_DIR=self.root,
                     INK_WEB_PORT=str(port or (mac.port if mac else free_port())), **dict({"SIM_SOCK_MS": "40", "SIM_TEMP": "32"}, **(env or {})))
         try:
             p = subprocess.run([SIM, *args_], input="\n".join(lines) + "\n", capture_output=True, text=True, env=full, timeout=60)
@@ -232,7 +234,7 @@ def pictures():
         return l.startswith("page")
     mac = FakeMac(answer)
     r = Run("pictures", "wait 1500\ndump\ntap 500 500\nwait 500\ndump\ntap 500 500\nwait 500\ntap 500 500\nwait 500\ndump", mac)
-    same("pictures: hello first, then look", [l for _, l in mac.said][:4], ["alpine 1 web 1072 1344", "ahead 1", "live 1", "look"])
+    same("pictures: hello first, then look", [l for _, l in mac.said][:4], ["alpine 1 web 1072 1408", "ahead 2", "live 1", "look"])
     same("pictures: shown in order", [l for _, l in mac.said if l.startswith("shown")], ["shown 1", "shown 2", "shown 3", "shown 4"])
     check("pictures: raw, every dot", r.view(0) == a)
     want = bytearray(a)
@@ -243,7 +245,7 @@ def pictures():
     want[-1] = 0xA5
     check("pictures: the last eight dots", r.view(2) == bytes(want))
     same("pictures: only the box that changed, A2", [l for l in r.refreshes() if "A2" in l and "top=1384" not in l and "top=0" not in l],
-         [WHOLE, "refresh top=240 bottom=289 left=96 right=191 wf=A2 full=0", WHOLE, "refresh top=1383 bottom=1383 left=1064 right=1071 wf=A2 full=0"])
+         [WHOLE, "refresh top=240 bottom=289 left=96 right=191 wf=A2 full=0", WHOLE, "refresh top=1447 bottom=1447 left=1064 right=1071 wf=A2 full=0"])
     r.done()
 
 
@@ -390,7 +392,7 @@ def zones():
              ((300, 1400, 600, 1400), None)]
 
     def answer(c, l):
-        if l == "alpine 1 web 1072 1344":
+        if l == "alpine 1 web 1072 1408":
             c.line("ok", "state back=1 forward=1 reader=0 canread=1 zoom=2.0 loading=0")
             return True
         if l == "look":
@@ -453,7 +455,7 @@ def before_ok():
     """Nothing is said before "ok"; a Mac that never says it is no Mac after 10 s."""
     mac = FakeMac(lambda c, l: True)
     r = Run("before ok", "wait 1500\n" + tool("zoom") + ADDRESS + "tap 500 500\nwait 7000\ndump\nwait 2500\ndump", mac)
-    same("before ok: only the hello (and that it reads ahead)", mac.said[:3] + [x for x in mac.said if not x[1].startswith(("alpine", "ahead", "live"))], [(1, "alpine 1 web 1072 1344"), (1, "ahead 1"), (1, "live 1")])
+    same("before ok: only the hello (and that it reads ahead)", mac.said[:3] + [x for x in mac.said if not x[1].startswith(("alpine", "ahead", "live"))], [(1, "alpine 1 web 1072 1408"), (1, "ahead 2"), (1, "live 1")])
     check("before ok: then the offline page", CALM_APP in r.refreshes()[2:] and r.shots[0] != r.shots[1])
     r.done()
 
@@ -625,7 +627,7 @@ def says():
     mac = FakeMac(lambda c, l: {"tap 500 460": lambda: c.line("say Hello from the Mac"), "tap 500 560": lambda: c.line("saved A page \u00e9.epub", "saved ../../etc/passwd", "saved A page \u00e9.epub"),
                                 "tap 500 660": lambda: c.line("say " + long, "unknown words", "nothing", "zoom", "state", "", " ")}.get(l, lambda: False)() is True)
     r = Run("says", "wait 1500\ndump\ntap 500 500\nwait 500\ndump\nwait 5000\ndump\ntap 500 600\nwait 500\ndump\ntap 500 700\nwait 500\ndump\nwait 6000\ndump", mac)
-    check("says: over the view's bottom", r.rows(1, 1328, 1383) != r.rows(0, 1328, 1383) and r.rows(1, 40, 1327) == r.rows(0, 40, 1327))
+    check("says: over the view's bottom", r.rows(1, 1392, 1447) != r.rows(0, 1392, 1447) and r.rows(1, 40, 1391) == r.rows(0, 40, 1391))
     check("says: gone after 5 s", r.shots[2] == r.shots[0] and r.shots[5] == r.shots[0])
     check("says: a long one is cut", r.rows(4, 40, 1327) == r.rows(0, 40, 1327))
     same("says: the list of saved articles", open(os.path.join(r.root, "mnt/us/linux/web.saved"), encoding="utf-8").read(), "A page \u00e9.epub\n")
@@ -666,7 +668,7 @@ def film():
     same("film: the app gets the number, once", ran, ["0a1b2c3d"])
     check("film: the page is back, dot for dot, without the old notice", r.shots[0] and r.shots[0][2][BAR * SW:] == r.shots[1][2][BAR * SW:])
     check("film: everything flashes clean, the bar too", FLASH_ALL in r.refreshes(), None, r.refreshes())
-    same("film: the Mac is asked again", [l for _, l in mac.said if l.startswith(("alpine", "look"))], ["alpine 1 web 1072 1344", "look"] * 2)
+    same("film: the Mac is asked again", [l for _, l in mac.said if l.startswith(("alpine", "look"))], ["alpine 1 web 1072 1408", "look"] * 2)
     for code in (10, 11, 12, 13):
         go(f"the app ends with {code}", code=code, want=code)
     r, mac, ran = go("no such app", app=False)
@@ -882,9 +884,9 @@ def offline():
 
 def moved_by(shot, page, limit=700):
     """How many dots further down the page's rows stand on the screen (or None), and if the rest of the screen is white."""
-    row = len(shot) // 1344
+    row = len(shot) // 1408
     for by in sorted(range(-limit, limit + 1), key=abs):
-        a, b = (shot[by * row:], page[:(1344 - by) * row]) if by >= 0 else (shot[:by * row], page[-by * row:])
+        a, b = (shot[by * row:], page[:(1408 - by) * row]) if by >= 0 else (shot[:by * row], page[-by * row:])
         if a == b:
             return by, not any(shot[:by * row] if by >= 0 else shot[by * row:])
     return None, False
@@ -920,7 +922,7 @@ def follow():
 
 def black(shot, x, y, w, h):
     """Share of black in this box of a dump."""
-    row = len(shot) // 1344
+    row = len(shot) // 1408
     return sum(bin(int.from_bytes(shot[j * row + x // 8:j * row + (x + w) // 8], "big")).count("1") for j in range(y, y + h)) / (w * h)
 
 
@@ -969,7 +971,7 @@ def smooth():
     path = "".join(f"move 500 {1200 - 12 * i}\nwait 20\n" for i in range(1, 81))  # 960 up in 1.6 s
     mac = FakeMac()
     r = Run("smooth", "wait 1500\ndown 500 1200\nwait 60\n" + path + "dump\nwait 700\ndump\nup\nwait 800\ndump", mac)
-    steps = [l for l in r.out if l.startswith("refresh top=40 bottom=1383") and "wf=A2" in l]
+    steps = [l for l in r.out if l.startswith("refresh top=40 bottom=1447") and "wf=A2" in l]
     check("smooth: at least 9 pictures in 1.6 s", len(steps) >= 9, ">= 9", len(steps))
     far = [int(l.split()[3]) for _, l in mac.said if l.startswith("drag")]
     check("smooth: many questions, some ahead of the finger", len(far) >= 8 and min(far) < -960 * 1.5 + 1, None, far)
@@ -1159,11 +1161,11 @@ def fingers(a, b, steps, every=40, lift="slot 0\nup\nslot 1\nup"):
 
 def larger(shot, page, f, x0, y0, x1, y1):
     """Share of 4000 places where the screen shows the page f thousandths as large, with x0 y0 of it at x1 y1 (view dots)."""
-    r, good, row = random.Random(4), 0, len(shot) // 1344
+    r, good, row = random.Random(4), 0, len(shot) // 1408
     for _ in range(4000):
-        x, y = r.randrange(1072), r.randrange(1344)
+        x, y = r.randrange(1072), r.randrange(1408)
         sx, sy = (x0 + (x - x1) * 1000 / f) // 1, (y0 + (y - y1) * 1000 / f) // 1
-        want = page[int(sy) * row + int(sx) // 8] >> (7 - int(sx) % 8) & 1 if 0 <= sx < 1072 and 0 <= sy < 1344 else 0
+        want = page[int(sy) * row + int(sx) // 8] >> (7 - int(sx) % 8) & 1 if 0 <= sx < 1072 and 0 <= sy < 1408 else 0
         good += want == shot[y * row + x // 8] >> (7 - x % 8) & 1
     return good / 4000
 
@@ -1226,7 +1228,7 @@ def wide():
     mac.scale = 300
     r = Run("wide, drag", "wait 1500\ndown 500 700\nwait 60\n" + "".join(f"move {500 + 20 * i} {700 - 10 * i}\nwait 40\n" for i in range(1, 11)) + "wait 500\ndump\nup\nwait 300", mac)
     page, shot, row = page_at(0), r.view(0), 134
-    good = all(shot[y * row:(y + 1) * row] == bytes(25) + page[(y + 100) * row:(y + 101) * row - 25] for y in range(0, 1344 - 100))
+    good = all(shot[y * row:(y + 1) * row] == bytes(25) + page[(y + 100) * row:(y + 101) * row - 25] for y in range(0, 1408 - 100))
     check("wide: the picture goes 200 to the right and 100 up, white at its side", good and not any(shot[-100 * row:]))
     drags = [l for _, l in mac.said if l.startswith("drag")]
     check("wide: drag tells both ways", drags and len(drags[0].split()) == 5 and drags[0].startswith("drag 500 660 -"), None, drags)
@@ -1378,7 +1380,7 @@ def wrong():
     bad = {
         "width 0": f(b"frame 1 0 0 0 8 raw 0"), "height 0": f(b"frame 1 0 0 8 0 raw 0"), "x not on a byte": f(b"frame 1 4 0 8 1 raw 1", b"a"),
         "width not on a byte": f(b"frame 1 0 0 12 1 raw 2", b"ab"), "too far right": f(b"frame 1 1072 0 8 1 raw 1", b"a"), "wider than the view": f(b"frame 1 0 0 1080 1 raw 135", b"a" * 135),
-        "over the right edge": f(b"frame 1 8 0 1072 1 raw 134", b"a" * 134), "too far down": f(b"frame 1 0 1344 8 1 raw 1", b"a"), "over the lower edge": f(b"frame 1 0 1 1072 1344 raw 180096"),
+        "over the right edge": f(b"frame 1 8 0 1072 1 raw 134", b"a" * 134), "too far down": f(b"frame 1 0 1408 8 1 raw 1", b"a"), "over the lower edge": f(b"frame 1 0 1 1072 1408 raw 188672"),
         "raw one short": f(b"frame 1 0 0 16 1 raw 1", b"a"), "raw one more": f(b"frame 1 0 0 8 1 raw 2", b"ab"), "negative": f(b"frame 1 -8 0 8 1 raw 1", b"a"), "plus sign": f(b"frame 1 +8 0 8 1 raw 1", b"a"),
         "huge number": f(b"frame 1 0 0 8 4294967297 raw 1", b"a"), "huge width": f(b"frame 1 0 0 2147483648 2 raw 0"), "product that wraps": f(b"frame 1 0 0 1072 999999999 raw 1", b"a"),
         "code unknown": f(b"frame 1 0 0 8 1 zip 1", b"a"), "word missing": f(b"frame 1 0 0 8 1 raw"), "word too much": f(b"frame 1 0 0 8 1 raw 1 1", b"a"), "nothing after frame": f(b"frame"),
@@ -1435,7 +1437,7 @@ def trickle():
 
     def drip(c):
         pic = pack(box(W, H, 0x0F))
-        data = b"frame 1 0 0 1072 1344 pb %d\n" % len(pic) + pic
+        data = b"frame 1 0 0 1072 1408 pb %d\n" % len(pic) + pic
         for i in range(0, len(data), 16):  # the pauses let the virtual clock go on
             c.send(data[i:i + 16])
             time.sleep(0.06 if i % 320 == 0 else 0.001)
@@ -1489,7 +1491,7 @@ def claude_window():
 @test
 def stuck():
     """The Mac is gone in the middle of a frame, and nothing closes the connection."""
-    mac = FakeMac(lambda c, l: l == "tap 500 460" and c.send(b"frame 9 0 0 1072 1344 raw 180096\n" + b"\xff" * 1000))
+    mac = FakeMac(lambda c, l: l == "tap 500 460" and c.send(b"frame 9 0 0 1072 1408 raw 188672\n" + b"\xff" * 1000))
     r = Run("stuck", "wait 1500\ndump\ntap 500 500\nwait 9500\ndump\nwait 1500\ndump\nwait 6000\ndump", mac)
     check("stuck: nothing of it shows", r.shots[0] == r.shots[1])
     check("stuck: after 10 s without a byte the offline page", r.rows(2, 40, 200).count(0) > 500 and r.shots[2] != r.shots[1])
@@ -1501,13 +1503,13 @@ def stuck():
 @test
 def fuzz():
     """Changed, doubled and dropped bytes, in random chunks. Only the sanitizers judge."""
-    base = stream() + b"frame 3 0 0 1072 1344 pb 2\n" + pack(box(W, H, 0x33)) + b"field 1 password\nfield 1 area\nsay \xc3\xa9\n"
+    base = stream() + b"frame 3 0 0 1072 1408 pb 2\n" + pack(box(W, H, 0x33)) + b"field 1 password\nfield 1 area\nsay \xc3\xa9\n"
 
     def part(seed):
         rnd = random.Random(seed)
 
         def answer(c, l):
-            if l == "alpine 1 web 1072 1344":
+            if l == "alpine 1 web 1072 1408":
                 d = bytearray(base)
                 for _ in range(rnd.choice((0, 1, 1, 2, 5))):
                     i = rnd.randrange(3, len(d))
@@ -1582,7 +1584,7 @@ def leaving():
         want = mac.here.picture("2.0")
         path = os.path.join(r.root, LAST)
         data = open(path, "rb").read() if os.path.exists(path) else b""
-        check(f"{name}: the page is kept", data == b"web1 1072 1344\n" + want, None, (len(data), data[:20]))
+        check(f"{name}: the page is kept", data == b"web1 1072 1408\n" + want, None, (len(data), data[:20]))
         check(f"{name}: no half file stays", os.listdir(os.path.join(r.root, "tmp")) == ["web.last"])
         same(f"{name}: only for him", os.stat(path).st_mode & 0o777 if data else None, 0o600)
         mac.stop()
@@ -1594,7 +1596,7 @@ def leaving():
             r3 = Run("coming back live", "wait 1500\ndump", FakeMac(), root=r.root)
             check("coming back: then the live one", r3.view(0) == r3.mac.here.picture("2.0") != want)
             r3.done()
-            for what, broken in (("cut", data[:5000]), ("other size", data.replace(b"1344", b"1343", 1)), ("no head", b"\n" * 200), ("empty", b"")):
+            for what, broken in (("cut", data[:5000]), ("other size", data.replace(b"1408", b"1407", 1)), ("no head", b"\n" * 200), ("empty", b"")):
                 r4 = Run(f"last page {what}", "wait 300\ndump", FakeMac(lambda c, l: True), root=r.root, files={LAST: broken})
                 check(f"last page {what}: not used", r4.view(0)[:134 * 300] == bytes(134 * 300))
                 r4.done()
@@ -1645,15 +1647,15 @@ def ahead_rows():
     row = lambda r, y: r.view(0, y, y + 1)   # a row of the screen's view
     slow = {"SIM_SOCK_MS": "500"}   # the stand-in gives the Mac this long between two reads: the place is read, and only then the rows
     cases = {
-        "old V ignored (the place first, the rows 300 ms later)": (lambda c: (c.line("place 2 0 5376 0 0"), time.sleep(.3), c.rows(1, 1344, rows)), bytes(W // 8), True),
-        "kept": (lambda c: c.rows(1, 1344, rows), F0, True),
-        "new V kept": (lambda c: (c.line("place 2 0 5376 0 0"), c.rows(2, 1344, box(W, H, 0xCC))), bytes([0xCC]) * (W // 8), True),
-        "a new V clears": (lambda c: (c.rows(1, 1344, rows), c.line("place 2 0 5376 0 0")), bytes(W // 8), True),
-        "same V, a new place: kept": (lambda c: (c.rows(1, 1344, rows), c.line("place 1 0 5376 10 10")), F0, True),
-        "L = 0: nothing is kept": (lambda c: (c.line("place 1 0 0 0 0"), c.rows(1, 1344, rows)), bytes(W // 8), True),
-        "no place: ignored": (lambda c: c.rows(1, 1344, rows), bytes(W // 8), False),
-        "place with bars over the whole view: ignored": (lambda c: (c.line("place 2 0 5376 700 700"), c.rows(1, 1344, rows)), F0, True),
-        "place with junk": (lambda c: (c.line("place 1 0 5376 0"), c.line("place 1 0 5376 0 0 7"), c.line("place 1 0 x 0 0"), c.line("place -1 0 5376 0 0"), c.rows(1, 1344, rows)), F0, True)}
+        "old V ignored (the place first, the rows 300 ms later)": (lambda c: (c.line("place 2 0 5376 0 0"), time.sleep(.3), c.rows(1, 1408, rows)), bytes(W // 8), True),
+        "kept": (lambda c: c.rows(1, 1408, rows), F0, True),
+        "new V kept": (lambda c: (c.line("place 2 0 5376 0 0"), c.rows(2, 1408, box(W, H, 0xCC))), bytes([0xCC]) * (W // 8), True),
+        "a new V clears": (lambda c: (c.rows(1, 1408, rows), c.line("place 2 0 5376 0 0")), bytes(W // 8), True),
+        "same V, a new place: kept": (lambda c: (c.rows(1, 1408, rows), c.line("place 1 0 5376 10 10")), F0, True),
+        "L = 0: nothing is kept": (lambda c: (c.line("place 1 0 0 0 0"), c.rows(1, 1408, rows)), bytes(W // 8), True),
+        "no place: ignored": (lambda c: c.rows(1, 1408, rows), bytes(W // 8), False),
+        "place with bars over the whole view: ignored": (lambda c: (c.line("place 2 0 5376 700 700"), c.rows(1, 1408, rows)), F0, True),
+        "place with junk": (lambda c: (c.line("place 1 0 5376 0"), c.line("place 1 0 5376 0 0 7"), c.line("place 1 0 x 0 0"), c.line("place -1 0 5376 0 0"), c.rows(1, 1408, rows)), F0, True)}
     for name, (send, want, ahead) in cases.items():
         mac = ahead_mac(send, ahead)
         r = Run("ahead rows, " + name, SHAKE, mac, env=slow if name.startswith("old V") else None)
@@ -1686,7 +1688,7 @@ def ahead_wrong():
     bad = {
         "frame 0 without `ahead`": f(b"frame 0 0 0 1072 1 raw 134", one), "`ahead` and then a line": b"ahead 1 0\nsay x\n", "`ahead` and then another frame": f(b"ahead 1 0\nframe 1 0 0 8 1 raw 1", b"a"),
         "frame 0 too narrow": f(b"ahead 1 0\nframe 0 0 0 1064 1 raw 133", b"a" * 133), "frame 0 at x": f(b"ahead 1 0\nframe 0 8 0 1064 1 raw 133", b"a" * 133),
-        "frame 0 at y": f(b"ahead 1 0\nframe 0 0 1 1072 1 raw 134", one), "frame 0 too high": f(b"ahead 1 0\nframe 0 0 0 1072 1345 raw 180230"),
+        "frame 0 at y": f(b"ahead 1 0\nframe 0 0 1 1072 1 raw 134", one), "frame 0 too high": f(b"ahead 1 0\nframe 0 0 0 1072 1409 raw 188806"),
         "frame 0 of the wrong size": f(b"ahead 1 0\nframe 0 0 0 1072 2 raw 134", one), "frame 0 pb too long": f(b"ahead 1 0\nframe 0 0 0 1072 1 pb 2", b"\xff\x00"),
         "two `ahead`": b"ahead 1 0\nahead 1 0\n"}
     names = list(bad)
@@ -1739,14 +1741,14 @@ def ahead_swipes():
 
 @test
 def ahead_off():
-    """A Kindle that does not ask (`ahead 1`) gets no `place` and no rows from a Mac that would send them; and says it first thing."""
+    """A Kindle that does not ask (`ahead 2`) gets no `place` and no rows from a Mac that would send them; and says it first thing."""
     mac = FakeMac(ahead=True)
     r = Run("ahead off", "wait 1500\nswipe 500 1250 500 650 140\nwait 3000", mac, env={"INK_WEB_AHEAD": "0"})
     check("ahead off: no `ahead` line", not any(l.startswith("ahead") for _, l in mac.said), None, mac.said[:3])
     r.done()
     mac = FakeMac(ahead=True)
     r = Run("ahead on", "wait 1500", mac)
-    same("ahead on: the second line is `ahead 1`", [l for _, l in mac.said][:2], ["alpine 1 web 1072 1344", "ahead 1"])
+    same("ahead on: the second line is `ahead 2`", [l for _, l in mac.said][:2], ["alpine 1 web 1072 1408", "ahead 2"])
     r.done()
 
 
@@ -1791,7 +1793,7 @@ def no_shell():
     """Without the bar's files: the whole screen, and the power button leaves, as in Inkwell's apps."""
     mac = FakeMac(lambda c, l: l == "look")
     r = Run("no shell", "wait 1500\ntap 500 500\nwait 300\npower\nwait 500", mac, env={"INK_NO_SHELL": "1"})
-    same("no shell: the view is 40 rows higher", mac.said[0][1], "alpine 1 web 1072 1384")
+    same("no shell: the view is 40 rows higher", mac.said[0][1], "alpine 1 web 1072 1448")
     same("no shell: leaves", (mac.lines(), r.out[-1]), (["tap 500 500"], "exit 0"))
     r.done()
 

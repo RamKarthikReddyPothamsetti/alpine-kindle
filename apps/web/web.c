@@ -759,6 +759,7 @@ static void pinch_turn(double now) {
         tell("pinch %d %d %d %d %d\n", clamp(ink_pinch.x0, link_w), clamp(ink_app_y(ink_pinch.y0) - VIEW_Y, link_h), pinch_by(), ink_pinch.x - ink_pinch.x0, ink_pinch.y - ink_pinch.y0);
     } else if (now >= view_busy && !frame_waits && pinch_moved()) pinch_draw();
 }
+static int apart(void) { return drag.on || drag.left || pinched; } /* under his fingers and until the next picture, the screen stands elsewhere than `view` */
 static void say_show(const char *s);
 /* His sign for the page as on a computer (24 Dec 2026): a finger on one side and one on the side across, both still for three seconds, however he holds the Kindle.
  * The same again: back. A thumb is wide and rolls, and a palm can touch, too: other fingers do not matter while they lie near a side. */
@@ -794,6 +795,8 @@ static void say_show(const char *s) {
     say_until = now_ms() + (strcmp(s, "Copied") ? SAY_MS : 1500); /* his, 21 Dec 2026: 1 to 2 s */
     if (side_wait) return; /* not over the old picture: the next frame comes first */
     if (say[0]) say_draw();
+    else if (drag.left) { drag_draw(), memset(&way, 0, sizeof way); return; } /* the screen stands between two pictures */
+    else if (apart()) { tall.news = 1, pinched = 0; return; } /* the page is drawn under his fingers next, with these rows */
     else view_draw(0, vy, link_w, SAY_H);
     refresh(0, y, W, SAY_H, WF_A2, 0, 0);
 }
@@ -1233,17 +1236,18 @@ static void board_text(void) {
 static void keys_open(int which) {
     if (side) return;
     film_cancel();
-    int bar = bar_on;
-    busy_rest(), screen_new();
+    int bar = bar_on, whole = apart();
+    busy_rest(), screen_new(), pinched = 0;
     keys = which, secret = which == KEYS_FIELD && focus_secret, area = which == KEYS_FIELD && focus_area;
     line_clear();
     if (which == KEYS_ADDRESS) undo_reset(&line_undo, typed, 0, 0);
     board_text(), ink_keyboard(1, board_top());
     boxed = which == KEYS_ADDRESS || secret || !spot.ok, lift = 0, lift = lift_for(), ndue = echo.w = 0;
-    if (lift || bar != bar_on) view_draw(0, 0, link_w, link_h);
+    whole |= lift || bar != bar_on;
+    if (whole) view_draw(0, 0, link_w, link_h);
     say_draw(), keys_draw();
     /* Two refreshes, so that the line shows what he types while the keys still come up. */
-    int top = lift || bar != bar_on ? VIEW_Y : say[0] ? say_top() : keys_top();
+    int top = whole ? VIEW_Y : say[0] ? say_top() : keys_top();
     if (top < board_top()) refresh(0, top, W, board_top() - top, WF_A2, 0, 0);
     refresh(0, board_top(), W, H - board_top(), WF_DU4, 0, 0), board_new.w = 0;
     line_dirty = 0, line_busy = now_ms() + A2_MS;
@@ -2254,7 +2258,7 @@ static void field_key(ek_op op) {
     case EK_REDO: name = "redo"; break;
     default: return;
     }
-    tell("key %s%s\n", name, mod);
+    tell("key %s%s\n", name, mod), keys_sent++;
 }
 /* Text and keys of the Mac. In the address line they edit it; in a field of the page they go to the field as the on-screen keys do, with the editing keys
  * of editkeys.h (Option and Command words and lines, Del, Cmd A selects all, Ctrl A E K W U ...; Home and End are the line's); with no field they scroll.
@@ -2272,7 +2276,7 @@ static int web_key(const rk_event *ev) {
     int field = focus && keys == KEYS_OFF, page_h = link_h * 85 / 100;
     if (ev->type == RK_TEXT) {
         if (keys == KEYS_ADDRESS) line_put(0, ev->text);
-        else if (field) tell("type %s\n", ev->text);
+        else if (field) tell("type %s\n", ev->text), keys_sent++;
         else if (!strcmp(ev->text, " ")) scroll_by(page_h, link_w / 2, link_h / 2);
         return 1;
     }
@@ -2281,7 +2285,7 @@ static int web_key(const rk_event *ev) {
     if (ev->mods & RK_MOD_CMD) {
         if (keys == KEYS_OFF && k == RK_K_L) keys_open(KEYS_ADDRESS);
         else if (keys == KEYS_OFF && k == RK_K_R) load_again();
-        else if (field && k == RK_K_A) tell("key all\n");
+        else if (field && k == RK_K_A) tell("key all\n"), keys_sent++;
         else if (keys == KEYS_OFF && !field && k == RK_K_LEFT) go_back();
         else if (keys == KEYS_OFF && !field && k == RK_K_RIGHT) web_forward();
         else if (keys == KEYS_ADDRESS) line_edit(op);

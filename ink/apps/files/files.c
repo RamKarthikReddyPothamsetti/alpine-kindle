@@ -190,7 +190,7 @@ static void share_do(files *n, int row) {
 static void move_start(files *n, int row) {
     int idx[FS_MOST], k = picked(n, row, idx);
     n->moved_n = 0;
-    for (int i = 0; i < k && n->moved_n < MOVE_MOST; i++) if (!n->item[idx[i]].locked) snprintf(n->moved[n->moved_n++], FS_NAME, "%s", n->item[idx[i]].name);
+    for (int i = 0; i < k && n->moved_n < MOVE_MOST; i++) if (!fs_stays(&n->fs, n->dir, n->item[idx[i]].name)) snprintf(n->moved[n->moved_n++], FS_NAME, "%s", n->item[idx[i]].name);
     if (!n->moved_n) { tell(n, "That can't be moved."); return; }
     if (n->moved_n < k) line_set(n, "Some items are protected and stay where they are.", LINE_MS, 0);
     snprintf(n->moved_from, sizeof n->moved_from, "%s", n->dir), n->list_place = n->a->place, n->moving = 1, n->choosing = 0;
@@ -457,7 +457,8 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     files *n = a->me;
     if (n->page == RENAME) n->keys = 0;
     if (n->page == TRASH) snprintf(place, WIRE_TEXT, "trash");
-    else snprintf(place, WIRE_TEXT, "list %.400s", n->moving ? n->moved_from : n->dir); /* what he was doing with a thing is not kept; where he was is */
+    else if (n->page == LIST && !n->moving) snprintf(place, WIRE_TEXT, "list %.400s", n->dir);
+    else snprintf(place, WIRE_TEXT, "from %d %.400s", n->list_place, n->moving ? n->moved_from : n->dir); /* what he was doing with a thing is not kept; where he was is. The row that Ink keeps is one of the text he read */
 }
 static void show(ink_app *a, const char *place, int kind) {
     files *n = a->me;
@@ -465,9 +466,11 @@ static void show(ink_app *a, const char *place, int kind) {
     int other = n->turned != a->turned;
     n->turned = a->turned, n->watch_at = now_ms() + WATCH_MS;
     if (kind == WIRE_NEW) {
-        if (!strncmp(place, "list ", 5) && fs_inside(&n->fs, place + 5) && fs_stamp(place + 5) >= 0) snprintf(n->dir, sizeof n->dir, "%s", place + 5);
+        int row = a->place, at = 0;
+        if (!strncmp(place, "list ", 5)) at = 5; else sscanf(place, "from %d %n", &row, &at);
+        if (at && fs_inside(&n->fs, place + at) && fs_stamp(place + at) >= 0) snprintf(n->dir, sizeof n->dir, "%s", place + at);
         if (!strcmp(place, "trash")) { trash_show(n, a->place); return; }
-        list_show(n, a->place);
+        list_show(n, row);
         return;
     }
     if (other) { n->over = OVER_NONE; if (n->page == READ) text_turned(n); else page_new(n, INK_STAY); }

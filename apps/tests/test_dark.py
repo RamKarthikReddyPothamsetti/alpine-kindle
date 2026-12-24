@@ -133,6 +133,12 @@ PANEL_OPEN = ['down 800 0', 'wait 20', 'move 800 100', 'wait 20', 'up', 'wait 30
 PANEL_OFF = ['tap 500 1000', 'wait 300']
 
 
+def press(app, what):
+    """A tap on a button of the open Control Panel: Web has InkOS's (web/inkpanel.c), the others have the shell's (desk/shell.h, ctl_action_at)."""
+    own = os.path.exists(os.path.join(common.APPS, app, 'inkpanel.c'))
+    return {'dark': 'tap 232 290', 'sleep': 'tap 720 290'}[what] if own else {'dark': 'tap 350 300', 'sleep': 'tap 413 430'}[what]
+
+
 # ---- Desk's stand-in ---------------------------------------------------------------------------------------------
 
 DESK = None
@@ -218,7 +224,7 @@ def t_apps():
 
         # switched in its Control Panel and back; also persists over a restart
         root = make_root(app)
-        script = simple(app) + PANEL_OPEN + ['tap 350 300', 'wait 300']
+        script = simple(app) + PANEL_OPEN + [press(app, 'dark'), 'wait 300']
         lines, err, rc = run_app(app, script, root)
         rs = app_refreshes(lines)
         toggles = [r for r in rs if r['top'] == 0 and r['bottom'] == H - 1 and r['wf'] == 'GC16' and r['full'] == 1 and r['wait'] == 1]
@@ -229,7 +235,7 @@ def t_apps():
         # restart light state from the saved file: remove /run's file
         if os.path.exists(os.path.join(root, 'run/own/dark')):
             os.remove(os.path.join(root, 'run/own/dark'))
-        script = simple(app) + PANEL_OPEN + ['tap 350 300', 'wait 300']
+        script = simple(app) + PANEL_OPEN + [press(app, 'dark'), 'wait 300']
         lines, err, rc = run_app(app, script, root)
         rs = app_refreshes(lines)
         toggles = [r for r in rs if r['top'] == 0 and r['bottom'] == H - 1 and r['wf'] == 'GC16' and r['full'] == 1 and r['wait'] == 1]
@@ -247,7 +253,7 @@ def t_apps():
         # after a sleep in the stand-in (panel Sleep): night picture normal, page dark again on wake
         root = make_root(app)
         dark_root(root, True, saved=True, live=True)
-        script = simple(app) + PANEL_OPEN + ['tap 413 430', 'wait 200']
+        script = simple(app) + PANEL_OPEN + [press(app, 'sleep'), 'wait 200']
         lines, err, rc = run_app(app, script, root)
         rs = app_refreshes(lines)
         try:
@@ -570,9 +576,9 @@ def web_flash_count():
     listener.listen(2)
     port = listener.getsockname()[1]
     N = 12
-    STAYS = bool(os.environ.get('INK_BAR_STAYS'))  # the bar stands: 1344 view rows below row 104; else 1384 below the browser's own 64-row bar
-    VW, VH = 1072, 1344 if STAYS else 1384
-    VY = (BAR if STAYS else 0) + 64  # the browser toolbar is the top 64 rows of the app area
+    STAYS = bool(os.environ.get('INK_BAR_STAYS'))  # the shell's margin stands: the view is what lies below it; else the whole glass. The browser's own bar lies over the view
+    VY = BAR if STAYS else 0
+    VW, VH = W, H - VY
     base = bytes(VW // 8 * VH)
     state = {'shown': 0, 'err': ''}
 
@@ -635,7 +641,6 @@ def web_flash_count():
         p = subprocess.run([os.path.join(SIM, 'sim-web')], input='wait 50000\n', env=env, cwd=root, text=True, capture_output=True, timeout=15)
         th.join(1)
         rs = app_refreshes(p.stdout.splitlines())
-        # full-view frame refreshes are rows 40..1383 (link_h = 1344)
         frames = [r for r in rs if r['top'] == VY and r['bottom'] == VY + VH - 1 and r['left'] == 0 and r['right'] == W - 1]
         kinds = [(r['wf'], r['full']) for r in frames]
         want = [('GC16', 1) if n in (6, 12) else ('A2', 0) for n in range(1, N + 1)]

@@ -26,6 +26,7 @@ int  fs_inside(const fsys *, const char *path);              /* 1: at or under r
 int  fs_kind(const char *name);                              /* by its ending: KIND_TEXT, BOOK, PICTURE, FILM or OTHER */
 int  fs_valid_name(const char *name);                        /* what he may call a thing: not empty, not hidden, no / and none of \ : * ? " < > |, at most 255 bytes, not a reserved name */
 int  fs_locked(const fsys *, const char *dir, const char *name); /* 1: it is the system's: not to be renamed, moved or deleted, and folders in it are only to look at */
+int  fs_stays(const fsys *, const char *dir, const char *name);     /* it cannot be moved, renamed or thrown away: it is the system's, or something in it is */
 int  fs_secret(const char *name);                            /* 1: it holds a password or a key: never opened, never shared */
 
 /* The things of a folder, folders first, then by name, hidden ones left out. Only the names are read, so that 2,000 of them cost little.

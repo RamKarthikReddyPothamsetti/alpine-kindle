@@ -71,7 +71,7 @@ void shelf_read(books *n) {
         kept_name(f->path, name);
         int own = kept_read(n->own, name, &h), before = kept_before(n->before, f->path, &old);
         if (own) known(f, &h);
-        if (before && old.opened > f->opened) known(f, &old);
+        if (before > 0 && old.opened > f->opened) known(f, &old);
         fresh += !f->opened;
     }
     if (fresh) moved(n);

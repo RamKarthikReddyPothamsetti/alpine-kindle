@@ -12,7 +12,7 @@ def test(fn): TESTS.append(fn); return fn
 @test
 def b17_see_drops_picture_when_url_changed_during_look():
     class Client:
-        ahead, live, keys, field, w, h = False, True, 0, "", 8, 8
+        ahead, live, rows, a, want, keys, field, w, h = False, True, False, None, None, 0, "", 8, 8
         def __init__(self): self.lines, self.pics, self.cleans = [], [], []
         def line(self, *a, **k): self.lines.append(a)
         def picture(self, *a, **k): self.pics.append((a, k))
@@ -26,12 +26,12 @@ def b17_see_drops_picture_when_url_changed_during_look():
             return {"url": "https://a.test/" if self.calls == 1 else "https://b.test/", "title": "x", "back": False, "forward": False}
         def look(self):
             return {"reader": False, "canread": True, "title": "a", "video": False, "tube": None, "field": None, "caret": None,
-                    "bits": b"\x00" * 8, "y": 0}
+                    "bits": b"\x00" * 8, "y": 0, "still": (0, 0, 0, 0), "moves": None}
         def dragged(self): return (0, 0)
     svc = service.Service.__new__(service.Service)
     svc.client, svc.page = Client(), Page()
     svc.later, svc.due, svc.looked, svc.zoom = [], time.time() - 1, 0, 2.0
-    svc.last, svc.at, svc.back_to, svc.box, svc.after = {}, None, 0, None, None
+    svc.last, svc.at, svc.back_to, svc.box, svc.after, svc.moved = {}, None, 0, None, None, None
     svc.cond = threading.Condition()
     svc.left = lambda st: None
     told, soon, remembered = [], [], []
@@ -42,7 +42,7 @@ def b17_see_drops_picture_when_url_changed_during_look():
     svc.visited = lambda *a: None
     svc.where = lambda *a: None
     svc.remember = lambda *a: remembered.append(a)
-    svc.still = lambda client, bits: bits
+    svc.still = lambda client, bits, got: bits; svc.fixed = lambda *a: None; svc.bare = svc.again = 0
     svc.see()
     assert not svc.client.pics, ("old picture published under the new URL", svc.client.pics)
     assert not svc.last and not remembered, (svc.last, remembered)
@@ -52,7 +52,7 @@ def b17_see_drops_picture_when_url_changed_during_look():
 @test
 def b18_cdp_trips_reuse_status_when_no_navigation():
     class Client:
-        ahead, live, keys, field, w, h = False, True, 0, "", 8, 8
+        ahead, live, rows, a, want, keys, field, w, h = False, True, False, None, None, 0, "", 8, 8
         def line(self, *a, **k): pass
         def picture(self, *a, **k): pass
         def clean(self, boxes): pass
@@ -64,17 +64,17 @@ def b18_cdp_trips_reuse_status_when_no_navigation():
             return {"url": "https://a.test/", "title": "x", "back": False, "forward": False}
         def look(self):
             return {"reader": False, "canread": True, "title": "a", "video": False, "tube": None, "field": None, "caret": None,
-                    "bits": b"\x00" * 8, "y": 0}
+                    "bits": b"\x00" * 8, "y": 0, "still": (0, 0, 0, 0), "moves": None}
         def dragged(self): return (0, 0)
     svc = service.Service.__new__(service.Service)
     svc.client, svc.page = Client(), Page()
     svc.later, svc.due, svc.looked, svc.zoom = [], time.time() - 1, 0, 2.0
-    svc.last, svc.at, svc.back_to, svc.box, svc.after = {}, None, 0, None, None
+    svc.last, svc.at, svc.back_to, svc.box, svc.after, svc.moved = {}, None, 0, None, None, None
     svc.cond = threading.Condition()
     for name in ("left", "noticed", "remember"): setattr(svc, name, lambda *a: None)
     svc.tell = lambda *a: None; svc.soon = lambda *a: None
     svc.reopening = lambda *a: False; svc.visited = lambda *a: None
-    svc.where = lambda *a: None; svc.still = lambda client, bits: bits
+    svc.where = lambda *a: None; svc.still = lambda client, bits, got: bits; svc.fixed = lambda *a: None; svc.bare = svc.again = 0
     svc.see()
     assert svc.page.calls == 1, ("getNavigationHistory more than once in one look", svc.page.calls)
 
@@ -88,7 +88,7 @@ def b19_empty_frame_check_uses_count():
         def count(self, value): self.counts += 1; return 8
     bits = Bits()
     class Client:
-        ahead, live, keys, field, w, h = False, True, 0, "", 8, 8
+        ahead, live, rows, a, want, keys, field, w, h = False, True, False, None, None, 0, "", 8, 8
         def line(self, *a, **k): pass
         def picture(self, *a, **k): raise AssertionError("empty frame was published")
         def clean(self, boxes): pass
@@ -97,16 +97,16 @@ def b19_empty_frame_check_uses_count():
         def status(self): return {"url": "https://a.test/", "title": "x", "back": False, "forward": False}
         def look(self):
             return {"reader": False, "canread": True, "title": "a", "video": False, "tube": None, "field": None, "caret": None,
-                    "bits": bits, "y": 0}
+                    "bits": bits, "y": 0, "still": (0, 0, 0, 0), "moves": None}
     svc = service.Service.__new__(service.Service)
     svc.client, svc.page = Client(), Page()
     svc.later, svc.due, svc.looked, svc.zoom = [], time.time() - 1, 0, 2.0
-    svc.last, svc.at, svc.back_to, svc.box, svc.after = {}, None, 0, None, None
+    svc.last, svc.at, svc.back_to, svc.box, svc.after, svc.moved = {}, None, 0, None, None, None
     svc.cond = threading.Condition()
     soon = []
     svc.left = lambda *a: None; svc.tell = lambda *a: None; svc.soon = lambda *a: soon.append(a)
     svc.noticed = lambda *a: None; svc.reopening = lambda *a: False; svc.visited = lambda *a: None
-    svc.where = lambda *a: None; svc.still = lambda client, bits: bits; svc.remember = lambda *a: None
+    svc.where = lambda *a: None; svc.still = lambda client, bits, got: bits; svc.fixed = lambda *a: None; svc.bare = svc.again = 0; svc.remember = lambda *a: None
     svc.see()
     assert bits.iters == 0 and bits.counts >= 1 and soon, ("empty frame walked with any()", bits.iters, bits.counts, soon)
 
@@ -263,6 +263,39 @@ def b29_no_page_no_hurry():
     t = threading.Thread(target=svc.run, daemon=True); t.start(); time.sleep(.4)
     with svc.cond: svc.ending = True; svc.cond.notify()
     t.join(3); assert len(asked) < 5, len(asked)
+
+
+@test
+def b30_reload_with_a_place_in_the_address():
+    """Reload is `go` with the page's own address. With a `#` in it Chrome would only jump there."""
+    did = []
+    class Page:
+        held, moving = None, types.SimpleNamespace(touched=lambda: None)
+        def reload(self): did.append("reload")
+        def open(self, url): did.append(url)
+    svc = service.Service.__new__(service.Service)
+    svc.page, svc.films, svc.acted, svc.touched, svc.last, svc.exit, svc.reopen, svc.wide = Page(), None, 0, 0, {}, None, None, None
+    svc.client = types.SimpleNamespace(w=100, h=100, field="", told={"url": service.line_of("url", "https://a.test/x#part")})
+    svc.leaves = svc.soon = svc.log = lambda *a: None
+    for go in ("https://a.test/x#part", "https://a.test/x#other", "https://a.test/x"): svc.do("go", (go,))
+    assert did == ["reload", "https://a.test/x#other", "https://a.test/x"], did
+
+
+@test
+def b31_a_look_that_shows_nothing_new_keeps_what_moved():
+    """A list is built again: for one look nothing at all is there, and in that look everything has moved by 300. That picture is not shown, but the next one has to know of it."""
+    W, H = 16, 400; full, empty = b"\x5a" * (W // 8 * H), bytes(W // 8 * H); page = Page(); page.arrived, page.scale, page.nav = time.time() - 10, 1.0, 0
+    looks = [(empty, [300, 300]), (full, [0, 0])]; heard_of = []
+    def look():
+        bits, by = looks.pop(0)
+        return {"bits": bits, "still": [0, 0, 0, 0], "y": 0, "moves": by, "told": True, "field": None, "caret": None, "tube": None, "pictures": [], "reader": False, "canread": False, "title": "a", "video": False}
+    page.look, page.status, page.js = look, lambda: {"url": "https://a.test/", "title": "a", "back": False, "forward": False}, lambda what: None
+    svc = whole(page); svc.zoom = 2.0; c = svc.client; c.w, c.h, c.want, c.ahead = W, H, full, 2
+    svc.where = lambda client, page, got, st, told: heard_of.append(told)
+    for name in ("left", "noticed", "remember", "tell", "visited"): setattr(svc, name, lambda *a: None)
+    svc.reopening = lambda *a: False
+    for _ in range(2): svc.later, svc.due = [], time.time() - 1; svc.see()
+    assert not looks and heard_of == [[600, 600]], heard_of   # rows: twice as many as px
 
 
 def main():

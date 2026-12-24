@@ -38,8 +38,8 @@ def b09_cut_adds_only_captured_rows():
 def b10_bars_decay_when_they_shrink():
     a, _ = make()
     b = bits_for(100)
-    place = a.see("doc", 100, 1000, 60, 0, b, [], True)
-    assert place[2] == 0, place   # T over half the view: no read ahead
+    place = a.see("doc", 100, 1000, 70, 0, b, [], True)
+    assert place[2] == 0, place   # T over three fifths of the view: no read ahead
     place = a.see("doc", 100, 1000, 0, 0, b, [], True)
     assert place[2] == 1000 and a.T <= 50, ("stuck with the old tall bar", place, a.T)
 
@@ -148,6 +148,26 @@ def b17_a_head_that_gets_smaller_moves_nothing():
     a = ahead.Ahead(80, 1000, nxt, True, True); a.see("doc", 2000, 9000, 0, 0, at(2000), [(0, 1000)], True); a.cut(1, 3000, 0, 0, 3000, 4000, at(3000)); n = a.v
     a.see("doc", 2300, 9300, 0, 0, at(2000), [(0, 1000)], True, (), (300, 300)); a.parted(300, 300, 0)
     assert (a.v, a.slid, a.P, a.gone) == (n, 300, 2000, []), (a.v, a.slid, a.P, a.gone)
+
+
+@test
+def b18_a_change_out_of_sight_leaves_no_wrong_rows():
+    """While he reads, the page grows by 200 rows a little below the picture, or by 60 far above it (then the picture lies 60 rows further down). What is fetched after that is the page as it is."""
+    for at, more, told in ((3150, 200, (0, 0)), (1200, 60, (60, 60))):
+        v = [0]
+        def nxt(): v[0] += 1; return v[0]
+        a = ahead.Ahead(80, 1000, nxt, True, True); page = [words(i, 1) for i in range(9000)]; P = 2000
+        cut = lambda p: b"".join(page[p:p + 1000])
+        def fetch():
+            for n in range(30):
+                plan = a.plan()
+                if not plan: return n
+                side, place, first, stop = plan; a.cut(side, place, 0, 0, first, stop, cut(place))
+        a.see("doc", P, len(page), 0, 0, cut(P), [], True); fetch()
+        page[at:at] = [words(20000 + i, 1) for i in range(more)]; P += told[0]
+        a.see("doc", P, len(page), 0, 0, cut(P), [], True, (), told); a.parted(*told, 0); steps = fetch()
+        wrong = [p for p in range(P - 800, P + 4000) if a.rows.get(p - a.slid) != page[p]]
+        assert not wrong and steps < 10, (at, steps, len(wrong), wrong[:1])
 
 
 def main():

@@ -139,7 +139,7 @@ static void to_the_app(ink *k) { /* the talk is given as a file is: app.h, ink_f
     if (f) fputs(k->sonnet.id, f), fclose(f);
     int from = k->front;
     apps_open(k, "sonnet");
-    if (k->front >= 0 && from >= 0 && k->front != from) k->apps[k->front].before = from;
+    apps_from(k, from);
 }
 static int tapped(ink *k, int x, int y, box *changed) {
     sonnet *s = &k->sonnet;

@@ -186,7 +186,7 @@ def test_finding10_ai_markdown_parentheses():
 def test_finding11_picture_flat_grey():
     import picture
     w = h = 64
-    grey = bytes([150] * (w * h))
+    grey = bytes(150 if 16 <= x < 48 and 16 <= y < 48 else 100 for y in range(h) for x in range(w))   # of the page's own shade it would be a hole in the page, and black as that
     bits = picture.to_dots(grey, w, h, [(16, 16, 32, 32)])
     row = w // 8
     def black(x, y): return (bits[y * row + x // 8] >> (7 - x % 8)) & 1

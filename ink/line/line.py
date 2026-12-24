@@ -197,8 +197,10 @@ class Line:
         with self.mutex: self.outside.clear()
     def give_up(self, now, why):
         t, self.trying = self.trying, None; t.close()
-        if self.live: self.next_look = now + 10; return
+        late = bool(self.live) and self.live.late(now)
+        if self.live and not late: self.next_look = now + 10; return
         self.skip.add(t.way)                                        # another way may do better; when all were tried we begin again
+        if late: return                                             # look() asks for the next one
         self.next_look = now; self.refused = t.refused
         if t.refused: self.event("refused", 0, why="versions" if t.refused == 1 else "another computer"); self.skip.clear(); self.next_look = now + 30
     def look(self, now):

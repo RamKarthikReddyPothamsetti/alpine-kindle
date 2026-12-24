@@ -174,6 +174,7 @@ class Service:
         self.box = self.after = None; self.stands = 0         # the film's box; where one has ended; since when it stood there
         self.cond, self.inbox, self.ending = threading.Condition(), collections.deque(), False
         self.bare, self.bare_at = 0, [None, 0]   # since when nothing at all was to be seen on a page that had something; the place read ahead that was empty, how often
+        self.moved = None      # (page.arrived, above, below): how far the page has moved by itself (px) in the looks since the last picture that was sent; None: it has not said
         self.film_at = None    # where the film lay in the view at the last look
         self.again = 0         # so many looks in a row found what floats at two places
         self.due, self.later, self.acted, self.looked = None, [], 0, 0   # when to look at the page next, and when for sure; last touch, last look
@@ -487,6 +488,7 @@ class Service:
         elif word == "go":
             what, text = browser.address(parts[0])
             if what == "say": self.say(text)
+            elif "#" in text and client.told.get("url") == line_of("url", text): page.reload()   # Reload: opened once more, an address with a `#` only jumps to its place
             else: self.open(text)
         elif word == "type": client.keys += 1; page.type(parts[0])
         elif word == "key": client.keys += 1; page.key(parts[0], parts[1] or "")
@@ -717,6 +719,9 @@ class Service:
             elif self.film_full(page): self.turn_by = 0; self.soon(.1, .4)
         got = page.look()
         if not got: self.soon(0.1); return
+        if got.get("told"):   # not every look becomes a picture: what this one says counts until one does
+            was = self.moved if self.moved and self.moved[0] == page.arrived else (0, 0, 0)
+            self.moved = page.arrived, was[1] + got["moves"][0], was[2] + got["moves"][1]
         st = first if nav is not None and getattr(page, "nav", None) == nav else page.status()   # once more: it must belong to the page that was looked at
         if st["url"] != first["url"]: self.soon(0); return
         self.last = {"url": st["url"], **got, "bits": None}
@@ -743,7 +748,7 @@ class Service:
             if now - self.bare < 1: self.soon(.12); return
         self.bare = 0
         at, self.at = self.at, "held" if self.at in ("drag", "held") else None   # each drag gets one answer
-        slid = client.a.slid if client.a else 0; told = [ahead.rows_at(n, self.zoom) for n in got["moves"]] if got.get("told") else None
+        slid = client.a.slid if client.a else 0; told, self.moved = self.moved and [ahead.rows_at(n, self.zoom) for n in self.moved[1:]], None
         row, dragged = None, page.dragged() if at == "drag" else at if at == "end" else None
         if at in ("drag", "held") and client.a and client.a.any and not page.base and got.get("bars"):   # has a list moved its parts under his finger? What counts is what he sees
             client.a.drift(ahead.rows_at(got["y"], self.zoom), *got["bars"], got["bits"], [(max(0, r[1]), min(client.h, r[1] + r[3])) for r in (*got["pictures"], *(got.get("floats") or ()), *(got.get("hides") or ()))], told)
@@ -753,7 +758,7 @@ class Service:
             if client is not self.client: return
             got["bits"] = self.still(client, got["bits"], got)
             where = self.where(client, page, got, st, told) if at not in ("drag", "held") else None
-            if client.a and client.a.ok: client.a.parted(*(ahead.rows_at(n, self.zoom) for n in got["moves"]), slid)
+            if client.a and client.a.ok: client.a.parted(*(told or (0, 0)), slid)
             if client.a and client.a.gone: client.forget(client.a)
             client.picture(got["bits"], at=dragged, place=where, spot=spot, fixed=self.fixed(client, page, got), row=row)
             if self.after and not self.box: client.clean([self.after]); self.after = None

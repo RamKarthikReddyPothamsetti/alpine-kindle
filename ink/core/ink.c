@@ -108,7 +108,7 @@ static void rolls(ink *k, double now) {
         return;
     }
     r->hand = 0;
-    if (r->seen && (a->told != r->top || a->goal >= 0)) a->told = r->top, a->goal = -1, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .at = r->window, .value = a->told});
+    apps_moved(k, k->front);
 }
 
 /* ---- a press, a sheet ---- */
@@ -281,9 +281,14 @@ static void sleeps(ink *k, double now) {
 
 /* ---- fingers ---- */
 
+enum { STEPS = 150 }; /* half of what the line to an app holds */
 static void tell(ink *k, int kind, const gesture *g) { /* id: only PRESSED needs it, so it is that of the last DOWN */
     app *a = front(k);
     if (!a || a->state != OPEN) return;
+    if (kind == WIRE_DRAG || kind == WIRE_PINCH) { /* it is busy, and has not read them: the line stays free for the end of the stroke. Each step names the whole way, so the next one it gets is right again */
+        if (a->steps == STEPS) return;
+        if (++a->steps == STEPS / 2) apps_ask(k, k->front, (wire){.what = WIRE_PING}); /* one that reads them all, and has nothing to say, answers this */
+    }
     const roll *r = &a->paper;
     int row = g->y0 - r->window.y + r->top;
     if (!apps_scrolls(a) || g->y0 < r->window.y || g->y0 >= r->window.y + r->window.h || row >= r->rows || box_has(a->cover, g->x0, g->y0)) row = -1;
@@ -406,7 +411,7 @@ static void rules(ink *k) {
         if (a->can & WIRE_PEN) r.dead = PEN_DEAD, r.together = PEN_TOGETHER, r.on &= ~TOUCH_ON(PINCH); /* without PINCH a finger that lands later does not join the one that draws */
     }
     r.keys = typing_box(k), r.side = k->turned;
-    if (r.side != k->rules.side) { gesture unused[8]; touch_drop(&k->touch, 0, ink_now(k), unused); k->finger.rolls = 0; } /* a finger that is down still means the page as it lay before */
+    if (r.side != k->rules.side) ink_finger_ends(k), k->finger.rolls = 0; /* a finger that is down still means the page as it lay before */
     if (r.side != k->rules.side || r.on != k->rules.on || r.drags != k->rules.drags || r.dead != k->rules.dead || r.together != k->rules.together || memcmp(&r.keys, &k->rules.keys, sizeof r.keys)
         || memcmp(r.twice, k->rules.twice, sizeof r.twice)) k->rules = r, touch_set(&k->touch, &r);
 }

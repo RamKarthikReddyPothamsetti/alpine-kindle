@@ -136,7 +136,8 @@ def look_once_sideways_back_and_high_film():
     p = browser.Page.__new__(browser.Page)
     p.w, p.h, p.zoom = 16, 24, 1.0
     p.turned, p.side, p.base = True, False, None
-    p.leaving, p.shot, p.edges, p.inline = False, None, False, False
+    p.leaving, p.shot, p.edges, p.inline, p.rows = False, None, False, False, False
+    p.moves, p.told = [0, 0], False
     p.scale, p.lit, p.short, p.bits = 1.0, False, False, None
     p.moving, p.tones, p.verdicts = moving.Moving(), {}, picture.Verdicts()
     p.field = lambda got=None: None
@@ -148,7 +149,8 @@ def look_once_sideways_back_and_high_film():
                 "place": (0, 0, 1.0), "there": [0, 0, 1.0, state["full"], 536, 724], "refused": [], "short": False, "thumbs": False, "lit": False, "pictures": [], "over": {}, "signs": [],
                 "full": state["full"], "still": (0, 0)}
     def js(expr):
-        return got()["there"] if expr == "alpine.there()" else got()
+        there = got()["there"]
+        return there if expr == "alpine.there()" else [there, [], [], None] if expr.startswith("[alpine.there()") else got()
     p.js = js
     # turned on and film full screen: first look sets the side and asks for another one
     assert p.look_once() is None
@@ -202,22 +204,22 @@ def service_side_before_picture_and_new_client():
     svc = service.Service.__new__(service.Service)
     svc.page, svc.zoom = page, 2.0
     st = {"url": "https://a.test/", "title": "x", "back": False, "forward": False}
-    got = {"reader": False, "canread": True, "title": "x", "video": False, "still": (5, 7)}
+    got = {"reader": False, "canread": True, "title": "x", "video": False, "still": (5, 7, 0, 0)}
     bits1, bits2 = bytes(16 * 24 // 8), b"\xff" * (16 * 24 // 8)
     a, b = socket.socketpair()
     c1 = service.Client(a, 16, 24); svc.client = c1
     try:
-        svc.tell(c1, st, got); c1.picture(bits1)
+        svc.tell(c1, st, got); c1.picture(bits1, fixed=svc.fixed(c1, page, got))
         lines, frame, data = recv_until_frame(b)
         raw = picture.unpackbits(data) if frame.split()[-2] == "pb" else data
         assert "side 1" in lines and frame.startswith("frame 1 ") and raw == bits1, (lines, frame)
-        assert "still 24 0" in lines and "still 5 7" not in lines, lines
+        assert "still 24 0 0 0" in lines and "still 5 7 0 0" not in lines, lines
         # a change back to upright is told before the next picture
         c1.on_screen(1); page.side = False
-        svc.tell(c1, st, got); c1.picture(bits2)
+        svc.tell(c1, st, got); c1.picture(bits2, fixed=svc.fixed(c1, page, got))
         lines2, frame2, data2 = recv_until_frame(b)
         raw2 = picture.unpackbits(data2) if frame2.split()[-2] == "pb" else data2
-        assert "side 0" in lines2 and "still 5 7" in lines2 and frame2.startswith("frame 2 ") and raw2 == bits2, (lines2, frame2)
+        assert "side 0" in lines2 and "still 5 7 0 0" in lines2 and frame2.startswith("frame 2 ") and raw2 == bits2, (lines2, frame2)
         # a new client while sideways is told side 1 before its first picture
         page.side = True
         a2, b2 = socket.socketpair(); c2 = service.Client(a2, 16, 24); svc.client = c2

@@ -116,9 +116,10 @@ static void head_line(kept_head *h, char *line) {
     else if (!strcmp(line, "pace")) { if (sscanf(v, "%d %d", &h->pace, &h->paced) != 2) h->pace = h->paced = 0; }
     else if (!strcmp(line, "cut") && sscanf(v, "%f %f %f %f %f %f %f %f %f %f", &c.w, &c.h, &c.side[0].x0, &c.side[0].y0, &c.side[0].x1, &c.side[0].y1, &c.side[1].x0, &c.side[1].y0, &c.side[1].x1, &c.side[1].y1) == 10) h->cut = c;
 }
-/* marks: also those; 0: only the head. since: only marks that are newer. */
+/* 1: all of it is read; 0: there is none; -1: there is one, but not all of it can be read. marks: also those; 0: only the head. since: only marks that are newer. */
 static int read_file(const char *path, kept_head *h, kept *marks, long long since, long long *newest) {
     FILE *f = fopen(path, "re");
+    const int none = !f && (errno == ENOENT || errno == ENOTDIR);
     char *line = f ? malloc(LINE_ROOM) : 0;
     while (line && fgets(line, LINE_ROOM, f)) {
         double at;
@@ -132,7 +133,7 @@ static int read_file(const char *path, kept_head *h, kept *marks, long long sinc
         kept_add(marks, kind, at, when, text, note);
         if (newest && when > *newest) *newest = when;
     }
-    int good = line != 0;
+    int good = none ? 0 : !line || ferror(f) ? -1 : 1;
     free(line);
     if (f) fclose(f);
     return good;
@@ -140,13 +141,14 @@ static int read_file(const char *path, kept_head *h, kept *marks, long long sinc
 int kept_read(const char *own, const char *name, kept_head *h) {
     char at[FILE_PATH];
     memset(h, 0, sizeof *h), snprintf(at, sizeof at, "%s/%s", own, name);
-    return read_file(at, h, 0, 0, 0) && h->path[0];
+    return read_file(at, h, 0, 0, 0) > 0 && h->path[0];
 }
 static void before_path(const char *before, const char *path, const char *end, char out[FILE_PATH]) { char name[32]; before_name(path, name), snprintf(out, FILE_PATH, "%s/%s%s", before, name, end); }
 int kept_before(const char *before, const char *path, kept_head *h) {
     char at[FILE_PATH];
     memset(h, 0, sizeof *h), before_path(before, path, ".txt", at);
-    if (!read_file(at, h, 0, 0, 0) || strcmp(h->path, path)) return 0;
+    int got = read_file(at, h, 0, 0, 0);
+    if (got <= 0 || strcmp(h->path, path)) return got < 0 ? -1 : 0;
     if (h->pages && fabs(h->share * h->pages - h->page) > 1) h->share = (double)h->page / h->pages; /* its share is missing or old: then the page counts */
     return 1;
 }
@@ -160,6 +162,7 @@ static void ribbons_before(kept *k, const char *before, const char *path) { /* "
         if (sscanf(line, "mark %d", &page) != 1 || page < 0 || k->h.pages < 1) continue;
         if (k->marks < MARKS_MOST) { int t = put_text(k, ""), n = put_text(k, ""); if (n >= 0) k->mark[k->marks++] = (kept_mark){inside((double)page / k->h.pages), k->h.opened, MARK_RIBBON, t, n}; }
     }
+    if (!f || ferror(f)) k->unread = 1;
     if (f) fclose(f);
     for (int i = 1; i < k->marks; i++) for (int j = i; j > 0 && k->mark[j - 1].at > k->mark[j].at; j--) { kept_mark m = k->mark[j]; k->mark[j] = k->mark[j - 1], k->mark[j - 1] = m; }
 }
@@ -167,16 +170,18 @@ int kept_load(kept *k, const char *own, const char *before, const char *path) {
     char at[FILE_PATH], name[32];
     kept_head old;
     memset(k, 0, sizeof *k), kept_name(path, name), snprintf(at, sizeof at, "%s/%s", own, name);
-    int known = read_file(at, &k->h, k, 0, 0);
+    int known = read_file(at, &k->h, k, 0, 0), lost = known < 0, was;
     if (known && strcmp(k->h.path, path)) memset(k, 0, sizeof *k), known = 0; /* two paths with one name: once in 10^19 */
     snprintf(k->h.path, sizeof k->h.path, "%s", path);
-    if (!kept_before(before, path, &old)) return known;
+    was = kept_before(before, path, &old), k->unread = lost || was < 0;
+    if (was <= 0) return known;
     long long seen = k->h.seen ? k->h.seen : -1; /* v1.0 may have written 0 as a time */
     if (old.opened > seen && old.opened > k->h.opened) k->h.page = old.page, k->h.pages = old.pages, k->h.share = old.share, k->h.opened = old.opened; /* he read there last */
     if (!known) k->h.look = old.look, k->h.looked = old.looked;
     if (!known) snprintf(k->h.title, sizeof k->h.title, "%s", old.title), ribbons_before(k, before, path);
     if (old.opened > k->h.seen) k->h.seen = old.opened;
-    before_path(before, path, ".notes", at), read_file(at, 0, k, seen, &k->h.seen);
+    before_path(before, path, ".notes", at);
+    if (read_file(at, 0, k, seen, &k->h.seen) < 0) k->unread = 1;
     return 1;
 }
 
@@ -196,6 +201,7 @@ int kept_save(const kept *k, const char *own) {
     char at[FILE_PATH], hidden[FILE_PATH], name[32];
     const kept_head *h = &k->h;
     const kept_cut *c = &h->cut;
+    if (k->unread) return EIO;
     kept_name(h->path, name);
     FILE *f = begin(own, name, hidden, at);
     if (!f) return errno;
@@ -210,7 +216,7 @@ int kept_moved(const char *own, const char *name, const char *path) { /* the new
     kept *k = calloc(1, sizeof *k);
     char at[FILE_PATH], now[32];
     snprintf(at, sizeof at, "%s/%s", own, name), kept_name(path, now);
-    int good = k && read_file(at, &k->h, k, 0, 0);
+    int good = k && read_file(at, &k->h, k, 0, 0) > 0;
     if (good) snprintf(k->h.path, sizeof k->h.path, "%s", path), good = !kept_save(k, own);
     if (good && strcmp(name, now)) unlink(at);
     free(k);

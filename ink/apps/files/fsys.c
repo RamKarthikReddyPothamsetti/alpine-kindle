@@ -95,6 +95,7 @@ static int changeable(const fsys *f, const char *dir, const char *name, struct s
     if (lstat(at, st)) return FS_MISSING;
     return fs_locked(f, dir, name) || tree_locked(f, at, 0) ? FS_LOCKED : FS_OK;
 }
+int fs_stays(const fsys *f, const char *dir, const char *name) { struct stat st; return changeable(f, dir, name, &st) != FS_OK; }
 static void sync_dir(const char *dir) { int fd = open(dir, O_RDONLY | O_CLOEXEC); if (fd >= 0) fsync(fd), close(fd); }
 
 /* ---- a folder ---- */

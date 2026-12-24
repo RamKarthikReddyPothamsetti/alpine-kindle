@@ -274,6 +274,9 @@ static void test_shared(void) {
     keys_show(&b, KEYS_PROSE, "", ""), keys_hide(&b), words_keep(&k.words, "plimzo"), keys_save(&k);
     ok(!words_own(&b.words, "plimzo"), "a keyboard that is put away knows nothing of it yet", ""), keys_show(&b, KEYS_TERMINAL, "", "");
     ok(words_own(&b.words, "plimzo") != 0, "when it comes up again it knows what the other one has learned", in_file());
+    char away[600]; snprintf(away, sizeof away, "%s-away", dir), words_used(&k.words, "zeltik", 3), rename(dir, away);
+    num(keys_save(&k), 0, "the folder is away: it cannot write"), rename(away, dir), num(keys_save(&k), 1, "when it is there again it can");
+    ok(strstr(in_file(), "\nplimzo 3 !\n") && strstr(in_file(), "\nzeltik 3\n"), "and nothing that it had learned is lost", in_file());
     b.words.dirty = 0, keys_close(&b), again(0);
 }
 static void test_kinds(void) {
