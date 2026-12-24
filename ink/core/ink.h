@@ -38,6 +38,7 @@ enum {
     BYE_MS = 500,        /* when Ink ends: so long the app he sees may take to save */
     QUIT_MS = 2000,      /* so long it has for its last words */
     SHOW_MS = 80,        /* an app he comes back to may paint what is new, so that the glass changes only once */
+    READS_MS = 14,       /* so long after it was asked to the display reads a picture */
     FIRST_MS = 150,      /* the same for the rows of a new page */
     NAME_MS = 600,       /* an app that starts slower than this shows its name meanwhile */
     GUARD_MS = 200,      /* a finger that lands so soon after a new page meant the old one: nobody reacts that fast */

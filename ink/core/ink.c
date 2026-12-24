@@ -90,6 +90,9 @@ static void rolls(ink *k, double now) {
     /* The display still has the picture of before in work, and the last step waits: the next one goes in its place at that moment, with where the finger is then. Else
      * two go out close together, then a gap, and so on through the whole stroke, for a picture takes nearly as long as a step. */
     if (r->seen) r->next = fmax(r->next, glass_waits(&k->glass, r->window));
+    /* And never while the dots of the last step still move. Those that turned black then have to end first, and go white only a whole step later: he would see the
+     * old lines and the new ones, both dark. The display reads a picture READS_MS after it was asked to. */
+    if (r->seen) r->next = fmax(r->next, view_stands(k, r->window) - READS_MS);
     int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
     /* While he moves it, and until it has been still for a moment, all goes in the fast mode, also the last step and the rows that come late: a clean refresh would
      * hold up his next swipe. The display finishes it by itself. */

@@ -4,6 +4,9 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -121,6 +124,13 @@ void apps_show(ink *k, int i) {
     m.at = wire_page(k->sideways);
     a->fresh = 1, apps_ask(k, i, m), share_shows(k, i);
 }
+/* An old app draws on the glass itself. If Ink is killed, it must not go on drawing over what the next Ink shows. */
+static void ends_with_ink(void) {
+#ifdef __linux__
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+    if (getppid() == 1) _exit(1);
+#endif
+}
 static void start(ink *k, const char *name, const char *program, int i) {
     app *a = &k->apps[i];
     *a = (app){.state = STARTING, .sock = -1, .memory = -1, .page = -1, .is_new = 1, .before = -1, .since = ink_now(k)};
@@ -196,7 +206,7 @@ void apps_open(ink *k, const char *name) {
         ink_log(k, "old app", name, 0);
         k->h.let_go(k->h.me);
         fflush(0);
-        if ((k->old = fork()) == 0) { setpriority(PRIO_PROCESS, 0, 0), setenv("INKOS", "1", 1), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
+        if ((k->old = fork()) == 0) { ends_with_ink(), setpriority(PRIO_PROCESS, 0, 0), setenv("INKOS", "1", 1), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
         return;
     }
     if ((i = find(k, name)) < 0) for (i = 0; i < APPS && k->apps[i].state != FREE; i++) {}
