@@ -264,7 +264,8 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (first) k->due = now + FIRST_MS;
         if (k->due || k->cards || !zoom_page(k)) break;
         b = ink_answered(k, b);
-        view_show(k, b, VIEW_RESTS);
+        /* beside a paper that moves it goes in the same fast mode: a clean refresh there would hold up the next step */
+        view_show(k, b, a->paper.hand && b.y <= a->paper.window.y + a->paper.window.h && b.y + b.h >= a->paper.window.y ? VIEW_MOVES : VIEW_RESTS);
         break;
     case WIRE_READY: a->fresh = 0; break;
     case WIRE_PAPER:

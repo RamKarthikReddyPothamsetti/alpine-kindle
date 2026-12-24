@@ -23,7 +23,7 @@ void roll_paper(roll *r, box window, int rows, int place, int all_new) {
     if (window.h != r->window.h || window.y != r->window.y) all_new = 1;
     if (wire_lies(window) != wire_lies(r->window)) all_new = 1, coast_stop(&r->run), r->finger = r->hand = 0, r->carry = 0; /* the page was turned: what moved the old one means nothing here */
     r->window = window, r->rows = most(rows, 0);
-    if (all_new) r->lo = r->hi = r->old_lo = r->old_hi = r->ask_id = r->seen = 0, r->dry_up = r->dry_down = 0, r->stuck = 0;
+    if (all_new) r->lo = r->hi = r->old_lo = r->old_hi = r->ask_id = r->seen = 0, r->dry_up = r->dry_down = 0, r->none = 0, r->stuck = 0;
     r->hi = least(r->hi, r->rows), r->lo = least(r->lo, r->hi);
     if (place >= 0) r->at = place, coast_stop(&r->run);
     r->at = inside(r->at, 0, last_top(r));
@@ -33,6 +33,7 @@ void roll_paper(roll *r, box window, int rows, int place, int all_new) {
 }
 /* Rows he sees are painted anew where they are. Of the others the ring just lets go: they come again when they are needed. */
 void roll_stale(roll *r, int from, int to) {
+    r->none = 0;
     int t = target(r), lo = most(least(r->top, t), r->lo), hi = least(most(bottom(r, r->top), bottom(r, t)), r->hi);
     if (to > r->hi) r->dry_down = 0; /* they may have come */
     if (from < r->lo) r->dry_up = 0;
@@ -58,7 +59,7 @@ static int asking(roll *r, int from, int to, int upward, int *a, int *b) {
 }
 int roll_ask(roll *r, int *a, int *b) {
     int t = target(r), end = bottom(r, t), h = r->window.h;
-    if (r->ask_id || !r->rows || h <= 0) return 0;
+    if (r->ask_id || !r->rows || h <= 0 || (r->none && r->lo >= r->hi && r->lo != t)) return 0;
     if ((r->lo >= r->hi && r->lo != t) || t > r->hi || end < r->lo) r->lo = r->hi = t, r->old_lo = r->old_hi = r->dry_up = r->dry_down = 0; /* a leap: nothing of what is there helps */
     if (r->hi < end && !r->dry_down) return asking(r, r->hi, end, 0, a, b);
     if (r->lo > t && !r->dry_up) return asking(r, t, r->lo, 1, a, b);
@@ -92,6 +93,7 @@ void roll_part(roll *r, int id, int from, int to) {
     const int lo = r->ask_lo, hi = r->ask_hi, again = lo < r->hi && hi > r->lo;
     from = most(from, lo), to = least(to, hi);
     if (to <= from) from = to = hi;
+    r->none = r->lo >= r->hi && from >= to;
     const int first = r->lo >= r->hi && lo == r->hi && from < to; /* the first rows of a window: not those above it while there are none in it */
     if (from == lo && to == hi) { roll_filled(r, id); return; }
     if (again) { /* he had them, and the app has painted over them: what is left ends at the first one that is missing */
@@ -162,7 +164,7 @@ int roll_step(roll *r, double now, int *from, int *to) {
     if (r->run.on && can == r->top) r->next = fmax(r->next, now + HOLD_MS); /* nothing new to show yet: it need not look all the time */
     if (waits(r, can)) return ROLL_STILL;
     if (!r->seen || (can != r->top && now >= r->next)) {
-        r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = 0;
+        r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = r->none = 0;
         return ROLL_MOVED;
     }
     if (blocked(r, r->top) || (r->new_lo < r->new_hi && now < r->next)) return ROLL_STILL; /* rows that come between two steps go with the next one: a refresh of their own would keep it waiting */

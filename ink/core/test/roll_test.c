@@ -223,6 +223,29 @@ int main(void) {
         for (int i = 0; i < 600; i++) turn(t += 5, 10);
         OK(asks == had && roll_next(&r) > 1e17, "round %d: then it is quiet", round);
     }
+    for (int glides = 0; glides < 2; glides++) { /* he goes on over a paper of which the app has nothing yet, and it says so at once: it is asked with each step, not at each place in between */
+        double t = 1000, came = 0; int steps = 0, was = 0;
+        begin(30000, 0);
+        while (!r.seen) turn(t += 5, 0);
+        roll_landed(&r, t), roll_drag(&r, 1300, 1);
+        for (int i = 0; i < 100; i++) t += 13, roll_drag(&r, 1300 - 60 * i, 0), turn(t, 0); /* fast: past all that is there */
+        if (glides) roll_lift(&r, t, 6);
+        if (ring.id) roll_part(&r, ring.id, 0, 0), ring.id = 0;
+        asks = 0;
+        for (int i = 0; i < 120; i++) {
+            t += 13, was = r.top;
+            if (!glides) roll_drag(&r, 1300 - 60 * (100 + i), 0);
+            for (int k = 0; k < 4; k++) {
+                int f, e, id = roll_ask(&r, &f, &e);
+                if (id) asks++, roll_part(&r, id, 0, 0);
+            }
+            roll_step(&r, t, &a, &b), steps += r.top != was;
+        }
+        OK(steps > 1 && asks <= 3 * steps + 3, "glides %d: %d questions in %d steps over what is not there", glides, asks, steps);
+        roll_stale(&r, 0, r.rows); /* now it has them */
+        for (came = t; !whole() && t < came + 2000; ) turn(t += 5, 10);
+        OK(t - came <= ROLL_MS + 40, "glides %d: they are there after %.0f ms", glides, t - came);
+    }
     srand(4); /* anything he and the app can do, in any order: never a hole, never an old row at rest */
     for (int round = 0; round < 40; round++) {
         double t = 0; int down = 0, y = 700;

@@ -26,6 +26,7 @@ typedef struct roll {
     int old_lo, old_hi;        /* in the ring, but the app says they look different now */
     int ask_lo, ask_hi, ask_id, ids; /* asked for; ask_id 0: nothing is */
     int dry_up, dry_down;      /* the app has said that it does not have the rows above lo, below hi yet; nobody asks again until it says that something came */
+    int none;                  /* it had not one row of a whole window. While he goes on over what is empty it is asked again with each step, not at every place in between */
     int new_lo, new_hi;        /* came since the last look */
     int finger, way;           /* a finger moves it; 1 down the paper, -1 up */
     int hand;                  /* he has set it in motion, and it has not come to rest since: it moves, and does not leap to a place it was sent to */

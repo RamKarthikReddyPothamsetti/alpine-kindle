@@ -13,7 +13,8 @@ glass_job glass_take_job(glass *g, int i) {
 }
 /* Would the two together lie over a film that neither of them lies over? */
 static int covers_film(const glass *g, box a, box b) { return has_film(g, box_join(a, b)) && !has_film(g, a) && !has_film(g, b); }
-/* Jobs that touch become one: it goes when the last of them may, and clean if one of them wants that that is not covered by the newest. */
+/* Jobs that touch become one: it goes when the last of them may, and the larger one says how. A small thing that changes beside a page that moves under his
+ * finger goes fast with it and is finished later: clean, it would hold the whole page up for the time of a clean refresh. */
 void glass_add_job(glass *g, glass_job new) {
     for (int i = 0; i < g->jobs; i++) {
         /* without a free place: the one that grows least */
@@ -25,7 +26,9 @@ void glass_add_job(glass *g, glass_job new) {
         }
         if (other < 0) continue;
         const glass_job j = glass_take_job(g, other);
-        new = (glass_job){box_join(new.b, j.b), new.due > j.due ? new.due : j.due, new.fast && (j.fast || inside(j.b, new.b)), new.page};
+        const box both = box_join(new.b, j.b);
+        const int fast = area(new.b) >= area(j.b) ? new.fast : j.fast;
+        new = (glass_job){both, new.due > j.due ? new.due : j.due, fast && !overlap(both, g->unknown), new.page};
         i = -1;                                               /* it is larger now: begin again */
     }
     g->job[g->jobs++] = new;
