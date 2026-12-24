@@ -400,7 +400,7 @@ class Wide: # the app "wide": which line stands where
         w = H if turned else W; bad = []
         for y in range(self.TOP, end, 7):
             line = (top + y - self.TOP) // self.LINE; row = p[y * w:y * w + w]; is_ = sum((row[120 + 40 * b] < 128) << b for b in range(12))
-            if is_ != line or row[w - 34] != 85 + line % 2 * 85: bad.append((y, line, is_, row[w - 34]))
+            if is_ != line or row[w - 34] != line % 2 * 255: bad.append((y, line, is_, row[w - 34]))
         ok(not bad and p[10 * w + w - 30] == 0, '%s: %d rows are wrong, such as %s' % (what, len(bad), bad[:3]))
     def rests(self, what): self.s.until(lambda t: t['rests'] and not t['due'] and t['whole'], what); time.sleep(.3); return self.s.state()
     def key(self, c): return next((x + 141 * r.index(c) + 65, y) for r, (x, y) in self.KEYS.items() if c in r) if c != ' ' else (700, 906)
@@ -454,14 +454,14 @@ def test_over():
     """A thing that lies over the paper, and going to a place without painting everything again."""
     s = Sim(); s.at_home(); s.open('over'); s.shown('over'); time.sleep(.6); a = s.dump(); s.tap(500, 700); time.sleep(.4); p = s.dump(); s.file('over', p)
     box = lambda q, x0, y0, x1, y1: b''.join(q[y * W + x0:y * W + x1] for y in range(y0, y1))
-    ok(set(box(p, 250, 90, 650, 290)) == {85}, 'it lies over the header and over the paper'); ok(box(p, 0, 0, 250, H) == box(a, 0, 0, 250, H) and box(p, 650, 0, W, H) == box(a, 650, 0, W, H) and box(p, 0, 290, W, H) == box(a, 0, 290, W, H), 'and around it all is as before')
+    ok(set(box(p, 250, 90, 650, 290)) == {0}, 'it lies over the header and over the paper'); ok(box(p, 0, 0, 250, H) == box(a, 0, 0, 250, H) and box(p, 650, 0, W, H) == box(a, 650, 0, W, H) and box(p, 0, 290, W, H) == box(a, 0, 290, W, H), 'and around it all is as before')
     s.tap(400, 200); time.sleep(.3); ok(s.dump() == p, 'a tap on it is not for the row under it'); s.swipe(500, 1200, 500, 500, 100); time.sleep(.5); ok(s.state()['top'] == 0 and s.dump() == p, 'the paper stands still')
     s.home(); s.at_home(); ok(open(s.dir + '/places/over').read().split()[-1] == '-1', 'the app knows that he tapped the thing'); s.before(); s.shown('over'); time.sleep(.4); ok(s.dump() == p, 'coming back: still there')
     s.tap(500, 700, .43); time.sleep(.4); ok(s.dump() == a, 'gone without a trace'); s.swipe(500, 1200, 500, 900, 300, rest=.3); s.until(lambda t: t['rests'] and t['top'] > 200, 'and the paper scrolls again')
     s.swipe(500, 500, 500, 1300, 100); s.until(lambda t: t['rests'] and t['top'] == 0, 'the top'); time.sleep(.5)
     s.tap(900, 60); st = s.until(lambda t: t['top'] == 300 and t['rests'], 'it goes to a place'); time.sleep(.6); s.home(); s.at_home(); n = int(open(s.dir + '/places/over').read().split()[1]); ok(100 <= n < 600, 'and paints only what is missing: %d rows' % n)
     s.before(); s.shown('over'); time.sleep(.3); s.swipe(500, 1200, 500, 300, 60); time.sleep(.12); s.say('down 500 700'); time.sleep(.06); s.say('up'); time.sleep(.2); s.tap(500, 700); s.until(lambda t: t['rests'], 'at rest'); time.sleep(.4); p = s.dump(); s.tap(500, 1000); time.sleep(.4); a = s.dump()
-    ok(set(box(p, 250, 90, 650, 290)) == {85} and box(p, 650, 0, W, H) == box(a, 650, 0, W, H) and box(p, 200, 290, 650, 400) == box(a, 200, 290, 650, 400), 'after a flick too: the rows around it are the right ones'); s.end()
+    ok(set(box(p, 250, 90, 650, 290)) == {0} and box(p, 650, 0, W, H) == box(a, 650, 0, W, H) and box(p, 200, 290, 650, 400) == box(a, 200, 290, 650, 400), 'after a flick too: the rows around it are the right ones'); s.end()
 
 def wait_for(good, what, seconds=8.0):
     end = time.time() + seconds

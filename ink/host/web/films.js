@@ -1,9 +1,9 @@
 // Films in a page, in the world of chrome.js: what plays, its pictures as the Kindle needs them, and its sound, later by as much as the pictures need on their way. It begins by itself in every document,
 // also in those of other sites inside the page, and tells `ink_film` what happens; films.py decides. The page sees nothing of it but what a player hears when somebody stops it or makes it silent.
 if (!ink.films) ink.films = (() => {
-  const HIS = 1500, TICK = 250, REST = 12, SETTLES = 4000;      // ms: a film that begins so soon after a touch is his; how often we look; after so many looks without a film the loudspeaker may rest; ms: what is still there over a film that has run for so long, untouched, belongs there (the buttons of a player have gone by then)
+  const HIS = 1500, TICK = 250, REST = 12;      // ms: a film that begins so soon after a touch is his; how often we look; after so many looks without a film the loudspeaker may rest
   const all = new Map(), numbers = new WeakMap(), silenced = new WeakSet(), his = new WeakMap(), shut = new WeakSet(), chains = new WeakMap(), roots = new Set(), told = new Map(), stands = new Map(), done = new WeakMap(), halted = new WeakMap(), stills = new WeakMap();      // stands: those that he has stopped, and since when; done: the number of what films.py wanted of it last
-  let count = 0, ticks = 0, touched = -1e9, elements = -1, job = null, ctx = null, late = 0, eye = null, said = '', idle = 0, stood = 0, lay = '';      // stood: when the one he watches did not run last; lay: what lay over it; job: whose pictures are wanted, and how; eye: the one he watches; late: ms
+  let count = 0, ticks = 0, touched = -1e9, elements = -1, job = null, ctx = null, late = 0, eye = null, said = '', idle = 0, asks = false, lay = '';      // asks: he has stopped it; lay: what lay over it; job: whose pictures are wanted, and how; eye: the one he watches; late: ms
   const now = () => performance.now(), wall = t => performance.timeOrigin + t, tell = o => globalThis.ink_film?.(JSON.stringify(o));
   const shows = v => v.videoWidth > 0, goes = v => !v.paused && !v.ended && !stands.has(v);
 
@@ -49,18 +49,44 @@ if (!ink.films) ink.films = (() => {
     if (!roots.has(root)) roots.add(root), EVENTS.forEach(kind => root.addEventListener(kind, hears, true));
     for (const e of root.querySelectorAll('*')) { if (e.shadowRoot) tree(e.shadowRoot); if (e instanceof HTMLVideoElement && shows(e)) knows(e); }
   };
-  addEventListener('pointerdown', () => touched = now(), true);
+  addEventListener('pointerdown', e => {
+    touched = now(); const v = document.elementsFromPoint(e.clientX, e.clientY).find(i => i instanceof HTMLImageElement && i.clientWidth * i.clientHeight > 1e4);
+    if (v && !v.play) { if (!numbers.has(v)) numbers.set(v, ++count); asked.set(numbers.get(v), v); tell({ n: numbers.get(v), asks: v.currentSrc }); }
+  }, true);
   document.addEventListener('fullscreenchange', () => all.forEach(says));
   setInterval(() => {
     const n = [...roots].reduce((n, r) => n + (r === document ? document.getElementsByTagName('*').length : r.childElementCount), 0);
     if (n !== elements) tree(document), elements = n;
     for (const [n, v] of all) if (v.isConnected && shows(v)) halts(v), says(v); else if (!v.isConnected && !goes(v)) all.delete(n), told.delete(n), tell({ n, gone: true });
     for (const v of stands.keys()) if (!v.isConnected) stands.delete(v); else if (!v.paused) v.pause();      // the page has set it going, not he (some pages never give in; no sound is heard meanwhile)
-    if (eye) speaks(eye), goes(eye) || (stood = now());
+    if (eye) speaks(eye);
     if (++ticks % 2 === 0 && top === self) for (const v of new Set([...all.values(), ...wholes.keys()])) if (wholes.has(v) || (goes(v) && shows(v))) whole(v);
     if (eye && ticks % 4 === 0) { const o = JSON.stringify(over(numbers.get(eye))); if (o !== lay) lay = o, tell({ n: numbers.get(eye), over: true }); }
     if (ctx?.state === 'running' && (idle = [...all.values()].some(goes) ? 0 : idle + 1) > REST) ctx.suspend();
   }, TICK);
+
+  // ---- a picture that moves (GIF, WebP ...) ----
+  // It stands in every page (chrome.py). When he taps it, it plays in its place as a film does: chrome.py brings its file, and here the element gets what a film has, as far as it is needed. The page sees nothing of that.
+  const asked = new Map(), sleep = ms => new Promise(done => setTimeout(done, ms));
+  const moves = async (n, data, type) => {
+    const v = asked.get(n), src = v?.currentSrc; asked.delete(n); if (!v?.isConnected || v.play || !globalThis.ImageDecoder) return;      // (only pages that came by https have a decoder)
+    const d = new ImageDecoder({ data: Uint8Array.fromBase64(data), type }); await d.tracks.ready; const many = d.tracks.selectedTrack?.frameCount ?? 0; if (many < 2) return;
+    let turn = 0, i = 0, time = 0, since = 0, calls = [], picture = (await d.decode({ frameIndex: 0 })).image;
+    const runs = async () => {
+      const mine = ++turn; since = now();
+      for (;;) {
+        const long = picture.duration > 1e4 ? picture.duration / 1000 : 100, next = (await d.decode({ frameIndex: (i + 1) % many })).image; await sleep(since + long - now());      // (as browsers do: a shorter time than 10 ms means none)
+        if (mine !== turn || !v.isConnected || v.currentSrc !== src) { next.close(); break; }
+        picture.close(); v.picture = picture = next; i = (i + 1) % many; time += long; since = Math.max(since + long, now() - long);
+        const all = calls; calls = []; for (const f of all) f(now(), { mediaTime: time / 1000, expectedDisplayTime: now() });
+      }
+      if (mine === turn) v.pause(), all.delete(n), told.delete(n), tell({ n, gone: true }), delete v.play;      // the page shows something else there now
+    };
+    Object.assign(v, { picture, videoWidth: picture.displayWidth, videoHeight: picture.displayHeight, paused: true, ended: false, loop: false, muted: true, seeking: false, readyState: 4, playbackRate: 1, duration: Infinity, textTracks: [], seekable: [],
+      requestVideoFrameCallback: f => calls.push(f), pause: () => { if (!v.paused) v.paused = true, turn++, time += now() - since; }, play: async () => { if (v.paused) v.paused = false, runs(); } });
+    Object.defineProperty(v, 'currentTime', { configurable: true, get: () => (time + (v.paused ? 0 : now() - since)) / 1000, set: () => { } });
+    all.set(n, v); his.set(v, wall(now())); v.play(); says(v);
+  };
 
   // ---- where its picture lies in the element (within its border and what it keeps free around it), and which part of the picture that is: both as shares [x, y, w, h] ----
   const room = v => {                                            // that place, as [left, top, width, height] of the window; k: so much larger does the page show it
@@ -112,9 +138,9 @@ if (!ink.films) ink.films = (() => {
   };
   // What the page shows over it: lines of words, signs, things to press, and a sheet that has come up from below.
   const over_it = (v, box) => {
-    const large = size(box) * .25, found = [], at = (x, y) => document.elementsFromPoint(x, y), hidden = (e, x, y) => { const l = at(x, y), i = l.indexOf(e), k = l.indexOf(v); return i < 0 ? size(common(rect(e), frame(e))) < .5 * size(rect(e)) || !(v.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) : k >= 0 && i > k; };
+    const large = size(box) * .25, found = [], hidden = (e, x, y) => { const l = document.elementsFromPoint(x, y), i = l.indexOf(e), k = l.indexOf(v); return i < 0 || (k >= 0 && i > k); };
     const low = sheet(v, box)?.[0] ?? box[3]; let light = 0;
-    const takes = (e, r) => { const [x, y] = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]; if (size(r) > 0 && size(r) < large && x > box[0] && x < box[2] && y > box[1] && y < low && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !hidden(e, x, y)) { found.push(r); return true; } };
+    const takes = (e, all) => { if (!size(all)) return false; const r = common(all, frame(e)), [x, y] = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]; if (size(r) > 0 && size(r) < large && x > box[0] && x < box[2] && y > box[1] && y < low && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !hidden(e, x, y)) { found.push(r); return true; } };
     for (const root of roots) {
       for (const e of root.querySelectorAll('svg, img, button, a, [role=button], [tabindex]')) takes(e, rect(e));
       const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -139,6 +165,12 @@ if (!ink.films) ink.films = (() => {
     const had = wholes.get(v), box = frame(v), large = size([0, 0, innerWidth, innerHeight]);
     if (had && Math.abs(rect(v)[1] - had.top) > 2 && v.isConnected && goes(v)) { had.top = rect(v)[1]; return; }      // it is on its way in or out
     if (!v.isConnected || document.fullscreenElement || size(box) < .8 * large || !alone(v) || !(had || v.videoHeight > v.videoWidth || getComputedStyle(v).objectFit === 'cover')) { gives_back(v); return; }
+    if (!document.adoptedStyleSheets.includes(all_felt)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, all_felt];
+    all_felt.disabled = false; try { fits_in(v, had, box, large); } finally { all_felt.disabled = true; }
+  };
+  // The browser tells what lies over what only for things that a finger can touch. So for this moment it can touch all of them.
+  const all_felt = new CSSStyleSheet({ disabled: true }); all_felt.replaceSync('* { pointer-events: auto !important; }');
+  const fits_in = (v, had, box, large) => {
     if (had) { const lay = () => [...lowered.keys()].map(e => rect(e)[1]).join(), was = lay(); ink.unheard(() => lowers(v, box)); if (lay() !== was) ink.stirs(); }
     const { found, low, light } = over_it(v, box), to = place(v, [box[0], box[1], box[2], low], found); if (!to || size(to) < .02 * large) return;
     const r = rect(v), k = (r[2] - r[0]) / v.offsetWidth || 1, side = [v.clientTop, v.offsetWidth - v.clientWidth - v.clientLeft, v.offsetHeight - v.clientHeight - v.clientTop, v.clientLeft], free = [to[1] - r[1], r[2] - to[2], r[3] - to[3], to[0] - r[0]].map((n, i) => Math.max(0, Math.round(n / k - side[i])));
@@ -162,7 +194,7 @@ if (!ink.films) ink.films = (() => {
       const { x } = j, long = turned ? h : w, high = turned ? w : h;
       x.setTransform(...(turned ? [0, 1, -1, 0, w, 0] : [1, 0, 0, 1, 0, 0])); x.imageSmoothingQuality = 'medium';
       try {
-        x.drawImage(v, cut[0] * v.videoWidth, cut[1] * v.videoHeight, cut[2] * v.videoWidth, cut[3] * v.videoHeight, 0, 0, long, high);
+        x.drawImage(v.picture ?? v, cut[0] * v.videoWidth, cut[1] * v.videoHeight, cut[2] * v.videoWidth, cut[3] * v.videoHeight, 0, 0, long, high);
         const d = new Uint32Array(x.getImageData(0, 0, w, h).data.buffer), g = new Uint8Array(w * h);
         for (let i = 0; i < g.length; i++) { const p = d[i]; g[i] = (p & 255) * 77 + (p >> 8 & 255) * 150 + (p >> 16 & 255) * 29 >> 8; }
         ink_shot(`${id} ${at} ${when} ${g.toBase64()}`); if (v === eye) chain(v);
@@ -225,19 +257,19 @@ if (!ink.films) ink.films = (() => {
   };
 
   // ---- what of the page lies over its picture and has to be seen ----
-  // What is not the player's own, at once; the player's own (buttons and shades that come and go) only when the film has run untouched for a while, such as "Skip". And only what hides the film or can be pressed. Boxes in shares of the picture's box.
+  // While it plays: only what reaches beyond the film, such as a bar of the page. All else would be a box in his film, so it is gone until he stops it (asks: he has); then he sees all that hides the film or can be pressed, such as "Skip". Boxes in shares of the picture's box.
   const above = e => e.assignedSlot || e.parentElement || e.getRootNode().host;
   const hides = e => { const s = getComputedStyle(e); return e instanceof HTMLImageElement || e instanceof HTMLIFrameElement || !/^rgba\(.*, 0?\.\d+\)$|, 0\)$|transparent/.test(s.backgroundColor); };
   const pressed = e => e.tabIndex >= 0 || getComputedStyle(e).cursor === 'pointer';
   const over = n => {
-    const v = all.get(n), at = v && lies(n), r = at && room(v), calm = goes(v) && now() - Math.max(stood, touched) > SETTLES; if (!at) return [];
+    const v = all.get(n), at = v && lies(n), r = at && room(v); if (!at) return [];
     const [x, y, w, h] = [r[0] + at.box[0] * r[2], r[1] + at.box[1] * r[3], at.box[2] * r[2], at.box[3] * r[3]], area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
-    let own = v; for (let e = v; e; e = above(e)) if (area(e) <= area(v) * 1.35) own = e; else if (area(e)) break;
+    const reaches = e => { const r = e.getBoundingClientRect(); return r.left < x - 2 || r.top < y - 2 || r.right > x + w + 2 || r.bottom > y + h + 2; };
     const mine = new Set(); for (let e = v; e; e = above(e)) mine.add(e);
     const deep = (a, b, root) => root.elementsFromPoint(a, b).flatMap(e => e.shadowRoot && e.shadowRoot !== root ? [...deep(a, b, e.shadowRoot), e] : [e]), found = new Set();
     for (let i = 0; i < 16; i++) for (let j = 0; j < 10; j++) for (const e of deep(x + (i + .5) * w / 16, y + (j + .5) * h / 10, document)) {
       if (e === v) break;
-      if (mine.has(e) || found.has(e) || own.contains(e) && !calm || !(hides(e) || pressed(e) && area(e) < w * h / 2) || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (mine.has(e) || found.has(e) || !(asks ? hides(e) || pressed(e) && area(e) < w * h / 2 : hides(e) && reaches(e) && !wholes.has(v)) || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       found.add(e);
     }
     const boxes = [...found].map(e => e.getBoundingClientRect()).map(r => [Math.max(0, (r.left - x) / w), Math.max(0, (r.top - y) / h), Math.min(1, (r.right - x) / w), Math.min(1, (r.bottom - y) / h)]);
@@ -249,5 +281,7 @@ if (!ink.films) ink.films = (() => {
     return v ? frame(v) : null;
   };
   const quiet = () => { for (const v of [...all.values(), ...document.querySelectorAll('audio')]) if (goes(v)) v.pause(); };      // Web is not in front of him any more
-  return { empty, lies, shoots, rests, heard, over: n => (lay = JSON.stringify(over(n)), JSON.parse(lay)), quiet, does: (n, what, value, number) => { const v = all.get(n); if (v) does[what](v, value), done.set(v, number), says(v); return !!v; }, it: n => all.get(n) };
+  // Where it is and what it shows: another film, or this one on its way, changes it.
+  const sign = n => { const v = all.get(n); return v ? [location.href, v.currentSrc, Math.round(rect(v)[1]), v.isConnected].join(' ') : ''; };
+  return { sign, moves, empty, lies, shoots, rests, heard, over: (n, he_asks) => (asks = he_asks, lay = JSON.stringify(over(n)), JSON.parse(lay)), quiet, does: (n, what, value, number) => { const v = all.get(n); if (v) does[what](v, value), done.set(v, number), says(v); return !!v; }, it: n => all.get(n) };
 })();

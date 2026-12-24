@@ -6,13 +6,14 @@ One loop, no threads: it waits in chrome.turn(), for Chrome and for the line at 
 import fcntl, json, math, os, re, select, signal, socket, subprocess, sys, time, traceback, urllib.parse
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "line")]
 import door, epub, fast, keep, share, signin, system, talk
-from chrome import ALONE, Engine, Gone
+from chrome import ALONE, Engine, Gone, No
 from films import Films
 from page import Page
 
 CHANNEL, FILM = 5, 6
 SEARCH = system.settings().get("search", "")                            # his choice
 FAULTS, AGAIN = 60, 5                                                   # seconds: when it falls a second time so soon, we begin with an empty page; so long between two tries when Chrome does not even start
+MANY = 5                                                                # so many faults in that time cost him only the thing itself
 SLOW = 10                                                               # seconds without an answer until he hears of it
 KEEP = 2                                                                # seconds between two notes of his place
 LONG_AGO = 5                    # seconds: a page that begins so long after his finger has nothing to do with it
@@ -29,6 +30,11 @@ def address(words):
     return SEARCH + urllib.parse.quote_plus(words)
 
 
+def told(e):
+    """Where a fault was; none of his words."""
+    return "A fault: %s, %s" % (type(e).__name__, " < ".join("%s:%d" % (os.path.basename(f.filename), f.lineno) for f in reversed(traceback.extract_tb(e.__traceback__))))
+
+
 class Web:
     def __init__(self, state, line, log, keys=ALONE, with_films=False):
         self.keys, self.lock = keys, None                               # lock: while our Chrome uses the profile, no other may
@@ -38,6 +44,7 @@ class Web:
         self.hole = -math.inf                                           # when we last wrote that he waits for rows
         self.finger, self.load = -math.inf, None                       # when he did something last; for the log: {what of the next page was when}
         self.forgets()
+        self.faults = []                                                # when there was one of late
         self.fell, self.next_start = -FAULTS, 0; self.films = Films(lambda type, m: self.send(type, m, FILM), self.talk, lambda: self.page, with_films)
 
     # ---- the line ----
@@ -62,9 +69,18 @@ class Web:
                 else: self.films.here(False)
             elif channel == CHANNEL:
                 what = talk.heard(type, m)
-                if what: self.said(*what)
-            elif channel == FILM: self.films.asked(type, m)
-        self.sends()
+                if what: self.safely(self.said, *what)
+            elif channel == FILM: self.safely(self.films.asked, type, m)
+        self.safely(self.sends)
+    def safely(self, does, *values):
+        """A fault of ours costs him this one thing: it is left out and written down, and Web goes on. When there is one after the other, Chrome starts anew (`falls`)."""
+        try: return does(*values)
+        except Gone: raise
+        except No: return None                                          # it was not possible in this moment
+        except Exception as e:
+            now = time.monotonic(); self.faults = [t for t in self.faults if now < t + FAULTS] + [now]
+            if len(self.faults) > MANY: self.faults = []; raise
+            self.log(told(e))
     def send(self, type, m, channel=CHANNEL):
         """What is under way is limited (paper.py), and the socket holds more than that: this never waits long."""
         r = memoryview(door.record(channel, type, m))
@@ -185,15 +201,15 @@ class Web:
                 if select.select([self.door], [], [], most)[0]: self.hears()
             else: time.sleep(min(most, .2))
         except Gone as e: self.falls("Chrome has gone: %s" % e)
-        except Exception as e: self.falls("A fault: %s, %s" % (type(e).__name__, " < ".join("%s:%d" % (os.path.basename(f.filename), f.lineno) for f in reversed(traceback.extract_tb(e.__traceback__)))))      # no word of the page
+        except Exception as e: self.falls(told(e))
     def works(self, most):
         self.engine.chrome.turn(0)                                      # what has come meanwhile may change what is next
         while self.page.things: self.hands_over(*self.page.things.pop(0))
         while self.engine.opened: self.page.opens(self.engine.opened.pop(0))
-        due = self.films.turn()
-        if self.open and self.page.turn(): self.sends(); return
+        due = self.safely(self.films.turn) or 0
+        if self.open and self.safely(self.page.turn): self.safely(self.sends); return
         if not self.lock.still(): self.log("Chrome ends: he signs in."); self.stops(); return
-        self.sends(); self.keeps(); self.engine.chrome.turn(min(most, due, self.page.due() if self.open else most))
+        self.safely(self.sends); self.keeps(); self.engine.chrome.turn(min(most, due, self.page.due() if self.open else most))
     def falls(self, words):
         """Chrome has gone, or there is a fault of ours: it starts anew where he was. If it falls again soon, it is this page."""
         self.log(words); again, self.fell = self.page and time.monotonic() < self.fell + FAULTS, time.monotonic(); self.stops()
@@ -202,7 +218,7 @@ class Web:
         w, h, scale, dark = self.shape; self.lock = signin.Profile(self.state)
         if not self.lock.mine: self.next_start = time.monotonic() + 1; self.waits("You are signing in on your computer. Web goes on when that window is closed."); return
         self.waits("Chrome is starting on your computer ...", not self.told)      # (if Chrome had only fallen, he keeps what he sees)
-        try: self.engine = Engine(os.path.join(self.state, "profile"), w, h, scale, self.keys, self.films.on); self.engine.shot, self.engine.film, self.engine.window = self.films.shot, self.films.hears, self.films.window; self.beside()
+        try: self.engine = Engine(os.path.join(self.state, "profile"), w, h, scale, self.keys, self.films.on); self.engine.shot, self.engine.film, self.engine.window = (lambda *a, does=does: self.safely(does, *a) for does in (self.films.shot, self.films.hears, self.films.window)); self.beside()
         except (Gone, OSError) as e: self.lock.ends(); self.log("Chrome does not start: %s" % e); self.next_start = time.monotonic() + AGAIN; self.waits("Chrome does not start on your computer. Web tries again."); return
         self.page = Page(self.engine.first, self.talk, w, h, dark, self.films); self.page.go(address(self.kept[0]) or "about:blank", self.kept[1])
     def stops(self):

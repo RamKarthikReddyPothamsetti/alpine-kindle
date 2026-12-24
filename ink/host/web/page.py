@@ -15,6 +15,7 @@ STIR, PATIENCE = .3, 60    # seconds until rows are looked at again that move by
 PIECES = 6                 # of a picture that is higher than the window, at most
 NORMAL, LARGEST = 1.08, 5  # times: he may make a page so much larger; what is hardly larger is as before
 LEAVE = 100                   # rows: so far from what he sees a picture may wait until it is seen whole
+PULLS, ANSWERS = ("key", "finger", "wheel"), .45        # what brings the next film; seconds until something of it is to be seen
 PULL = 100                    # dots: so far his finger goes for the next film
 LINE = 2                   # rows: so thick is the line below a film
 GIVE_UP = 8                # seconds: a page that has painted nothing until then is shown as it is
@@ -41,6 +42,7 @@ class Page:
         """Another document: nothing of before counts."""
         self.films.arrives()
         if self.book: self.book = None; self.talk.say("The page was not saved, because another one has come.")
+        self.pulls_by = 0                                                                    # which of PULLS this page understands
         self.readable = None                                                                 # is there something to read that could be saved? None: not asked yet
         if self.zoom != 1: self.becomes(self.glass, self.h, self.scale, self.dark)
         self.tab.fresh, self.since, self.lane, self.own = False, time.monotonic(), None, True      # lane: which thing scrolls, and how far it has gone to the side; own: the page itself says where he begins
@@ -56,6 +58,7 @@ class Page:
         self.tried = None                                                                    # from where we have just looked ahead
         self.waits, self.moved, self.moved_at, self.patience = [], [], NEVER, 0             # rows to look at again: when their pictures are there; those that move by themselves, when they had some time
         self.asks = False                                                                    # the page has changed somewhere: where?
+        self.nudged = None                                                                   # when to look whether another film has come, and what was before
         self.pulled = None                                                                   # (how far his finger has come on a page that is nothing but a film, has that brought another one)
 
     # ---- what the Kindle says of the paper ----
@@ -75,6 +78,8 @@ class Page:
         if t.closed: return now, self.returns
         if t.fresh: return now, self.arrives
         if self.deeds: return now, self.does
+        if self.nudged: later.append((self.nudged[0], self.has_brought))
+        if self.nudged and now >= self.nudged[0]: return now, self.has_brought
         if t.leaving: return t.stuck(), t.nudge                                                     # until the next page is there Chrome says little about this one
         if self.seen is None: return (now if t.painted or not t.is_ready() else self.since + GIVE_UP), self.look_home if t.painted or t.is_ready() else t.ready
         if t.turned: return now, self.reads_address
@@ -197,13 +202,13 @@ class Page:
         """Where a film is, Ink shows it. The rows there stay as they were, or show it as it stands; below it is a thin line."""
         box, still = self.films.on_paper(); row = (self.w + 7) // 8
         if not box or box[2] + box[4] + LINE <= place or box[2] >= place + high: return dots
-        out = [int.from_bytes(dots[i:i + row], "big") for i in range(0, len(dots), row)]
+        out, whole = [int.from_bytes(dots[i:i + row], "big") for i in range(0, len(dots), row)], (1 << 8 * row) - 1; to = lambda bits, x, w: (bits << 8 * row - x - w if x + w <= 8 * row else bits >> x + w - 8 * row) & whole      # so many bits, from dot x on
         def lay(x, first, w, h, rows):
             for r in range(max(first, place), min(first + h, place + high)):
                 new = rows(r)
-                if new is not None: mask = (1 << w) - 1 << 8 * row - x - w; out[r - place] = out[r - place] & ~mask | new & mask
+                if new is not None: mask = to((1 << w) - 1, x, w); out[r - place] = out[r - place] & ~mask | new & mask
         _, x, first, w, h = box; old = self.paper.painted.get; lay(x, first, w, h, lambda r: int.from_bytes(old(r), "big") if old(r) else None); lay(x, first + h, w, LINE, lambda r: -1)
-        if still: (a, b, c, d), rows = still; lay(a, b, c, d, lambda r: int.from_bytes(rows[r - b], "big") << 8 * row - a - c)
+        if still: (a, b, c, d), rows = still; lay(a, b, c, d, lambda r: to(int.from_bytes(rows[r - b], "big"), a, c))
         return b"".join(n.to_bytes(row, "big") for n in out)
     def hides_bars(self, now):
         """A thin line that stands on the glass and grows or shrinks tells how far he has read, or how far something has loaded. Ink shows both itself."""
@@ -348,15 +353,32 @@ class Page:
     def grab(self, edition, x, row, dx, dy, on):
         """His finger moves something that is not the paper. More of the same that waits already goes along."""
         while on and self.deeds and self.deeds[0][0] == "grab": _, _, _, a, b, on = self.deeds.popleft()[1]; dx += a; dy += b
-        if self.pulled or self.films.alone() and abs(dy) >= abs(dx): self.pulls(dy, on); return
+        in_list = any(ways & 1 and a <= x < a + w and b <= row < b + h for a, b, w, h, ways in self.others)
+        if self.pulled or self.films.alone() and abs(dy) >= abs(dx) and not in_list: self.pulls(dy, on); return
         if not self.seen: return
         s = self.goes_home(self.paper.place); self.tab.drag(x, min(max(row - s.place, 0), self.high - 1), -dx, -dy); self.answers()
 
     def pulls(self, dy, on):
         """A page that is nothing but one film. He swipes for the next one, or the last: once for each time his finger comes down."""
         way, done = self.pulled or (0, False); way += dy
-        if not done and abs(way) > PULL: done = True; self.tab.key("Down" if way < 0 else "Up"); self.answers()
+        if not done and abs(way) > PULL: done = True; self.brings(-1 if way < 0 else 1, 0)
         self.pulled = (way, done) if on else None
+    def brings(self, way, tried):
+        """The next film, or the last. Pages differ in what they understand: a key, a finger, or a wheel. What has worked once on this page comes first; when nothing has changed after a moment, the next one is tried."""
+        f, t = self.films.now, self.tab
+        if not f or not f.key or tried == len(PULLS): self.nudged = None; return
+        sign, how = t.film_is(f.key, "sign"), PULLS[(self.pulls_by + tried) % len(PULLS)]; self.nudged = time.monotonic() + ANSWERS, way, tried, f.key, sign
+        if how == "key": t.key("Down" if way < 0 else "Up")
+        elif how == "finger": t.swipe(self.w // 2, self.high // 2, way * self.high * 2 // 5)
+        else: t.drag(self.w // 2, self.high // 2, 0, -way * self.high)
+        self.answers()
+    def has_brought(self):
+        _, way, tried, key, sign = self.nudged
+        try: same = self.films.now and self.films.now.key == key and self.tab.film_is(key, "sign") == sign
+        except No: same = False
+        self.nudged = None
+        if same: self.brings(way, tried + 1)
+        else: self.pulls_by = (self.pulls_by + tried) % len(PULLS)
 
     # ---- words he marks, and the field he writes in ----
     def hold(self, *place, go_on=False):

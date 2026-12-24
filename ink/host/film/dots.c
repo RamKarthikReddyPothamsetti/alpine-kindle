@@ -13,7 +13,7 @@ static const double FADE_MS = 280, PROOF_MS = 250;
 /* Sections of a filmed picture. Tried on ten scenes of two films and five moving clips: how much of the film is still to be seen, how near it stays to the film, how many dots turn.
  * EDGE: a step of so many shades is an edge, and ends a section. NEARER: the sections move so much towards each other. FAINT, MOST: what differs by s shades is made FAINT / s
  * times stronger, but 1 to MOST times. GRAIN: below it is noise. BARE, FULL: a section with less than BARE in it stays as it is (black stays black), from FULL on it moves all the way. */
-static const float EDGE = 60, NEARER = .15f, FAINT = 22, MOST = 3, GRAIN = 5, BARE = 5, FULL = 20, DRAWN = .9f; /* DRAWN: the same for what is drawn */
+static const float EDGE = 60, NEARER = .15f, FAINT = 22, MOST = 3, GRAIN = 5, BARE = 5, FULL = 20, DRAWN = .9f, WIDE = 1.5f; /* DRAWN: the same for what is drawn. WIDE: so many times its spread lies what differs on both sides, and must have room up to white and down to black */
 enum { AS_FILMED, AUTO };                                                /* way */
 static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};             /* where in a square of 2 x 2 dots a field lies: opposite corners first */
 
@@ -463,7 +463,9 @@ static void sections(dots *d) {
         float k = FAINT / (s + .5f), sure = s / GRAIN, moves = (s - BARE) / (FULL - BARE);
         k = k < 1 ? 1 : k > MOST ? MOST : k, sure = sure > 1 ? 1 : sure * sure, moves = moves < 0 ? 0 : moves > 1 ? 1 : moves;
         if (d->parts[d->of[p]].ground) { d->base[p] = base, d->gain[p] = k * sure > DRAWN ? k * sure : DRAWN, d->shift[p] = 0; continue; }
-        d->base[p] = base, d->gain[p] = k * sure, d->shift[p] = d->range[p] < 4 ? 0 : (mid - base) * NEARER * moves; /* where nothing is to be seen, black stays black */
+        const float to = d->range[p] < 4 ? 0 : (mid - base) * NEARER * moves, up = 255 - base - to, down = base + to, most = (up < down ? up : down) / (WIDE * s + .5f) - 1;
+        k *= sure; if (k > most) k = most < 0 ? 0 : most;                /* only as far as there is room: a bright cloud must not run into plain white */
+        d->base[p] = base, d->gain[p] = k, d->shift[p] = to; /* where nothing is to be seen, black stays black */
     }
     smooth(d->gain, t, gw, gh, 1), smooth(d->shift, t, gw, gh, 2);
 }

@@ -163,6 +163,12 @@ class Engine:
 
 def reason(error):
     error = (error or "").replace("net::ERR_", ""); return "This page did not open. " + next((WHY[k] for k in WHY if error.startswith(k)), "The reason: %s." % (error.replace("_", " ").lower() or "unknown"))
+def moving(b):
+    """What kind of picture this file is, if it has more than one moment; else None."""
+    if b[:3] == b"GIF": return "image/gif" if b.count(b"\x21\xf9\x04") > 1 else None
+    if b[:4] == b"RIFF": return "image/webp" if b"ANIM" in b[:64] else None
+    if b[:4] == b"\x89PNG": return "image/png" if b"acTL" in b[:4096] else None
+    return "image/avif" if b[4:12] == b"ftypavis" else None
 def units(w, h, scale): return -int(-w // scale), -int(-h // scale)      # a window of whole units, as large as the glass or a little larger
 
 
@@ -270,9 +276,19 @@ class Tab:
         if name == "ink_stirs": self.stirred = True; return
         if name == "ink_shot": self.engine.shot(words); return
         s = json.loads(words); key = session, p["executionContextId"], s["n"]
+        if "asks" in s: self.brings(key, s["asks"]); return
         if "gone" in s: self.films.pop(key, None)
         elif "wants" in s: self.films[key] = s
         self.engine.film(key, s)
+
+    def brings(self, key, address):
+        """He has tapped a picture. If it is one that moves, the page gets its file, and it plays (films.js, `moves`). The page itself may not read what another site has sent."""
+        session, world, n = key
+        def then(m):
+            r = m.get("result", {}); type = r.get("base64Encoded") and moving(base64.b64decode(r["content"]))
+            if type: self.send("Runtime.evaluate", {"expression": "ink.films.moves(%d, %s, %s)" % (n, json.dumps(r["content"]), json.dumps(type)), "contextId": world}, None, session)
+        if address.startswith("data:"): head, _, data = address.partition(","); then({"result": {"content": urllib.parse.unquote(data), "base64Encoded": head.endswith(";base64")}})
+        else: self.send("Page.getResourceContent", {"frameId": self.frames[session].frame if session in self.frames else self.frame, "url": address}, then, session)
 
     def fails(self, p):
         if p["requestId"] != self.coming or "errorText" not in p: return
@@ -441,6 +457,12 @@ class Tab:
     def tap(self, x, y):
         """x, y as `press` gave them. A finger, not a mouse: nothing stays under a pointer afterwards while the window looks ahead."""
         self.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]}); self.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    def swipe(self, x, y, dy):
+        """A finger that comes down so that x, y is the middle of its way, goes so many dots down, quickly, and is lifted."""
+        point = lambda i: {"touchPoints": [{"x": x / self.scale, "y": (y + dy * (i / 8 - .5)) / self.scale}]}
+        self.send("Input.dispatchTouchEvent", {"type": "touchStart", **point(0)})
+        for i in range(1, 9): time.sleep(.012); self.send("Input.dispatchTouchEvent", {"type": "touchMove", **point(i)})
+        self.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     def drag(self, x, y, dx, dy):
         """What lies under x, y goes on by so many dots; down and to the right is more."""
         self.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x / self.scale, "y": y / self.scale, "deltaX": dx / self.scale, "deltaY": dy / self.scale})

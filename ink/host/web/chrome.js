@@ -30,13 +30,13 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
     return e?.contentDocument ? at(x, y, e.contentDocument, ...corner(e, dx, dy)) : { e, dx, dy };
   };
   const seen = e => { const r = e.getBoundingClientRect(); return [Math.max(0, r.left), Math.max(0, r.top), Math.min(innerWidth, r.right), Math.min(innerHeight, r.bottom)]; };
-  const most = e => { const [a, b, c, d] = seen(e); return c > a && d > b && (c - a) * (d - b) > .5 * innerWidth * innerHeight; };
+  const most = (e, share = .5) => { const [a, b, c, d] = seen(e); return c > a && d > b && (c - a) * (d - b) > share * innerWidth * innerHeight; };
   const locked = way => { const h = flow(document.documentElement, way); return /hidden|clip/.test(h) || (h === 'visible' && document.body && /hidden|clip/.test(flow(document.body, way))); };
 
   // Something in the page cuts it out, so it passes by with the page although it is fixed: a poster behind a hole in the page.
   const behind = e => { while (inside(e = above(e))) if (flow(e, 'clipPath') !== 'none' || flow(e, 'clip') !== 'auto' || flow(e, 'maskImage') !== 'none') return true; return false; };
 
-  // The one thing here that goes up and down with his finger: the page itself, or what fills most of the window; of several the one with the longest way.
+  // The one thing here that goes up and down with his finger: the page itself, or a list that fills nearly half of the window or more; of several the one with the longest way.
   // null: something lies over all of it (a question), or nothing moves.
   const find = () => {
     let best = null, shut = 0;
@@ -44,7 +44,7 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
     for (const share of [.5, .75, .25]) {
       let e = touched(innerWidth / 2, innerHeight * share), closed = false;
       for (; inside(e) && !closed; e = above(e)) {
-        if (/auto|scroll/.test(flow(e)) && most(e)) better(e);
+        if (/auto|scroll/.test(flow(e)) && most(e, .4)) better(e);
         closed = e.matches(':modal') || (flow(e, 'position') === 'fixed' && most(e) && !behind(e));     // what lies under it cannot be reached
       }
       shut += closed;

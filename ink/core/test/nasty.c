@@ -24,7 +24,7 @@ static void turner_draw(const ink_app *a, paper *p) {
     snprintf(text, sizeof text, "%d x %d %s", p->w, p->h, a->turned ? "turned" : "upright");
     kit_text(p, 0, 48, 56, 36, text, 0), kit_fill(p, (box){0, 0, 40, 20}, 0), kit_fill(p, (box){p->w - 60, p->h - 90, 60, 90}, 85), kit_fill(p, BUTTON, 170);
 }
-/* "wide": a paper of 500 lines and a keyboard on a page that may lie sideways. Each line says its number in twelve squares, black or white, and a grey at its right end. A tap in the header
+/* "wide": a paper of 500 lines and a keyboard on a page that may lie sideways. Each line says its number in twelve squares, black or white, and at its right end whether it is odd (a paper that scrolls has no grey). A tap in the header
  * opens the keyboard or closes it; the word "turn" turns the page without him. Its place: the line he tapped last, then what he typed. */
 static int wide_line = -1, wide_turned;
 static void wide_lay(ink_app *a) { box free = ink_free(a); wide_turned = a->turned, ink_paper(a, (box){0, HEAD, free.w, free.h - HEAD}, 500 * LINE, INK_STAY); }
@@ -32,7 +32,7 @@ static void wide_keys(ink_app *a, int on) { keys_open = on, ink_keys(a, on ? INK
 static void wide_strip(paper *p, int from, int to) {
     for (int i = from / LINE; i * LINE < to; i++) {
         for (int bit = 0; bit < 12; bit++) kit_fill(p, (box){100 + bit * 40, i * LINE - from, 40, LINE}, i >> bit & 1 ? 0 : 255);
-        kit_fill(p, (box){p->w - 40, i * LINE - from, 40, LINE}, (uint8_t)(85 + i % 2 * 85));
+        kit_fill(p, (box){p->w - 40, i * LINE - from, 40, LINE}, i % 2 ? 255 : 0);
     }
 }
 /* "pinch": a page of squares, 60 dots large and each in a grey of its own, that two fingers make larger or smaller below its header. The sharp page comes 0.6 s after the

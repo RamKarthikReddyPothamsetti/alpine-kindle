@@ -8,7 +8,7 @@ from loop import Job
 import system
 from system import Trouble, tool
 
-LOOKS, HIGH = 8, 720                # places where bars are looked for; lines of a picture from the net
+LOOKS, LONG = 8, 1280               # places where bars are looked for; the long side of a picture from the net: 1280 x 720, and an upright one 720 x 1280
 TEXTS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")
 
 
@@ -143,7 +143,7 @@ def _why(text):
 
 def ask_site(loop, address, done):
     """yt-dlp finds the film behind an address: done(stream, what yt-dlp knows) or done(Trouble, None). Streams in pieces (m3u8) come first: the direct files of some sites are refused later."""
-    form = "bv*[height<=%d][protocol*=m3u8]+ba[protocol*=m3u8]/b[height<=%d][protocol*=m3u8]/bv*[height<=%d]+ba/b[height<=%d]/bv*+ba/b" % ((HIGH,) * 4)
+    fits = "[height<=%d][width<=%d]" % (LONG, LONG); form = "bv*%s[protocol*=m3u8]+ba[protocol*=m3u8]/b%s[protocol*=m3u8]/bv*%s+ba/b%s/bv*+ba/b" % ((fits,) * 4)
     def ends(code, out, err):
         try: d = json.loads(out)
         except ValueError: d = None

@@ -6,6 +6,8 @@ import door, hands, web as host
 from website import Site, make
 from pages import FRAME
 
+OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'      # a tap that lands on one of his favourites leads nowhere
+
 class Real:
     """What test_web.py wants of a Half, taken from the page as the computer has it."""
     def __init__(self):
@@ -17,7 +19,7 @@ class Real:
         self.inside = door.Door(c.state, c.line.say); c.line.got = lambda *m: self.inside.tell(*m); usual = c.line.event
         def event(what, ch, **more): what in ('here', 'away', 'join') and self.inside.here(what != 'away'); usual(what, ch, **more)
         c.line.event = event; self.inside.here(any(w == 'here' for w, _ in c.told)); self.clips = []; host.system.FILES, host.system.to_clipboard = self.dir + '/shared', lambda png, words: self.clips.append((png, words))
-        self.notes = []; self.web = host.Web(self.dir, c.state, lambda words: words.startswith('a page, ms') or self.notes.append(words), **({'with_films': True} if WITH_FILMS else {})); said, send = self.web.said, self.web.send; self.bytes = 0
+        self.notes = []; self.web = host.Web(self.dir, c.state, lambda words: words.startswith(('a page, ms', 'he waits for')) or self.notes.append(words), keys=(*host.ALONE, OFFLINE), **({'with_films': True} if WITH_FILMS else {})); said, send = self.web.said, self.web.send; self.bytes = 0
         def hears(name, v): self.said.append((name, *v)); self.times.append((time.time(), name, *v)); said(name, v)
         def says(type, m, *channel): self.bytes += len(m) + 5; channel or self.told.append((time.time(), type, len(m))); send(type, m, *channel)
         self.web.said, self.web.send = hears, says; self.web.talk.send = says; self.ends = False; self.thread = threading.Thread(target=self.loop, daemon=True); self.thread.start()

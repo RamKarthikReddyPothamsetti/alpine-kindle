@@ -167,17 +167,19 @@ class Films:
             if e and not at: self.boxes.pop(key, None)                                       # it is there, but nothing of it is to be seen
             if not at or (e[5] is not None and colours is None): continue                    # out of reach; or it stands on the glass, and we are looking elsewhere
             (x, y, w, h), (cx, cy, cw, ch) = at["box"], at["cut"]; x0, y0, w, h = e[0] + x * e[2], e[1] + y * e[3], w * e[2], h * e[3]
-            a, b, c, d = parts.boxes.get(node, (e[0], e[1], e[2], e[3]))[:4]; a, b, c, d = map(round, (max(a, x0), max(b, y0), min(a + c, x0 + w), min(b + d, y0 + h)))      # so much of it do the frames around it leave
+            a, b, c, d = parts.boxes.get(node, (e[0], e[1], e[2], e[3]))[:4]; a, b, c, d = map(round, (max(a, x0, 0), max(b, y0, 0 if e[5] is not None else -stand.place), min(a + c, x0 + w, page.w), min(b + d, y0 + h)))      # so much of it do the frames around it leave, and the paper: it can lie beyond its edges, on its way in or out
             if c - a < SMALLEST or d - b < SMALLEST: self.boxes.pop(key, None); continue
-            box = page.on_paper(stand.place, (a, b, c, d)) if e[5] is not None else (0, max(0, a), max(0, b + stand.place), c - a, d - b)
+            box = page.on_paper(stand.place, (a, b, c, d)) if e[5] is not None else (0, a, b + stand.place, c - a, d - b)
             self.boxes[key] = box, (cx + cw * (a - x0) / w, cy + ch * (b - y0) / h, cw * (c - a) / w, ch * (d - b) / h)
             if not self.now or self.now.key != key: continue
-            f = self.now; f.box, f.cut = self.boxes[key]
+            f = self.now; old, (f.box, f.cut) = f.box, self.boxes[key]
+            if old and (old[0], old[1], old[3], old[4]) != (f.box[0], f.box[1], f.box[3], f.box[4]): page.again_at(old)      # it has another size now: beside it he sees the page again
             if colours and not f.state["full"]:
-                f.over = []
-                for u, v, p, q in tab.film_is(key, "over"):
+                was, f.over = [o[:4] for o in f.over], []
+                for u, v, p, q in tab.film_is(key, "over", not f.wants):
                     u, v, p, q = (max(0, round(x0 + u * w)), max(0, round(y0 + v * h)), min(page.w, round(x0 + p * w)), min(high, round(y0 + q * h)))
                     if p > u and q > v: f.over.append((u - a, v - b, p - a, q - b, fast.grey(colours, page.w, high, (u, v, p, q), p - u, q - v)))
+                if self.held and not f.wants and self.ring and [o[:4] for o in f.over] != was: [self.lays(grey) for _, grey in self.ring]; self.due = True      # it stands: what he can press now is a part of what he sees
         if colours and not self.now and self.wished: self.finds(parts, stand, high)
         self.chooses(); self.asks()
     def nowhere(self):
