@@ -87,6 +87,9 @@ static void rolls(ink *k, double now) {
     app *a = front(k);
     if (!a || a->state != OPEN || !apps_scrolls(a)) return;
     roll *r = &a->paper;
+    /* The display still has the picture of before in work, and the last step waits: the next one goes in its place at that moment, with where the finger is then. Else
+     * two go out close together, then a gap, and so on through the whole stroke, for a picture takes nearly as long as a step. */
+    if (r->seen) r->next = fmax(r->next, glass_waits(&k->glass, r->window));
     int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
     /* While he moves it, and until it has been still for a moment, all goes in the fast mode, also the last step and the rows that come late: a clean refresh would
      * hold up his next swipe. The display finishes it by itself. */

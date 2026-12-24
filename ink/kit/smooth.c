@@ -1,7 +1,7 @@
 /* smooth.c: drawings that exist only in black and white (the small ones, the house) have steps along every line that is not quite upright. The dots at a step become
  * grey, and so does a single dot that sticks out of a line or is missing in it. Straight edges stay sharp, thin lines and single dots (the squared paper) stay as they are. */
 #include <string.h>
-#include "kit.h"
+#include "inside.h"
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, UP_LEFT = 16, UP_RIGHT = 32, DOWN_LEFT = 64, DOWN_RIGHT = 128 };
 static uint8_t grey[2][256]; /* of a dot that is white, black; by which of its eight neighbours are black */
 
@@ -25,5 +25,40 @@ void kit_smooth(const uint8_t *up, const uint8_t *at, const uint8_t *down, int x
         int l = x ? x - 1 : x, r = x + 1 < w ? x + 1 : x;
         int n = !up[x] * UP | !down[x] * DOWN | !at[l] * LEFT | !at[r] * RIGHT | !up[l] * UP_LEFT | !up[r] * UP_RIGHT | !down[l] * DOWN_LEFT | !down[r] * DOWN_RIGHT;
         to[x] = grey[!at[x]][n];
+    }
+}
+
+/* A page that scrolls is black and white, and so is what stands round it, as a website is: then what moves under his finger is what stays, dot for dot. A grey would have
+ * to go before the first step (he waits for that refresh), would be missing on the way, and would come back at the end. At the edge of a letter or a line a grey becomes
+ * ink or ground, whichever is nearer: that keeps their weight. A plain grey, as a pale name has it, becomes every second dot; so do the squares of the dark paper, dots
+ * of their own that lie four apart. The pattern hangs on the row of the page, so it goes along. */
+static int faint(int v) { return v >= 0x2B && v < 0x80; }
+void kit_pure(paper *p, box b, long from, box keep) {
+    enum { LONGEST = 1472 };
+    static uint8_t rows[2][LONGEST]; /* the row above and this one, as they were painted. Here 0 is the ground and 255 the ink */
+    const uint8_t turned = kit_now()->board < 128 ? 0 : 255;
+    b = box_cut(b, kit_clip(p));
+    if (b.w > LONGEST) return;
+    for (int y = b.y; y < b.y + b.h; y++) {
+        uint8_t *at = kit_at(p, y) + b.x, *was = rows[y & 1];
+        const uint8_t *up = rows[~y & 1], *down = y + 1 < b.y + b.h ? at + p->stride : 0;
+        const long row = y + from;
+        for (int x = 0; x < b.w; x++) was[x] = at[x] ^ turned;
+        for (int x = 0; x < b.w; x++) {
+            uint64_t eight;
+            if (x + 8 <= b.w) { /* nearly everywhere eight dots are black or white already */
+                memcpy(&eight, was + x, 8);
+                const uint64_t ink = eight >> 7 & 0x0101010101010101u;
+                if ((ink << 8) - ink == eight) { x += 7; continue; }
+            }
+            if (!was[x] || was[x] == 255 || (y >= keep.y && y < keep.y + keep.h && b.x + x >= keep.x && b.x + x < keep.x + keep.w)) continue;
+            int ink = was[x] >= 0x80;
+            if (faint(was[x])) {
+                const int l = x ? was[x - 1] : 0, r = x + 1 < b.w ? was[x + 1] : 0, u = y > b.y ? up[x] : 0, d = down ? down[x] ^ turned : 0;
+                if ((faint(l) || faint(r)) && (faint(u) || faint(d))) ink = (b.x + x + row) & 1;
+                else if ((l | r | u | d) < 0x2B) ink = ((b.x + x) / 4 + row / 4) & 1;
+            }
+            at[x] = (uint8_t)(ink ? ~turned : turned);
+        }
     }
 }

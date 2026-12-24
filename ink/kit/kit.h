@@ -26,6 +26,7 @@ const kit_look *kit_now(void);
 void kit_fill(paper *, box, uint8_t grey);           /* flat, as told: a book, a web page */
 void kit_ground(paper *, box, long from);            /* the ground of every page: with today's dotted squares */
 void kit_bare(paper *, box);              /* the same without squares: around text */
+void kit_pure(paper *, box, long from, box keep);    /* what is painted there becomes black and white, for a page that scrolls; not in `keep`, where a picture is */
 void kit_inside(paper *, box);                       /* the ground of a sheet */
 
 /* ---- the pen: ink with a smooth edge ---- */

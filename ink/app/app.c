@@ -81,7 +81,9 @@ static void paint(ink_app *a) {
     kit_ground(&p, b, 0);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .at = b}); /* back to text, until `draw` says otherwise */
     rows_under(a, &p);
+    a->rich = (box){0, 0, 0, 0};
     if (a->on->draw) a->on->draw(a, &p, b);
+    if (a->rows && a->window.h) kit_pure(&p, b, 0, a->rich);
     if (a->cover_new) a->cover_new = 0, say_over(a);
     a->dirty = (box){0, 0, 0, 0}, a->behind = b, a->shown = !a->shown, a->waiting = ++a->frame, a->fresh = 0, a->painted = a->turned;
     say(a, &(wire){.what = WIRE_FRAME, .id = a->frame, .kind = a->shown, .value = a->turned, .at = b});
@@ -92,8 +94,9 @@ static void strip(ink_app *a, const wire *m) {
     paper p = {a->memory + 2L * WIRE_PAGE + (long)(from % ring) * stride, wide, to - from, stride, {0, 0, wide, to - from}};
     kit_ground(&p, p.clip, from);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .value = 1, .at = m->at});
-    a->strip_from = from, a->part = 0;
+    a->strip_from = from, a->part = 0, a->rich = (box){0, 0, 0, 0};
     a->on->strip(a, &p, from, to);
+    kit_pure(&p, p.clip, from, a->rich);
     a->strip_from = -1;
     if (a->part) { say(a, &(wire){.what = WIRE_LATER, .id = m->id, .at = {0, a->part_from, wide, a->part_to - a->part_from}}); return; }
     say(a, &(wire){.what = WIRE_FILLED, .id = m->id, .at = m->at});
@@ -268,6 +271,7 @@ void ink_pen(ink_app *a, int on) { a->pen = !!on, say(a, &(wire){.what = WIRE_CA
 void ink_own_esc(ink_app *a, int own) { a->own_esc = own; }
 void ink_own_edge(ink_app *a, int own) { a->own_edge = own, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_EDGE, .value = own}); }
 void ink_look(ink_app *a, int look, box part) {
+    if (look != INK_TEXT) a->rich = box_join(a->rich, part);
     a->other_look = 1;
     if (a->strip_from >= 0) part.y += a->strip_from;
     say(a, &(wire){.what = WIRE_LOOK, .kind = look, .value = a->strip_from >= 0, .at = part});

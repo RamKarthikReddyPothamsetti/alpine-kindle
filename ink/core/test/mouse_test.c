@@ -113,6 +113,7 @@ static void begin(int paper, int pen, int keys, int turned) {
     host h = {0, take, let_go, waits, next, now, room, degrees, awake, nothing, shot};
     sim_reset(&s, seed), s.hiccups = 0, queued = 0;
     if (ink_open(&k, &h, &set)) printf("FAILED: Ink does not begin\n"), exit(1);
+    k.sideways = turned; /* how the pages lie is Ink's switch, for all apps */
     memset(&a, 0, sizeof a), a.paper = paper, a.pen = pen, a.keys = keys, sheet_taps = 0;
     /* the memory is a file, as with a real app; we paint in it through a map */
     char mem[300]; snprintf(mem, sizeof mem, "%s/memory", dir);

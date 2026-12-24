@@ -33,6 +33,12 @@ void glass_add_job(glass *g, glass_job new) {
     }
     g->job[g->jobs++] = new;
 }
+double glass_waits(const glass *g, box b) {
+    double t = 0;
+    for (int i = 0; i < g->jobs; i++)
+        if (overlap(b, g->job[i].b) && g->job[i].due > t) t = g->job[i].due;
+    return t;
+}
 void glass_lost(glass *g, box b) {
     for (int y = b.y; y < b.y + b.h; y++) memset(g->state[y] + b.x, UNKNOWN, b.w);
     g->unknown = box_join(g->unknown, b);

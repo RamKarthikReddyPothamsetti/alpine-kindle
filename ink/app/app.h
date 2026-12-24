@@ -64,6 +64,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     int part, part_from, part_to;  /* only these rows of the strip are here */
     int down;                      /* the number of his last touch */
     box cover; int cover_new;      /* what lies over the paper; Ink does not know it yet */
+    box rich;                      /* what is being painted has a picture there: its greys stay */
     int strip_from, other_look;    /* while `strip` paints: its first row, else -1; ink_look() was used once */
     box keys_free; int keys_opens, keys_told; /* tap_keys() as Ink knows it */
     double alarm, seen;            /* 0: none; when he saw the app last */

@@ -124,7 +124,7 @@ static void draws(void *me, paper *on, box now) {
     paper p = *on;
     box w = answer_box(k);
     p.clip = box_cut(on->clip, w);
-    talk_draw(&s->said, &p, LEFT, w.y - s->roll.top, s->roll.top, s->roll.top + w.h), kit_bar(&p, w, s->roll.top, s->roll.rows);
+    talk_draw(&s->said, &p, LEFT, w.y - s->roll.top, s->roll.top, s->roll.top + w.h), kit_bar(&p, w, s->roll.top, s->roll.rows), kit_pure(&p, w, s->roll.top - w.y, (box){0, 0, 0, 0});
 }
 static void stops(ink *k) {
     char hex[20];

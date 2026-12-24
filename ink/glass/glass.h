@@ -144,6 +144,7 @@ void glass_show_parts(glass *, const uint8_t *page, int stride, const glass_part
 double glass_stands(const glass *, box);        /* when all that is under way in this box stands still; 0: it does */
 double glass_next(const glass *);               /* when it wants glass_turn(); 1e18: never */
 void glass_turn(glass *);                       /* finishes what rests, flashes what somebody asked for */
+double glass_waits(const glass *, box);         /* a picture for this place could not go to the display yet: when it can. 0: none waits */
 void glass_hold(glass *, box);                  /* his finger is on the page there: what moved is not finished yet, for it may go on */
 /* the whole screen, as soon as everything stands still. Call it after waking, too */
 void glass_flash(glass *);
