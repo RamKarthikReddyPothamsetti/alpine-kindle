@@ -48,8 +48,18 @@ static void surface(const web *w, paper *p, const layer *l, int gx, int gy) {
     }
     echo_draw(w, p, where, gx, gy);
 }
+/* Why there is white: in the page itself, not over it. Nothing scrolls under what lies over it. */
+box white_box(const web *w) {
+    if (!w->white.why[0]) return (box){0, 0, 0, 0};
+    const int n = (int)kit_hand_width(w->white.why, KIT.label) + 90;
+    return (box){w->x + (ink_all(w->a).w - n) / 2, w->white.row - 44, n, 88};
+}
+static void white_draw(const web *w, paper *p, int down) { /* down: from a row of the page to one of this paper */
+    const box b = white_box(w);
+    if (b.h && !box_empty(box_cut((box){b.x - w->x, b.y + down, b.w, b.h}, p->clip))) kit_words(p, w->white.why, b.x - w->x + b.w / 2, w->white.row + down);
+}
 void page_paint(const web *w, paper *p, int row) {
-    surface(w, p, 0, -w->x, -w->y - row);
+    surface(w, p, 0, -w->x, -w->y - row), white_draw(w, p, -w->y - row);
     for (int i = 0; i < w->s.layers; i++) if (layer_here(&w->s.layer[i])) surface(w, p, &w->s.layer[i], w->s.layer[i].x - w->x, layer_y(w, &w->s.layer[i]) - row);
 }
 static void shelf_rows(const web *w, paper *p, int from, int to) {
@@ -65,8 +75,10 @@ void web_strip(ink_app *a, paper *p, int from, int to) {
     const int top = w->laid.y + w->shift;           /* this row of the page is row 0 there */
     int here = from, end = to, a1, b1;
     if (w->waits) { ink_part(a, from, from); return; } /* the page of before is gone, and nobody shall see half of the new one */
-    surface(w, p, 0, 0, -from - top);
+    surface(w, p, 0, 0, -from - top), white_draw(w, p, -from - top);
     if (!page_missing(w, from + top, to + top, 1, &a1, &b1)) return;
+    const box why = white_box(w);
+    if (why.h && a1 == from + top && b1 == to + top) { here = within(why.y - top, from, to), ink_part(a, here, within(why.y + why.h - top, here, to)); return; }
     if (a1 > from + top) end = a1 - top;            /* the first rows of it that are here; the others are white until the computer has sent them */
     else { here = b1 - top; if (page_missing(w, b1, to + top, 1, &a1, &b1)) end = a1 - top; }
     ink_part(a, here, end);
@@ -156,9 +168,9 @@ static int short_note(const web *w) { return kit_hand_width(w->note, KIT.label) 
 box note_box(const web *w) {
     const box all = ink_all(w->a);
     int low = (w->keys ? wire_keys_top(w->a->turned) : all.h) - 20, from[NOTE_LINES + 1];
-    if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(all.w - n) / 2, w->note_y ? w->note_y - 44 : low - 84, n, 88}; }
+    if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(all.w - n) / 2, low - 84, n, 88}; }
     int h = lines_of(w->note, NOTE_PX, NOTE_W - 72, from, NOTE_LINES) * NOTE_H + 56;
-    return (box){(all.w - NOTE_W) / 2, w->note_y ? w->note_y - h / 2 : low - h, NOTE_W, h};
+    return (box){(all.w - NOTE_W) / 2, low - h, NOTE_W, h};
 }
 static void note_draw(const web *w, paper *p) {
     box b = note_box(w);

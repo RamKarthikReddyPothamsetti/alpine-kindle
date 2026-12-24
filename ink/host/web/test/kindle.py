@@ -208,10 +208,13 @@ class Kindle:
 
 class Pair:
     """Web's half in a thread of its own, and the pretend Kindle."""
+    def hears_note(self, words):
+        """What the log is told as a rule is no fault."""
+        if not words.startswith(("a page, ms", "he waits for", "a film:")): self.notes.append(words)
     def __init__(self, films=False, **k):
         self.films = films
         self.folder = tempfile.mkdtemp(); self.clip = []; web.system.FILES, web.system.to_clipboard = self.folder + "/shared", lambda png, words: self.clip.append((png, words))      # never his own folder, never his clipboard
-        self.kindle, self.notes = Kindle(self.folder, **k), []; self.web = Web(self.folder, self.folder, self.notes.append, with_films=films); self.stop = False; self.kindle.door.here(True)
+        self.kindle, self.notes = Kindle(self.folder, **k), []; self.web = Web(self.folder, self.folder, self.hears_note, with_films=films); self.stop = False; self.kindle.door.here(True)
         self.thread = None; self.runs()
     def runs(self):
         def loop():
@@ -240,5 +243,5 @@ class Pair:
         return None
     def again(self):
         """Web's half ends and starts again."""
-        self.halts(); self.web.stops(); self.web.leaves(); self.web = Web(self.folder, self.folder, self.notes.append, with_films=self.films); self.runs()
+        self.halts(); self.web.stops(); self.web.leaves(); self.web = Web(self.folder, self.folder, self.hears_note, with_films=self.films); self.runs()
     def end(self): self.halts(); self.web.stops(); self.kindle.close(); shutil.rmtree(self.folder, ignore_errors=True)

@@ -32,7 +32,7 @@ From SPEC.md section 0 (the numbers), CLAUDE.md (C) and FOUNDATION.md (F), read 
 | 176, F3c | words of a page to Ask Sonnet with all that stands around them, the title and the address | WORDS | there: hands `words` |
 | F3 | hold a word, slide on, lift: what he marked follows the finger, over lines and paragraphs; holding a link gives the link | HOLD, HOLD TO | there: hands `words` |
 | 61, 73, 97, 117, F6b | two fingers up: the page goes to the computer: title, address, all its text, what he sees now as text and as a picture; the picture goes on the clipboard, too | share.py, DO 7 | there: hands `keeps` |
-| 13 | a picture that moves (GIF): at least a still one, never a blank; moving later, for 2 or 3 rounds, then still | dots of the first look; `films.py` finds what moves as a film does | there: 10 s, then it stands; a tap, and once more: films `moves-` |
+| 13 | a picture that moves (GIF): at least a still one, never a blank; moving only when he asks (his rule since 24 Dec: nothing moves by itself) | dots of the first look; `moves` in films.js plays the file | there: a tap plays it, the next one stops it: films `moves-` |
 | 135 | films run in the page, not in the Video app | `films.js`, `films.py`, channel 6 | there: films |
 | 133 to 136 | tap: stop and on; hold and slide: faster; buttons only near the lower edge | PLAYER 1 to 4 | the answers are there: films `hands`; the gestures are the app's, as Video has them |
 | 51, 146, 147, C | light and dark, half black and half white, a fade between them | `../film/dots.py`, unchanged | there, as in Video |

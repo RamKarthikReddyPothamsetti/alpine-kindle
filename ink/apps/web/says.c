@@ -218,7 +218,7 @@ void web_hears(web *w, int type, const uint8_t *at, int n) {
         char s[sizeof w->says];
         text_to(&b, s, sizeof s, 0);
         if (stands) memcpy(w->says, s, sizeof s), shows(w, SAYS);
-        else { if (w->shows == SAYS && w->have) shows(w, PAGE); note(w, s, NOTE); }
+        else { if (w->shows == SAYS && w->have) shows(w, PAGE); if (!white_says(w, s)) note(w, s, NOTE); }
         break;
     }
     case SAVED: saved_says(w, &b); break;

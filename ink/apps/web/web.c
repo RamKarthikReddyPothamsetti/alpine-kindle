@@ -53,7 +53,7 @@ static void gone(web *w) { /* what he reads stays, as far as its rows are here *
     if (w->a->visible && w->keys != KEYS_ADDRESS) nobody(w);
 }
 void line_says(web *w, int type) { /* from Ink: 0 nobody is there, 1 somebody is (what was said last may be lost), 2 our half has just come */
-    if (w->near != (type != 0)) w->near = type != 0, note(w, "", 0);
+    if (w->near != (type != 0)) w->near = type != 0, white_off(w);
     w->film.wished = -1e9;                          /* what we said last may never have arrived: what the computer says from now on is so */
     if (!type) gone(w); else if (w->a->visible && type <= 2) here(w);
 }
@@ -69,22 +69,31 @@ void over_new(web *w) {
     else ink_over(w->a, box_empty(box_cut(b, film_picture(w))) ? film_covers(w) : b), ink_change(w->a, w->over), ink_change(w->a, b); /* there it need not be told what lies over the page, only what lies over a film: one thing */
     w->over = b;
 }
-void note(web *w, const char *text, int ms) { /* in the middle of the white, if there is any, else at the bottom */
-    box hole;
-    const int white = page_hole(w, &hole);
-    snprintf(w->note, sizeof w->note, "%s", text), w->note_until = ms ? now_ms() + ms : 0, w->note_y = white ? hole.y + hole.h / 2 : 0, w->waiting = 0, over_new(w);
-}
+void note(web *w, const char *text, int ms) { snprintf(w->note, sizeof w->note, "%s", text), w->note_until = text[0] ? now_ms() + ms : 0, over_new(w); }
 static void note_off(web *w) { if (w->note[0]) note(w, "", 0); }
-/* Rows that he should see are missing, or the computer was asked twice and says nothing: whatever the reason is, he is told, until that is over. */
-static int is_mute(const web *w) { return w->silent && now_ms() >= w->silent + RETRY + WHY; }
-static void waits_told(web *w) { note(w, w->near ? WAITING : NO_COMPUTER, 0), w->waiting = 1; }
+
+/* ---- white, where rows of the page should be ---- */
+
+void white_off(web *w) { const box b = white_box(w); w->white.why[0] = 0, w->white.since = 0, page_change(w, (spot){0, b}); }
+int white_says(web *w, const char *why) {
+    box hole;
+    if (!w->a->visible || !page_hole(w, &hole) || strlen(why) >= sizeof w->white.why) return 0;
+    white_off(w), w->white.since = now_ms(), w->white.row = w->y + hole.y + hole.h / 2, snprintf(w->white.why, sizeof w->white.why, "%s", why), page_change(w, (spot){0, white_box(w)});
+    return 1;
+}
+/* From when on is he told? Whatever the reason is, but not while his finger is there or the page moves. 0: not now. */
+static double white_due(const web *w) { return !w->white.since || w->white.why[0] || w->moving || w->tap.on ? 0 : fmax(w->white.since, fmax(w->white.touched, w->moved_at)) + WHY; }
+/* He wants something, the computer was asked twice, and says nothing. */
+static double mute_due(const web *w) { return !w->silent || w->note[0] || w->white.why[0] ? 0 : fmax(w->silent + RETRY, w->white.touched) + WHY; }
 static void white_new(web *w) {
-    box hole, b = note_box(w);
-    const int white = w->a->visible && page_hole(w, &hole);
-    if (!white) w->white = 0; else if (!w->white) w->white = now_ms();
-    if (!w->waiting) return;
-    if (!white && !is_mute(w)) note_off(w);
-    else if (white && !w->moving && box_cut(b, hole).h < b.h) waits_told(w); /* he has gone on: it stands in the white that he sees now */
+    box hole = {0, 0, 0, 0}, b = white_box(w);
+    const int is = w->a->visible && page_hole(w, &hole);
+    int from, to;
+    if (b.h) { /* they go when rows have come there, and when he sees another piece of white */
+        const int free = page_missing(w, b.y, b.y + b.h, 1, &from, &to) && from <= b.y && to >= b.y + b.h, y = b.y - w->y;
+        if (!is || !free || (!w->moving && (y < hole.y || y + b.h > hole.y + hole.h))) white_off(w);
+    }
+    if (!is) w->white.since = 0; else if (!w->white.since) w->white.since = now_ms();
 }
 
 /* ---- words, and a link he holds ---- */
@@ -288,7 +297,7 @@ static void other(web *w, const wire *m) {
 
 static void alarm_set(web *w) {
     white_new(w);
-    const double now = now_ms(), due[] = {w->note_until, w->white && !w->note[0] ? w->white + WHY : 0, w->silent && !w->note[0] ? w->silent + RETRY + WHY : 0, w->waits, w->comes, hand_next(w), w->tap.edge ? w->tap.landed + PRESSED : 0, w->sel.goes ? w->sel.told + SEL_STEP : 0, w->want.at && !w->moving && !w->waits ? w->want.at + AGAIN : 0, w->a->visible ? w->next_ask : 0, film_next(w), w->sends ? w->sends_until : 0};
+    const double now = now_ms(), due[] = {w->note_until, white_due(w), mute_due(w), w->waits, w->comes, hand_next(w), w->tap.edge ? w->tap.landed + PRESSED : 0, w->sel.goes ? w->sel.told + SEL_STEP : 0, w->want.at && !w->moving && !w->waits ? w->want.at + AGAIN : 0, w->a->visible ? w->next_ask : 0, film_next(w), w->sends ? w->sends_until : 0};
     double t = 0;
     for (size_t i = 0; i < sizeof due / sizeof *due; i++) if (due[i] && (!t || due[i] < t)) t = due[i];
     ink_timer(w->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
@@ -296,7 +305,8 @@ static void alarm_set(web *w) {
 static void clock_turn(web *w) {
     const double now = now_ms();
     if (w->note_until && now >= w->note_until) note_off(w);
-    if (!w->note[0] && ((w->white && now >= w->white + WHY) || is_mute(w))) waits_told(w);
+    if (white_due(w) && now >= white_due(w)) white_says(w, w->near ? WAITING : NO_COMPUTER);
+    if (mute_due(w) && now >= mute_due(w)) note(w, WAITING, NOTE);
     if (w->waits && now >= w->waits) w->pinched = 0, page_comes(w);
     if (w->comes && now >= w->comes) field_lands(w);
     if (w->tap.edge && now >= w->tap.landed + PRESSED) page_turned(w);
@@ -349,7 +359,7 @@ static void on_show(ink_app *a, const char *place, int kind) {
 }
 static void on_hide(ink_app *a, char out[WIRE_TEXT]) {
     web *w = a->me;
-    sel_off(w), note_off(w), keys_away(w), hand_stops(w), film_away(w), last_save(w);
+    sel_off(w), note_off(w), white_off(w), keys_away(w), hand_stops(w), film_away(w), last_save(w);
     tell(w, SAY_AWAY, "%s", ""), w->away = 1, w->silent = w->next_ask = w->tap.on = w->tap.edge = 0;
     snprintf(out, WIRE_TEXT, "%d", w->size), alarm_set(w);
 }
@@ -357,8 +367,7 @@ static box on_thing(ink_app *a, int x, int y, int row) {
     web *w = a->me;
     box dark = {0, 0, 0, 0};
     int which, hit = web_hit(w, x, y, row, &dark, &which);
-    if (!w->waiting) note_off(w);
-    w->tap.on = w->tap.is = w->tap.edge = 0;
+    note_off(w), w->white.touched = now_ms(), w->tap.on = w->tap.is = w->tap.edge = 0;
     if (!hand_stops(w) && hit == HIT_PAGE && !w->sel.is && !w->waits && w->keys != KEYS_ADDRESS)
         w->tap.on = 1, w->tap.landed = now_ms(), w->tap.at = spot_at(w, x, y), finger_says(w, SAY_TOUCH, w->tap.at); /* what lies there comes with PRESSED */
     alarm_set(w);

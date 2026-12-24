@@ -94,7 +94,8 @@ def players_all(r, names):
         if name not in ("film-live", "film-ad", "film-said", "film-buttons", "film-shorts", "film-insists"): r.stands_alike(3000 if f["round"] else 9000)
         r.done()
 def page_skip(r):
-    k, g = r.k, r.g; ok(r.pair.until(lambda: g.film["over"], 6) is not None, r.name + ": what is to press lies on the film"); x, y, w, h = g.film["over"][0]
+    k, g = r.k, r.g; time.sleep(5); ok(not g.film["over"], r.name + ": while it runs nothing is laid into it: %s" % g.film["over"])
+    r.does(2); ok(r.pair.until(lambda: g.film["over"], 6) is not None, r.name + ": he stops it, and what is to press lies on the film"); x, y, w, h = g.film["over"][0]
     b = r.js("(b => [b.left, b.top, b.right, b.bottom])(skip.getBoundingClientRect())"); s = r.pair.web.page.tab.scale; ok(abs(g.film["x"] + x - b[0] * s) < 3 and abs(g.film["row"] + y + h - b[3] * s) < 3, "%s: it is where the page has it: %s %s" % (r.name, g.film["over"], b))
     k.tap(g.film["x"] + x + w // 2, g.film["row"] + y + h // 2); ok(r.pair.until(lambda: k.title == "skipped" and not g.film["over"], 3) is not None, r.name + ": a tap there goes to the page, and it is gone")
 def page_words(r):
@@ -248,25 +249,17 @@ def forgets(r):
     r.name = "Chrome forgets its pictures"; r.pair.halts(); tab = r.pair.web.page.tab; real = tab.send; tab.send = lambda method, *a, **k: method == "Page.startScreencast" or real(method, *a, **k); tab.casts(); tab.send = real; r.pair.runs()
     r.k.go(r.site.at + "moves-canvas.html"); ok(r.pair.until(lambda: r.k.title == "moves-canvas" and r.g.film, 10) is not None, r.name + ": a drawing that moves is seen"); r.done()
 def restless(r, names):
+    """What moves by itself, and nobody has asked for it: it stands. What moves as a film does goes on when he taps it."""
     for name in names:
-        k, g = r.k, r.g; r.name = name; k.place = 0; k.go(r.site.at + name + ".html"); ok(r.pair.until(lambda: k.title == name, 9) is not None, name + " opens"); t = time.time(); n, m = len(k.log), len(g.shown); films = []; T = 24
-        while time.time() < t + T:
-            time.sleep(.1); f = g.film
-            if (f and f["number"]) != (films[-1][1] if films else None): films.append((time.time() - t, f and f["number"], f and (f["w"], f["h"], f["steers"])))
-        looks = sorted({round(e[0] - t, 1) for e in k.log[n:] if e[1] == "rows"}); turns = [a for i, a in enumerate(looks) if not i or a - looks[i - 1] > .25]; begun = [f for f in films if f[1]]
-        calm = [a for a in turns if a > 2]; note("so often does something change by itself in 22 s", len(calm), name); like = name in ("moves-gif", "moves-canvas", "moves-boxes", "moves-decoration", "moves-two")
-        ok(len(begun) == (2 if name == "moves-two" else 1 if like else 0) and not any(f[2][2] for f in begun), "%s: what moves as a film does: %s; %s" % (name, films, (lambda t, f: ("sharp", t.sharp, "watching", t.watching, "attends", t.attends, "at", t.film_at, "things", [(len(x.squares), len(x.times), round(time.monotonic() - x.last, 1)) for x in t.moves.things], "had", f.had, "now", bool(f.now), "away", f.away, f.covered))(r.pair.web.page.tab, r.film())))
-        if like: gone = next((b[0] - a[0] for a, b in zip(films, films[1:]) if a[1]), None); ok(gone and 9 < gone < 12.5 and not g.film, "%s: ten seconds, then it stands: %s" % (name, films)); ok(len(g.shown) - m > 80, "%s: %d pictures" % (name, len(g.shown) - m))
-        ok(len(calm) <= {"moves-counter": 14, "moves-two": 14}.get(name, 10), "%s: it is calm: %s" % (name, turns))
-        if name == "moves-counter": ok(len([a for a in turns if a < 9]) >= 7, "%s: a counter counts for a while: %s" % (name, turns))
-        if name == "moves-advert": ok(all(any(abs(a - b) < 1.5 for a in turns) for b in (5, 10, 15)), "%s: each one is shown: %s" % (name, turns))
-        if name == "moves-gif":      # a tap: once more. And a finger is never kept waiting
-            k.tap(500, 400); ok(r.pair.until(lambda: g.film and g.runs, 4) is not None, name + ": a tap, and it moves again")
-            was = k.place; k.jump(1448); ok(r.pair.until(lambda: k.has(1448, 2896), 2) is not None, name + ": he goes on reading")
+        k, g = r.k, r.g; r.name = name; k.place = 0; k.go(r.site.at + name + ".html"); ok(r.pair.until(lambda: k.title == name, 9) is not None, name + " opens"); t = time.time(); n = len(k.log); time.sleep(12)
+        looks = sorted({round(e[0] - t, 1) for e in k.log[n:] if e[1] == "rows"}); turns = [a for i, a in enumerate(looks) if not i or a - looks[i - 1] > .25]; calm = [a for a in turns if a > 2]
+        note("so often does something change by itself in 10 s", len(calm), name); ok(not g.film, "%s: nothing runs that he has not begun: %s" % (name, g.film)); ok(len(calm) <= (14 if name in ("moves-counter", "moves-two") else 6), "%s: it is calm: %s" % (name, turns))
+        if name in ("moves-gif", "moves-canvas"):
+            k.tap(500, 400); ok(r.pair.until(lambda: g.film and g.runs, 4) is not None, name + ": a tap, and it moves"); m = len(g.shown); time.sleep(2); ok(len(g.shown) > m + 10, "%s: %d pictures in 2 s" % (name, len(g.shown) - m))
+            k.jump(1448); ok(r.pair.until(lambda: k.has(1448, 2896), 2) is not None, name + ": he goes on reading")
         r.done()
 
 
-# ---- by chance: films of any kind, anywhere, and he does anything ----
 def chance(r, seeds):
     g, k, folder = r.g, r.k, r.site.folder
     for seed in seeds:

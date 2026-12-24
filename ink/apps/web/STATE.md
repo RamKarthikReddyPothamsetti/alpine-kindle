@@ -1,21 +1,30 @@
 # Where this stands (24 Dec 2026)
-**Built, the version for pages:** the app speaks to `ink/host/web` over Ink's line (`ink_talk`, channel 5, host/web/PROTOCOL.md); nothing here knows the old computer half any more. Start page, bar, words on the screen, menu, keyboard and saving look as they did, dot for dot. New: places and editions, rows that moved, bars and small things in front of the page while it runs under them, lists and tables that a finger moves, a page larger than the glass, typing that is seen at once and corrected by the page, pages that go from screen to screen (SCREENS), the words of the page when he sends it with two fingers (READS).
-It runs on Ink as it is in main since dcad606; no copy of Ink with changes is needed any more.
+**In use on his Kindle since 24 Dec, with films.** The app speaks to `ink/host/web` over Ink's line (channel 5, host/web/PROTOCOL.md); a film goes from there to Ink on channel 6. How it is made: web.h, at its top. What it can meet: SITUATIONS.md. who.h is only the drawing beside the titles.
 
-**What he types as an address is his alone** (`w->address`), whatever the page does meanwhile; `w->line` belongs to the field of the page. Once he has pressed go it is kept too (`w->goes`) until the computer has answered: Ink knows only after a moment that a line is broken, and what is said into that moment is heard by nobody. HERE says it again. When nobody can hear it, the keyboard and his words stay.
+**Rules that he has set, and where they live**
+- Nothing moves by itself; what he taps plays (`films.js` there).
+- Nothing of the page is laid into a film that runs. When he has stopped it, "Skip" and the like are there.
+- A short film is seen whole, with its words and buttons beside and below it, comments under it.
+- A picture that he taps stands in the film's place until the film comes.
+- Rotate turns the page, the favourites, the saved articles; a film that he watches it makes as large as the glass.
+- Never white without a word: rows that he should see and that are missing for a second (`page_hole`, `white_new` in web.c) are explained in the middle of the white, until they are here. The same words at the bottom when the computer was asked twice and says nothing.
+- What he can read stays when the computer goes. When its half is back it begins at the row where he is.
 
-**How it is made:** web.h, at its top. What it can meet: SITUATIONS.md. who.h is only the drawing beside the titles (a person with a globe).
+**What he types as an address is his alone** (`w->address`), whatever the page does meanwhile; `w->line` belongs to the field of the page. Once he has pressed go it is kept too (`w->goes`) until the computer has answered.
 
 **Tests**
-- `sh test.sh`: by chance, with a pretended computer, 25 broken copies. No Chrome, no window.
-- `sh test.sh joint [PICTURES]`: with the real computer half and its Chrome, on made-up pages, about 3 minutes; `WEB_HOST=FOLDER` takes that half from another folder. `python3 test/test_joint.py BIN PICTURES tour [NAME ...]`: every made-up page.
-- `CHANCE=7 python3 test/test_web.py BIN typed`: another order of what happens while he types.
+- `sh test.sh`: by chance, with a pretended computer, and broken copies. No Chrome, no window. **Not run since the version of 24 Dec, morning:** he asked for fewer tests that day.
+- `sh test.sh joint [PICTURES]`: with the real computer half and its Chrome, on made-up pages, cut off from the net, silent. Not run as a whole since then either; single situations were looked at one by one.
 - `python3 test/times.py BIN`: how long he waits. `python3 test/shots.py BIN OUT`: a picture of every page, light and dark.
 
-**Films are not in this version** (its place on the page shows the still picture that the computer puts there). They are built and half tried with the real half: ~/Kindle-agents/n-webglass/web-films-wip.tgz.
-
 **Open**
-- Ink's core (`too_early`, core/ink.c): a tap in the first 200 ms after a new page (400 ms on the same spot) does nothing, wherever it lands. On a page that loads itself again that takes taps on the bar too, although the bar has not changed. That was the tour's "three addresses led nowhere": the bar never opened, so nothing he typed had a place to go. The guard should cover only what has changed on the glass.
-- Never opened on a Kindle: how long he waits was measured on the pretend one. Only its drawing was timed on the real one, by a program that computes and shows nothing: the whole glass 10.1 ms, a strip of 300 rows 0.8 ms, 64 rows unpacked 0.11 ms.
-- A page behind something small (a round button) or with a list of its own in sight is moved by the app (hand.c), not by Ink's paper: the same steps of 143 ms and the same run-out, but a second way of doing it. If Ink's paper could run under such things, hand.c could be half as long. Rotate turns only a page that Ink's paper does not hold.
-- A finger that lands on a bar does not move the page, as it was before.
+- Seen only on the pretended Kindle: a break of the cable or Wi-Fi, Chrome's end alone and a slow page while he reads (all three go through `white_new`); a list of saved articles that lies sideways.
+- White that Chrome itself has painted (a site that is still loading) counts as a page, so nothing is said there.
+- A tap on a film shows its controls or stops it; the page hears of it only when it lands on something that lies over the film.
+- A film that starts silent on its own page waits for his tap. A film that he reaches without tapping a picture has an empty place until it comes.
+- A short film has no line for its time while it runs.
+- A drawing that paints itself (canvas) still changes now and then.
+- A film did not start on 24 Dec at 11:02: no cause found.
+- Ink's core (`too_early`, core/ink.c): a tap in the first 200 ms after a new page (400 ms on the same spot) does nothing, wherever it lands, on the bar too.
+- A page behind something small (a round button) or with a list of its own in sight is moved by the app (hand.c), not by Ink's paper: a second way of doing the same.
+- A finger that lands on a bar does not move the page.

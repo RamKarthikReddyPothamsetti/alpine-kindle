@@ -326,6 +326,19 @@ def test_away():
     """8: what needs the computer, when it is not there"""
     h = Half(); s = web(h, saved=['An article.epub']); open(s.dir + '/docs/An article.epub', 'w').close(); s.bar(); s.settled(); h.cut(); time.sleep(6.5); s.settled(); a = s.page(); s.tap(*RELOAD); same(s.page(), a, 'its tools are grey'); s.tap(500, 700); s.settled(); ok(s.page() != a, 'a tap on the page: he is told'); time.sleep(5.2); same(s.page(), a, 'for a moment'); s.back(); s.settled(); s.tap(500, 470); until(lambda: s.state()['front'] == 'books', 'Back leads to what he has saved'); over(s)
 
+def test_white(): # 67
+    for way in ('nobody is there', 'somebody is there, and says nothing'):
+        h = Half(Page(1, 9 * H), ahead=False); s = web(h); quiet = way.startswith('some')
+        if quiet: h.deaf = True
+        else: h.cut()
+        for _ in range(12):
+            if top(s) < 2 * H: s.swipe(500, 1200, 500, 200, 200)
+        s.settled(); time.sleep(1.6); dark = lambda: [y for y in range(H) if any(s.bits(y, y + 1)[:ROW - 4])]
+        a = dark(); ok(a and a[-1] - a[0] < 100 and 300 < a[0] < 1000, way + ': one line in the middle of the white says so: %s' % a[:3])
+        y = top(s); s.swipe(500, 1200, 500, 700); s.settled(); ok(top(s) > y + 300, way + ': he can go on in the white: from %d to %d' % (y, top(s))); time.sleep(1.4); ok(dark(), way + ': and is told again'); y = top(s)
+        if quiet: h.deaf = False
+        else: h.connect()
+        until(lambda: not wrong(s, h, top(s)), way + ': the rows come by themselves, and nothing else is there', 12); same(top(s), y, way + ': he is where he was'); over(s)
 def test_send():
     """47: two fingers up: Ink's own way, with the words of the page"""
     words = 'The first line, with an \u00e9.\n\nAnother paragraph. ' * 1500; d = words.encode(); pieces = [d[i:i + 29999] for i in range(0, len(d), 29999)]

@@ -101,8 +101,8 @@ typedef struct {
     struct { int is, x, y, lifted, goes, n; double told; spot box[BOXES]; char link[URL]; } sel; /* goes: his finger is at x, y now, and the computer has not heard of it; told: when it last heard */
     int quoted;                                     /* the words that are marked are in `out`; -1: there are none; 0: the computer has not said it yet */
     int doing[3]; const char *tool[3]; kit_menu menu;
-    char note[400]; double note_until; int note_y;  /* until 0: it stays; y: its middle, 0: at the bottom */
-    double white; int waiting;                      /* since then rows are missing that he should see; the note says so */
+    char note[400]; double note_until;
+    struct { double since, touched; int row; char why[100]; } white; /* since then rows are missing that he should see; his finger came last; what we wait for, in the middle of them, around this row of the page */
     int near;                                       /* Ink says that a computer is there, though perhaps not our half */
     box over;                                       /* what lies over the page: the menu, a note */
 
@@ -119,6 +119,8 @@ int    deed(web *);                                 /* he wants something that o
 void   here(web *);                                 /* the app is open, and so it is */
 void   note(web *, const char *text, int ms);       /* a line that goes by itself, or with his next touch */
 void   over_new(web *);
+void   white_off(web *);
+int    white_says(web *, const char *why);          /* there is white, and this is why. 0: there is none, or it is too long */
 void   keys_open(web *, int which);
 void   keys_away(web *);
 void   keys_tell(web *);
@@ -195,6 +197,7 @@ void   page_paint(const web *, paper *, int row);   /* what he sees of the page 
 enum { HIT_NONE, HIT_PAGE, HIT_FOLD, HIT_BACK, HIT_FORWARD, HIT_ADDRESS, HIT_RELOAD, HIT_SAVE, HIT_ZOOM, HIT_COMPUTER, HIT_MENU, HIT_FAV, HIT_TRY, HIT_ROW, HIT_LEAVE, HIT_FILM };
 int    web_hit(web *, int x, int y, int row, box *dark, int *which);
 int    page_hole(const web *, box *hole);           /* the largest piece of white, on the glass, where rows are missing that he should see. 0: none that is worth a word */
+box    white_box(const web *);                       /* where the words in the white stand, in the page. Empty: there are none */
 box    note_box(const web *);
 int    lines_of(const char *, int px, int room, int from[NOTE_LINES + 1], int most); /* where each line begins; from[their number]: the end */
 void   line_draw(paper *, const char *, const int *from, int px, int x, int align, int y, uint8_t ink); /* one of them. align: as in kit.h */
