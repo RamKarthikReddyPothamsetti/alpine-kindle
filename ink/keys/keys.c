@@ -17,6 +17,7 @@ static int is_letter(int c) { return key_letter(c) || c == '\''; }
 
 /* ---- what we say ---- */
 static key_out *say(keys *k, int what) {
+    if (what == K_ENTER || what == K_MOVE || what == K_KEY) k->last = k->space = k->done.on = 0; /* the cursor is not behind the last word any more */
     if (k->outs == 8) { k->missed++; return &k->spill; }
     key_out *o = &k->out[k->outs++];
     *o = (key_out){.what = what};
@@ -33,7 +34,7 @@ static void change(keys *k, int cut, const char *text) {
     key_out *o = say(k, !*text ? K_DELETE : cut ? K_REPLACE : K_TEXT);
     int n = (int)strlen(text);
     o->n = cut, snprintf(o->text, sizeof o->text, "%s", text);
-    k->space = 0, k->said_at = k->now;
+    k->space = 0, k->said_at = k->now, k->last = n ? (unsigned char)text[n - 1] : 0;
     if (!has_text(k)) return;
     while (cut-- > 0 && k->have) k->have = back(k->before, k->have);
     if (k->have + n > BEFORE_MOST) {
@@ -140,7 +141,7 @@ static void go_on(keys *k) {
         }
         if (k->words.dirty && k->save > 1e17) k->save = k->now + SAVE_AFTER;
     }
-    k->use.by = k->done.on = 0;
+    k->use.by = k->done.on = k->last = 0;
 }
 static void will_learn(keys *k, const char *s, int by, int touched) {
     k->use.by = by, k->use.n = 0;
@@ -173,6 +174,14 @@ static void put_word(keys *k, int cut, const char *lead, const char *word, const
 }
 static void swap_cells(keys *k, int i) { char t[sizeof k->cell[0]]; if (i) memcpy(t, k->cell[0], sizeof t), memcpy(k->cell[0], k->cell[i], sizeof t), memcpy(k->cell[i], t, sizeof t); }
 
+/* What is written as it is. Behind a slid word stands the space that we put there ourselves: a sign that belongs to the word takes its place, one that he types is there already.
+ * In a terminal a "-" begins the next word. */
+static void plain(keys *k, const char *s) {
+    const int put = k->space, joins = strchr(k->kind == KEYS_TERMINAL ? "./_:=,;)" : "./_:=,;)-@?!&#%+~", *s) != 0;
+    go_on(k);
+    if (put && !strcmp(s, " ")) k->space = 0;
+    else change(k, put && joins, s);
+}
 /* Everything that is no letter. In prose it ends a word, and then the word is judged. */
 static void sign(keys *k, int c) {
     char s[2] = {(char)c, 0};
@@ -200,7 +209,7 @@ static void sign(keys *k, int c) {
         if (c == ' ') turn_page(k, PAGE_LETTERS, k->shift);
         return;
     }
-    go_on(k), change(k, 0, s);
+    plain(k, s);
     if (k->row != ROW_SIGNS) k->row = ROW_SIGNS, show_row(k);
 }
 /* A word of the quick row. */
@@ -221,21 +230,20 @@ static void choose(keys *k, int i) {
         put_word(k, row == ROW_DONE ? k->done.n : 0, lead, word, sep), snprintf(k->done.typed, sizeof k->done.typed, "%s", typed);
     }
     if (his) keep_it(k, word);
-    k->space = k->kind == KEYS_PROSE && *k->done.sep == ' ';
+    k->space = *k->done.sep == ' ';
     show_row(k);
 }
 int keys_slid(keys *k) {
     char out[3][WORD_ROOM], before[WORD_ROOM];
     int prose = k->kind == KEYS_PROSE, n = slide_word(&k->words, &k->hand, prose ? word_before(k, 0, before) : 0, (const int (*)[2])k->f.path, k->f.ms, k->f.n, out);
     if (!n) return 0;
-    const int next = k->kind == KEYS_TERMINAL && k->done.on; /* a shell shows us no text: a word that follows a slid one gets its space, and a tap after it goes on in the same word */
+    const int last = !has_text(k) ? k->last : k->have ? k->before[k->have - 1] : ' '; /* a shell shows us no text: there it is what he typed just now */
     go_on(k);
-    int last = k->have ? k->before[k->have - 1] : ' ';
     for (int i = 0; i < n; i++) snprintf(k->cell[i], sizeof k->cell[0], "%s", out[i]), in_style(k->cell[i], k->shift);
     k->cells = n, *k->done.typed = 0;
     if (prose) will_learn(k, k->cell[0], 1, 0);
-    put_word(k, 0, next || (prose && (key_letter(last) || (last && strchr(".,?!:;)", last)))) ? " " : "", k->cell[0], prose ? " " : "");
-    k->space = prose;
+    put_word(k, 0, key_letter(last) || (prose && last && strchr(".,?!:;)", last)) ? " " : "", k->cell[0], " ");
+    k->space = 1;
     show_row(k);
     if (k->shift) turn_page(k, k->page, 0);
     return 1;
@@ -292,7 +300,7 @@ void keys_press(keys *k, int c, int x, int y, int slow, int twin) {
         if (k->kind == KEYS_PROSE) change(k, 0, "\n"), k->outs--; /* only our own copy of the text: the app decides what Enter does */
         say(k, K_ENTER), k->taps = k->ctrl = 0, suggest(k);
     }
-    else if (c == C_WRITE) { char s[16]; int i = layout_at(&k->map, &k->hand, x, y); if (i < 0) return; snprintf(s, sizeof s, "%s", k->map.k[i].label), go_on(k), change(k, 0, s), k->row = ROW_SIGNS, show_row(k); }
+    else if (c == C_WRITE) { char s[16]; int i = layout_at(&k->map, &k->hand, x, y); if (i < 0) return; snprintf(s, sizeof s, "%s", k->map.k[i].label), plain(k, s), k->row = ROW_SIGNS, show_row(k); }
     else if (c == C_ESC || c == C_TAB) snprintf(say(k, K_KEY)->text, 16, "%s%s", k->ctrl ? "Ctrl+" : "", named[c == C_TAB]), k->ctrl = 0, show_row(k);
     else if (c == C_CTRL) k->ctrl = !k->ctrl, show_row(k);
     else if (c <= C_WORD) choose(k, C_WORD - c);

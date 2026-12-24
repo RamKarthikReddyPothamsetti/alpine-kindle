@@ -12,7 +12,7 @@
  * that opens them, are Ink's rule (core/ink.c keys_wish; app/PROTOCOL.md, "Taps and the keyboard"): K_CLOSE is in the contract and nothing here sends it.
  *
  * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns, and looks at the word before for all of it.
- * ADDRESS   signs in the quick row, slides without spaces.
+ * ADDRESS   signs in the quick row, slides; corrects nothing.
  * TERMINAL  letters as typed, and slides: a slid word is put in as it is, corrected and learned is nothing; Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
 #ifndef INK_KEYS_H
 #define INK_KEYS_H
@@ -49,7 +49,7 @@ typedef struct keys {
     unsigned said[16]; int says; double said_at; /* how the text looked after each change; an app that is slow shows us an older one */
     word_tap tap[WORD_LONG]; int taps;
     /* the quick row and the last word */
-    int row, cells, sure, space;        /* space: the last letter is a space we put in ourselves */
+    int row, cells, sure, space, last;  /* space: the last letter is a space we put in ourselves, as behind every slid word; last: the letter he typed just now, 0: he did something else */
     char cell[3][2 * WORD_ROOM];
     struct { int on, n; char lead[2], sep[2], typed[2 * WORD_ROOM]; } done; /* the word just put in: one delete takes all n letters. typed: what he had typed, if we corrected it */
     struct { int by, n; char s[2 * WORD_ROOM]; word_tap tap[WORD_LONG]; } use; /* what will be learned if he goes on */

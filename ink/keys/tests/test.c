@@ -263,9 +263,10 @@ static void test_slide(void) {
     press_box(key_of('.'), 80), other[strlen(other) - 1] = '.', same(f.s, other, "a sign after it"), slide(0, 1), strcat(other, " hello "), same(f.s, other, "and the next sentence gets its space");
     fresh(KEYS_PROSE, "so"), slide(0, 1), same(f.s, "so hello ", "a word that hangs on another gets a space"), press(C_DELETE), same(f.s, "so", "which goes with it");
     fresh(KEYS_PROSE, ""), press(C_SHIFT), slide(0, 1), same(f.s, "Hello ", "with shift it begins big");
-    fresh(KEYS_ADDRESS, ""), slide(0, 1), slide(1, 1), same(f.s, "hellothis", "in an address there are no spaces");
-    fresh(KEYS_TERMINAL, ""), slide(0, 1), same(f.s, "hello", "a terminal gets the word, and no space after it"), slide(1, 1), same(f.s, "hello this", "a second one gets its space"), press(C_DELETE), same(f.s, "hello", "one delete takes it");
-    fresh(KEYS_TERMINAL, ""), slide(0, 1), type("s"), slide(1, 1), same(f.s, "hellosthis", "after a tap it goes on as it is"), press(C_TAB), slide(0, 1), ok(strstr(f.s, " hello") == 0, "nor after Tab", f.s);
+    fresh(KEYS_ADDRESS, ""), slide(0, 1), slide(1, 1), same(f.s, "hello this ", "in an address a slid word gets its space, too: it can be a search"), press_box(key_named("/"), 80), same(f.s, "hello this/", "and what belongs to the word takes its place"), press_box(key_named(".com"), 80), same(f.s, "hello this/.com", "which is no space of ours any more");
+    fresh(KEYS_ADDRESS, ""), slide(0, 1), type("."), type("s"), same(f.s, "hello.s", "a dot, too"), slide(1, 1), same(f.s, "hello.s this ", "after a letter a slid word is a new one"), type(" "), same(f.s, "hello.s this ", "a space that he types is there already");
+    fresh(KEYS_TERMINAL, ""), slide(0, 1), same(f.s, "hello ", "a terminal gets the word and its space"), slide(1, 1), same(f.s, "hello this ", "and a second one"), press(C_DELETE), same(f.s, "hello ", "one delete takes it"), type("-"), same(f.s, "hello -", "a - begins the next word"), slide(1, 1), type("/"), same(f.s, "hello -this/", "a / goes on in this one");
+    fresh(KEYS_TERMINAL, ""), slide(0, 1), type("s"), slide(1, 1), same(f.s, "hello s this ", "after a tap comes a new word"), type("a"), press(C_TAB), slide(0, 1), ok(strstr(f.s, "a hello") == 0, "but not after Tab", f.s);
     fresh(KEYS_PASSWORD, ""), slide(0, 1), ok(!strstr(f.s, "hello"), "nor does a password", f.s);
     /* His recordings. Today's keyboard: 61 of 64 slides, 35 of 39 typed words. */
     int right = 0, quick = 0, unseen = 0; char got[40], want[40];
