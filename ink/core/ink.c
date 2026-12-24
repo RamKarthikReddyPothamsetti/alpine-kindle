@@ -75,7 +75,7 @@ static void present(ink *k, double now) {
     if (!k->due || (!k->cards && !whole && now < k->due)) return;
     if (!a && !k->cards) { k->due = 0, apps_home(k); return; }
     if (a) roll_step(&a->paper, now, &from, &to), a->whole |= whole;
-    zoom_off(k), k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->came = now;
+    zoom_off(k), k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->finger.asks = 0, k->came = now;
     double went = a && !k->cards ? k->went : 0, ready = ink_now(k);
     view_show(k, WHOLE, VIEW_COMES);
     if (!went) return;
@@ -295,6 +295,7 @@ static void tell(ink *k, int kind, const gesture *g) { /* id: only PRESSED needs
 /* A tap that cannot be meant for what is on the glass now. */
 static int too_early(const ink *k) {
     double after = k->finger.landed - k->came;
+    if (k->finger.swiped) return k->due > 0; /* he swiped to this page: then his next tap is meant for it, however quick he is. An impatient repeat is a tap after a tap */
     int same = abs(k->finger.x - k->finger.tapped_x) <= REPEAT_DOTS && abs(k->finger.y - k->finger.tapped_y) <= REPEAT_DOTS;
     return k->due || after < (same ? REPEAT_MS : GUARD_MS);
 }
@@ -307,18 +308,30 @@ static int keys_wish(const ink *k, const app *a, const gesture *g) {
 }
 static int stands_free(const app *a) { return apps_scrolls(a) && box_empty(a->cover); } /* its paper may move: nothing lies over it */
 int ink_rolls(const app *a, int x, int y) { return stands_free(a) && a->paper.rows > a->paper.window.h && box_has(a->paper.window, x, y); }
+/* A finger that lands at a side may begin a swipe that is Ink's: Back, Home, the panel. What lies there turns dark only when it has stayed for a moment, or was a tap. */
+enum { SIDE = 120, SIDE_WAITS = 90 };
+static int near_side(const ink *k, const gesture *g) {
+    box all = wire_page(k->turned);
+    return g->x < SIDE || g->x >= all.w - SIDE || g->y < SIDE / 2 || g->y >= all.h - SIDE / 2;
+}
+static void lands(ink *k) {
+    if (!k->finger.asks) return;
+    k->finger.asks = 0, k->press.id = ++k->presses, tell(k, WIRE_DOWN, &k->finger.down);
+}
 void ink_gesture(ink *k, const gesture *g) {
     static const uint8_t passed[] = {[DOUBLE] = WIRE_DOUBLE, [BACK] = WIRE_BACK, [FORWARD] = WIRE_FORWARD, [PINCH_BEGIN] = WIRE_PINCH_BEGIN, [PINCH] = WIRE_PINCH, [PINCH_END] = WIRE_PINCH_END, [CANCEL] = WIRE_CANCEL};
     double now = ink_now(k);
     app *a = front(k);
     roll *r = a ? &a->paper : 0;
     if (k->night) return;
+    if (g->what == HOME || g->what == BACK || g->what == FORWARD || g->what == APP_BEFORE || g->what == APP_AFTER || g->what == SWITCHER) k->finger.swiped = 1, k->finger.asks = 0;
     switch (g->what) { /* what belongs to Ink wherever he is */
     case DOWN:
         k->finger.landed = g->ms, k->finger.x = g->x, k->finger.y = g->y, k->finger.rolls = k->finger.waits = k->finger.holds = 0;
         k->finger.stops = r && !k->sheet && !k->cards && roll_landed(r, now); /* a finger that stops the paper presses nothing */
         press_off(k);
-        if (a && !k->sheet && !k->cards && !k->finger.stops && !too_early(k)) k->press.id = ++k->presses, tell(k, WIRE_DOWN, g);
+        k->finger.asks = a && !k->sheet && !k->cards && !k->finger.stops && !too_early(k) ? 1 : 0, k->finger.down = *g;
+        if (!near_side(k, g)) lands(k);
         return;
     case HOME: if (k->sheet) sheet_away(k); else apps_home(k); return;
     case SWITCHER: cards_open(k); return;
@@ -343,6 +356,7 @@ void ink_gesture(ink *k, const gesture *g) {
     switch (g->what) {
     case TAP:
         if (k->finger.stops || too_early(k)) return;
+        lands(k), k->finger.swiped = 0;
         k->finger.tapped_x = g->x, k->finger.tapped_y = g->y;
         apps_settle(k, k->front);
         int wish = keys_wish(k, a, g);
@@ -352,7 +366,7 @@ void ink_gesture(ink *k, const gesture *g) {
         return;
     case TOP: if (stands_free(a) && r->top) roll_to(r, 0); else tell(k, WIRE_TOP, g); return;
     case DRAG_BEGIN:
-        apps_settle(k, k->front);
+        lands(k), apps_settle(k, k->front);
         k->finger.rolls = !k->finger.holds && ink_rolls(a, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
         press_ends(k, now, 0);
         k->finger.at_top = !r->top;
@@ -367,7 +381,7 @@ void ink_gesture(ink *k, const gesture *g) {
         }
         if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;
     case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
-    case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
+    case HOLD: lands(k); if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
     case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
     case SEND: sight_begins(k, g->x, g->y); return;
     case PINCH_BEGIN: case PINCH: case PINCH_END: zoom_finger(k, g), tell(k, passed[g->what], g); return;
@@ -433,6 +447,7 @@ static double soonest(ink *k) {
     if (k->old) return fmin(t, ink_now(k) + 1000); /* its end interrupts poll(), except in the moment before poll() begins */
     if (k->due) t = fmin(t, k->due);
     if (k->press.until) t = fmin(t, k->press.until);
+    if (k->finger.asks) t = fmin(t, k->finger.landed + SIDE_WAITS);
     if (k->sheet && k->sheet->next) t = fmin(t, k->sheet->next(k->sheet->me));
     if (a && !k->due && !k->cards) t = fmin(t, fmin(roll_next(&a->paper), zoom_next(k)));
     if (k->night) t = fmin(t, k->night_at);
@@ -457,6 +472,7 @@ int ink_turn(ink *k) {
     apps_look(k, now), sight_turn(k, now), share_turn(k, now), near_turn(k), ring_turn(k, now), power_turn(k, now);
     if (k->old || k->code >= 0) return k->code;
     if (k->sheet && k->sheet->turn && now >= k->sheet->next(k->sheet->me)) { box b = {0, 0, 0, 0}; int says = k->sheet->turn(k->sheet->me, now, &b); sheet_says(k, says, b); }
+    if (k->finger.asks && now >= k->finger.landed + SIDE_WAITS) lands(k);
     if (k->press.until && now >= k->press.until) press_off(k);
     typing_turn(k), rolls(k, now), zoom_turn(k, now), present(k, now), mouse_turn(k, now), film_turn(k, now), sleeps(k, now);
     if (k->shot_waits && !k->due) k->shot_waits = 0, shot(k);

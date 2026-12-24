@@ -124,11 +124,14 @@ int glass_open(glass *g, const glass_out *out, int own) {
     glass_set_rules(g);
     return unknown_kind ? -1 : 0;
 }
-static int slower_moves(const glass *g, box b) {
+/* Until when something slower than the fast mode moves there; 0: nothing does. */
+static double slower_until(const glass *g, box b) {
+    double t = 0;
     for (int i = 0; i < g->runs; i++)
-        if (overlap(b, g->run[i].b) && g->run[i].end > glass_now(g) && g->run[i].mode != glass_wave_of(g, FAST).mode) return 1;
-    return 0;
+        if (overlap(b, g->run[i].b) && g->run[i].end > glass_now(g) && g->run[i].mode != glass_wave_of(g, FAST).mode && g->run[i].end > t) t = g->run[i].end;
+    return t;
 }
+static int slower_moves(const glass *g, box b) { return slower_until(g, b) > 0; }
 static void go(glass *g, glass_page page, glass_job job, int moving) {
     job.due = job.fast ? fast(g, page, job.b, moving) : glass_settle(g, page, &job);
     if (job.due > 0) glass_add_job(g, job);
@@ -152,9 +155,16 @@ static void show(glass *g, glass_page page, box b, int moving) {
         glass_keep(g, page, b);
         page.dots = 0;
     }
-    /* What he presses begins at once: to free many greys first, or to wait for something slower than the fast mode, would take longer than his
-     * finger is there. Then it is one refresh of the kind of a page, and the page that comes may follow it at once. */
-    if (look == LOOK_PRESS && (waits || !greys_may_stay(g, b) || slower_moves(g, b))) job.fast = 0;
+    /* What he presses begins at once: to free many greys first would take longer than his finger is there. Then it is one refresh of the kind of a page, and the
+     * page that comes may follow it at once. */
+    if (look == LOOK_PRESS && !greys_may_stay(g, b)) job.fast = 0;
+    /* But where the page itself is still coming it waits here, and goes in the fast mode when that is done. Given to the driver it would wait there, and then hold the next page
+     * up for as long as a page takes: who taps quickly saw the dark thing stand on the new page (24 Dec 2026, on film). Here the new page takes its place. */
+    if (look == LOOK_PRESS && (waits || slower_moves(g, b))) {
+        job.fast = 1, job.due = fmax(slower_until(g, b), glass_now(g) + 1);
+        glass_add_job(g, job);
+        return;
+    }
     if (!moving && look < LOOK_FILM && !job.fast) job.page = b;
     if (!waits) go(g, page, job, moving);
     else {                                                    /* it goes with what waits there */
