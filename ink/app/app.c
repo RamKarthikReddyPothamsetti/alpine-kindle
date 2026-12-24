@@ -78,7 +78,7 @@ static void paint(ink_app *a) {
     if (old.y < b.y || old.y + old.h > b.y + b.h || old.x < b.x || old.x + old.w > b.x + b.w)
         for (int y = old.y; y < old.y + old.h; y++) memcpy(p.px + (long)y * p.stride + old.x, from.px + (long)y * p.stride + old.x, (size_t)old.w);
     p.clip = b;
-    kit_ground(&p, b, 0);
+    kit_marks_none(), kit_ground(&p, b, 0);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .at = b}); /* back to text, until `draw` says otherwise */
     rows_under(a, &p);
     a->rich = (box){0, 0, 0, 0};
@@ -92,7 +92,7 @@ static void strip(ink_app *a, const wire *m) {
     int from = m->at.y, to = from + m->at.h, ring = wire_ring(a->turned), wide = ink_all(a).w, stride = wire_stride(a->turned);
     if (from < 0 || to <= from || from % ring + to - from > ring || !a->on->strip || wire_lies(m->at) != a->turned) return; /* the last: it was asked before the page was turned */
     paper p = {a->memory + 2L * WIRE_PAGE + (long)(from % ring) * stride, wide, to - from, stride, {0, 0, wide, to - from}};
-    kit_ground(&p, p.clip, from);
+    kit_marks_none(), kit_ground(&p, p.clip, from);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .value = 1, .at = m->at});
     a->strip_from = from, a->part = 0, a->rich = (box){0, 0, 0, 0};
     a->on->strip(a, &p, from, to);

@@ -134,6 +134,8 @@ void kit_field_draw(paper *, const kit_field *);
 int  kit_field_hit(const kit_field *, int x, int y);           /* the byte of the text the finger means. Nothing turns dark */
 
 void kit_mark(paper *, box);                                   /* the marker: draw it first, the words after it */
+void kit_marked(box);                       /* chosen words lie here, painted by the app itself with the mark's grey: kit_pure() makes their ground light */
+void kit_marks_none(void);                  /* a new painting begins */
 box  kit_words(paper *, const char *utf8, int x, int y);       /* the small box "Copied" with its middle at x, y. Returns what it covers */
 void kit_dots(paper *, int x, int y, int pages, int page);     /* x: the middle */
 void kit_empty(paper *, box, const char *line, int speaker_x); /* a page with nothing on it says so in a bubble, from the top of the box on. speaker_x: who sits there in the header says it; 0: somebody sits below. Up to 500 high */

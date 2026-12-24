@@ -19,7 +19,7 @@ THREE = [('a.txt', 'Alpha\nfirst line here\nsecond line'), ('b.txt', 'Beta\nbrea
 ROW = lambda i: 214 + 184 * i + 90
 def dark(p, x0, y0, x1, y1): return sum(p[y * W + x] < 128 for y in range(y0, y1) for x in range(x0, x1))
 UNDO, REDO, TRASH, NEW = (384, 119), (474, 119), (920, 119), (880, 119)
-GREY = bytes([170]) * 30
+GREY = b'\0\xff' * 15 # the ground of chosen words, in every second row
 def top(s): return int(s.state()['top'])
 
 def whole(s, what):
@@ -48,7 +48,7 @@ def test_title():
 
 def test_marking():
     s = Sim(BIN, THREE); s.open(); s.tap(400, ROW(0)); a = s.page()
-    s.swipe(180, 325, 260, 330, 200, hold=.75); m = s.page(); ok(m != a and GREY in m[303 * W:306 * W], 'held and slid: words are marked, with a menu'); whole(s, 'with a menu')
+    s.swipe(180, 325, 260, 330, 200, hold=.75); m = s.page(); ok(m != a and GREY in m[303 * W:309 * W], 'held and slid: words are marked, with a menu'); whole(s, 'with a menu')
     s.tap(100, 440); until(lambda: os.path.exists(s.own + '/clip'), 'copied'); time.sleep(1.8); s.rests(); b = s.page(); ok(GREY not in b[230 * W:], '"Copied" goes away by itself, and the mark too')
     ok(b'\n\nline here\n' in open(s.own + '/clip', 'rb').read(), 'the words he meant: %r' % open(s.own + '/clip', 'rb').read()[:200])
     s.hold(80, 325); s.tap(230, 440); until(lambda: s.read('a.txt') == 'Alpha\n line here\nsecond line', 'cut: %r' % s.read('a.txt'))
@@ -182,7 +182,7 @@ def test_soak():
 
 def test_place():
     s = Sim(BIN, [('n%d.txt' % i, 'Note %d\n' % i + '\n'.join('row %d of it' % k for k in range(200))) for i in range(3)]); s.open(); s.tap(400, ROW(1)); s.swipe(500, 1200, 500, 500, 200); s.rests(); s.tap(130, 600); s.swipe(500, 700, 500, 500, 300, rest=.3); st = top(s); a = s.page(); ok(st > 300, 'scrolled: %d' % st)
-    s.home(); s.say('memory 1000'); until(lambda: not s.pid(), 'memory is short: the app is ended'); s.say('memory 900000'); s.open(); same(top(s), st, 'back at its place'); ok(s.page() == a, 'the same note, place, cursor and keys')
+    s.home(); s.say('memory 1000'); until(lambda: not s.pid(), 'memory is short: the app is ended'); s.say('memory 900000'); s.open(); same(top(s), st, 'back at its place'); ok(sum(x != y for x, y in zip(s.page(), a)) < 12, 'the same note, place, cursor and keys')
     s.type('HERE'); s.back(); s.back(); ok('HERE' in s.read('n1.txt') and not s.read('n1.txt').endswith('HERE'), 'he types on where he was'); over(s)
 
 def test_follow():

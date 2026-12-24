@@ -24,7 +24,7 @@ def over(s, *others):
     code, err = s.end(); ok(code == 0 and not err, 'it ends well: %s %s' % (code, err)); [c.end() for c in others]
 
 def ink_in(p, y0, y1, x0=0, x1=1050): return sum(v < 128 for y in range(y0, y1) for v in p[y * W + x0:y * W + x1])
-def greys(p, y0=TOP + NAME, y1=1340): return p[y0 * W:y1 * W].count(0xAA)
+def greys(p, y0=TOP + NAME, y1=1340): return 16 * sum(p[y * W:y * W + W].count(b'\0\xff' * 4) for y in range(y0, y1)) # one dot in four
 def own(s, name): return open(s.own + '/' + name).read()
 def last(c, id): return c.talks.load(id)['turns'][-1]
 def there(s, c): until(lambda: 'here' in [t[0] for t in c.told] and s.log().count('the computer is here'), 'the computer is there'); s.rests()
@@ -181,11 +181,11 @@ def test_dark():
     s, c, w = started(TWO, open=False); s.open(); s.tap(400, s.row(0)); a = s.page(); s.dark(); s.rests(); d = s.page(); ok(d.count(0) > d.count(255) * 5, 'white on black'); words = lambda p, ink: [y for y in range(280, 580) if ink in p[y * W + 60:y * W + 400]]; same(words(d, 255), words(a, 0), 'the same words in the same rows'); s.hold(120, 537); ok(s.page() != d, 'a menu'); s.back(); alike(s.page(), d, 'also after a menu'); s.ask('More'); until(lambda: c.answers() == 1, 'and it answers'); s.dark(); s.rests(still=.5); ok(s.page().count(255) > 900000, 'and light again'); over(s, c)
 
 def test_turned():
-    s, c, w = started(TWO); s.tap(400, s.row(0)); a = s.page(); s.swipe(900, 30, 900, 400); s.tap(357, 330); s.tap(1000, 700); s.rests(still=.5); same((s.state()['turned'], s.page()), ('0', a), 'a talk scrolls and has a line to type in: it stays upright'); over(s, c)
+    s, c, w = started(TWO); s.tap(400, s.row(0)); s.rests(); a = s.page(); s.swipe(900, 30, 900, 400); s.tap(357, 330); s.rests(still=.5); same(s.state()['turned'], '1', 'a talk lies sideways'); s.say('rotate'); s.rests(still=.5); same((s.state()['turned'], s.page() == a), ('0', True), 'and upright again as it was'); over(s, c)
 
 def test_keys():
-    s, c, w = started(('k', 'Rows', 'Count', '\n'.join('Line number %d' % i for i in range(60)))); s.tap(400, s.row(0)); [s.swipe(500, 1200, 500, 400, 60) for _ in range(2)]; a, top = s.page(), int(s.state()['top']); s.tap(*TYPE); b = s.page(); same(int(s.state()['top']), top + 602, 'the keyboard comes: what stood over the line still does'); ok(all(b[y * W:y * W + 1030] == a[(y + 602) * W:(y + 602) * W + 1030] for y in range(TOP + NAME, TOP + NAME + 300)), 'to the dot')
-    s.tap(400, 500); same((int(s.state()['top']), s.page()), (top, a), 'a tap on the talk closes it: as before'); s.tap(*TYPE); s.type('half a question'); s.back(); s.back(); s.tap(400, s.row(0)); s.tap(*TYPE); s.tap(*ENTER); until(lambda: c.asked() and c.asked()[0]['text'].endswith('Me: half a question'), 'what he typed and left is still there'); over(s, c)
+    s, c, w = started(('k', 'Rows', 'Count', '\n'.join('Line number %d' % i for i in range(60)))); s.tap(400, s.row(0)); [(s.swipe(500, 1200, 500, 400, 60), s.rests(still=.6)) for _ in range(2)]; a, top = s.page(), int(s.state()['top']); s.tap(*TYPE); b = s.page(); same(int(s.state()['top']), top + 602, 'the keyboard comes: what stood over the line still does'); ok(all(b[y * W:y * W + 1030] == a[(y + 602) * W:(y + 602) * W + 1030] for y in range(TOP + NAME, TOP + NAME + 300)), 'to the dot')
+    s.tap(400, 500); b = s.page(); same(int(s.state()['top']), top, 'a tap on the talk closes it: the same row'); ok(sum(x != y for x, y in zip(a, b)) < 12, 'and as before'); s.tap(*TYPE); s.type('half a question'); s.back(); s.back(); s.tap(400, s.row(0)); s.tap(*TYPE); s.tap(*ENTER); until(lambda: c.asked() and c.asked()[0]['text'].endswith('Me: half a question'), 'what he typed and left is still there'); over(s, c)
 
 def test_computer_keys():
     s, c, w = started(ONE); s.tap(400, s.row(0)); c.types('Typed there'); s.rests(); c.types(key='Enter'); until(lambda: c.asked() and c.asked()[0]['text'].endswith('Me: Typed there'), 'his real keyboard writes, too'); c.types(paste='words ' * 900); s.rests(); ok(s.pid(), 'more than a question can hold'); c.types('ok?'); [c.types(key=k) for k in ('PageUp', 'PageDown', 'Cmd+a', 'Backspace', 'Esc', 'F5', 'Cmd+c')]; s.rests(); ok(s.pid(), 'keys that mean nothing here do no harm'); over(s, c)

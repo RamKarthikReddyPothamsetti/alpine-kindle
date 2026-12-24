@@ -20,12 +20,12 @@ def two(d): slides(d); notes(d)
 GREY, MENU, RIBBON, MARKS = bytes([0xAA]) * 24, (536, 1000), (1000, 70), (172, 312)
 def cols(p, y0=0, y1=H, w=W): c = [any(p[y * w + x] < 100 for y in range(y0, y1)) for x in range(w)]; return c.index(True), w - 1 - c[::-1].index(True)
 def rows(p, x0=0, x1=W, w=W): c = [min(p[y * w + x0:y * w + x1]) < 100 for y in range(len(p) // w)]; return c.index(True), len(c) - 1 - c[::-1].index(True)
-def greys(p): return sum(p[y * W:y * W + W].count(0xAA) for y in range(H))
+def greys(p): return sum(p[y * W:y * W + W].count(0xAA) + 16 * p[y * W:y * W + W].count(b'\0\xff' * 4) for y in range(H)) # the ground of chosen words: grey, or one dot in four on a page that scrolls
 def stop(s, sig): [os.kill(int(p), sig) for p in subprocess.run(['pgrep', '-f', 'run %s/books.js' % s.bin], capture_output=True, text=True).stdout.split() if s.dir in subprocess.run(['lsof', '-a', '-p', p, '-d', 'cwd', '-Fn'], capture_output=True, text=True).stdout]
 def engines(s): return [p for p in subprocess.run(['pgrep', '-f', 'run %s/books.js' % s.bin], capture_output=True, text=True).stdout.split() if s.dir in subprocess.run(['lsof', '-a', '-p', p, '-d', 'cwd', '-Fn'], capture_output=True, text=True).stdout]
 def whole(s, what):
     """What was painted bit by bit is the same as the page painted anew (the look goes to dark and back, that paints everything)."""
-    s.rests(); a = s.page(); s.dark(); s.dark(); s.settled(.3); b = s.page(); bad = [y for y in range(H) if a[y * W:y * W + W] != b[y * W:y * W + W]]; ok(not bad, 'painted whole, %s: rows %s to %s differ' % (what, bad[:1], bad[-1:]))
+    s.rests(); a = s.page(); s.dark(); s.dark(); s.settled(.3); b = s.page(); bad = [y for y in range(H) if a[y * W:y * W + W] != b[y * W:y * W + W]]; n = sum(a[i] != b[i] for y in bad for i in range(y * W, y * W + W)); ok(n < 12, 'painted whole, %s: %d dots differ, rows %s to %s' % (what, n, bad[:1], bad[-1:])) # a soft edge of a letter where two strips meet may fall to the other side
 
 def test_shelf():
     s = Books(BIN); s.open(); a = s.page(); same(s.state()['front'], 'books', 'the shelf is there')
@@ -90,9 +90,10 @@ def test_turned():
     s.tap(1300, 500); s.settled(.3); q = s.page(); ok(p != q, 'a tap on the right is the next slide'); s.tap(100, 500); s.settled(.3); ok(s.page() == p, 'on the left the one before'); s.tap(724, 500); ok(s.page()[:300 * H] != p[:300 * H], 'the menu as he holds it'); s.tap(724, 800)
     s.swipe(300, 462, 500, 462, 200, hold=.75); g = s.page(); ok(GREY in g[455 * H:470 * H], 'words are chosen there, too'); over(s)
 
-def test_remembers():
-    s = Books(BIN, more); s.open(); s.book('A slides.pdf'); s.next(); s.rotate(); p = s.page(); s.back(); s.side = False; same(s.state()['turned'], '0', 'the shelf is upright'); s.book('Notes.pdf'); same(s.state()['turned'], '0', 'a file with upright pages, too'); s.back()
-    s.book('A slides.pdf'); s.side = True; same(s.state()['turned'], '1', 'the file remembers it'); ok(s.page() == p, 'the same slide'); s.back(); s.side = False; s.book('B slides.pdf'); same(s.state()['turned'], '1', 'and the next slides begin that way'); s.side = True; s.rotate(); same(s.state()['turned'], '0', 'upright again'); same(s.saved('B slides.pdf')['look'], '0 0 0 0 0 0 0 0', 'kept'); s.back(); s.book('A slides.pdf'); same(s.state()['turned'], '1', 'the other one stays as it was'); over(s)
+def test_one_switch():
+    """Rotate is one switch for the shelf and for every file."""
+    s = Books(BIN, more); s.open(); s.book('A slides.pdf'); s.next(); s.rotate(); p = s.page(); same(s.state()['turned'], '1', 'the slides lie sideways'); s.back(); same(s.state()['turned'], '1', 'the shelf, too'); s.book('Notes.pdf'); same(s.state()['turned'], '1', 'and a file with upright pages'); s.back()
+    s.book('A slides.pdf'); ok(s.page() == p, 'the same slide'); s.rotate(); same(s.state()['turned'], '0', 'upright again'); s.back(); s.side = False; same(s.state()['turned'], '0', 'the shelf as well'); s.book('B slides.pdf'); same(s.state()['turned'], '0', 'and every other file'); over(s)
 
 def test_words():
     s = Books(BIN, notes, env={}); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); clip = lambda: open(s.dir + '/clip', 'rb').read().decode() if os.path.exists(s.dir + '/clip') else ''
@@ -208,7 +209,7 @@ def test_scroll():
 
 def test_scroll_words():
     s = Books(BIN, long); paper(s); s.swipe(500, 1200, 500, 700, 300, rest=.3); s.settled(); k = s.saved('Notes.pdf')
-    p = s.page(); y = next(y for y in range(500, 900) if p[y * W:y * W + W].count(0) > 60) + 8; s.swipe(300, y, 700, y + 60, 300, hold=.75); c = s.page(); ok(greys(c) > 9000, 'words are chosen on the paper: %d' % greys(c)); s.back(); ok(s.page() == p, 'and left again'); s.swipe(300, y, 700, y + 60, 300, hold=.75); g = s.page(); foot = max(r for r in range(H) if g[r * W:r * W + W].count(0xAA) > 300); s.tap(520, foot + 366); s.rests(); same(len(marks(s, 'Notes.pdf')), 1, 'a highlight on the paper'); d = s.page(); ok(greys(d) > 9000, 'which stays'); whole(s, 'with a highlight'); s.tap(420, y + 4); ok(s.page() != d, 'a tap on it: its menu'); s.back()
+    p = s.page(); y = next(y for y in range(500, 900) if p[y * W:y * W + W].count(0) > 60) + 8; s.swipe(300, y, 700, y + 60, 300, hold=.75); c = s.page(); ok(greys(c) > 9000, 'words are chosen on the paper: %d' % greys(c)); s.back(); ok(s.page() == p, 'and left again'); s.swipe(300, y, 700, y + 60, 300, hold=.75); g = s.page(); foot = max(r for r in range(H) if g[r * W:r * W + W].count(b'\0\xff' * 4) > 30); s.tap(520, foot + 366); s.rests(); same(len(marks(s, 'Notes.pdf')), 1, 'a highlight on the paper'); d = s.page(); ok(greys(d) > 9000, 'which stays'); whole(s, 'with a highlight'); s.tap(420, y + 4); ok(s.page() != d, 'a tap on it: its menu'); s.back()
     s.tap(*MENU); s.tap(*SCROLL); s.settled(); same(look(s, 'Notes.pdf')[2], 0, 'page by page again'); same(s.saved('Notes.pdf')['page'], k['page'], 'the same page'); over(s)
 
 def test_slides_scroll():

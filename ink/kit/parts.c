@@ -312,7 +312,7 @@ int kit_field_hit(const kit_field *f, int x, int y) {
 }
 
 /* ---- small things ---- */
-void kit_mark(paper *p, box b) { kit_fill(p, b, kit_now()->mark); }
+void kit_mark(paper *p, box b) { kit_fill(p, b, kit_now()->mark), kit_marked(b); }
 box kit_words(paper *p, const char *t, int x, int y) {
     char fit[96];
     kit_hand_fit(t, KIT.label, p->w - 120, fit, sizeof fit);

@@ -82,7 +82,7 @@ class Sim:
         while time.time() < end:
             s = self.state(); key = (s['front'], s['shows'], s['top'], s['whole'])
             if key != last: last, since = key, time.time()
-            if s['whole'] == '1' and s['due'] == '0' and s['front'] != '-' and time.time() - since > still: return s
+            if s['whole'] == '1' and s['due'] == '0' and s.get('rests', '1') == '1' and s['front'] != '-' and time.time() - since > still: return s
             time.sleep(.01)
         return self.state()
     def tap(self, x, y): time.sleep(.21); self.say('down %d %d' % (x, y)); time.sleep(.07); self.say('up'); return self.rests()

@@ -239,7 +239,7 @@ static void dots(const sheet *s, paper *p, int from, box b, const uint8_t *table
         if (!table) memcpy(to, dot, (size_t)b.w); else for (int x = 0; x < b.w; x++) to[x] = table[dot[x]];
     }
 }
-static void marked(const sheet *s, paper *p, int from, const sheet *of, run r, const inks *k) { box b[PIECES]; for (int i = 0, m = run_lines(of, r, b, PIECES); i < m; i++) dots(s, p, from, b[i], k->marked); }
+static void marked(const sheet *s, paper *p, int from, const sheet *of, run r, const inks *k) { box b[PIECES]; for (int i = 0, m = run_lines(of, r, b, PIECES); i < m; i++) kit_marked((box){b[i].x, b[i].y - from, b[i].w, b[i].h}), dots(s, p, from, b[i], k->marked); }
 static void sheet_draw(books *n, paper *p, int from, const sheet *s, const inks *k) {
     if (s->bad) { kit_waits(p, (box){0, (s->at.h ? s->at.y - from : 0) + (s->at.h ? s->at.h : p->h) / 2 - 160, p->w, 300}, "This page can't be shown."); return; }
     dots(s, p, from, s->at, k->plain);
