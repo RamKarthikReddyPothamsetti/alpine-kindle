@@ -7,3 +7,8 @@ His words: "brainstorm new creative and dynamic designs for the homepage and a b
 5. **cellar**: "more" lies under the house; he pulls the page up and climbs down. It scrolls like any page, so it is quick to build. Sketch, Clock, Video, Wi-Fi, Illusions get rooms as large as they like.
 6. **wall**: the first page of Notes is the wall over the desk, sheets instead of rows; a new note is pinned up. Shows more of each note; five on a page instead of six.
 My order: 5, 3, 6, then 2; 1 and 4 as small surprises on top.
+
+## More, the same night (a second and a third hand)
+`all-ideas.mp4` shows all seventeen, best first, with the letters A to Q. `overview-2.png`: the insides.
+7 files, 8 settings, 9 sonnet, 10 web, 11 asleep (`src/7-kit.js` is shared): one room each from the inside, and the sleeping screen. 12 snail (a timer crawls to its flag), 13 drawing (what he sketches walks in the garden), 14 stairs (how far he is in the book), 15 blot (somebody stands where he last was), 16 hatch (a saved page falls from Web into Books), 17 drawers (`src/idea*.js`, `src/set.js`, letters through `src/type.c`).
+Weak points that were named: 1 and 15 can become a tic, since they move often; 3 must never add time; 4 needs weather, sun and moon alone would do; 5 should snap down in one step; 6 and B's shelves need a search when there are many; no drawing shows an empty room yet.
