@@ -67,7 +67,7 @@ static void facts(void *me, panel_facts *f) {
     if (f->time[0] == '0') memmove(f->time, f->time + 1, strlen(f->time));
     strftime(f->date, sizeof f->date, "%a %e %b", &tm);
     f->battery = number(BATTERY "capacity");
-    world_line(BATTERY "status", word, sizeof word), f->charging = !strcmp(word, "Charging");
+    world_line(BATTERY "status", word, sizeof word), f->charging = !strcmp(word, "Charging") || !strcmp(word, "Full"); /* full, and the cable is in */
     f->wifi_on = access(WIFI_OFF, F_OK) != 0;
     world_line("/sys/class/net/wlan0/carrier", word, sizeof word);
     if (f->wifi_on && !strcmp(word, "1")) network(f->net, sizeof f->net, &f->dbm);

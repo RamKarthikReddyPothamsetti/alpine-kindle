@@ -10,7 +10,9 @@
 enum page { P_SETTINGS, P_BATTERY, P_KINDLE, PAGES };
 enum { BUTTON_H = 88, GAP = 24 };
 static const char *const TITLE[PAGES] = {"Settings", "Battery", "This Kindle"};
-typedef struct { enum page page; world w; } settings;
+enum { ABOUT = 32 };
+typedef struct { const char *name; char is[64]; } fact; /* a line of "This Kindle"; nothing in `is`: the name of a group */
+typedef struct { enum page page; world w; fact about[ABOUT]; int lines; } settings;
 
 /* ---- the words of the values ---- */
 static void size_text(char *out, size_t n, long mb, const char *tail) {
@@ -20,7 +22,7 @@ static void size_text(char *out, size_t n, long mb, const char *tail) {
 static void percent_text(char *out, size_t n, int p) { if (p < 0) snprintf(out, n, "? %%"); else snprintf(out, n, "%d %%", p); }
 
 /* The rows of a page. Texts live in `t`, which the caller keeps. */
-typedef struct { char t[5][64]; kit_row row[5]; int n, y0; } rows;
+typedef struct { char t[3][64]; kit_row row[3]; int n, y0; } rows;
 static void rows_of(const settings *s, enum page page, rows *r) {
     const world *w = &s->w;
     memset(r, 0, sizeof *r);
@@ -32,24 +34,66 @@ static void rows_of(const settings *s, enum page page, rows *r) {
         const char *name[3] = {"Wi-Fi", "Battery", "This Kindle"};
         for (int i = 0; i < 3; i++) r->row[i] = (kit_row){.name = name[i], .right = r->t[i], .by_hand = 1, .more = 1, .last = i == 2};
         r->n = 3;
-    } else if (page == P_KINDLE) {
-        char a[16], b[16];
-        if (w->alpine[0]) snprintf(r->t[0], sizeof r->t[0], "InkOS on Alpine %s", w->alpine); else snprintf(r->t[0], sizeof r->t[0], "InkOS on Alpine");
-        size_text(a, sizeof a, w->storage_all - w->storage_free, ""), size_text(b, sizeof b, w->storage_all, "");
-        snprintf(r->t[1], sizeof r->t[1], "%s of %s used", a, b);
-        snprintf(r->t[2], sizeof r->t[2], "%ld of %ld MB used", w->memory_used, w->memory_all);
-        long days = w->up / 86400;
-        if (days > 0) snprintf(r->t[3], sizeof r->t[3], "%ld day%s %ld h", days, days == 1 ? "" : "s", w->up % 86400 / 3600);
-        else snprintf(r->t[3], sizeof r->t[3], "%ldh %02ldm", w->up / 3600, w->up / 60 % 60);
-        if (w->cycles >= 0) snprintf(r->t[4], sizeof r->t[4], "%d", w->cycles); else snprintf(r->t[4], sizeof r->t[4], "Unknown");
-        const char *name[5] = {"System", "Storage", "Memory", "Running for", "Charge cycles"};
-        for (int i = 0; i < 5; i++) r->row[i] = (kit_row){.name = name[i], .right = r->t[i], .last = i == 4};
-        r->n = 5;
+    }
+}
+static void words(paper *p, int px, int x, int top, const char *t, int right) {
+    int w = kit_width(KIT_PLAIN, px, t), at = right ? x - w : x;
+    kit_bare(p, (box){at - 6, top - 4, w + 12, px + 14});
+    kit_text(p, KIT_PLAIN, px, at, top, t, kit_now()->text);
+}
+/* "This Kindle": all that is known about it, in groups, on a paper that scrolls. What the Kindle does not tell has no line. */
+enum { ABOUT_HEAD = 104, ABOUT_ROW = 66 };
+static int about_of(const world *w, fact *f) {
+    int n = 0;
+    char a[16], b[16];
+#define GROUP(what) f[n++] = (fact){what, ""}
+#define FACT(known, what, ...) do { if (known) f[n].name = what, snprintf(f[n].is, sizeof f[n].is, __VA_ARGS__), n++; } while (0)
+    GROUP("Device");
+    FACT(w->model, "Model", "%s", w->model);
+    FACT(w->chip, "Processor", "%s", w->chip);
+    FACT(w->screen, "Screen", "%s", w->screen);
+    FACT(w->radio, "Wi-Fi", "%s", w->radio);
+    GROUP("System");
+    FACT(w->built[0], "InkOS, built on", "%s", w->built + strspn(w->built, " "));
+    FACT(w->alpine[0], "Alpine Linux", "%s", w->alpine);
+    FACT(w->kernel[0], "Linux kernel", "%s", w->kernel);
+    long days = w->up / 86400, hours = w->up % 86400 / 3600;
+    if (days > 0) FACT(1, "Running for", "%ld day%s, %ld hour%s", days, days == 1 ? "" : "s", hours, hours == 1 ? "" : "s");
+    else FACT(1, "Running for", "%ld h %ld min", hours, w->up / 60 % 60);
+    GROUP("Storage and memory");
+    size_text(a, sizeof a, w->storage_all - w->storage_free, ""), size_text(b, sizeof b, w->storage_all, "");
+    FACT(w->storage_all, "Your files", "%s of %s used", a, b);
+    size_text(a, sizeof a, w->system_all - w->system_free, ""), size_text(b, sizeof b, w->system_all, "");
+    FACT(w->system_all, "System", "%s of %s used", a, b);
+    FACT(w->memory_all, "Memory", "%ld of %ld MB used", w->memory_used, w->memory_all);
+    GROUP("Battery");
+    FACT(w->battery >= 0, "Level", "%d %%, %s", w->battery, w->charging ? "charging" : "not charging");
+    FACT(w->holds > 0, "Capacity when full", "%d mAh", w->holds);
+    FACT(w->cycles >= 0, "Charge cycles", "%d", w->cycles);
+    FACT(w->warm > 0, "Temperature", "%d °C", w->warm);
+    FACT(w->millivolts > 0, "Voltage", "%d.%02d V", w->millivolts / 1000, w->millivolts % 1000 / 10);
+    GROUP("Network");
+    FACT(1, "Connected to", "%s", w->net[0] ? w->net : "Nothing");
+    FACT(w->address[0], "Address", "%s", w->address);
+    FACT(w->dbm < 0, "Signal", "%s (%d dBm)", kit_signal(0, w->dbm) == 3 ? "Strong" : kit_signal(0, w->dbm) == 2 ? "Fair" : "Weak", w->dbm);
+#undef GROUP
+#undef FACT
+    return n;
+}
+static int about_y(const fact *f, int n) { int y = 0; for (int i = 0; i < n; i++) y += f[i].is[0] ? ABOUT_ROW : ABOUT_HEAD; return y; } /* where line n begins */
+static void about_draw(paper *p, const fact *f, int n, int from) {
+    char fit[64];
+    for (int i = 0; i < n; i++) {
+        int y = about_y(f, i) - from, end = p->w - KIT.edge, name = KIT.edge + kit_width(KIT_PLAIN, 32, f[i].name);
+        if (y >= p->h || y + ABOUT_HEAD <= 0) continue;
+        if (!f[i].is[0]) { kit_hand(p, f[i].name, KIT.edge, y + 82, 26, KIT_LEFT); continue; }
+        kit_fit(KIT_PLAIN, 32, f[i].is, end - name - 40, fit, sizeof fit);
+        words(p, 32, KIT.edge, y + 14, f[i].name, 0), words(p, 32, end, y + 14, fit, 1);
     }
 }
 static int row_y(const rows *r, int i) { int y = r->y0; for (int k = 0; k < i; k++) y += kit_row_height(&r->row[k]); return y; }
 /* The two buttons of a page: where they are, what they say, what Ink shall do. */
-static int buttons(enum page page, const rows *r, box b[2], const char *label[2], int does[2]) {
+static int buttons(enum page page, const rows *r, int low, box b[2], const char *label[2], int does[2]) {
     if (page == P_SETTINGS) {
         int y = row_y(r, r->n) + 50, w = (WIRE_W - 2 * KIT.edge - GAP) / 2;
         b[0] = (box){KIT.edge, y, w, BUTTON_H}, b[1] = (box){KIT.edge + w + GAP, y, w, BUTTON_H};
@@ -57,7 +101,7 @@ static int buttons(enum page page, const rows *r, box b[2], const char *label[2]
         return 2;
     }
     if (page == P_KINDLE) {
-        int y = row_y(r, r->n) + 70;
+        int y = low + 60; /* on the paper, below the last line */
         b[0] = (box){KIT.edge, y, WIRE_W - 2 * KIT.edge, BUTTON_H}, b[1] = (box){KIT.edge, y + BUTTON_H + GAP, WIRE_W - 2 * KIT.edge, BUTTON_H};
         label[0] = "Open the original Kindle screen once", label[1] = "Open Inkwell", does[0] = INK_STOCK, does[1] = INK_INKWELL;
         return 2;
@@ -84,11 +128,6 @@ static int switch_at(const settings *s, int x, int y) { /* which one, -1 none; t
     return i >= 0 && switch_state(&s->w, i) != KIT_NOT ? i : -1;
 }
 enum { GX = 140, GY = 700, GW = 868, GH = 240 }; /* the corner of the two axes, and their length */
-static void words(paper *p, int px, int x, int top, const char *t, int right) {
-    int w = kit_width(KIT_PLAIN, px, t), at = right ? x - w : x;
-    kit_bare(p, (box){at - 6, top - 4, w + 12, px + 14});
-    kit_text(p, KIT_PLAIN, px, at, top, t, kit_now()->text);
-}
 static void battery_draw(paper *p, const settings *s) {
     const world *w = &s->w;
     char t[32];
@@ -141,35 +180,52 @@ static void draw(ink_app *a, paper *p, box part) {
     kit_header(p, &(kit_head){.title = TITLE[s->page]});
     for (int i = 0; i < r.n; i++) kit_row_draw(p, row_y(&r, i), 0, &r.row[i]);
     if (s->page == P_BATTERY) battery_draw(p, s);
-    for (int i = 0, n = buttons(s->page, &r, b, label, does); i < n; i++) kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
+    for (int i = 0, n = s->page == P_KINDLE ? 0 : buttons(s->page, &r, 0, b, label, does); i < n; i++) kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
+}
+static void strip(ink_app *a, paper *p, int from, int to) {
+    const settings *s = a->me;
+    box b[2];
+    int does[2], low = about_y(s->about, s->lines);
+    const char *label[2];
+    (void)to;
+    about_draw(p, s->about, s->lines, from);
+    for (int i = 0, n = buttons(P_KINDLE, 0, low, b, label, does); i < n; i++) b[i].y -= from, kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
 }
 static int button_at(const ink_app *a, const rows *r, int x, int y, box *dark) { /* what Ink shall do; 0: no button there */
     const settings *s = a->me;
     box b[2];
     const char *label[2];
     int does[2];
-    for (int i = 0, n = a->no_power ? 0 : buttons(s->page, r, b, label, does); i < n; i++) if (kit_hit(b[i], x, y) == 0) { *dark = b[i]; return does[i]; }
+    for (int i = 0, n = a->no_power ? 0 : buttons(s->page, r, about_y(s->about, s->lines), b, label, does); i < n; i++) if (kit_hit(b[i], x, y) == 0) { *dark = b[i]; return does[i]; }
     return 0;
+}
+static void page_new(ink_app *a, int place) {
+    settings *s = a->me;
+    box all = ink_all(a), window = {0, KIT.header, all.w, all.h - KIT.header};
+    s->lines = about_of(&s->w, s->about);
+    int rows = about_y(s->about, s->lines) + 60 + 2 * BUTTON_H + GAP + 60, most = rows > window.h ? rows - window.h : 0;
+    if (s->page == P_KINDLE) ink_paper(a, window, rows, place > most ? most : place); else ink_paper(a, (box){0, 0, 0, 0}, 0, 0);
+    ink_change(a, all);
 }
 static void go(ink_app *a, enum page page) {
     settings *s = a->me;
     s->page = page;
-    ink_change(a, ink_all(a));
+    page_new(a, 0);
 }
 static void show(ink_app *a, const char *place, int kind) {
     settings *s = a->me;
     int page;
     world_read(&s->w); /* the numbers are as of now */
     if (kind == WIRE_NEW && sscanf(place, "%d", &page) == 1 && page >= 0 && page < PAGES) s->page = (enum page)page;
-    ink_change(a, ink_all(a));
+    page_new(a, a->place); /* Ink keeps the place on the paper */
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) { snprintf(place, WIRE_TEXT, "%d", (int)((settings *)a->me)->page); }
 static box thing(ink_app *a, int x, int y, int row) {
     int i;
-    (void)row;
     const settings *s = a->me;
     box dark = {0, 0, 0, 0};
     rows r;
+    if (row >= 0) return button_at(a, 0, x, row, &dark) ? dark : (box){0, 0, 0, 0};
     paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
     kit_head head = {.title = TITLE[s->page]};
     if (kit_header_hit(&head, x, y, &dark) >= 0) return dark;
@@ -185,10 +241,10 @@ static int back(ink_app *a) {
     return 1;
 }
 static void tapped(ink_app *a, int x, int y, int row) {
-    (void)row;
     settings *s = a->me;
     box dark;
     rows r;
+    if (row >= 0) { int does = button_at(a, 0, x, row, &dark); if (does) ink_system(a, does); return; }
     paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
     kit_head head = {.title = TITLE[s->page]};
     if (kit_header_hit(&head, x, y, &dark) == 0) { if (!back(a)) ink_leave(a); return; }
@@ -210,5 +266,5 @@ static void tapped(ink_app *a, int x, int y, int row) {
 int main(void) {
     static ink_app app;
     static settings s;
-    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .thing = thing, .tapped = tapped, .back = back, .hide = hide}, &s);
+    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .strip = strip, .thing = thing, .tapped = tapped, .back = back, .hide = hide}, &s);
 }

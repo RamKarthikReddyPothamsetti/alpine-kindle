@@ -75,7 +75,10 @@ def rows(pic, y0, y1): return pic[y0 * W:y1 * W]
 ROW = [295, 445, 595]            # the middle of the three rows of Settings
 BACK = (90, 120)                 # the arrow in the header
 RESTART, OFF = (280, 760), (790, 760)
-KIND_BUTTONS = [(536, 220 + 5 * 112 + 70 + 44), (536, 220 + 5 * 112 + 70 + 88 + 24 + 44)]
+KIND_BUTTONS = [(536, 1448 - 60 - 88 - 24 - 44), (536, 1448 - 60 - 44)]   # at the end of the paper
+def to_end(s):
+    for _ in range(3): s.swipe(800, 1300, 800, 400, 300); time.sleep(.5)
+    return s.settled()
 
 def test_pages():
     s = Sim(); a = s.start(); png(OUT + '/settings-light.png', a)
@@ -98,7 +101,7 @@ def test_system():
     """Restart and the others: Ink asks first, beside the button, and does it only after "Yes"."""
     for name, page, (x, y), code in (('restart', 0, RESTART, 11), ('power-off', 0, OFF, 12), ('original', 2, KIND_BUTTONS[0], 10), ('inkwell', 2, KIND_BUTTONS[1], 14)):
         s = Sim(); a = s.start()
-        if page: s.tap(500, ROW[page]); s.front('settings'); a = s.settled()
+        if page: s.tap(500, ROW[page]); s.front('settings'); s.settled(); a = to_end(s)
         s.say('down %d %d' % (x, y)); time.sleep(.15); q = s.dump(); ok(q != a and rows(q, 0, y - 60) == rows(a, 0, y - 60) and rows(q, y + 60, H) == rows(a, y + 60, H), name + ': the button turns dark under his finger'); s.say('up')
         s.until(lambda t: t['sheet'] and not t['due'], name + ': Ink asks'); time.sleep(.4); q = s.dump(); png(OUT + '/ask-%s.png' % name, q)
         left = max(24, min(W - 24 - 640, x - 320)); top = y - 72 - 192; no = (left + 504, top + 132); yes = (left + 274, top + 132)
@@ -111,7 +114,7 @@ def test_system():
     ok(inked(a) < 3000, 'on trial Restart is drawn pale (%d dark dots, a free button has twice as many)' % inked(a))
     for (x, y) in (RESTART, OFF):
         s.say('down %d %d' % (x, y)); time.sleep(.15); ok(s.dump() == a, 'a finger on a pale button turns nothing dark'); s.say('up'); time.sleep(.5); ok(s.dump() == a and not s.state()['sheet'], 'and a tap on it asks nothing')
-    s.tap(500, ROW[2]); s.front('settings'); kin = s.settled()
+    s.tap(500, ROW[2]); s.front('settings'); s.settled(); kin = to_end(s)
     for (x, y) in KIND_BUTTONS: s.tap(x, y); time.sleep(.3); ok(s.dump() == kin and not s.state()['sheet'], 'the same on This Kindle')
     s.end()
 
@@ -126,7 +129,7 @@ def test_place():
     s.swipe(200, 1435, 700, 1430); s.front('settings'); s.settled(); s.tap(*BACK); s.front('settings'); s.settled(); s.tap(500, ROW[2]); s.front('settings'); kin = s.settled()
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5)
     ok(open(s.dir + '/places/settings').read().split('\n')[1:] == ['2'], 'the page is written down when he leaves: %r' % open(s.dir + '/places/settings').read())
-    s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kin, 'coming back: This Kindle, as it was')
+    s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kin, 'coming back: This Kindle, as it was'); end = to_end(s); png(OUT + '/this-kindle-end.png', end); ok(rows(end, 0, 200) == rows(kin, 0, 200) and rows(end, 300, H) != rows(kin, 300, H), 'the lines move, the header stands')
     s.tap(*BACK); s.front('settings'); s.settled(); s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5)
     s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == a, 'and from Settings itself back to Settings')
     s.end()

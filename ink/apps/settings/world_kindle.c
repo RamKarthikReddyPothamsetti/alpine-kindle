@@ -4,10 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -20,25 +22,40 @@ static void line(const char *path, char *out, int n) {
     if (f) fclose(f);
     out[strcspn(out, "\n")] = 0;
 }
-static void network(char *out, int n) { /* none within 30 ms: none */
+static int wpa_asks(int fd, const char *what, char *a, size_t n) {
     struct sockaddr_un to = {.sun_family = AF_UNIX, .sun_path = "/run/wpa_supplicant/wlan0"};
+    ssize_t got;
+    if (sendto(fd, what, strlen(what), MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to) < 0 || (got = recv(fd, a, n - 1, 0)) <= 0) return 0;
+    return a[got] = 0, 1;
+}
+static void network(world *w) { /* no answer within 30 ms: none */
+    struct sockaddr_un own = {.sun_family = AF_UNIX};
     struct timeval most = {0, 30000};
     char a[1024], *at;
-    ssize_t got;
     int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    out[0] = 0;
     if (fd < 0) return;
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &most, sizeof most);
-    if (!bind(fd, (struct sockaddr *)&to, sizeof(sa_family_t)) && sendto(fd, "STATUS", 6, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to) == 6 && (got = recv(fd, a, sizeof a - 1, 0)) > 0) {
-        a[got] = 0;
-        if ((at = strstr(a, "\nssid="))) snprintf(out, (size_t)n, "%.*s", (int)strcspn(at + 6, "\n"), at + 6);
+    if (!bind(fd, (struct sockaddr *)&own, sizeof(sa_family_t)) && wpa_asks(fd, "STATUS", a, sizeof a) && (at = strstr(a, "\nssid="))) {
+        snprintf(w->net, sizeof w->net, "%.*s", (int)strcspn(at + 6, "\n"), at + 6);
+        if ((at = strstr(a, "\nip_address="))) snprintf(w->address, sizeof w->address, "%.*s", (int)strcspn(at + 12, "\n"), at + 12);
+        if (wpa_asks(fd, "SIGNAL_POLL", a, sizeof a) && !strncmp(a, "RSSI=", 5) && atoi(a + 5) < 0 && atoi(a + 5) > -127) w->dbm = atoi(a + 5);
     }
     close(fd);
 }
+static void room(const char *path, long *spare, long *all) {
+    struct statvfs vs;
+    if (!statvfs(path, &vs)) *spare = (long)((unsigned long long)vs.f_bavail * vs.f_frsize >> 20), *all = (long)((unsigned long long)vs.f_blocks * vs.f_frsize >> 20);
+}
+static int number(const char *path) {
+    char s[24];
+    line(path, s, sizeof s);
+    return atoi(s);
+}
 void world_read(world *w) {
     char s[48];
-    struct statvfs vs;
     struct sysinfo si;
+    struct utsname os;
+    struct stat st;
     memset(w, 0, sizeof *w);
     w->battery = w->cycles = -1;
     line(BATTERY "capacity", s, sizeof s);
@@ -48,10 +65,15 @@ void world_read(world *w) {
     if (s[0]) w->cycles = atoi(s);
     line(POWER_FILE, s, sizeof s);
     sscanf(s, "saver=%d limit=%d at10=%d can_limit=%d", &w->saver, &w->limit, &w->at_ten, &w->can_limit);
+    w->holds = number(BATTERY "charge_full"), w->millivolts = number(BATTERY "voltage_now");
+    if (number(BATTERY "temp") > 0) w->warm = ((number(BATTERY "temp") - 32) * 10 + 9) / 18; /* the driver counts in Fahrenheit */
+    w->model = "Kindle Paperwhite 3 (2015)", w->chip = "NXP i.MX 6SoloLite, 1 core, 1 GHz", w->screen = "6 in, 1072 × 1448, 300 ppi, 16 greys", w->radio = "802.11 b/g/n, 2.4 GHz";
+    if (!uname(&os)) snprintf(w->kernel, sizeof w->kernel, "%.*s", (int)strcspn(os.release, "-"), os.release);
+    if (!stat("/root/chalk/ink", &st)) strftime(w->built, sizeof w->built, "%e %B %Y, %H:%M", localtime(&st.st_mtime));
     line("/etc/alpine-release", w->alpine, sizeof w->alpine);
     line("/sys/class/net/wlan0/carrier", s, sizeof s);
-    if (!strcmp(s, "1")) network(w->net, sizeof w->net);
-    if (!statvfs("/mnt/us", &vs)) w->storage_free = (long)((unsigned long long)vs.f_bavail * vs.f_frsize >> 20), w->storage_all = (long)((unsigned long long)vs.f_blocks * vs.f_frsize >> 20);
+    if (!strcmp(s, "1")) network(w);
+    room("/mnt/us", &w->storage_free, &w->storage_all), room("/", &w->system_free, &w->system_all);
     if (!sysinfo(&si)) w->memory_all = (long)((unsigned long long)si.totalram * si.mem_unit >> 20), w->memory_used = w->memory_all - (long)((unsigned long long)(si.freeram + si.bufferram) * si.mem_unit >> 20), w->up = si.uptime;
     w->now = (long)time(0);
     FILE *f = fopen(BATTERY_LOG, "re");

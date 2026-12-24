@@ -73,7 +73,7 @@ static int computer(const facts *f) { /* the helper on the computer touches this
 void facts_read(facts *f, bar_facts *b) {
     char word[32];
     line_of(f, BATTERY "capacity", word, sizeof word), b->battery = atoi(word) < 0 ? 0 : atoi(word) > 100 ? 100 : atoi(word);
-    line_of(f, BATTERY "status", word, sizeof word), b->charging = !strcmp(word, "Charging");
+    line_of(f, BATTERY "status", word, sizeof word), b->charging = !strcmp(word, "Charging") || !strcmp(word, "Full"); /* full, and the cable is in */
     b->wifi = wifi(f), b->computer = computer(f);
 }
 
