@@ -57,6 +57,10 @@ static int frame_waits;        /* a whole frame is in link_dots, and waits for t
 static rect vid; /* in view dots, before lift and the bar */
 static int moved_n, vid_moved; /* how often he has moved the page; that when the film's box came */
 static rect still; /* a video stopped at this box: its still keeps its true tones in dark mode */
+/* A film has ended here, or lies elsewhere now: its last picture is still on the screen, and the Mac sends only what has changed in the page. All of its place is drawn
+ * with the next picture, or by itself a moment later. A running film's place is never drawn (around_video). */
+enum { OWED_MS = 1000 };
+static struct { rect r; double by; } owed;
 static rect rest; /* a moving picture came to rest here: one clean refresh, once he has rested too (clean_when); w = 0: none */
 static int rest_tones, still_tones, vid_tones; /* the box is on the screen in its true tones since it was last drawn over */
 static double tones_finish; /* the panel-finished mark the tone boxes were last told about */
@@ -155,7 +159,7 @@ static void side_reset(void) { if (side) side = 0, view_shape(); side_wait = 0; 
 static rect on_glass(rect r) { return ink_lies && r.w ? (rect){H - r.y - r.h, r.x, r.h, r.w} : r; }
 static rect on_page(rect r) { return ink_lies && r.w ? (rect){r.y, H - r.x - r.w, r.h, r.w} : r; }
 
-static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), still.w = 0, still_tones = 0, rest_tones = 0, screens++, screen_when = sh_dev_wall_ms(); }
+static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), still.w = 0, still_tones = 0, owed.r.w = 0, rest_tones = 0, screens++, screen_when = sh_dev_wall_ms(); }
 
 /* ---- drawing --------------------------------------------------------------------------------------------------- */
 
@@ -622,6 +626,7 @@ static void drag_start(void) {
     busy_rest();
     rest.w = 0, rest_tones = 0; /* what came to rest goes elsewhere: what A2 leaves there is finished without a flash */
     if (!playing()) still.w = 0, still_tones = 0; /* the page moves: the old paused box is not where the video is */
+    owed.r.w = 0; /* and all of it is drawn */
     int shown = drag.shown, by = drag.left ? shown - drag.base : 0, aside = drag.left ? drag.ashown - drag.abase : 0; /* the last swipe is not answered yet: go on from what the screen shows */
     memset(&drag, 0, sizeof drag), drag.on = drag.fresh = 1, drag.base = -by, drag.abase = -aside;
     if (by || aside) tall.off -= shown; /* the rows that stand there stay */
@@ -1575,6 +1580,7 @@ static void box_line(const char *s, int kind) {
         if (w) still.w = 0, still_tones = 0; /* the box is now a still picture, or a film plays elsewhere */
         else if (vid.w && vid_moved == moved_n) still = vid, still_tones = was_playing ? 1 : vid_tones;
         if (w && vid.w && (vid.x != x || vid.y != y || vid.w != w || vid.h != h)) vid_restore = vid, vid_restore_on = sh_dark;
+        if (vid.w && vid_moved == moved_n) owed.r = vid, owed.by = now_ms() + OWED_MS;
         busy_rest(), live_box(0, 0, 0, 0);
         if (x != kept.x || y != kept.y || w != kept.w || h != kept.h) kept.w = 0;
         vid = (rect){x, y, w, h}, vid_tones = 0, vid_moved = moved_n, vid_bars.t = stand.t, vid_bars.b = stand.b;
@@ -1811,6 +1817,20 @@ static void focus_turn(void) {
     } else if (keys == KEYS_OFF && !rk_here()) keys_open(KEYS_FIELD); /* never over an address he is typing; not while the Mac's keys come */
 }
 
+static void owed_join(int *x, int *y, int *w, int *h) {
+    rect o = owed.r;
+    owed.r.w = 0;
+    if (!o.w) return;
+    if (!*w || !*h) { *x = o.x, *y = o.y, *w = o.w, *h = o.h; return; }
+    int r = *x + *w > o.x + o.w ? *x + *w : o.x + o.w, b = *y + *h > o.y + o.h ? *y + *h : o.y + o.h;
+    *x = *x < o.x ? *x : o.x, *y = *y < o.y ? *y : o.y, *w = r - *x, *h = b - *y;
+}
+static double owed_when(void) { return !owed.r.w || side_wait || !have || offline || drag.on || drag.left || ink_pinch.on ? 1e18 : fmax(view_busy, owed.by); }
+static void owed_show(void) {
+    int x = 0, y = 0, w = 0, h = 0;
+    owed_join(&x, &y, &w, &h), view_wait();
+    if (!around_video(x, y, w, h, WF_A2)) page_part(x, y, w, h, WF_A2);
+}
 static void frame_show(void) {
     int whole = side_wait; /* the first one of the other way round: all of it */
     side_wait = 0;
@@ -1847,6 +1867,7 @@ static void frame_show(void) {
     else ah_rest(y, h);
     if (flash) wholes = 0;
     if (w == link_w && h == link_h) other = rest.w = 0;
+    owed_join(&x, &y, &w, &h);
     frame_waits = 0, have = fresh = 1;
     view_wait();
     if (around_video(x, y, w, h, WF_DU)) {
@@ -2292,6 +2313,7 @@ static void turn(void) {
     if (ink_on && (vid.w || still.w || rest.w) && ink_finish_until > now) wait = sooner(wait, ink_finish_until, now);
     if (ink_on && sh_dark && (playing() || (ink_lies && (vid.w || still.w || rest.w))) && wait > 300) wait = 300; /* keep the panel held while a box keeps its true tones */
     wait = sooner(wait, clean_when(), now);
+    wait = sooner(wait, owed_when(), now);
     if (mark.down && mark.w && !mark.on) wait = sooner(wait, mark.land + MARK_MS, now);
     if (mark.on && !mark.down) wait = sooner(wait, mark.off, now);
     if (say[0]) wait = sooner(wait, say_until, now);
@@ -2344,6 +2366,7 @@ static void turn(void) {
         if (film_until && now >= film_until) film_hide(0);
     }
     if (frame_waits && (drag.on || now >= view_busy)) frame_show(); /* on the way it only goes into the rows */
+    else if (now >= owed_when()) owed_show();
     else if (now >= clean_when()) clean_show(); /* a new picture goes first: it can be the answer to a touch */
     drag_turn(now), pinch_turn(now), hold_turn(now), mark_turn(now), sign_turn(now);
     line_seen();

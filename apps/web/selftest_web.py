@@ -322,8 +322,8 @@ def calm():
             c, _ = ear.accept()
             f = c.makefile("rb")
             for l in f:
-                if l.startswith(b"view 32 240"):
-                    c.sendall(b"M" + struct.pack("<I", 20) + struct.pack("<BBBBHHHHHHI", 1, 4, 1, 0, 32, 240, 640, 360, 2100, 0, 60000))
+                if l.startswith(b"view 32 200"):
+                    c.sendall(b"M" + struct.pack("<I", 20) + struct.pack("<BBBBHHHHHHI", 1, 4, 1, 0, 32, 200, 640, 360, 2100, 0, 60000))
                     for k in range(4):
                         c.sendall(b"F" + struct.pack("<I", 8 + 7200) + struct.pack("<BBHI", 1, k, 0, 5 + 47 * k) + b"\xff" * 7200)
         except OSError:
@@ -337,16 +337,16 @@ def calm():
             return True
         if l.startswith("tap"):
             c.line("live 0 0 0 0")
-            c.frame(32, 200, 640, 360, bytes(80 * 360))
+            c.frame(32, 200, 640, 180, bytes(80 * 180))   # only what is new to it: below, the page looks as it did before the film
             return True
     r = Run("calm, a film", "wait 4000\ndump\ntap 900 900\nwait 4000\ndump", FakeMac(page), env={"INK_LIVE_PORT": str(ear.getsockname()[1]), "SIM_SOCK_MS": "120"})
     ear.close()
-    black = r.rows(0, 240, 240)[32:672]
+    black = r.rows(0, 200, 200)[32:672]
     check("calm: the film was there", black == bytes(640), None, black[:20])
-    over = [i for i, l in enumerate(r.out) if l.startswith("refresh top=240 bottom=599 left=32 right=671 wf=A2")]
+    over = [i for i, l in enumerate(r.out) if l.startswith("refresh top=200 bottom=559 left=32 right=671 wf=A2")]
     done = [l.split(" wait")[0] for i, l in enumerate(r.out) if l.startswith("finish") and over and i > over[-1]]
-    check("calm: the page that the fast mode draws over it gets its last pushes there, without a flash", len(done) == 2 and "top=240 bottom=599 left=32 right=671" in done[0] and not [l for l in r.out if "full=1" in l], None, r.out[-8:])
-    check("calm: and is whole", set(r.rows(1, 240, 599)) == {255}, None, set(r.rows(1, 240, 599)))
+    check("calm: the page that the fast mode draws over it gets its last pushes there, without a flash", len(done) == 2 and "top=200 bottom=559 left=32 right=671" in done[0] and not [l for l in r.out if "full=1" in l], None, r.out[-8:])
+    check("calm: and is whole", set(r.rows(1, 200, 559)) == {255}, None, set(r.rows(1, 200, 559)))
     r.done()
 
 
