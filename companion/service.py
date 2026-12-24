@@ -180,7 +180,7 @@ class Service:
         self.due, self.later, self.acted, self.looked = None, [], 0, 0   # when to look at the page next, and when for sure; last touch, last look
         self.peek, self.peeked = None, 0                     # when to compare Chrome's previews next, and when that was last
         self.at = None                                      # a finger drags the page ("drag": not answered yet, "held"), or has just let go ("end")
-        self.touched, self.hold, self.vs = 0, 0, itertools.count(1)   # his last line; no step of read ahead before then; the numbers V takes
+        self.touched, self.lifted, self.hold, self.vs = 0, 0, 0, itertools.count(1)   # his last line, and the last with which his finger went; no step of read ahead before then; the numbers V takes
         self.died, self.down, self.back_to = 0, False, 0     # for a dead Chrome; the saved place, until it is reached
         self.unsaid = []                                     # books saved while no app was there: the next one is told
         self.last, self.remembered, self.saving = {}, None, threading.Lock()   # what the last look found; what state.json holds
@@ -273,6 +273,7 @@ class Service:
         if word == "ahead": client.ahead = int(parts[0]); client.wake(); return   # it keeps rows for later
         if word == "rows": client.rows = True; return
         if word != "look": self.touched = time.time()
+        if word == "swipe": self.lifted = self.touched
         if word == "look": client.again()
         page = self.page
         if word in ("stop", "go", "back", "forward") and page:   # these must work also while a stuck page keeps the engine waiting
@@ -707,6 +708,7 @@ class Service:
         if not client or not page: return
         self.later, for_sure = [t for t in self.later if t > now], any(t <= now for t in self.later)
         if not for_sure and not (self.due and self.due <= now): return
+        if self.moving() and (self.next_ahead() or now + 1) <= now: self.due = now; return   # his finger has its answer: the rows on its way come before another look
         self.due, self.looked = None, now
         # First what Chrome itself knows, because that also works while a page is busy.
         nav = getattr(page, "nav", None)
@@ -807,25 +809,34 @@ class Service:
         else: client.line("marked", " ".join("%d %d %d %d" % tuple(b) for b in got["boxes"]))
 
     def next_ahead(self):
-        """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle."""
-        c, page, now = self.client, self.page, time.time()
-        if getattr(page, "side", False) or self.box and not self.live.apart() or not (c and page and c.a and c.a.plan()) or self.inbox or self.back_to or self.at or not c.free(): return None
+        """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle.
+        Who swipes on and on never lets it settle: there the steps go between the answers to his finger."""
+        c, page, now = self.client, self.page, time.time(); moving = self.moving()
+        if getattr(page, "side", False) or self.box and not self.live.apart() or not (c and page and c.a and c.a.plan(moving)) or self.inbox or self.back_to: return None
+        settled = page.arrived + 1.5 if page.loading else 0
+        if moving: return None if c.ready() else max(self.hold, settled)
+        if self.at or not c.free(): return None
         if (self.due and self.due <= now or any(t <= now for t in self.later)) and not self.touched < now - .3 < self.looked: return None   # a look first; on a page that changes all the time a look and a step take turns
-        return max(self.touched + .15, self.hold, page.arrived + 1.5 if page.loading else 0)
+        return max(self.touched + (.15 if self.touched > self.lifted else 0), self.hold, settled)
+
+    def moving(self):   # his finger takes the page along, and has its answer
+        c, page = self.client, self.page
+        return self.at == "held" and bool(c and page and c.a and c.a.any and not page.base)
 
     def ahead_run(self):
         """One step: the page goes to a place for one picture and back (browser.Page.away); the rows that are new go to the Kindle."""
         when, c, page = self.next_ahead(), self.client, self.page
         if when is None or when > time.time(): return
-        a, z, w, h = c.a, self.zoom, c.w, c.h
-        step = a.plan()
+        a, z, w, h, moving = c.a, self.zoom, c.w, c.h, self.moving()
+        step = a.plan(moving)
         if not step: return
         side, place, first, stop = step
-        self.hold = time.time() + .02
+        self.hold = time.time() + (0 if moving else .02)
         r = page.away(place / z)
+        if moving and not r["home"]: self.hold = time.time() + .3; self.soon(0); return   # it moves by itself as well: his finger comes first
         if not r["home"]:   # it did not come back to where it was: this page is no use for read ahead
             self.log("read ahead: the page did not come back, off for this page"); a.give_up(); c.place(a.tell()); self.soon(0); return
-        if ahead.rows_at(r["before"][1], z) != a.P + a.slid: self.hold = time.time() + .3; self.soon(0); return   # it was not where the last look saw it: that comes first
+        if ahead.rows_at(r["before"][1], z) != (a.at if moving else a.P) + a.slid: self.hold = time.time() + .3; self.soon(0); return   # it was not where the last look saw it: that comes first
         if r.get("slipped"):   # it is still being built there: once more in a moment, and not for ever
             a.steps += 1; self.hold = time.time() + .15; self.soon(0); return
         grey = picture.greys(r["png"], w, h); bits = picture.sign(picture.to_dots(grey, w, h, r["pictures"], page.tones, page.verdicts), w, h, r["signs"])
@@ -833,7 +844,7 @@ class Service:
             self.bare_at = [place, self.bare_at[1] + 1 if self.bare_at[0] == place else 1]; self.hold = time.time() + .2; self.soon(0); return
         got = a.cut(side, ahead.rows_at(r["at"], z), *r["bars"], first, stop, bits, [(max(0, y), min(h, y + b)) for x, y, _, b, *_ in r["pictures"]])
         if got: c.strip(a.v, a.number(got[0]), got[1] - got[0], got[2])
-        c.place(a.tell())   # a bar that only shows here may have grown
+        if not moving: c.place(a.tell())   # a bar that only shows here may have grown
 
     def next_move(self):   # when the picture that plays wants its next turn, or None
         page, client = self.page, self.client

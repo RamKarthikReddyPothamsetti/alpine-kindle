@@ -7,7 +7,7 @@ A list that is built while he scrolls moves as a whole when it learns how high i
 import math, time
 
 WISHES = ((1, 1), (1, 2), (-1, 1), (1, 3), (1, 4))   # the strips he is most likely to want: (side, how many views away), with the side he went to last as 1
-STEPS = 14           # strips for one V at most: the five that are wished, and room for the gaps that a bar leaves
+STEPS = 14           # strips for one place at most: the five that are wished, and room for the gaps that a bar leaves
 EDGE = 120           # so many rows that can be compared, from the picture's upper or lower end on, tell whether the rows beyond it still belong to this page
 COMPARE = 60         # rows that must lie on rows sent before, before a difference says anything
 FAR = 8192           # more rows than the Kindle keeps
@@ -147,6 +147,7 @@ class Ahead:
             by, quiet = self.shifted(P, T, hi, bits, skip, t, d, told)
             self.slid -= by; P += by
             if not quiet: self.torn(P, T, hi, bits, skip)
+        if P != self.at: self.dir, self.steps = 1 if P > self.at else -1, 0
         self.at = P
         for j in range(T, hi):
             if not any(a <= j < b for a, b in skip): self.rows[P + j] = bits[j * row:(j + 1) * row]
@@ -179,7 +180,7 @@ class Ahead:
         ok = ok and not self.off
         T, B, h, row = self.T, self.B, self.h, self.row
         if ok:
-            if self.P is not None and P != self.P: self.dir = 1 if P > self.P else -1
+            if self.P is not None and P != self.P: self.dir, self.steps = 1 if P > self.P else -1, 0
             skip = (*spans, *floats); t, d, ink = self.lies(P, own, h - low, bits, skip); quiet = False
             if self.any and (t < COMPARE or d * 10 > t):
                 by, quiet = self.shifted(P, own, h - low, bits, skip, t, d, told)
@@ -206,12 +207,21 @@ class Ahead:
     def give_up(self): self.off, self.ok = True, False   # for this page no more
 
     # ---- what to fetch next ----
-    def plan(self):
-        """(side, place, first, stop): scroll to the place (dots) and bring rows first .. stop - 1, which lie below (side 1) or above the picture at rest; or None."""
+    def plan(self, moving=False):
+        """(side, place, first, stop): scroll to the place (dots) and bring rows first .. stop - 1, which lie below (side 1) or above the picture; or None.
+        moving: his finger takes the page along. Then only what lies on his way counts, from the last picture on: a whole strip as soon as something is missing within a view and a half."""
         if not self.ok or self.off or self.steps >= STEPS: return None
-        h, T, B, P, L, F, own = self.h, self.T, self.B, self.P, self.L, -self.slid, self.slid
+        h, T, B, P, L, F, own = self.h, self.T, self.B, self.at if moving else self.P, self.L, -self.slid, self.slid
         lap = LAP * self.any; S = h - T - B - lap
-        lo, hi = P + T, P + h - B   # the rows that the picture at rest has
+        lo, hi = P + T, P + h - B   # the rows that the picture has
+        if moving:
+            cov = self.cov
+            for a, b in self.had: cov = self.joined(cov, a, b)
+            if self.dir > 0:
+                r = self.gap_after(hi, min(L - B, hi + S * 3 // 2), cov)
+                return None if r is None else (1, max(F, r - T - lap) + own, r, min(L - B, r + S))
+            r = self.gap_before(lo, max(F + T, lo - S * 3 // 2), cov)
+            return None if r is None else (-1, max(F, r + 1 - h + B + lap) + own, max(F + T, r + 1 - S), r + 1)
         r = self.gap_after(lo, hi)
         if r is not None: return 1, P + own, r, hi   # what floats over the picture at rest hides the page: one picture without it
         every = self.had

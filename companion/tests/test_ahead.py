@@ -170,6 +170,25 @@ def b18_a_change_out_of_sight_leaves_no_wrong_rows():
         assert not wrong and steps < 10, (at, steps, len(wrong), wrong[:1])
 
 
+@test
+def b19_on_the_way_whole_strips():
+    """His finger takes the page along and never lets it rest: what lies on the way comes in whole strips, in both directions, and also after the fourteenth."""
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    a = ahead.Ahead(80, 1000, nxt, True, True); page = [words(i, 1) for i in range(60000)]; P = 100
+    cut = lambda p: b"".join(page[p:p + 1000])
+    a.see("doc", P, len(page), 0, 0, cut(P), [], True); steps = 0
+    for by in [900] * 40 + [-900] * 10:
+        P += by; a.drift(P, 0, 0, cut(P), [], (0, 0)); n = 0
+        while (plan := a.plan(True)):
+            side, place, first, stop = plan; assert side * by > 0 and stop - first > 700, plan
+            assert a.cut(side, place, 0, 0, first, stop, cut(place)); n += 1; assert n < 4
+        steps += n
+        want = range(P + 1000, P + 2200) if by > 0 else range(P - 1200, P)
+        assert a.gap_after(want[0], want[-1] + 1) is None and all(a.rows.get(p, page[p]) == page[p] for p in want), (P, by)   # (far from here only the Kindle still has them)
+    assert steps < 60, steps
+
+
 def main():
     names = sys.argv[1:]; failed = 0
     for fn in TESTS:

@@ -65,6 +65,7 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   Any other line between them, a frame 0 without `ahead`, or a frame 0 that is not at x = y = 0 and as wide as the view ends the connection like any wrong frame.
   The Kindle keeps rows by page row (up to 16384); a swipe is drawn from them, and the rows under T and B are not overwritten by the answers to `drag`. It clears them when V changes, L = 0, the connection is new, or the zoom or scale changes.
   The Mac (companion/ahead.py, Page.away): when idle (nothing to send, last frame shown, 250 ms after a touch, page loaded, scale 100) one step = scroll there, take the picture, scroll back to exactly the same place
+  While his finger takes the page along (each `drag` answered, the next one not there yet) steps go in between, in whole strips and only on his way: who swipes on and on never lets the page rest. `place` is not told then.
   (scrolls and Chrome's previews of it are held back); order: one view below, two below, one above, three below (after a swipe up the other way round); never beyond the page; no row twice; pieces at most one view.
 - Both sides must survive a connection that ends at any byte.
 
