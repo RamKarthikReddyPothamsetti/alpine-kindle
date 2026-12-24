@@ -25,7 +25,7 @@ From SPEC.md section 0 (the numbers), CLAUDE.md (C) and FOUNDATION.md (F), read 
 | 103 | signing in through a window of its own works, and it goes when it is done; a page cannot open one by itself | page.py `opens` | there, only after his tap: hands `fails` |
 | 121, 145, 147, C | out of dark mode every page is light: a dark site, a half dark one, also both side by side; where two grounds meet a thin line | dots.c (one rule, no site) | there |
 | 126, 88 | he may turn the Kindle: the page lies anew, he reads on at the same words | page.py `shape` | there |
-| 143, 148 | no box around everything that can be pressed: a sign takes the ground it lies on; what was made better for one site holds for all | dots.c | there |
+| 143, 148 | no box around everything that can be pressed: a sign takes the ground it lies on; a bar that one can see a little through is even; what was made better for one site holds for all | dots.c, parts.py `veils` | there |
 | 153, 160 | a row of buttons that sticks stands there once, and is as light as the page | lay.py | there |
 | 154 | what he reads does not jump while something below or above comes (comments) | lay.py `carried` | there |
 | 159 | rows of pictures and of buttons go to the side under his finger | GRAB | there |

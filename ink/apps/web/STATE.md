@@ -23,6 +23,7 @@
 - A tap on a film shows its controls or stops it; the page hears of it only when it lands on something that lies over the film.
 - A film that starts silent on its own page waits for his tap. A film that he reaches without tapping a picture has an empty place until it comes.
 - A short film has no line for its time while it runs.
+- What a page shows with a gradient as its half see-through ground is not made even (host/web, parts.py `veils`): only grounds of one colour.
 - A drawing that paints itself (canvas) still changes now and then.
 - A film did not start on 24 Dec at 11:02: no cause found.
 - Ink's core (`too_early`, core/ink.c): a tap in the first 200 ms after a new page (400 ms on the same spot) does nothing, wherever it lands, on the bar too.

@@ -3,12 +3,13 @@ All places are dots, from the top left corner of the window, whatever scrolls.""
 import collections
 
 FREE, STICKS, FIXED = 0, 1, 2      # a box goes along with the page; it sticks to an edge of the window when it would leave it; it was placed by the window
-Parts = collections.namedtuple("Parts", "letters pictures boxes frames holders shapes signs")
+Parts = collections.namedtuple("Parts", "letters pictures boxes frames holders shapes signs veils")
 """letters: (x, y, w, h, colour, signs, holder); pictures: (x, y, w, h, number of the element, holder); boxes: {number: (x, y, w, h, FREE .., holder)} of all that paint something, so much of them as the frames around them (a list that scrolls) do not cut off.
-holder: the number of the element that sticks or was placed by the window and in which it lies, None: it goes along with the page. holders: {number: (x, y)}, all of them. frames: {number: (x, y, FREE .., holder)}: pages of other sites in this one. shapes: (x, y, w, h, corners, holder) of all that paints a ground or a picture and is held; corners: how round they are, from the top left one clockwise, each as (share of the width, share of the height). signs: (x, y, w, h, holder) of small drawings that stand for a word."""
+holder: the number of the element that sticks or was placed by the window and in which it lies, None: it goes along with the page. holders: {number: (x, y)}, all of them. frames: {number: (x, y, FREE .., holder)}: pages of other sites in this one. shapes: (x, y, w, h, corners, holder) of all that paints a ground or a picture and is held; corners: how round they are, from the top left one clockwise, each as (share of the width, share of the height). signs: (x, y, w, h, holder) of small drawings that stand for a word. veils: (x, y, w, h, colour, share, holder) of grounds that one can see a little through (share: so much of what lies behind them they hide), and of all painted after the first of them that hides everything (share 1; a picture has None as its colour); in the order in which they are painted."""
 
 WANTED = ["visibility", "opacity", "background-image", "-webkit-text-fill-color", "fill", "background-color", "border-top-width", "border-bottom-width", "position", "overflow-y", "clip-path", "clip", "mask-image", "border-left-width", "padding-left", "padding-top",
           "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "padding-right", "padding-bottom", "border-right-width"]
+VEIL = .7                   # a ground that hides so much of what lies behind it is meant to be one
 GROUND = 100 * 100          # so many of the page's units at least has a thing behind which others are looked for
 SVG_WORDS = {"text", "tspan", "textPath"}
 PICTURES = {"IMG", "VIDEO", "CANVAS", "image", "IMAGE", "EMBED", "OBJECT"}
@@ -18,7 +19,7 @@ HOLDS = {"sticky": STICKS, "fixed": FIXED}
 def parts(chrome, page, at=(0, 0, FREE, None), near=None, scrolled=None, lane=None, scale=1):
     """at: where this page's own window lies, and what holds it there; near: (from, to), nothing above and below is wanted. scrolled: how far the page has, exactly (Chrome tells it here in whole numbers only). lane: the frame in which it scrolls, that one cuts nothing off. scale: dots for each of the page's own units."""
     s = chrome.call("DOMSnapshot.captureSnapshot", {"computedStyles": WANTED, "includePaintOrder": True}, page); word = s["strings"]
-    letters, pictures, boxes_of, others, holders, shapes, drawn, starts, todo = [], [], {}, {}, {}, [], [], {0: at}, list(range(len(s["documents"])))
+    letters, pictures, boxes_of, others, holders, shapes, drawn, veils, starts, todo = [], [], {}, {}, {}, [], [], [], {0: at}, list(range(len(s["documents"])))
     top, low = near or (-1e9, 1e9)
     for i in todo:
         d = s["documents"][i]; nodes, lay, boxes = d["nodes"], d["layout"], d["textBoxes"]
@@ -45,7 +46,7 @@ def parts(chrome, page, at=(0, 0, FREE, None), near=None, scrolled=None, lane=No
             x, y, w, h = lay["bounds"][k]; return (x + dx, y + dy, w, h, corners(style(k)[16:20], w, h, scale)) if word[styles[k][9]] != "visible" and any(word[v] != "0px" for v in styles[k][16:20]) else above
         round_cut = inherited(parent, look, rounded, None)
         cut, fields = inherited(parent, look, frame, (None, None, False)), {n for kind in ("inputValue", "textValue") for n in nodes[kind]["index"]}      # fields: what is written in them is told nowhere else, so each counts as a line of words, but for its edge
-        order, grounds = lay["paintOrders"], []
+        order, grounds, laid = lay["paintOrders"], [], []
         for k, (node, (x, y, w, h)) in enumerate(zip(lay["nodeIndex"], lay["bounds"])):
             if w * h > GROUND * scale ** 2 and styles[k] and word[styles[k][5]].startswith("rgb(") and word[styles[k][1]] == "1" and word[styles[k][0]] != "hidden" and not gone(node):
                 scrolls, hole, behind = cut(node); a, b, c, d = overlap(overlap((x + dx, y + dy, x + dx + w, y + dy + h), scrolls), hole)
@@ -69,13 +70,16 @@ def parts(chrome, page, at=(0, 0, FREE, None), near=None, scrolled=None, lane=No
             if held(node)[1] is not None and (is_picture or paints): shapes.append((*(round_cut(node) or (x, y, w, h, corners(l[16:20], w, h, scale) if l else SQUARE)), held(node)[1]))
             if is_picture or words[k] >= 0 or paints:
                 scrolls, hole, behind = cut(node); a, b, c, d = overlap(overlap((x, y, x + w, y + h), scrolls), hole)
-                if c > a and d > b and not behind: boxes_of[number[node]] = (a, b, c - a, d - b, *held(node))
+                if c > a and d > b and not behind:
+                    boxes_of[number[node]] = (a, b, c - a, d - b, *held(node)); hides = 1 if is_picture else share(l[5]) if l else 0
+                    if hides == 1 or (hides >= VEIL and (c - a) * (d - b) > GROUND * scale ** 2): laid.append((order[k], (a, b, c - a, d - b, None if is_picture else colour(l[5]), hides, held(node)[1])))
+        laid.sort(key=lambda v: v[0]); veils += [v for _, v in laid[next((i for i, (_, v) in enumerate(laid) if v[5] < 1), len(laid)):]]
         for k, (x, y, w, h), a, n in zip(boxes["layoutIndex"], boxes["bounds"], boxes["start"], boxes["length"]):
             y += dy; node = lay["nodeIndex"][k]
             if w < 1 or h < 1 or y + h < top or y > low or gone(node) or covered(k, node, x + dx, y, w, h): continue
             l, line = style(k), piece(word[words[k]], a, n)
             if line.strip() and (not l or l[0] != "hidden"): letters.append((x + dx, y, w, h, colour(l[4 if word[names[parent[node]]] in SVG_WORDS else 3] if l else ""), signs(line), held(node)[1]))
-    return Parts(letters, pictures, boxes_of, others, holders, shapes, drawn)
+    return Parts(letters, pictures, boxes_of, others, holders, shapes, drawn, veils)
 
 
 SQUARE = ((0, 0),) * 4
@@ -114,6 +118,13 @@ def colour(css):
     n = css[css.find("(") + 1:].rstrip(")").replace(",", " ").split()
     try: return tuple(int(float(v)) for v in n[:3]) if css.startswith("rgb") else None
     except ValueError: return None
+
+
+def share(css):
+    """How much of what lies behind a ground of this colour it hides: 0 nothing, 1 all."""
+    n = css[css.find("(") + 1:].rstrip(")").replace(",", " ").replace("/", " ").split()
+    try: return (float(n[3]) if len(n) > 3 else 1) if css.startswith("rgb") else 0
+    except ValueError: return 0
 
 
 def piece(words, a, n):      # Chrome counts in pieces of 16 bits

@@ -342,7 +342,7 @@ class Tab:
         """What the window shows and where things lie in it: (rows, colours, parts), a little higher than the glass (see `shape`). near: (from, to), nothing beyond is needed.
         Asked at once: while Chrome packs the picture, we read the rest. ahead: the page has only scrolled, and Chrome need not list it all again when nothing has changed."""
         self.taken, self.preview, what = time.time(), None, "Page.captureScreenshot"; n = self.chrome.ask(what, {"format": "png", "optimizeForSpeed": True}, self.session)
-        try: parts = ahead and self.moved_on(near) or self.parts(near); return (*fast.colours(base64.b64decode(self.chrome.answer(n, what, unless=self.gone_on)["data"]), self.w), parts)
+        try: parts = ahead and self.moved_on(near) or self.parts(near); high, colours = fast.colours(base64.b64decode(self.chrome.answer(n, what, unless=self.gone_on)["data"]), self.w); return high, fast.even(colours, self.w, high, parts.veils), parts
         finally: self.chrome.forget(n)
     def parts(self, near):
         """Letters, pictures and boxes, in dots of the window; and some more than is needed now, so that they still do when he goes on."""
@@ -355,10 +355,10 @@ class Tab:
                 if n not in all.frames: continue                    # it lies in another frame, or not in sight
                 more = parts(self.chrome, session, all.frames[n], span, scale=self.engine.scale)
             except No: continue                                     # it has just gone
-            all.letters.extend(more.letters); all.pictures.extend((*p[:4], (frame, p[4]), p[5]) for p in more.pictures); all.boxes.update({(frame, i): b for i, b in more.boxes.items()}); all.shapes.extend(more.shapes); all.signs.extend(more.signs)
+            all.letters.extend(more.letters); all.pictures.extend((*p[:4], (frame, p[4]), p[5]) for p in more.pictures); all.boxes.update({(frame, i): b for i, b in more.boxes.items()}); all.shapes.extend(more.shapes); all.signs.extend(more.signs); all.veils.extend(more.veils)
         if k != 1:
             dots = lambda b: (b[0] * k, b[1] * k, b[2] * k, b[3] * k, *b[4:])
-            all = Parts([dots(l) for l in all.letters], [dots(p) for p in all.pictures], {n: dots(b) for n, b in all.boxes.items()}, all.frames, {n: (x * k, y * k) for n, (x, y) in all.holders.items()}, [dots(p) for p in all.shapes], [dots(p) for p in all.signs])
+            all = Parts([dots(l) for l in all.letters], [dots(p) for p in all.pictures], {n: dots(b) for n, b in all.boxes.items()}, all.frames, {n: (x * k, y * k) for n, (x, y) in all.holders.items()}, [dots(p) for p in all.shapes], [dots(p) for p in all.signs], [dots(v) for v in all.veils])
         self.known = all, near, self.gone, pictures; return all
     def moved_on(self, near):
         """The parts as `parts` gave them last, where they lie now: the page has scrolled, and what the window holds is asked for. None: something may have changed."""
@@ -372,7 +372,7 @@ class Tab:
         finally:
             for a in asked.values(): self.chrome.forget(a)
         def now(p): x, y = ways[p[-1]]; return (p[0] + x, p[1] + y, *p[2:])
-        return Parts([now(l) for l in old.letters], [now(p) for p in old.pictures], {n: now(b) for n, b in old.boxes.items()}, old.frames, old.holders, [now(p) for p in old.shapes], [now(p) for p in old.signs])
+        return Parts([now(l) for l in old.letters], [now(p) for p in old.pictures], {n: now(b) for n, b in old.boxes.items()}, old.frames, old.holders, [now(p) for p in old.shapes], [now(p) for p in old.signs], [now(v) for v in old.veils])
     def since(self):
         """Since `go`: 0 nothing, 1 the page has changed, 2 it has gone somewhere by itself."""
         return self.js("since")

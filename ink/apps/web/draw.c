@@ -44,6 +44,7 @@ static void surface(const web *w, paper *p, const layer *l, int gx, int gy) {
         box b = w->sel.box[i].b;
         if (w->sel.box[i].where != where) continue;
         b.x += gx, b.y += gy, b = box_cut(b, c);
+        kit_marked(b);
         for (int y = b.y; y < b.y + b.h; y++) { uint8_t *to = p->px + (long)y * p->stride; for (int x = b.x; x < b.x + b.w; x++) if (to[x] == board) to[x] = mark; }
     }
     echo_draw(w, p, where, gx, gy);

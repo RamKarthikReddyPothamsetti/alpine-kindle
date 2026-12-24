@@ -31,6 +31,19 @@ int colours_from_png(const uint8_t *in, int w, int h, int bytes, int keep, uint8
     return good ? 0 : -1;
 }
 
+/* One can see a little through the ground of this box (x0, y0, x1, y1): it hides `hides` of what lies behind it. All that could be what shines through becomes the ground itself.
+ * hides 1: the box lies above such a ground, and what has its colour is as it was (at its round corners that other ground is seen); ground 0: it is a picture, all of it is as it was. */
+void colours_even(const uint8_t *was, int w, const int at[4], const uint8_t *ground, double hides, uint8_t *out) {
+    enum { ROUNDED = 3 };       /* Chrome counts in whole shades */
+    int low[3] = {0, 0, 0}, high[3] = {255, 255, 255};
+    for (int c = 0; ground && c < 3; c++) low[c] = (int)(ground[c] * hides) - ROUNDED, high[c] = (int)(ground[c] * hides + 255 * (1 - hides)) + ROUNDED;
+    for (int y = at[1]; y < at[3]; y++) for (int x = at[0]; x < at[2]; x++) {
+        const size_t i = ((size_t)y * (size_t)w + (size_t)x) * 3;
+        const uint8_t *p = was + i;
+        if (p[0] >= low[0] && p[0] <= high[0] && p[1] >= low[1] && p[1] <= high[1] && p[2] >= low[2] && p[2] <= high[2]) memcpy(out + i, hides < 1 ? ground : p, 3);
+    }
+}
+
 /* The piece x0 y0 .. x1 y1 of a picture as a x b greys. turned: its top becomes the right edge. Where it gets smaller, all of it counts; where it gets larger, what lies between is worked out. */
 void colours_piece(const uint8_t *rgb, int w, int h, const double at[4], int a, int b, int turned, uint8_t *out) {
     const int wide = turned ? b : a, high = turned ? a : b;

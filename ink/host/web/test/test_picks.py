@@ -2,7 +2,7 @@
 import ast, glob, os, re, stat, sys, tempfile
 here = os.path.dirname(os.path.abspath(__file__)); home = os.path.dirname(here); sys.path[:0] = [here, home]
 os.environ["WEB_STATE"] = state = tempfile.mkdtemp()
-import web, chrome, share, system
+import web, chrome, share, system, fast
 checks = bad = 0
 def ok(good, words):
     global checks, bad; checks += 1
@@ -31,6 +31,15 @@ ok(not [l for l in code["web.py"].splitlines() if "self.log(" in l and re.search
 says = [s for t in code.values() for s in re.findall(r'(?:say|waits|says\.append)\(\s*"([^"]+)"', t)] + list(chrome.WHY.values())
 for s in says: ok(re.fullmatch(r"[A-Z][^_{}]*(\.|\.\.\.|: )", s), "191: %r" % s)
 ok(len(says) > 15, "191: %d sentences" % len(says))
+# 148: a bar that one can see a little through, over a photo, is even: 40 x 30 dots, the bar in rows 10 to 19 hides .9, and on it lies a button
+import random
+photo = lambda: bytes(random.randrange(256) for _ in range(40 * 30 * 3)); behind = photo(); dot = lambda c, x, y: tuple(c[(y * 40 + x) * 3:(y * 40 + x) * 3 + 3])
+seen = bytearray(behind)
+for y in range(10, 20):
+    for x in range(40): seen[(y * 40 + x) * 3:(y * 40 + x) * 3 + 3] = bytes((0, 0, 0) if x == 30 else (230, 230, 230) if 5 <= x < 12 and 12 <= y < 18 else (round(.9 * 255 + .1 * v) for v in dot(behind, x, y)))
+bar, button = (0, 10, 40, 10, (255, 255, 255), .9, None), (5, 12, 7, 6, (230, 230, 230), 1, None); got = fast.even(bytes(seen), 40, 30, [bar, button])
+ok({dot(got, x, y) for y in range(10, 20) for x in range(12, 40)} == {(255, 255, 255), (0, 0, 0)}, "148: the bar is even, its letters stay"); ok({dot(got, x, y) for y in range(12, 18) for x in range(5, 12)} == {(230, 230, 230)}, "148: the button on it stays")
+ok(got[:1200] == bytes(seen)[:1200] and got[2400:] == bytes(seen)[2400:], "148: the photo above and below stays"); ok(fast.even(bytes(seen), 40, 30, [button]) == bytes(seen) and fast.even(bytes(seen), 40, 30, [(0, 0, 40, 30, (0, 0, 0), .8, None)]) == bytes(seen), "148: nothing to do without such a bar, nor where it darkens the whole page")
 # 61, 73: a page for the computer, never over another one
 folder = state + "/shared"; a = share.put(folder, "One / two: \"three\"", "https://example.org/x", "seen", "all of it", b"\x89PNG"); b = share.put(folder, "One / two: \"three\"", "https://example.org/x", "seen", "all of it", b"\x89PNG"); ok(len({*a, *b}) == 4 and all(map(os.path.exists, (*a, *b))) and open(folder + "/LATEST.md").read() == open(b[0]).read(), "61: %s" % sorted(os.listdir(folder)))
 print("%d checks, %d failed" % (checks, bad)); sys.exit(bool(bad))

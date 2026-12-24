@@ -37,6 +37,14 @@ def colours(png, keep=None):
 def grey(colours, w, h, at, a, b, turned=False):
     """The piece `at` (x0, y0, x1, y1) of a picture as a x b greys; turned: its top becomes the right edge."""
     out = ctypes.create_string_buffer(a * b); lib.colours_piece(colours, w, h, (ctypes.c_double * 4)(*at), a, b, int(turned), out); return out.raw
+def even(colours, w, h, veils):
+    """What shines through a ground that is nearly one (a bar over a photo) becomes that ground; what is painted above it stays. Not where it lies over half of the window: that is there to darken the page. veils: as parts.py has them."""
+    inside = [((max(0, round(x)), max(0, round(y)), min(w, round(x + a)), min(h, round(y + b))), colour, hides) for x, y, a, b, colour, hides, _ in veils]
+    inside = [(at, colour, hides) for at, colour, hides in inside if at[2] > at[0] and at[3] > at[1] and (hides == 1 or (at[2] - at[0]) * (at[3] - at[1]) * 2 < w * h)]
+    if all(hides == 1 for _, _, hides in inside): return colours
+    out = ctypes.create_string_buffer(colours, len(colours))
+    for at, colour, hides in inside: lib.colours_even(colours, w, (ctypes.c_int * 4)(*at), colour and bytes(colour), ctypes.c_double(hides), out)
+    return out.raw
 def differ(one, other, w, h, cell, but=(0, 0, 0, 0)):
     """The squares of `cell` dots in which two pictures of the same size differ, but not here (x0, y0, x1, y1): a set of (across, down)."""
     n = -(-w // cell); out = ctypes.create_string_buffer(n * -(-h // cell)); lib.colours_differ(one, other, w, h, cell, (ctypes.c_double * 4)(*but), out); return {(i % n, i // n) for i, d in enumerate(out.raw) if d}

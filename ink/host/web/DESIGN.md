@@ -89,6 +89,7 @@ Chrome is asked one thing per look: where letters stand and in which colour, and
    (Measured on 207 pictures: 16 real websites, our test pages, and crops of our photos. Drawings, maps and app pictures: under 18 and under 2.6. Photos: from 23 and 3.8. Between them lie only strips of one photo that is mostly white.)
    A picture is judged once, by the largest part of it that was ever in the window: else the window's edge would cut it into a photo and a drawing.
    Photos keep their shades. Each of their dots has its own threshold that hangs on its place in the page (blue noise), so a photo does not change when the window moves.
+**Before all that:** a ground that one can see a little through (a bar over a photo) is made even. Chrome says its colour and how much it hides; every dot that can be explained as that colour with something shining through becomes that colour. What is painted above it stays, and so does what darkens more than half of the window (`parts.py` veils, `colours.c`).
 Dark mode turns everything but photos. A dark site needs nothing of its own: its ground becomes white like any other.
 
 ## Numbers in the rules, and why each is there
@@ -102,6 +103,7 @@ His rule of 23 Dec 2026: always generalise. No site, no kind of page and no elem
 | `dots.c` WIDE, STRIP, LARGE; `paper.py` EDGE | what is large enough to be a ground; how near to a cut that cannot be told | the size of a line of words; EDGE is a little more than WIDE |
 | `dots.c` a third of an edge; `paper.py` 95 and 5 of 100 | what is the ground of a box; what leaves the page as it is | a bar may hide much of an edge; falling snow leaves 100 and adds 1, a tinted sheet leaves 80 to 86 |
 | `dots.c` FAINT, PALE, DEEP | which pattern a pale thing gets | four shades, by distance from its own ground; letters are never pale |
+| `parts.py` VEIL | a see-through ground that is meant to be one | it hides .7 or more; the shadows under words on a picture hide less. Estimated, not measured on many sites |
 | `dots.c` PHOTO, SHARE | photo or drawing | measured on 207 pictures; the gap between the two kinds is wide |
 | `page.py`, `chrome.py`, seconds | how long to wait, how often to look | what a person notices, and a doubling rule for what never stands still |
 | `moves.py`, `films.py` LARGE | what moves is worth going the way of a film | a sign that turns is at most 128 dots large and lies in 3 squares, so 4 squares are none |
