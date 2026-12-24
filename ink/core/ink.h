@@ -116,7 +116,7 @@ typedef struct ink {
     sheet *sheet; box sheet_at;                   /* its place as it counts it itself: sheet_box() */
     struct { box at; int id; double since, until; } press; /* what is dark under his finger (empty: nothing); the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses */
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
-    struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, holds, at_top; } finger; /* at_top: the paper stood at its top when he began; stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
+    struct { double landed; int x, y, tapped_x, tapped_y, stops, rolls, waits, holds, at_top; } finger; /* waits: he drags a paper on which something lies: it moves as soon as the app has taken that away; at_top: the paper stood at its top when he began; stops: it stopped the paper; rolls: it moves the paper; holds: it rested first, so what it does now is for the app */
     struct { enum { ZOOM_NO, ZOOM_MOVES, ZOOM_ENDS, ZOOM_WAITS } is; box at; int x, y, x0, y0, fresh, id; double scale, next, until; } zoom; /* zoom.c. ENDS: the app does not know yet that the fingers have gone; WAITS: its next page is the sharp one. x0, y0: what lay here lies at x, y now */
     pid_t old;                                    /* an old app has the screen */
     int old_from;                                 /* the app that opened it, -1: none */

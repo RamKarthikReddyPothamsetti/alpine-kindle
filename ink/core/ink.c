@@ -303,7 +303,7 @@ void ink_gesture(ink *k, const gesture *g) {
     if (k->night) return;
     switch (g->what) { /* what belongs to Ink wherever he is */
     case DOWN:
-        k->finger.landed = g->ms, k->finger.x = g->x, k->finger.y = g->y, k->finger.rolls = k->finger.holds = 0;
+        k->finger.landed = g->ms, k->finger.x = g->x, k->finger.y = g->y, k->finger.rolls = k->finger.waits = k->finger.holds = 0;
         k->finger.stops = r && !k->sheet && !k->cards && roll_landed(r, now); /* a finger that stops the paper presses nothing */
         press_off(k);
         if (a && !k->sheet && !k->cards && !k->finger.stops && !too_early(k)) k->press.id = ++k->presses, tell(k, WIRE_DOWN, g);
@@ -344,10 +344,16 @@ void ink_gesture(ink *k, const gesture *g) {
         k->finger.rolls = !k->finger.holds && ink_rolls(a, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
         press_ends(k, now, 0);
         k->finger.at_top = !r->top;
+        k->finger.waits = !k->finger.rolls && !k->finger.holds && !box_empty(a->cover) && apps_scrolls(a) && box_has(r->window, g->x0, g->y0) && !box_has(a->cover, g->x0, g->y0) && abs(g->y - g->y0) > abs(g->x - g->x0);
         if (k->finger.rolls) roll_drag(r, g->y, 1);
         else tell(k, WIRE_DRAG_BEGIN, g);
         return;
-    case DRAG: if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;
+    case DRAG:
+        if (k->finger.waits && ink_rolls(a, g->x0, g->y0)) { /* from here on, without a jump */
+            k->finger.waits = 0, k->finger.rolls = 1, k->finger.at_top = !r->top, tell(k, WIRE_CANCEL, g), roll_drag(r, g->y, 1);
+            return;
+        }
+        if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;
     case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
     case HOLD: if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
     case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;

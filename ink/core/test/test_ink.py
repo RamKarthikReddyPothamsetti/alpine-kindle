@@ -461,7 +461,10 @@ def test_over():
     s.swipe(500, 500, 500, 1300, 100); s.until(lambda t: t['rests'] and t['top'] == 0, 'the top'); time.sleep(.5)
     s.tap(900, 60); st = s.until(lambda t: t['top'] == 300 and t['rests'], 'it goes to a place'); time.sleep(.6); s.home(); s.at_home(); n = int(open(s.dir + '/places/over').read().split()[1]); ok(100 <= n < 600, 'and paints only what is missing: %d rows' % n)
     s.before(); s.shown('over'); time.sleep(.3); s.swipe(500, 1200, 500, 300, 60); time.sleep(.12); s.say('down 500 700'); time.sleep(.06); s.say('up'); time.sleep(.2); s.tap(500, 700); s.until(lambda t: t['rests'], 'at rest'); time.sleep(.4); p = s.dump(); s.tap(500, 1000); time.sleep(.4); a = s.dump()
-    ok(set(box(p, 250, 90, 650, 290)) == {0} and box(p, 650, 0, W, H) == box(a, 650, 0, W, H) and box(p, 200, 290, 650, 400) == box(a, 200, 290, 650, 400), 'after a flick too: the rows around it are the right ones'); s.end()
+    ok(set(box(p, 250, 90, 650, 290)) == {0} and box(p, 650, 0, W, H) == box(a, 650, 0, W, H) and box(p, 200, 290, 650, 400) == box(a, 200, 290, 650, 400), 'after a flick too: the rows around it are the right ones')
+    s.swipe(500, 500, 500, 1300, 100); time.sleep(.6); there = lambda: set(box(s.dump(), 250, 90, 650, 290)) == {0}
+    if not there(): s.tap(500, 700); time.sleep(.4)
+    ok(there(), 'it lies over the paper again'); b = s.state()['top']; s.say('down 950 1200'); [(s.say('move 950 %d' % y), time.sleep(.03)) for y in range(1190, 700, -20)]; t = s.state()['top'] - b; s.say('up'); ok(250 < t < 480, 'what goes with the first finger does not stop him: the paper is with him in the same swipe: %d' % t); time.sleep(.6); ok(not there(), 'and it is gone'); s.end()
 
 def wait_for(good, what, seconds=8.0):
     end = time.time() + seconds

@@ -137,6 +137,7 @@ static void sends(ink_app *a, int id) {
 }
 static void dumb(ink_app *a, int id) { (void)a, (void)id; }
 static void other(ink_app *a, const wire *m) {
+    if (is(a, "over") && m->kind == WIRE_DRAG_BEGIN && m->at.x > 900) { ink_over(a, (box){0, 0, 0, 0}), ink_change(a, ink_all(a)); return; } /* a short word goes with the first finger */
     if (!is(a, "pinch") || m->kind < WIRE_PINCH_BEGIN || m->kind > WIRE_PINCH_END) return;
     told[1]++, told[2] = m->at.x, told[3] = m->at.y, told[4] = m->at.x - m->at.w, told[5] = m->more;
     if (m->kind == WIRE_PINCH) ink_change(a, ink_all(a)); /* nobody shall see this one */
@@ -232,5 +233,5 @@ int main(void) {
     if (name && !strcmp(name, "shows")) more.other = 0, more.send = sends;
     if (name && !strcmp(name, "dumb")) more.other = 0, more.send = dumb;
     if (name && !strcmp(name, "half")) more.other = 0, more.show = half_show, more.talked = talked;
-    return ink_run(&app, name && (!strcmp(name, "pinch") || more.send || more.talked) ? &more : &all, &n);
+    return ink_run(&app, name && (!strcmp(name, "pinch") || !strcmp(name, "over") || more.send || more.talked) ? &more : &all, &n);
 }
