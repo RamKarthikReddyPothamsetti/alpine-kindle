@@ -67,7 +67,7 @@ P
         else caught=$((caught + 1)); echo "caught: $1 ($r)"; fi
     fi
 }
-breaks "sending into a box where something still moves" glass_send.c "if (r->end > until) until = r->end;" ""
+breaks "sending into a box where something still moves" glass_send.c "if (free > until) until = free;" ""
 breaks "trusting the clock instead of asking" glass_send.c "    g->out.done(g->out.me, g->run[i].marker);" ""
 breaks "writing dots for another mode before the driver has read the last" glass_send.c \
     "        g->out.taken(g->out.me, r->marker);" ""
@@ -92,7 +92,7 @@ breaks "a box that the driver makes larger, reckoned without what moves under it
 "    b = as_joined(g, b, wave);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!touching(b, r->b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
+        if (!in_the_way(r, b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
         if (r->unread && is_wave(r, wave) && inside(r->b, b) && r->round == g->round) continue;
         waits = 1;
         double end = r->end;
@@ -103,7 +103,7 @@ breaks "a box that the driver makes larger, reckoned without what moves under it
 " \
 "    for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!touching(b, r->b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
+        if (!in_the_way(r, b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
         waits = 1;
         double end = r->end;
         /* Of one kind there is one that moves and one that waits; all further ones are joined with that. */
@@ -122,9 +122,15 @@ breaks "a flash in the middle of a movement" glass_jobs.c \
     "if (g->jobs || box_empty(g->flash) || glass_unfinished(g, SCREEN)) return 1e18;" \
     "if (!box_empty(g->flash)) return 0; else return 1e18;"
 ARGS="$B 300 pages"
-breaks "a picture that overtakes the page that waits there" glass.c "        if (touching(b, g->job[i].b)) {  " "        if (0) {"
+breaks "a picture that overtakes the page that waits there" glass.c "        if (overlap(b, g->job[i].b)) {  " "        if (0) {"
+breaks "a page that comes piece by piece, because there are different things on it" glass.c "|| !goes_fast(g, next.look, moving)) break;" "|| 1) break;"
+ARGS="$B 0 faults"
+breaks "a part that waits because the one beside it does" glass.c "        if (overlap(b, g->job[i].b)) {  " "        if (touching(b, g->job[i].b)) {  "
+breaks "waiting until dots that are finished half are finished whole" glass_rules.c \
+    "if (is_half(s) && is_light(w) != is_light(s)) return (way){FINISH2, s == HALF_WHITE ? WHITE : BLACK};" ""
+ARGS="$B 300 pages"
 breaks "finishing in boxes that cover what still moves" glass_jobs.c \
-    "g->avoid[r][c] = g->open[r][c] && !rests[r][c];" "g->avoid[r][c] = 0;"
+    "g->avoid[r][c] = later || (g->open[r][c] && !rests[r][c]);" "g->avoid[r][c] = later;"
 breaks "a page that waits for the greys of the last one" glass.c \
     "if (greys && glass_still_at(g, b) > 0) greys_wait = 1;" "if (has_greys(g, b) && glass_still_at(g, b) > 0) return glass_still_at(g, b);"
 TEST=glass_film_test.c ARGS=quiet
@@ -134,6 +140,12 @@ breaks "a film that begins on greys as if they were black" glass_film.c "((have[
 breaks "a film that goes on after a page was drawn over it" glass.c "    if (overlap(b, g->film.b)) g->film.on = 0;
     const" "    const"
 breaks "a film that ends without a flash" glass_film.c "g->flash = box_join(g->flash, g->film.b);" "(void)0;"
+breaks "a box over a film that never stands still" glass_jobs.c "&& !covers_film(g, new.b, g->job[i].b) ? i : -1" "? i : -1"
+breaks "a field that counts as one that waits because the next one came at once" glass_film.c "if (fields == 1) r->waits = 1, r->places = 2;" "r->waits = 1, r->places = 2;"
+breaks "a field that was read late and is believed to stand still" glass_film.c "if (g->run[i].marker == f->marker[j]) f->end[j] = g->run[i].end;" "(void)0;"
+breaks "a whole picture joined with what comes beside it" glass_film.c "for (int i = 0; fields == 1 && i < g->jobs; i++)" "for (int i = 0; 0; i++)"
+breaks "beside a film that only pauses nothing is ever finished" glass_inside.h "&& glass_now(g) < g->film.heard + FILM_PAUSES " ""
+breaks "a film that goes on beside something that waits" glass_film.c "if (r->waits && r->end > now && touching(b, r->b) && !is_film(f, r)) return r->end;" "(void)r;"
 breaks "a film that begins under something unfinished" glass_film.c "if (glass_unfinished(g, b)) {" "if (0) {"
 echo "$caught of $broken broken rules caught"
 [ "$caught" = "$broken" ]

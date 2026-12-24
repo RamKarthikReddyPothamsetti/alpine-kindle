@@ -46,7 +46,7 @@ class Kindle:
             if self.first is None: self.first = time.monotonic()
             if self.fresh > 16384 or time.monotonic() - self.told > .25: self.confirm()
         elif type == player.CLOCK:
-            stream, runs, speed, ms = struct.unpack("<BBHI", m)
+            stream, runs, speed, ms, _ = struct.unpack("<BBHIB", m)
             if stream != self.stream: return
             off, now = ms - self.at(), time.monotonic()
             if self.runs and runs and off < -20:                   # held up on the way? only if all say so for a while

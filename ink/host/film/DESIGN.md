@@ -26,7 +26,7 @@ How strong a dot is pushed: the first step of the display's table that gives 84 
 |---|---|
 | 1 FILM | stream (1), fields (1), flags (1; 1: white ink was turned into black), 0, width, height (2 each, dots of the glass), length ms (4). Forget the pictures before |
 | 2 PICTURE | stream (1), field (1), 0 (2), number (4), ms (4), then the dots packed: `n < 128`: n + 1 bytes that differ follow; `n > 127`: n - 127 bytes are as they were in the last picture of this field |
-| 3 CLOCK | stream (1), runs (1), speed in % (2), ms (4): the sound is HERE now |
+| 3 CLOCK | stream (1), runs (1), speed in % (2), ms (4), the last STOP it has heard (1): the sound is HERE now |
 | 4 SHELL | nothing: the program is here and knows nothing yet. Say what you want |
 | 32 and more | for the app: 32 a film of the list, 33 the list is whole, 34 what plays, 35 a subtitle, 36 a notice, 37 the film is over |
 
@@ -36,10 +36,11 @@ How strong a dot is pushed: the first step of the display's table that gives 84 
 | 2 GOT | stream (1), last number (4), shown, left out (4 each): every 16 KB and each second |
 | 3 LOST | stream (1): a picture is missing, begin anew |
 | 4 COVER | 1: something lies over the film, or he is in another app: stop. 0: go on |
+| 5 STOP | a number (1), one more each time: he has stopped it. It stands on the Kindle already |
 | 32 and more | from the app: words: `list`, `open ID`, `open ID still` (it stands at his place), `given NAME<tab>SIZE` (a film from Files on the Kindle), `close`, `play`, `pause`, `seek MS`, `speed 125`, `mute 1`, `look auto` or `look film`, `forget ID` |
 
 ## The clock
-The sound is the clock. mpv says where it is; the Kindle's clock follows it. What was held up on the way names an earlier place, never a later one, so the clock goes back only when all words of 1.2 s say so. A film without sound, or after its sound has ended, runs on the computer's own clock. Every jump, turn, or change of look is a new *stream*; what still comes of an older one is dropped.
+The sound is the clock. mpv says where it is; the Kindle's clock follows it. What was held up on the way names an earlier place, never a later one, so the clock goes back only when all words of 1.2 s say so. A film without sound, or after its sound has ended, runs on the computer's own clock. He stops it at once, while words from before are still on the way; Ink knows them by the number of the STOP and drops them, else the film would go on for a moment. Only he decides whether it plays: the app never takes that from the clock. Every jump, turn, or change of look is a new *stream*; what still comes of an older one is dropped.
 
 ## When the line is slow, jumps or breaks
 - The player never has more than a quarter of a second on the way that the Kindle has not confirmed (32 to 192 KB). So a word about the clock never waits long behind pictures, and it knows two numbers at any moment: how fast the line is, and how many seconds the Kindle has in store.

@@ -38,6 +38,7 @@ broken "the alarm goes on behind another app" home.c 's/    ink_timer(a, -1), h-
 broken "a movement goes on under More" home.c 's/o->until = 0, more_draw/more_draw/'
 broken "the date stays yesterday's" home.c 's/ | (strcmp(was, h->date) != 0)//; s/facts_time(facts_clock(&h->facts), &hour, &minute, h->date)/facts_time(facts_clock(\&h->facts), \&hour, \&minute, h->date[0] ? was : h->date)/'
 broken "what rests again is still called a film" home.c 's/    else if (!box_empty(h->filmed)) .*//'
+broken "he comes back and sees the old time first" home.c 's/.same = same, //'
 broken "it fidgets although nobody is there" home.c 's/now - h->active <= STILL_MS/1/'
 broken "Ink is told only half of what changed" house.c 's/changed = (box){l, t, r - l + 1, u - t + 1}/changed = (box){l, t, (r - l + 1) \/ 2, u - t + 1}/'
 wait

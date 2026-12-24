@@ -100,6 +100,9 @@ def test_pages():
     while b == a and time.time() < end: time.sleep(.3); b = s.dump()
     ok(b != a and rows(a, 0, 226) == rows(b, 0, 226) and rows(a, 450, H) == rows(b, 450, H), 'the next minute changes the time by itself, and only the time (the rest of the page stays quiet)')
     s.tap(*BACK); s.front('home', 'the arrow leads out of Clock'); s.tap(500, 700); s.front('clock'); ok(s.settled() != a, 'coming back: it shows the new time')
+    old = rows(s.dump(), 226, 440); s.tap(*BACK); s.front('home'); s.ahead(8, 15); time.sleep(.45); s.say('down 500 700'); time.sleep(.07); s.say('up'); seen = []; end = time.time() + 1.2
+    while time.time() < end: seen.append(rows(s.dump(), 226, 440))
+    ok(len(set(seen)) > 1 and old not in seen, 'coming back later: never for a moment the time of before (%d pictures, %d of them the old time)' % (len(seen), seen.count(old)))
     s.end()
     s = Sim(panel=True); s.open_clock()
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3)

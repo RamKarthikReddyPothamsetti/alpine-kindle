@@ -185,7 +185,9 @@ static long wrong(void) { /* dots of the glass that are not those of the page, a
     for (int gy = 0; gy < H; gy++) for (int gx = 0; gx < W; gx++) n += (k.turned ? with[(long)(W - 1 - gx) * WIRE_TURNED_STRIDE + gy] : with[(long)gy * WIRE_STRIDE + gx]) >> 4 != s.fb[gy][gx] >> 4;
     return n;
 }
-static long arrow_missing(void) { /* dots of the arrow that the frame buffer does not have now */
+/* Dots of the arrow that the frame buffer does not have now. all_of_them 0: without the soft greys of the page below it, for on those it is whole only
+ * when it has rested (greys_may_stay in glass.c). */
+static long arrow_lost(int all_of_them) {
     static uint8_t mark[KIT_ARROW_W * KIT_ARROW_H];
     paper p = {mark, KIT_ARROW_W, KIT_ARROW_H, KIT_ARROW_W, {0, 0, KIT_ARROW_W, KIT_ARROW_H}};
     int x, y;
@@ -196,10 +198,12 @@ static long arrow_missing(void) { /* dots of the arrow that the frame buffer doe
     for (int j = 0; j < KIT_ARROW_H; j++) for (int i = 0; i < KIT_ARROW_W; i++) {
         int X = x - KIT_ARROW_TIP + i, Y = y - KIT_ARROW_TIP + j;
         if (mark[j * KIT_ARROW_W + i] == 128 || !box_has(all, X, Y)) continue;
-        n += (k.turned ? s.fb[X][W - 1 - Y] : s.fb[Y][X]) >> 4 != mark[j * KIT_ARROW_W + i] >> 4;
+        const int gx = k.turned ? W - 1 - Y : X, gy = k.turned ? X : Y, soft = k.glass.state[gy][gx] == 10 || k.glass.state[gy][gx] == 20;
+        n += s.fb[gy][gx] >> 4 != mark[j * KIT_ARROW_W + i] >> 4 && (all_of_them || !soft);
     }
     return n;
 }
+static long arrow_missing(void) { return arrow_lost(1); }
 static int broken_rules(void) { int n = 0; for (int i = 0; i < SIM_BAD; i++) n += s.bad[i]; return n; }
 
 /* ---- the tests ---- */
@@ -273,6 +277,11 @@ static void edges(void) {
 }
 static double worst[4], sum[4]; static int count[4];
 static void took(int what, double ms) { worst[what] = fmax(worst[what], ms), sum[what] += ms, count[what]++; }
+/* The second step of a finishing (glass_paint): it always waits, for the first one, over just the same dots. */
+static int second_half(int q) {
+    for (int i = 0; i < s.n; i++) if (s.q[i].at == 1 && s.q[i].mode == 4 && !memcmp(&s.q[i].b, &s.q[q].b, sizeof(box))) return s.q[q].mode == 1;
+    return 0;
+}
 /* The arrow over a page that lives: it moves by chance, the app paints, the paper runs, light and dark. */
 static void arrow(int runs) {
     for (int r = 0; r < runs; r++) {
@@ -291,7 +300,7 @@ static void arrow(int runs) {
                 way += (rnd(100) - 50) / 100.0, mouse_says(MOUSE_UP, (int)(cos(way) * fast), (int)(sin(way) * fast), 0);
                 if (!still && !rnd(12)) { if (!a.busy) paint((box){rnd(W), rnd(H), between(4, 300), between(4, 90)}, GREY[rnd(4)]); }
                 if (paper && !rnd(15)) mouse_says(MOUSE_UP, 0, 0, between(-150, 150));
-                while (s.clock < t0 + 20) { until(s.clock + 1); if (k.mouse.sx != wasx || k.mouse.sy != wasy) { if (latest && still && !paper) took(1, s.clock - latest); latest = s.clock, wasx = k.mouse.sx, wasy = k.mouse.sy; } int waiting = 0; for (int q = 0; q < s.n; q++) waiting += s.q[q].at == 2; if (still && !paper) most = most > waiting ? most : waiting; if (free_ && s.sends > sends) took(0, s.clock - t0), free_ = 0; }
+                while (s.clock < t0 + 20) { until(s.clock + 1); if (k.mouse.sx != wasx || k.mouse.sy != wasy) { if (latest && still && !paper) took(1, s.clock - latest); latest = s.clock, wasx = k.mouse.sx, wasy = k.mouse.sy; } int waiting = 0; for (int q = 0; q < s.n; q++) waiting += s.q[q].at == 2 && s.q[q].t > s.clock + 15 && !second_half(q); if (still && !paper) most = most > waiting ? most : waiting; if (free_ && s.sends > sends) took(0, s.clock - t0), free_ = 0; }
             }
             latest = 0; if (rnd(3) || !k.mouse.on) continue;
             for (int j = 0; j < 12; j++) wait_ms(700), mouse_says(MOUSE_UP, 0, 0, 0); /* it stands, and gives a sign now and then; what the app does under it must never show without it */
@@ -305,7 +314,7 @@ static void arrow(int runs) {
             for (int j = 0; j < 60; j++) until(s.clock + 5), gone += arrow_missing() != 0;
             check(!gone, "the app paints under it: it never flickers", gone, r);
         }
-        check(most <= 2, "no refreshes pile up in the display", most, r); /* finishing a page is two of them, one over the other: glass_paint */
+        check(most <= 1, "no refreshes pile up in the display", most, r);
         wait_ms(9000), check(!k.mouse.shown && !wrong(), "it has gone, and the page is there dot for dot", wrong(), k.mouse.shown);
         check(!broken_rules(), "no rule of the display was broken", broken_rules(), r);
         for (int i = 0; i < SIM_BAD; i++) if (s.bad[i]) printf("   %s\n", s.what[i]);
@@ -425,15 +434,19 @@ static void over_a_film(void) {
         for (int running = 1; running >= 0; running--) {
             if (running) film_hears(&k, 3, clock, 8, 0);
             box g = turned ? (box){W - at.y - at.h, at.x, at.h, at.w} : at;
+            int ended = 0;
             for (int i = 0; i < 40; i++) {
                 if (running) { int f = number % 4; for (int b = 0; b < size; b++) field[f][b] = (uint8_t)rnd(256); film_field(number++, f, size, old[f], field[f]), memcpy(old[f], field[f], (size_t)size); }
                 if (i == 0) place(g.x + 300, g.y + 200); else mouse_says(MOUSE_UP, between(-50, 50), between(-40, 40), 0);
+                if (i % 5 == 4 && !a.busy) paint((box){at.x - between(0, 90), at.y - between(0, 90), between(200, 500), between(200, 500)}, GREY[rnd(4)]); /* the app paints around it, and below it */
                 wait_ms(48);
+                ended += running && i > 9 && !k.glass.film.on;
             }
+            check(!ended, "the app paints below a film: it plays on", ended, turned);
             if (running) clock[1] = 0, film_hears(&k, 3, clock, 8, 0);
             wait_ms(900);
             check(k.film.whole == 15 && !box_empty(film_live(&k)), "the film is there", k.film.whole, number);
-            check(k.mouse.shown && !arrow_missing(), running ? "the arrow is on a film that plays" : "and on one that stands", arrow_missing(), turned);
+            check(k.mouse.shown && !arrow_lost(0), running ? "the arrow is on a film that plays" : "and on one that stands", arrow_missing(), turned);
         }
         wait_ms(5000);
         long bad = 0; /* `on`: the pictures as they came, before anything is laid over them */

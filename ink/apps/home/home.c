@@ -98,6 +98,8 @@ static void show(ink_app *a, const char *place, int kind) {
     if (kind != WIRE_NIGHT) { comes(a, h, h->page == NIGHT); return; } /* also when he is there already: from "More" the Home gesture leads to the house */
     h->page = NIGHT, look_at_clock(h), settle(a, h, 0), sleep_until_next(a, h, 0);
 }
+/* A wrong time is worse than a moment of waiting. */
+static int same(ink_app *a) { home *h = a->me; return !look_at_clock(h); }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     home *h = a->me;
     (void)place;
@@ -177,7 +179,7 @@ static void held(ink_app *a, int x, int y, int row) {
     house_wave(&h->house), h->next_step = now, piece_later(h, now), sleep_until_next(a, h, now);
 }
 
-static const ink_calls calls = {.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .hide = hide, .timer = timer};
+static const ink_calls calls = {.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .same = same, .hide = hide, .timer = timer};
 
 static void home_open(home *h, const char *program, const char *root) {
     const char *slash = strrchr(program, '/');

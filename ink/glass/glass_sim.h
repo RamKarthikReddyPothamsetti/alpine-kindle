@@ -45,7 +45,7 @@ typedef struct {
     short pos[GLASS_H][GLASS_W];    /* pushes from black */
     int extra[GLASS_H][GLASS_W];    /* pushes too many at the ends */
     double until[GLASS_H][GLASS_W]; /* it moves until then */
-    long sends, by_mode[16], flashes, dots, area;
+    long sends, by_mode[16], flashes, dots, area, held; /* held: refreshes that had to wait for dots that still moved */
     double waited, longest;
     int bad[SIM_BAD];
     char what[SIM_BAD][96];

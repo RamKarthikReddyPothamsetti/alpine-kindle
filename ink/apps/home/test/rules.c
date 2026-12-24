@@ -27,6 +27,7 @@ void ink_timer(ink_app *x, int ms) { (void)x; alarms_off = ms < 0, alarm_at = st
 void ink_open_app(ink_app *x, const char *name) { (void)x; snprintf(opened, sizeof opened, "%s", name); }
 static int saver;
 int ink_saver(const ink_app *x) { (void)x; return saver; }
+void ink_leaves(ink_app *x) { (void)x; }
 void ink_leave(ink_app *x) { (void)x; ok(0, "Home leaves", 0); }
 void ink_look(ink_app *x, int look, box b) { (void)x; ok(!box_empty(b), "a look for nothing", look); if (look == INK_FILM) films++; else texts++; }
 int ink_run(ink_app *x, const ink_calls *c, void *me) { (void)x, (void)c, (void)me; return 0; }
@@ -48,7 +49,8 @@ static int right(void) { /* he sees what `out` holds, turned over in the dark lo
     }
     return 1;
 }
-static void come(int kind) { static int look; a.visible = 1; if (kind == WIRE_NIGHT || look != a.dark) dirty = ink_all(&a); look = a.dark; calls.show(&a, "", kind), paint(); }
+static int same_page = -1; /* what Home said when he came back: may he see the page as he left it? */
+static void come(int kind) { static int look; a.visible = 1, same_page = kind == WIRE_AGAIN ? !calls.same || calls.same(&a) : -1; if (kind == WIRE_NIGHT || look != a.dark) dirty = ink_all(&a); look = a.dark; calls.show(&a, "", kind), paint(); }
 static void go(void) { char place[WIRE_TEXT] = ""; calls.hide(&a, place), a.visible = 0; }
 /* Lets time pass; the alarm rings when it is due. */
 static void pass(double ms) {
@@ -159,8 +161,8 @@ int main(int argc, char **argv) {
 
     /* behind another app: no alarm at all. An hour later the page is right at once */
     pass(1000), go(), wakes = 0, p = paints, r = reads, pass(3600e3), ok(alarms_off && !wakes && paints == p && reads == r, "nothing in the background", wakes);
-    come(WIRE_AGAIN), ok(right() && h.house.d[0] == 2 && h.house.until, "back after an hour", h.house.d[0]);
-    pass(3000), go(), come(WIRE_AGAIN), old_draw(2, h.house.d[1] * 10 + h.house.d[2], 0, h.date), ok(differs() == 0 && right(), "broken off in the middle, and back: all in its place", differs());
+    come(WIRE_AGAIN), ok(right() && h.house.d[0] == 2 && h.house.until, "back after an hour", h.house.d[0]), ok(!same_page, "he never sees the old time first", same_page);
+    pass(3000), go(), come(WIRE_AGAIN), ok(same_page == 1, "back in the same minute: he sees the page at once", same_page), old_draw(2, h.house.d[1] * 10 + h.house.d[2], 0, h.date), ok(differs() == 0 && right(), "broken off in the middle, and back: all in its place", differs());
 
     /* night */
     for (int from = 0; from < 2; from++) {

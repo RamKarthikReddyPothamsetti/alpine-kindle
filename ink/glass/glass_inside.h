@@ -30,6 +30,7 @@ enum state {
 };
 static inline int is_light(int shade) { return shade >= 16; }
 static inline int is_unfinished(int state) { return state & 1; }
+static inline int is_half(int state) { return state == HALF_BLACK || state == HALF_WHITE; }
 static inline int is_soft(int shade) { return shade == DARK || shade == LIGHT; }
 static inline int is_text(int shade) { return shade % 10 == 0; }           /* one of the four shades of DU4 */
 
@@ -46,7 +47,7 @@ enum { MODE_DU = 1, MODE_GC16 = 2, MODE_A2 = 4, MODE_GL16 = 5, MODE_DU4 = 7, MOD
 enum open { FINISHED, OPEN, COUNTED };
 
 /* Bits of glass.greys. */
-enum { SOFT_GREYS = 1, PICTURE_GREYS = 2 };
+enum { SOFT_GREYS = 1, PICTURE_GREYS = 2, HALF_DOTS = 4 };      /* HALF_DOTS: finished half, and the fast mode cannot move them either */
 
 static const box SCREEN = {0, 0, GLASS_W, GLASS_H};
 static inline double glass_now(const glass *g) { return g->out.now(g->out.me); }
@@ -62,6 +63,12 @@ static inline double glass_reading(box b) { return 14 + 5.0 * area(b) / area(SCR
 static inline int touching(box a, box b) {
     return !box_empty(b) && overlap((box){a.x - 1, a.y - 1, a.w + 2, a.h + 2}, b);
 }
+/* A film that plays never stands still. So no box may cover it, for it would wait for ever; also while the film pauses, for it may go
+ * on at any time. What only touches one that plays is not finished until it pauses: finishing waits in the driver, and the film would have
+ * to stop for it. */
+enum { FILM_PAUSES = 1000 };    /* ms: so long after its last picture it stands. If it goes on just while something is finished, it is 0.3 s late */
+static inline int has_film(const glass *g, box b) { return g->film.on && overlap(b, g->film.b); }
+static inline int beside_film(const glass *g, box b) { return g->film.on && glass_now(g) < g->film.heard + FILM_PAUSES && touching(b, g->film.b); }
 /* How many dots too many the join of two boxes has; -1: they overlap. */
 static inline int growth(box a, box b) { return overlap(a, b) ? -1 : area(box_join(a, b)) - area(a) - area(b); }
 static inline box cell_box(int r, int c) {

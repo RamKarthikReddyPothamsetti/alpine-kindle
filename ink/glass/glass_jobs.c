@@ -11,11 +11,13 @@ glass_job glass_take_job(glass *g, int i) {
     g->job[i] = g->job[--g->jobs];
     return job;
 }
+/* Would the two together lie over a film that neither of them lies over? */
+static int covers_film(const glass *g, box a, box b) { return has_film(g, box_join(a, b)) && !has_film(g, a) && !has_film(g, b); }
 /* Jobs that touch become one: it goes when the last of them may, and clean if one of them wants that. */
 void glass_add_job(glass *g, glass_job new) {
     for (int i = 0; i < g->jobs; i++) {
         /* without a free place: the one that grows least */
-        int other = touching(new.b, g->job[i].b) ? i : -1;
+        int other = touching(new.b, g->job[i].b) && !covers_film(g, new.b, g->job[i].b) ? i : -1;
         if (other < 0 && g->jobs == GLASS_JOBS && i == g->jobs - 1) {
             other = 0;
             for (int k = 1; k < g->jobs; k++)
@@ -197,18 +199,25 @@ int glass_unfinished(const glass *g, box b) {
     FOR_CELLS(b, r, c) if (g->open[r][c]) return 1;
     return 0;
 }
-/* A cell whose newest picture still waits is not finished: it will move. */
+/* A cell whose newest picture still waits is not finished: it will move. Nor is one beside it: what waits goes first. */
 static int waits(const glass *g, box b) {
-    for (int i = 0; i < g->jobs; i++)
-        if (overlap(b, g->job[i].b)) return 1;
-    return 0;
+    int beside = 0;
+    for (int i = 0; i < g->jobs; i++) {
+        if (overlap(b, g->job[i].b)) return 2;
+        beside |= touching(b, g->job[i].b);
+    }
+    return beside;
 }
 double glass_finish_time(const glass *g) {
+    const double rest = glass_rest_time(g), pauses = g->film.heard + FILM_PAUSES;
     double t = 1e18;
-    FOR_CELLS(SCREEN, r, c)
-        if (g->open[r][c] && g->touched[r][c] < t && !waits(g, cell_box(r, c))) t = g->touched[r][c];
+    FOR_CELLS(SCREEN, r, c) {
+        if (!g->open[r][c] || g->touched[r][c] + rest >= t || waits(g, cell_box(r, c))) continue;
+        const double due = g->touched[r][c] + rest;
+        if (due >= pauses || !beside_film(g, cell_box(r, c))) t = due;
+        else if (pauses < t) t = pauses;
+    }
     if (t >= 1e18) return t;
-    t += glass_rest_time(g);
     return t > g->finish_at ? t : g->finish_at;
 }
 /* A cell that has to stay as it is for now counts as one that moves: no box may cover it. */
@@ -219,9 +228,11 @@ void glass_finish_round(glass *g) {
     uint8_t rests[GLASS_ROWS][GLASS_COLS];
     g->round++;
     FOR_CELLS(SCREEN, r, c) {
-        if (g->open[r][c] && waits(g, cell_box(r, c))) g->touched[r][c] = now;
-        rests[r][c] = g->open[r][c] && g->touched[r][c] <= still ? g->open[r][c] : 0;
-        g->avoid[r][c] = g->open[r][c] && !rests[r][c];
+        const int next = waits(g, cell_box(r, c));
+        if (g->open[r][c] && next == 2) g->touched[r][c] = now;
+        const int later = next || beside_film(g, cell_box(r, c)); /* what is beside a film is finished when it pauses */
+        rests[r][c] = g->open[r][c] && !later && g->touched[r][c] <= still ? g->open[r][c] : 0;
+        g->avoid[r][c] = later || (g->open[r][c] && !rests[r][c]);
     }
     for (int kind = OPEN; kind <= COUNTED; kind++) {
         FOR_CELLS(SCREEN, r, c) {

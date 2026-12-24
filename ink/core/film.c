@@ -2,7 +2,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "ink.h"
-enum { PUT_FILM = 1, PUT_PICTURE, PUT_CLOCK, PUT_SHELL, SAY_PLACE = 1, SAY_GOT, SAY_LOST, SAY_COVER };
+enum { PUT_FILM = 1, PUT_PICTURE, PUT_CLOCK, PUT_SHELL, SAY_PLACE = 1, SAY_GOT, SAY_LOST, SAY_COVER, SAY_STOP, OLD_WORD_MS = 5000 };
 enum { LEAD = 94, LATE = 200, GOT_EVERY = 16384, BEHIND_MS = 1200 }; /* ms: half of what a dot needs; more than this and it is left out; a word that says "earlier" counts after so long */
 static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};
 
@@ -44,7 +44,11 @@ static void say_place(ink *k) {
 void film_place(ink *k, int i, const wire *m) {
     film *f = &k->film;
     box b = box_cut(m->at, wire_page(m->value == 1));
-    if (!m->kind) { if (f->app == i) f->place = at(f, ink_now(k)), f->runs = 0; return; } /* it stands at once, and not when the computer has heard of it */
+    if (!m->kind) { /* it stands at once, and not when the computer has heard of it. What the computer said before it heard that is old: the number tells */
+        uint8_t n = (uint8_t)(f->stops + 1);
+        if (f->app == i) { f->place = at(f, ink_now(k)), f->runs = 0; if (say(k, SAY_STOP, &n, 1)) f->stops = n, f->stopped = ink_now(k); }
+        return;
+    }
     if (box_empty(b) || b.w < 64 || b.h < 64 || (m->kind != 1 && m->kind != 4)) { film_gone(k, i); return; }
     if (f->app == i && f->id == m->id && f->fields == m->kind && f->turned == (m->value == 1) && !memcmp(&f->at, &b, sizeof b)) return; /* as before: it goes on */
     if (f->app != i || f->id != m->id) film_gone(k, f->app);
@@ -80,10 +84,10 @@ static void begins(ink *k, const uint8_t *d) {
     if (was < 0) f->runs = 0;
     memset(f->last, 0, sizeof f->last);
 }
-static void clock_says(ink *k, const uint8_t *d) {
+static void clock_says(ink *k, const uint8_t *d, int n) {
     film *f = &k->film;
     double now = ink_now(k), ms = get32(d + 4), off = ms - at(f, now);
-    if (d[0] != f->stream) return;
+    if (d[0] != f->stream || (n > 8 && d[8] != f->stops && now < f->stopped + OLD_WORD_MS)) return;
     if (f->runs && d[1] && off < -20) { /* held up on the way? only if all say so for a while */
         if (!f->behind_n++ || off > f->behind) f->behind = off;
         if (f->behind_n == 1) f->behind_since = now;
@@ -130,8 +134,8 @@ void film_hears(ink *k, int type, const uint8_t *d, int n, int more) {
     if (type == PUT_PICTURE) { picture(k, d, n, first, more); f->in.n = more; return; }
     if (!first || more) return;
     if (type == PUT_FILM && n >= 12) begins(k, d);
-    else if (type == PUT_CLOCK && n >= 8) clock_says(k, d);
-    else if (type == PUT_SHELL) f->placed = 0, half_tell(k, LINE_FILM, (wire){.what = WIRE_TALKED, .kind = 2}, -1);
+    else if (type == PUT_CLOCK && n >= 8) clock_says(k, d, n);
+    else if (type == PUT_SHELL) f->placed = f->stops = 0, half_tell(k, LINE_FILM, (wire){.what = WIRE_TALKED, .kind = 2}, -1);
 }
 
 /* ---- what goes to the glass ---- */

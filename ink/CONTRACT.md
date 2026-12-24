@@ -24,6 +24,7 @@ enum look { LOOK_TEXT, LOOK_PICTURE, LOOK_FILM, LOOK_PRESS };
 typedef struct { void *me; void (*row)(void *me, int x, int y, int w, const uint8_t *codes); unsigned (*send)(void *me, box b, int mode, int full, int told_degrees); void (*taken)(void *me, unsigned marker); double (*now)(void *me); } glass_out;
 int    glass_open(glass *, const glass_out *, int own_pulses);     /* own_pulses: 0, or how many (10 to 17) */
 void   glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);
+void   glass_show_parts(glass *, const uint8_t *page, int stride, const glass_part *, int n, int moving);   /* a page with different looks: one refresh */
 double glass_next(const glass *);   /* when it wants glass_turn(), 1e18 = never */
 void   glass_turn(glass *);         /* settles what rested, cleans what is due */
 void   glass_flash(glass *);  void glass_warm(glass *, int degrees);  void glass_dark(glass *, int on);

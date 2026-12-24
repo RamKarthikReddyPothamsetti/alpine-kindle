@@ -41,6 +41,7 @@ broken "In 5 minutes is at once" clock.c 's/SNOOZE_S = 300/SNOOZE_S = 0/' 2
 broken "Pause forgets the seconds left" clock.c 's/c->s.left = c->s.end - wall(), //' 2
 broken "a late ring does not say so" clock.c 's/LATE_S = 120/LATE_S = 999999/' 2
 broken "a deleted alarm is still due" clock.c 's/alarms_set_from(c, i), keep(c);/keep(c);/' 2
+broken "he comes back and sees the old time first" clock.c 's/, .same = same//; s/.same = same, //' 2
 broken "the switch does not tell Ink" clock.c 's/case A_TOGGLE: al->on = !al->on, alarm_set(c, h.arg); break;/case A_TOGGLE: al->on = !al->on; break;/' 2
 broken "there are more alarms than room" clock.c 's/if (c->s.n < ALARMS) h\[n++\] = (hit){{0, row_y(c->s.n)/if (1) h[n++] = (hit){{0, row_y(c->s.n)/' 2
 wait

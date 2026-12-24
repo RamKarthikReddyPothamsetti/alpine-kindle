@@ -425,7 +425,7 @@ def test_send():
     t = Sends(); s = t.s
     # without a computer: it waits. The word goes beside his fingers, and stands in no picture
     t.gives(title='The ferry', **{'from': 'https://example.org/a?b=c'}, seen='Every spring', text='Winter.\nEvery spring\nthe ferry came.'); a = t.begin('shows'); t.fingers(); time.sleep(1); ok(s.dump() != a, 'a word beside his fingers')
-    t.fingers(); wait_for(lambda: s.dump() == a, 'it goes by itself'); ok(len(glob.glob(s.dir + '/line/sight-*.parts')) == 2, 'two wait: %s' % t.left())
+    t.fingers(); wait_for(lambda: s.dump() == a, 'it goes by itself'); wait_for(lambda: len(glob.glob(s.dir + '/line/sight-*.parts')) == 2, 'two wait: %s' % t.left())
     c = t.c = t.Computer(t.port); name, note = t.here('both come when the computer is there', 2); ok(re.fullmatch(r'\d{4}-\d\d-\d\d \d\d\.\d\d The ferry( 2)?', name) is not None, 'under names of their own: %s' % os.listdir(c.files))
     ok(t.form(name, note, 'The ferry', 'Shows', 'https://example.org/a?b=c', '## On the screen\n\nEvery spring\n\n## The whole text\n\nWinter.\nEvery spring\nthe ferry came.\n'), 'the form of the note: %r' % note)
     ok(all(t.shot(n[:-3]) == (W, H, a) for n in c.notes()), 'the pictures are the page, dot for dot, without the word'); wait_for(lambda: c.pictures and c.pictures[-1] == (name + '.png', 'The ferry\nhttps://example.org/a?b=c'), 'and on the clipboard, with title and address: %s' % c.pictures)
@@ -551,9 +551,9 @@ def test_panel_facts():
     ok(len(set(steps.values())) == 3, 'three steps look different'); put('dbm', '-50'); time.sleep(2.4); ok(sign(s.dump()) == steps[3], 'and strong is strong again')
     def want(d): return 1 + (d >= -75) + (d >= -63)
     now, rng = 3, random.Random()
-    for d in [rng.randint(-95, -40) for _ in range(5)] + [-64, -62, -64, -62, -65]: # the last ones: a signal that trembles round a limit
+    for d in [rng.randint(-95, -40) for _ in range(5)] + [-64, -62, -64, -62, -66, -67, -78, -79, -73]: # the last ones: a signal that trembles round a limit
         put('dbm', str(d)); time.sleep(2.3); got = [l for l in steps if steps[l] == sign(s.dump())]
-        near = min(abs(d + 63), abs(d + 75)) < 3 # within the tolerance of a limit, where it may stay as it was
+        near = -3 <= d + 63 < 3 or -3 <= d + 75 < 3 # within the tolerance of a limit, where it may stay as it was
         ok(got and (got[0] == want(d) or (near and got[0] == now)), 'at %d dBm: step %s, it should be %d%s' % (d, got, want(d), ' or stay %d' % now if near else '')); now = got[0] if got else now
     a = s.dump(); s.file('panel-facts', a); mark = lambda p: sum(p[y * W + x] < 128 for y in range(96, 130) for x in range(900, 962))
     ok(mark(a) > 60, 'percent stand beside the battery: %d' % mark(a)); put('link', ''); time.sleep(2.4); b = s.dump()

@@ -19,11 +19,12 @@ broken() { # what is broken, the file (from ink/), the sed command, the test tha
 }
 if [ "$1" != quick ]; then
     broken "it plays on under a sheet" core/film.c 's/ \&\& !k->sheet \&\& / \&\& /' away
-    broken "the page draws over the film" core/view.c 's/if (box_empty(f)) {/if (1) {/' keys
     broken "nothing lies over the film" core/film.c 's/if (box_empty(box_cut(over, held(f))) && box_empty(box_cut(tip, held(f)))) return bits;/return bits;/' keys
     broken "turned the wrong way round" core/film.c 's/f->turned ? page\[(long)(f->wide - 1 - x)/f->turned ? page[(long)(x)/; s/int gx = turned ? f->wide - 1 - (y - b.y)/int gx = turned ? (y - b.y)/' away
     broken "he goes away and it plays on" apps/video/video.c 's/v->hide_at = 0, to(v, "pause");/v->hide_at = 0;/' away
     broken "any tap brings the buttons" apps/video/video.c 's/if (!v->controls \&\& near_edge(v, y)) {/if (!v->controls) {/' taps
+    broken "Video believes the clock and not him" apps/video/video.c 's/ms >= v->length) v->wants = 0; if (was/ms >= v->length) v->wants = 0; if (runs) v->wants = 1; if (was/; s/^static void to(video \*v, const char \*words) { if (!strcmp(words, "pause")) ink_film_stands(v->a);/static void to(video *v, const char *words) {/' late
+    broken "an old word of the clock sets a film going that he has stopped" core/film.c 's/ || (n > 8 \&\& d\[8\] != f->stops \&\& now < f->stopped + OLD_WORD_MS)//' late
     broken "buttons that came with a pause stay" apps/video/video.c 's/else if (v->paused_so) controls(v, 0);//' taps
     broken "a finger that holds the film changes nothing" apps/video/video.c 's/if (v->paces) {/if (0) {/' keys
     broken "Video does not say which film it was" apps/video/video.c 's/if (v->player \&\& v->id\[0\]) snprintf(kept/if (0) snprintf(kept/' away

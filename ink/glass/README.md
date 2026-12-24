@@ -48,6 +48,14 @@ ghost remains.
 8. Nothing overtakes. When a part of a page cannot be sent yet, whatever comes for the same place goes with it, and the
    newest is sent. Otherwise a little film that plays on a new page would keep the page itself waiting, and pieces of the last
    page would stay.
+9. One page is one refresh, also when there are different things on it (`glass_show_parts`). In pieces, each would wait for the one
+   beside it.
+10. What only touches another refresh does not wait for it, unless that one waits itself: the driver would join the two, whatever
+    their kinds.
+11. A film never stands still. So nothing that waits may cover it, and the cells at its edge are finished when it pauses or has
+    ended. If something beside it waits in the driver, the film waits for that: the driver would join the two.
+12. Dots that are finished half (a cool room needs two steps) cannot be moved by the fast mode. If something new comes there, the
+    second step goes at once.
 
 ## What the driver does (measured on the Kindle, 24 December 2026)
 
@@ -82,7 +90,7 @@ for the Kindle or `glass_sim.c` for a test. It calls `glass_show()` for a new pa
 
 `./test.sh` runs everything on an ordinary computer. `glass_sim.c` is a pretend display that reads late, joins, waits, and
 counts every push. The tests send thousands of random pages through it and ask: is every dot what it should be, with all
-its pushes? `glass_film_test.c` does the same with films. `pages` opens new pages while little films go on, and asks how soon a page is whole. Then 29 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
+its pushes? `glass_film_test.c` does the same with films. `pages` opens new pages while little films go on, and asks how soon a page is whole. Then 37 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
 table, which belongs to its maker; `test.sh` says where to put it. `glass_dots_test.c` checks NEON against plain C.
 
 If you only tidy up, build `glass_trace.c` with the old and the new code: it prints a checksum of everything that is sent

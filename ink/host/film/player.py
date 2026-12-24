@@ -18,9 +18,9 @@ Place = collections.namedtuple("Place", "wide high turned fields rate room id")
 
 class Player:
     """send(type, message): to Ink. changed(): `runs`, `notice`, `ended`, `failed` or `length` is another one now."""
-    def __init__(self, loop, film, stream, place, at, send, changed, speed=1, mute=False):
+    def __init__(self, loop, film, stream, place, at, send, changed, speed=1, mute=False, stops=0):
         self.loop, self.film, self.stream, self.place, self.send, self.tell = loop, film, stream, place, send, changed
-        self.length, self.speed_now, self.mute_on, self.last_heard = film["length"], speed, mute, None
+        self.length, self.speed_now, self.mute_on, self.last_heard, self.stops = film["length"], speed, mute, None, stops
         self.wants, self.covered, self.filling, self.runs, self.ended, self.failed, self.notice = True, False, True, False, False, None, ""
         self.number, self.process, self.dots, self.pending, self.reads = 0, None, None, None, False
         self.base, self.since = at, None                                  # the clock: ms at the moment `since`; None: it stands
@@ -41,16 +41,17 @@ class Player:
         if old and then > old[1] and abs((ms - old[0]) - (then - old[1]) * 1000 * self.speed_now) < 20 * max(1, self.speed_now): self.base, self.since = ms, then
     def say_clock(self):
         self.said = time.monotonic()
-        self.send(CLOCK, struct.pack("<BBHI", self.number, self.runs, round(self.speed_now * 100), int(max(0, self.at()))))
+        self.send(CLOCK, struct.pack("<BBHIB", self.number, self.runs, round(self.speed_now * 100), int(max(0, self.at())), self.stops))
 
     # ---- his wishes ----
     def play(self):
         if self.ended: self.seek(0)
         self.wants = True; self.turn()
     def pause(self):
-        """What stands on the glass then has its four fields from four moments: where it costs nothing he gets one whole picture instead, and the store behind it is full when he goes on."""
-        ran, self.wants = self.runs, False; self.turn()
-        if ran and self.place.fields == 4 and not self.ended and not source.is_address(self.stream["picture"]): self.begin(self.at(), START)
+        """What stands on the glass then has its four fields from four moments: where it costs nothing he gets one whole picture instead, and the store behind it is full when he goes on.
+        On a slow line it costs the seconds that are in store, and he would wait for them when he goes on."""
+        ran, self.wants = self.runs, False; self.turn(); quick = self.mean * self.place.rate * START / 1000 < self.speed_of_line * .3
+        if ran and quick and self.place.fields == 4 and not self.ended and not source.is_address(self.stream["picture"]): self.begin(self.at(), START)
     def cover(self, on): self.covered = on; self.turn()
     def seek(self, at):
         at = max(0, min(at, self.length - 1000 if self.length > 1000 else 0 if self.length else at)); self.stop(); self.ended = False

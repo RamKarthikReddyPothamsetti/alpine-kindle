@@ -13,6 +13,7 @@ typedef struct {
     int expected, fresh, shown, left, primes; double said; /* the next picture's number; bytes since the last GOT; the numbers in it; pictures that go out at once, without the clock */
     struct { int skip, field, at, plain, n; uint32_t ms; } in; /* the picture that is arriving, maybe in several parts */
     struct { uint32_t ms; uint8_t field; } slot[FILM_SLOTS]; int first, many; uint8_t *store;
+    int stops; double stopped;              /* how often he stopped it, as the computer has to have heard it; when the last time */
     int runs, speed, behind_n; double place, since, behind, behind_since; /* the clock. behind: the smallest delay of the words that said it is earlier */
     int total, total_left; double late;     /* for tests: shown and left out in all; the latest one of those shown, ms */
     int whole, again, later; double next;   /* bits: which fields are on the glass; which have to go there once more, not before then; which need it only if no new picture of them comes */

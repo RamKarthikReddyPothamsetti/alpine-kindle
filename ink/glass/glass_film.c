@@ -26,6 +26,7 @@ double glass_film_ms(const glass *g, box b) { return glass_frames(g, film_wave(g
 static double begin(glass *g, box b, int fields, glass_wave wave) {
     glass_film_state *f = &g->film;
     const double now = glass_now(g);
+    f->on = 0;                                                 /* until it plays, its place is one like any other */
     if (overlap(b, g->unknown)) return now + 50;               /* the page has to be there first */
     for (int i = 0; i < g->jobs; i++)
         if (overlap(b, g->job[i].b)) return g->job[i].due > now ? g->job[i].due : now + 5;
@@ -67,6 +68,10 @@ static void turn_row(uint8_t *state, uint8_t *want, const uint8_t *turn, const u
     *from = first, *to = last + 1;
 }
 
+static int is_film(const glass_film_state *f, const glass_run *r) {
+    for (int j = 0; j < 4; j++) if (r->marker == f->marker[j]) return 1;
+    return 0;
+}
 double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
     glass_film_state *f = &g->film;
     const double now = glass_now(g);
@@ -76,8 +81,20 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
         const double wait = begin(g, b, fields, wave);
         if (wait > 0) return wait;
     }
-    if (fields == 4 && f->end[k] > now) return f->end[k];      /* its own dots still move; those of the others do not matter */
+    f->heard = now;
     glass_forget(g);
+    for (int i = 0; i < g->runs; i++)                         /* one that was read late stands still later */
+        for (int j = 0; j < 4; j++)
+            if (g->run[i].marker == f->marker[j]) f->end[j] = g->run[i].end;
+    if (fields == 4 && f->end[k] > now) return f->end[k];      /* its own dots still move; those of the others do not matter */
+    /* Something beside it is just being finished, in two steps: the second one waits in the driver, and this picture would be joined with it. */
+    for (int i = 0; i < g->runs; i++) {
+        const glass_run *r = &g->run[i];
+        if (r->waits && r->end > now && touching(b, r->b) && !is_film(f, r)) return r->end;
+    }
+    /* A whole picture may wait in the driver, and there it would be joined with what comes beside it: so that goes first. */
+    for (int i = 0; fields == 1 && i < g->jobs; i++)
+        if (touching(b, g->job[i].b)) return fmax(g->job[i].due, now) + 5;
     if (glass_held(g) > GLASS_PLACES - 3 || g->runs > GLASS_RUNS - 3) return now + 10;
     if (fields == 1 && f->end[f->slot] > now) return f->end[f->slot];      /* the oldest of four whole pictures */
     glass_driver_ready(g, wave);
@@ -136,14 +153,18 @@ double glass_film(glass *g, box b, int fields, int k, const uint8_t *bits) {
         return 0;
     }
     const double length = glass_frames(g, wave) * FRAME, end = glass_now(g) + glass_reading(part) + length;
-    /* One that was not read before these dots were written may take some along that still move, and wait for them. This one does
-     * not wait: what moves below it are other dots. Only with whole pictures that is not certain, because it is reckoned. */
-    for (int i = 0; i < g->runs; i++)
-        if (g->run[i].unread && overlap(part, g->run[i].b)) g->run[i].waits = 1, g->run[i].places = 2, g->run[i].end = fmax(g->run[i].end, end);
+    /* One that was not read before these dots were written takes some of them along, and ends with them. Nobody waits: these dots stood
+     * still, and what moves below them are other dots. Only with whole pictures that is not certain, because it is reckoned. */
+    for (int i = 0; i < g->runs; i++) {
+        glass_run *r = &g->run[i];
+        if (!r->unread || !overlap(part, r->b)) continue;
+        r->end = fmax(r->end, end);
+        if (fields == 1) r->waits = 1, r->places = 2;
+    }
     g->run[g->runs++] = (glass_run){.b = part, .waits = fields == 1, .places = 1 + (fields == 1), .mode = wave.mode, .told = wave.told, .round = ++g->round, .unread = 1, .marker = marker, .end = end, .sent = now, .start = now, .length = length};
     g->last = marker, g->last_mode = wave.mode, g->last_told = wave.told;
-    if (fields == 4) f->end[k] = end;
-    else f->end[slot] = end, f->slot = (slot + 1) % 4;
+    f->end[fields == 4 ? k : slot] = end, f->marker[fields == 4 ? k : slot] = marker;
+    if (fields == 1) f->slot = (slot + 1) % 4;
     return 0;
 }
 int glass_film_owes(const glass *g) { return g->film.on && g->film.owed; }

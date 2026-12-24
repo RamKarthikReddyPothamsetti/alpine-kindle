@@ -10,7 +10,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | :-- | :-- |
 | HELLO | id: version; kind: 0 new, 1 Ink was gone and I was hidden, 2 I was in front; value 1: give me every gesture; more: ms since he saw me; w, h: how he wanted the page, as in SHOW; text: my name (`$INK_APP`); with it: the memory |
 | FRAME | page `kind` is finished; the box is what differs from the frame before; id: a number of your own; value 1: it is a turned page |
-| READY | after SHOW: show what you have. What is new comes as FRAMEs after it. Say it at once, unless he will find another page than the one he left (app.c does this; `ink_leaves`) |
+| READY | after SHOW: show what you have. What is new comes as FRAMEs after it. Say it at once, unless he will find another page than the one he left (app.c does this; `ink_leaves`, `same`) |
 | PAPER | a paper of `value` rows scrolls in this box (always as wide as the screen); kind 1: all rows are new; more: go to this row, -1 stay. Kind 0 with a row in `more` only scrolls there: the rows stay as they were |
 | STALE | rows y to y+h of the paper look different now |
 | FILLED | id: the strip Ink asked for with WANT is painted |

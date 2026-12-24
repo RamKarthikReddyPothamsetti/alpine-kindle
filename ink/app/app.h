@@ -17,6 +17,7 @@ enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_M
 typedef struct ink_app ink_app;
 typedef struct { /* leave out what you do not need */
     void (*show)(ink_app *, const char *place, int kind);    /* the first call: set up the page. Later: he is back. place: what `hide` said last time; "" when there is none */
+    int  (*same)(ink_app *);                                 /* he is back: may he see the page as he left it at once, before `show` changes it? 0: no, it would tell him something wrong (an old time). Without this function: yes, unless `hide` said ink_leaves() */
     void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still; how large the page is stands in the paper (w, h). The squared paper is there already; a page without squares fills it (kit_fill). Nothing outside it can be hit */
     void (*strip)(ink_app *, paper *, int from, int to);     /* paint rows from .. to of the paper that scrolls; row `from` is y 0 here */
     box  (*thing)(ink_app *, int x, int y, int row);         /* his finger rests here: the button or row under it, which Ink then turns dark. As `draw` counts it, or, when row >= 0, with y in rows of the paper. Nothing there: an empty box. Not known yet: an empty box now, and ink_pressed() when it is */

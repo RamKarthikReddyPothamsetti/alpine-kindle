@@ -107,6 +107,17 @@ def test_away():
 def panel_turn(r):                                        # the page lies sideways: the top right corner of the page is the bottom right one of the glass
     r.swipe(W - 30, 1250, W - 400, 1250); r.until(lambda s: s['sheet'], 'the panel, turned'); r.tap(W - 330, (H - W) // 2 + 110 + 244); time.sleep(.3)
 
+def test_late():
+    """A far computer: what it says is a third of a second old. When he has stopped the film an old word must not set it going, nor may Video believe that he wants it to play."""
+    r = begin(['length-60s']); film_opens(r); r.way.late = .3; time.sleep(1); went = never = 0
+    for i in range(12):
+        time.sleep(1 + i % 5 * .1); r.tap(*MIDDLE, wait=0); end = time.monotonic() + 3
+        while r.movie()['runs'] and time.monotonic() < end: time.sleep(.005)
+        end = time.monotonic() + 1.3
+        while time.monotonic() < end: went += r.movie()['runs']; time.sleep(.02)
+        r.tap(*MIDDLE, wait=0); on = ms_until(r, lambda f: f['runs'], seconds=12); never += on > 12000; worst('ms from the tap until it goes on, on a slow line', on, 'most')
+    r.ok(not went, 'he stopped it, and it went on by itself (%d times seen)' % went); r.ok(not never, 'after %d of 12 stops his tap did not set it going again' % never); r.end()
+
 def test_line():
     r = begin(['length-20s']); time.sleep(.5); r.way.rate = 0; r.tap(400, 300); time.sleep(5.5); late = r.dump(); r.ok(sum(late[y * W + x] < 128 for y in range(80, 160) for x in range(40, 140)) > 200, 'it takes long to open: the way back is still there'); r.way.rate = 2e6; r.plays('then it comes', 15); time.sleep(2)
     r.way.rate = 0; time.sleep(1.6); r.ok(r.movie()['runs'], 'the way stands for 1.6 s: nobody sees it'); r.way.rate = 2e6; r.plays()

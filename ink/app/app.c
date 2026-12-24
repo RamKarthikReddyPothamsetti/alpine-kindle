@@ -102,12 +102,13 @@ static void given_at(const ink_app *a, const char *name, char dir[128], char at[
     snprintf(dir, 128, "%.*s/open", end ? (int)(end - a->socket) : 1, end ? a->socket : "."), snprintf(at, 192, "%s/%s", dir, name);
 }
 /* He is back: may he see the page as he left it, until the app has painted what is new? Yes, unless he will find another page than this one. That is so
- * after the picture for the sleep, in the other look or shape, when a file waits for the app, when most of it has changed, and when the app says so. */
+ * after the picture for the sleep, in the other look or shape, when a file waits for the app, when most of it has changed, and when the app says so
+ * (ink_leaves(), or `same`). */
 static int stays(ink_app *a, const wire *m) {
     char dir[128], at[192];
     given_at(a, a->name, dir, at);
     box all = ink_all(a);
-    int ok = m->kind == WIRE_AGAIN && a->frame && !a->leaves && m->more == a->dark && a->turned == a->painted && 2L * a->dirty.w * a->dirty.h < (long)all.w * all.h && access(at, F_OK);
+    int ok = m->kind == WIRE_AGAIN && a->frame && !a->leaves && m->more == a->dark && a->turned == a->painted && 2L * a->dirty.w * a->dirty.h < (long)all.w * all.h && access(at, F_OK) && (!a->on->same || a->on->same(a));
     a->leaves = m->kind == WIRE_NIGHT;
     return ok;
 }

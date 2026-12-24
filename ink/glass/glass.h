@@ -89,6 +89,8 @@ typedef struct {
     glass_wave wave;
     int known, slot, owed, hurry;               /* known: bits, whose `have` is right; owed: dots had to wait; hurry: said once */
     double end[4];                              /* when each field (or one of the last four whole pictures) stands still */
+    unsigned marker[4];                         /* and its refresh */
+    double heard;                               /* the last picture that came, also one that was too soon */
     uint8_t have[GLASS_W * GLASS_H / 8];        /* the dots that are there, field after field, 1: black */
     uint8_t moves[4][GLASS_W * GLASS_H / 8];    /* whole pictures: which dots each of the last four turns */
 } glass_film_state;
@@ -135,6 +137,9 @@ int glass_open(glass *, const glass_out *, int own_pulses);
 /* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. Text goes
  * out in the fast mode, moving or not, and is finished when it has been still for a moment. */
 void glass_show(glass *, const uint8_t *page, int stride, box changed, enum look, int moving);
+/* The same for a page with different things on it: boxes that lie side by side and together make one. */
+typedef struct { box b; enum look look; } glass_part;
+void glass_show_parts(glass *, const uint8_t *page, int stride, const glass_part *, int n, int moving);
 double glass_stands(const glass *, box);        /* when all that is under way in this box stands still; 0: it does */
 double glass_next(const glass *);               /* when it wants glass_turn(); 1e18: never */
 void glass_turn(glass *);                       /* finishes what rests, flashes what somebody asked for */

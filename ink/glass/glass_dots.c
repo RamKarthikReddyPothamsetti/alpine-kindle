@@ -91,15 +91,16 @@ void glass_keep(glass *g, glass_page page, box b) {
 
 /* Is there a grey in this box that the fast mode cannot move? The compiler makes both loops fast enough by itself. */
 int glass_greys_in(const glass *g, box b) {
-    uint8_t soft = 0, other = 0;
+    uint8_t soft = 0, other = 0, half = 0;
     for (int y = b.y; y < b.y + b.h; y++) {
         const uint8_t *s = g->state[y];
         for (int x = b.x; x < b.x + b.w; x++) {
             soft |= (s[x] == DARK) | (s[x] == LIGHT);
+            half |= (s[x] == HALF_BLACK) | (s[x] == HALF_WHITE);
             other |= !(s[x] & 1) & (s[x] != BLACK) & (s[x] != WHITE) & (s[x] != DARK) & (s[x] != LIGHT);
         }
     }
-    return (soft ? SOFT_GREYS : 0) | (other ? PICTURE_GREYS : 0);
+    return (soft ? SOFT_GREYS : 0) | (other ? PICTURE_GREYS : 0) | (half ? HALF_DOTS : 0);
 }
 /* A soft grey that a moving page wants as it is: the next picture will not. So it is to go with the others. */
 void glass_loosen(glass *g, box b) {
@@ -337,8 +338,8 @@ static void advance_plain(const ways *t, const uint8_t *want, uint8_t *state, in
         if (w == s || t->pass[s][w] != pass) continue;
         s = state[i] = t->next[s][w];
         widen(done, i, i + 1);
-        if (s == BLACK || s == WHITE || is_unfinished(s)) continue;
-        greys[(x + i) / GLASS_CELL_W] |= is_soft(s) ? SOFT_GREYS : PICTURE_GREYS;
+        if (s == BLACK || s == WHITE || (is_unfinished(s) && !is_half(s))) continue;
+        greys[(x + i) / GLASS_CELL_W] |= is_half(s) ? HALF_DOTS : is_soft(s) ? SOFT_GREYS : PICTURE_GREYS;
     }
 }
 #ifdef NEON
@@ -357,8 +358,9 @@ static void advance_neon(const ways *t, const uint8_t *want, uint8_t *state, int
         if (!bits) continue;
         widen_neon(done, i, bits);
         vst1q_u8(state + i, vbslq_u8(hit, next, s));
-        uint8x16_t soft = vandq_u8(hit, vorrq_u8(is(next, DARK), is(next, LIGHT)));
-        int grey = pass == GL16 ? PICTURE_GREYS : any(soft) ? SOFT_GREYS : 0;
+        const int one = pass == FINISH ? HALF_BLACK : DARK, other = pass == FINISH ? HALF_WHITE : LIGHT;
+        const int found = any(vandq_u8(hit, vorrq_u8(is(next, one), is(next, other))));
+        const int grey = pass == GL16 ? PICTURE_GREYS : !found ? 0 : pass == FINISH ? HALF_DOTS : SOFT_GREYS;
         greys[(x + i) / GLASS_CELL_W] |= grey;                /* the 16 dots may lie in two cells: both are noted */
         greys[(x + i + 15) / GLASS_CELL_W] |= grey;
     }

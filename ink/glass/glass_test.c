@@ -57,6 +57,17 @@ static void show(box b, enum look l, int moving) {
     glass_show(&g, page[0], W, b, l, moving);
 }
 
+/* The same box in parts, one under the other: text, and drawings in between. */
+static void show_parts(box b, int n, int moving) {
+    glass_part part[8];
+    for (int i = 0, y = b.y; i < n; i++) {
+        const int left = b.y + b.h - y, h = i == n - 1 ? left : rnd(left + 1);
+        part[i] = (glass_part){{b.x, y, b.w, h}, rnd(3) ? LOOK_TEXT : LOOK_FILM};
+        for (int end = y + h; y < end; y++) memset(look[y] + b.x, part[i].look, b.w);
+    }
+    glass_show_parts(&g, page[0], W, part, n, moving);
+}
+
 static void wait_ms(double ms) {
     double end = s.clock + ms;
     for (int i = 0; glass_next(&g) <= end; i++) {
@@ -544,7 +555,7 @@ static lateness page_is_whole(int nr) {
         wait_ms(rnd(120));
     }
     letters(ALL, 0);
-    show(ALL, LOOK_TEXT, 0);
+    show_parts(ALL, nr % 3 ? 1 : 1 + rnd(5), 0);
     struct { box b; double next, every, drawn; } play[4];
     const int many = 1 + rnd(4), moving = rnd(2);
     const double begin = s.clock;
@@ -654,6 +665,43 @@ static void old_faults(void) {
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) wrong += is_soft(g.state[y][x]) && g.state[y][x] != g.want[y][x];
     must(wrong, "while a page moves no old grey stays where it does not belong (dots)");
+    wrong = 0;
+    for (int i = 0; i < 60; i++) { /* two boxes side by side, one right after the other */
+        const int y = 8 + rnd(H - 16);
+        start(0, 28, i + 1);
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        rest();
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        wait_ms(550 + rnd(600));                              /* perhaps it is just being finished */
+        letters(ALL, 0);
+        show((box){0, 0, W, y}, LOOK_TEXT, 0);
+        show((box){0, y, W, H - y}, LOOK_TEXT, 0);
+        long missing[2] = {0};
+        for (int r = 0; r < H; r++)
+            for (int x = 0; x < W; x++) missing[r >= y] += (s.fb[r][x] >= 128) != (page[r][x] >= 128) && !is_soft(g.state[r][x]);
+        if (!missing[0]) wrong += missing[1];                 /* the first one is there: then nothing was in the way */
+    }
+    must(wrong, "a new part does not wait because the one beside it still has old greys to free (dots)");
+    /* He goes on just while the page before is being finished, which takes two steps in a cool room. */
+    long late = 0;
+    for (int i = 0; i < 200; i++) {
+        start(0, 12 + i % 20, i + 1);
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        rest();
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        wait_ms(550 + rnd(800));
+        const box b = i % 2 ? ALL : (box){rnd(40), rnd(40), 40, 10};
+        letters(b, 0);
+        show(b, i % 2 ? LOOK_TEXT : LOOK_PRESS, 0);
+        wait_ms(900);
+        for (int y = b.y; y < b.y + b.h; y++)
+            for (int x = b.x; x < b.x + b.w; x++) late += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
+    }
+    must(late, "what he does while a page is being finished is there within 0.9 s (dots)");
     /* What the code notes for itself must be true after every call. */
     long unknown = 0, greys = 0, marks = 0;
     for (int i = 0; i < 300; i++) {
@@ -688,6 +736,7 @@ int main(int c, char **v) {
     quiet = c > 4 && *v[4] == 'q';
     if (c > 4 && *v[4] == 'f') {
         old_faults();
+        printf("%d checks, %d failed\n", checks, faults);
         return faults > 0;
     }
     int many = atoi(v[3]);

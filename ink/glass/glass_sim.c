@@ -138,6 +138,7 @@ static void begin(glass_sim *s, int i) {
     }
     if (wait > 0) {
         u->at = 2;
+        s->held++;
         u->t = wait + 1 + rnd(s) % 12;
     } else {
         u->at = 1;

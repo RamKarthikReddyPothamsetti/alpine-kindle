@@ -123,15 +123,18 @@ int view_write(const ink *k, const char *path) { box all = wire_page(k->turned);
 int view_aside(const ink *k) { return k->turned ? (WIRE_H - WIRE_W) / 2 : 0; }
 /* The page in front decides which way everything lies. */
 static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? k->apps[k->front].wish : k->apps[k->front].turned); }
-/* Each part to the glass in the way that is best for what it is. */
+/* Each part to the glass in the way that is best for what it is, all of them as one page. */
 static void to_glass(ink *k, box b, int how) {
+    glass_part part[WIRE_H / BAND + 12]; /* the bands of the page and of the paper on it, the sheet, the keys: at most 10 more edges */
+    int n = 0;
     for (int y = b.y, end; y < b.y + b.h; y = end) {
         int look = look_at(k, y);
         for (end = y + 1; end < b.y + b.h && look_at(k, end) == look; end++) {}
-        box part = {b.x, y, b.w, end - y};
-        if (k->turned) part = turn_page(k->screen, k->on_glass, part);
-        glass_show(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, how == VIEW_PRESS ? LOOK_PRESS : how == VIEW_ARROW ? LOOK_ARROW : (enum look)look, how != VIEW_RESTS);
+        box one = {b.x, y, b.w, end - y};
+        if (k->turned) one = turn_page(k->screen, k->on_glass, one);
+        part[n++] = (glass_part){one, how == VIEW_PRESS ? LOOK_PRESS : how == VIEW_ARROW ? LOOK_ARROW : (enum look)look};
     }
+    glass_show_parts(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, n, how != VIEW_RESTS);
 }
 /* A film that plays shows itself, and what lies over it. So of this part of the page there remain at most four others. */
 enum { BEGINS_MS = 50 }; /* so often it looks whether a film has begun */

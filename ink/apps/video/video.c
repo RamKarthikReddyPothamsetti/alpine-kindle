@@ -273,7 +273,7 @@ static void clock_says(ink_app *a, int runs, int ms, int speed, box picture) {
     v->picture = picture;
     if (!v->player) return;
     v->ms = ms, v->ms_at = now();
-    if (v->runs != runs) { v->runs = runs; if (!runs && v->length && ms >= v->length) v->wants = 0; if (runs) v->wants = 1; if (was != v->wants) again(v), controls(v, 1); else if (v->controls) controls(v, 1); }
+    if (v->runs != runs) { v->runs = runs; if (!runs && v->length && ms >= v->length) v->wants = 0; if (was != v->wants) again(v), controls(v, 1); else if (v->controls) controls(v, 1); }
     if (v->controls && !v->slides && ms / 1000 != v->painted_s) ink_change(a, time_box(a));
     timer(a);
 }

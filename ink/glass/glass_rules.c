@@ -93,7 +93,8 @@ static way rule(const glass *g, int why, int s, int w) {
     if (s == UNKNOWN) return (way){INIT, w == DARK ? 8 : w == LIGHT ? 22 : w};
     if (g->own && dark_rule(why, s, w, &to)) return to;
     if (why == BEFORE_MOVING) {
-        /* A2 moves black and white only, so greys become one of them first. */
+        /* A2 moves black and white only, so greys become one of them first, and what is finished half is finished. */
+        if (is_half(s) && is_light(w) != is_light(s)) return (way){FINISH2, s == HALF_WHITE ? WHITE : BLACK};
         if (is_unfinished(s) || s == BLACK || s == WHITE) return (way){NONE, s};
         return (way){is_soft(s) ? DU4 : DU, solid};
     }

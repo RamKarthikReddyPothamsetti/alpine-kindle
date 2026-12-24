@@ -129,7 +129,7 @@ static box as_joined(const glass *g, box b, glass_wave wave) {
 double glass_still_at(const glass *g, box b) {
     double t = 0;
     for (int i = 0; i < g->runs; i++)
-        if (touching(b, g->run[i].b) && g->run[i].end > glass_now(g) && g->run[i].end > t) t = g->run[i].end;
+        if (overlap(b, g->run[i].b) && g->run[i].end > glass_now(g) && g->run[i].end > t) t = g->run[i].end;
     return t;
 }
 int glass_held(const glass *g) {
@@ -137,19 +137,26 @@ int glass_held(const glass *g) {
     for (int i = 0; i < g->runs; i++) n += g->run[i].places;
     return n;
 }
+/* How long a refresh is in the way of one in b: until its dots stand still. One that only touches b is in the way as long as it waits
+ * itself, for the driver would make one of the two, whatever their kinds. 0: it is not. */
+static double in_the_way(const glass_run *r, box b) {
+    if (overlap(b, r->b)) return r->end;
+    return touching(b, r->b) && r->waits ? r->end : 0;
+}
 double glass_blocked(glass *g, box b, glass_wave wave, int may_follow) {
     double now = glass_now(g), until = 0;
     b = as_joined(g, b, wave);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!touching(b, r->b)) continue;
+        const double free = in_the_way(r, b);
+        if (!free) continue;
         if (r->round == g->round && !r->waits) continue;      /* one round never sends the same dot twice */
         if (now >= r->end) {
             wait_and_forget(g, i--);
             continue;
         }
         if (may_follow && (!r->waits || (is_wave(r, wave) && !r->full))) continue;
-        if (r->end > until) until = r->end;
+        if (free > until) until = free;
     }
     while (glass_held(g) > GLASS_PLACES - 3 || g->runs > GLASS_RUNS - 3) {
         int first = 0;
@@ -178,7 +185,7 @@ int glass_send(glass *g, box b, glass_wave wave, int full, unsigned behind) {
     b = as_joined(g, b, wave);
     for (int i = 0; i < g->runs; i++) {
         glass_run *r = &g->run[i];
-        if (!touching(b, r->b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
+        if (!in_the_way(r, b) || (r->round == g->round && r->marker != behind) || r->end <= before) continue;
         if (r->unread && is_wave(r, wave) && inside(r->b, b) && r->round == g->round) continue;
         waits = 1;
         double end = r->end;

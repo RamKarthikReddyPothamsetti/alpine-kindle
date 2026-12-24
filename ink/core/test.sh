@@ -80,6 +80,7 @@ broken "the page paints the arrow away for a moment" core/mouse.c 's/^    kit_ar
 broken "the next picture does not wait for the last" core/mouse.c 's/fmax(view_stands(k, is), view_stands(k, shall))) > 0/0) > 0/; s/one ? view_stands(k, both) : 0/0/' mouse:arrow
 broken "the arrow never goes" core/mouse.c 's/now - m->last >= STAYS) m->on = 0/0) m->on = 0/' mouse:arrow
 broken "half a picture stays behind when the line breaks" core/film.c 's/f->placed = f->in.n = 0/f->placed = 0/' mouse:film
+broken "the page draws over the film" core/view.c 's/if (box_empty(f)) {/if (1) {/' mouse:film
 broken "it stays on a film that stands" core/film.c 's/^    if (f->later .*$//' mouse:film
 broken "the wheel presses the paper" core/mouse.c 's/if (paper) roll_by(paper, dots);/if (paper) roll_by(paper, dots * 9 \/ 10);/' mouse:wheel
 broken "the wheel never lets go of the paper" core/mouse.c 's/now >= m->wheel.until) wheel_ends/0) wheel_ends/' mouse:wheel

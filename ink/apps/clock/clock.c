@@ -184,6 +184,13 @@ static void show(ink_app *a, const char *place, int kind) {
     ink_change(a, ink_all(a));
     tick(a);
 }
+/* A wrong time is worse than a moment of waiting. */
+static int same(ink_app *a) {
+    face *c = a->me;
+    char t[16], date[24];
+    now_text(t, date);
+    return c->page == P_EDIT || (c->page == P_MAIN && c->s.timer == TIMER_IDLE && !strcmp(t, c->shown_time));
+}
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     face *c = a->me;
     (void)place, ink_timer(a, -1);
@@ -288,5 +295,5 @@ int main(void) {
     c.a = &app, c.menu = -1;
     snprintf(c.file, sizeof c.file, "%s", file ? file : "/root/chalk/alarms");
     rules_load(&c.s, c.file);
-    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .hide = hide, .timer = tick, .rang = rang}, &c);
+    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .same = same, .hide = hide, .timer = tick, .rang = rang}, &c);
 }

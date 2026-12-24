@@ -24,9 +24,9 @@ class Frames:
             if not self.left: channel, kind = self.head[2:]; self.head = b''; yield at, channel, kind
 
 class Way:
-    """The way between the two ends: `rate` bytes a second towards the Kindle (0: it stands); `cut()`: broken; `cut_inside()`: broken when only a part of a picture has gone through."""
+    """The way between the two ends: `rate` bytes a second towards the Kindle (0: it stands), each piece up to `late` seconds later; `cut()`: broken; `cut_inside()`: broken when only a part of a picture has gone through."""
     def __init__(self, port):
-        self.port, self.rate, self.open, self.pairs, self.bytes, self.inside = port, 0x7fffffff, True, [], 0, False
+        self.port, self.rate, self.open, self.pairs, self.bytes, self.inside, self.late = port, 0x7fffffff, True, [], 0, False, 0
         self.gate = socket.create_server(('127.0.0.1', 0)); self.at = self.gate.getsockname()[1]; threading.Thread(target=self.lets_in, daemon=True).start()
     def lets_in(self):
         while True:
@@ -46,6 +46,7 @@ class Way:
                 if not d: break
                 if down:
                     while self.rate < 1: time.sleep(.02)
+                    if self.late: time.sleep(self.late)
                     self.bytes += len(d)
                     if self.rate < 1e8: free = max(free, time.monotonic()) + len(d) / self.rate; time.sleep(max(0, free - time.monotonic()))
                     for at, channel, kind in frames.ends(d):

@@ -13,7 +13,7 @@ from shelf import Shelf, begins_at
 from system import FROM_KINDLE, LINE, STATE, Trouble
 
 CHANNEL, SHELL = 6, 4
-PLACE, GOT, LOST, COVER = 1, 2, 3, 4                          # from Ink
+PLACE, GOT, LOST, COVER, STOP = 1, 2, 3, 4, 5                 # from Ink
 APP = 32
 FILM, WHOLE, PLAYS, WORDS, SAY, OVER = range(32, 38)          # to the app
 KEEP, SPEEDS = 5, (50, 75, 100, 125, 150, 200)
@@ -78,7 +78,8 @@ class Service:
                 except BlockingIOError: select.select([], [self.door], [], 1)
         except OSError: self.loop.after(0, lambda: self.door and self.leaves())
     def tell(self, type, text): self.send(type, text.encode())
-    def arrives(self): self.here = True; self.send(SHELL)     # Ink says PLACE again, if a film is there; then it goes on
+    stops = 0                                                 # his last stop, as Ink counts them
+    def arrives(self): self.here, self.stops = True, 0; self.send(SHELL)     # Ink says PLACE again, if a film is there; then it goes on
     def away(self):
         """The line has gone: the film stands at its place, and nothing runs."""
         self.here = False
@@ -94,6 +95,10 @@ class Service:
             elif type == COVER:
                 self.covered = bool(m[0])
                 if self.player: self.player.cover(self.covered)
+            elif type == STOP:
+                self.stops = m[0]
+                if self.player: self.player.stops = m[0]
+                self.pause("")
             elif type >= APP:
                 word, _, rest = m.decode("utf-8", "replace").partition(" ")
                 if word in self.WISHES: self.WISHES[word](self, rest)
@@ -136,7 +141,7 @@ class Service:
         self.log("a film is open, %d s long" % (film["length"] // 1000)); self.finds_words(site); self.shows()
     def shows(self):
         if not self.place or self.opening or not self.film.get("id"): return
-        self.told = None; self.player = Player(self.loop, self.film, self.stream, self.place, self.at, self.send, self.changed, self.speed, self.mute)
+        self.told = None; self.player = Player(self.loop, self.film, self.stream, self.place, self.at, self.send, self.changed, self.speed, self.mute, self.stops)
         self.player.covered, self.player.wants = self.covered, self.wants; self.changed()
     def changed(self):
         p, f = self.player, self.film
