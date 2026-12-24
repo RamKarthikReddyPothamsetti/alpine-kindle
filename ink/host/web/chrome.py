@@ -6,6 +6,7 @@ from moves import SQUARE, Moves
 from parts import Parts, parts
 
 FLAGS = ("--headless=new --remote-debugging-pipe --no-first-run --no-default-browser-check --hide-scrollbars --disable-smooth-scrolling --autoplay-policy=no-user-gesture-required "
+         "--blink-settings=imageAnimationPolicy=2 "      # a picture that moves shows one moment of it
          "--disable-checker-imaging --disable-background-networking --disable-component-update --disable-sync").split()
 ALONE = ("--password-store=basic", "--use-mock-keychain", "--mute-audio")      # for tests: his keychain, with which Chrome locks the cookies of a profile, is never asked for, and nothing is to be heard
 
@@ -220,7 +221,7 @@ class Tab:
     def dress(self, session):
         """How every document of this page shall be, also those of other sites in it."""
         for method, params in (("Page.enable", {}), ("Emulation.setUserAgentOverride", {"userAgent": self.engine.name, "platform": "Android"}), ("Emulation.setTouchEmulationEnabled", {"enabled": True}),
-                               ("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}]}), ("Page.addScriptToEvaluateOnNewDocument", {"source": self.engine.script, "worldName": "ink"}),
+                               ("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}, {"name": "prefers-reduced-motion", "value": "reduce"}]}), ("Page.addScriptToEvaluateOnNewDocument", {"source": self.engine.script, "worldName": "ink"}),
                                ("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True})): self.chrome.send(method, params, session)
     def send(self, method, params=None, then=None, session=None): return self.chrome.send(method, params, session or self.session, then)
     def gone_on(self, waited=0, session=None):

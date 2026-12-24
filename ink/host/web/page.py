@@ -61,7 +61,7 @@ class Page:
         if edition != self.paper.edition: return
         if how or place != self.paper.place: self.begin, self.patience, self.steps = 0, 0, self.steps + 1; self.tab.moves.touched(time.monotonic())
         self.his = self.his or bool(how)
-        self.paper.at(place, speed); self.resting = not how
+        self.paper.at(place, speed); self.resting = not how; self.paper.runs = bool(how)
     def want(self, edition, first, to):
         if edition == self.paper.edition: self.paper.want(first, to)
 
@@ -96,7 +96,7 @@ class Page:
         if self.resting and away: return now, self.look_home
         if self.readable is None and not t.loading: return now, self.asks_readable
         return min(later + [(again, self.moves), (t.first_by, self.nothing)], key=lambda l: l[0])
-    def due(self): return max(0, self.plan()[0] - time.monotonic())
+    def due(self): return max(0, min(self.plan()[0] - time.monotonic(), self.paper.waits()))
     def turn(self):
         """Does what is due. False: nothing was."""
         when, what = self.plan()
@@ -137,6 +137,8 @@ class Page:
         self.tried = place
     def moving(self): return not self.resting
     def looks_soon(self): self.soon = True
+    def stirs(self): self.asks = True; self.later()
+    def looks_again(self, a, b): self.moved.append((a, b)); self.later()
     def elsewhere(self): return self.window not in (None, self.paper.place)
     def again_at(self, box):
         """At this place (as `on_paper` gives it) he shall see something else now."""
@@ -328,7 +330,7 @@ class Page:
         found = self.touch(*place); self.films.tapped(place[3], *place[1:3])
         if not found: return
         self.tab.tap(*found[:2]); self.tapped = found[2]; self.answers()
-    def answers(self): self.touched, self.patience, self.begin, self.his = time.monotonic(), 0, 0, True; self.tab.moves.touched(self.touched); self.look_home()
+    def answers(self): self.paper.touched(); self.touched, self.patience, self.begin, self.his = time.monotonic(), 0, 0, True; self.tab.moves.touched(self.touched); self.look_home()
     def grab(self, edition, x, row, dx, dy, on):
         """His finger moves something that is not the paper. More of the same that waits already goes along."""
         while self.deeds and self.deeds[0][0] == "grab": _, _, _, a, b, on = self.deeds.popleft()[1]; dx += a; dy += b

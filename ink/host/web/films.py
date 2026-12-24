@@ -136,7 +136,7 @@ class Films:
         self.send, self.talk, self.page, self.count, self.captions, self.said_in = send, talk, page, random.randrange(1 << 20), True, Said()      # captions: he wants them
         self.last_stop = self.last_wish = 0                                                    # the numbers of his last stop (from Ink) and of the last thing he did with a film (from the app), as they count them: they come back in CLOCK and FILM, so that the Kindle knows which of our words are older than that
         self.now = self.place = self.part = self.stream = None; self.covered = self.away = self.shy = False      # place: what Ink has given us; part: the same, from the app
-        self.boxes, self.had, self.ids = {}, [], itertools.count(1)                            # boxes: {key: (where the picture of this film is, as page.on_paper gives it; which part of the picture that is)}; had: the places of what has moved for him and stands now
+        self.boxes, self.wished, self.fresh, self.ids = {}, None, set(), itertools.count(1)                            # boxes: {key: (where the picture of this film is, as page.on_paper gives it; which part of the picture that is)}; wished: where he has tapped last: (layer, x, row)
         self.stops(); self.forgets()
     def forgets(self): self.told, self.caption = None, None                                    # what he was told last
     def stops(self):
@@ -153,7 +153,12 @@ class Films:
     def looked(self, parts, stand, colours, high):
         """Chrome has just been looked at (page.look): where are the films now? colours: of the window, None: he is not there."""
         if not self.on: return
-        page = self.page(); tab, films = page.tab, page.tab.films; self.boxes = {k: b for k, b in self.boxes.items() if k in films}
+        page = self.page(); tab, films = page.tab, page.tab.films
+        for key in list(self.fresh):                                                         # still pictures that have just come
+            try: box = parts.boxes.get(tab.film_node(key))
+            except No: self.fresh.discard(key); continue
+            if box and box[1] < high and box[1] + box[3] > 0: self.fresh.discard(key); page.looks_again(round(stand.place + box[1]), round(stand.place + box[1] + box[3]))
+        self.boxes = {k: b for k, b in self.boxes.items() if k in films}
         for key in [k for k, s in films.items() if s["wants"] or (self.now and self.now.key == k)]:
             try: node = tab.film_node(key); e = next((p for p in parts.pictures if p[4] == node), None); at = e and tab.film_is(key, "lies")
             except No: continue
@@ -171,25 +176,26 @@ class Films:
                 for u, v, p, q in tab.film_is(key, "over"):
                     u, v, p, q = (max(0, round(x0 + u * w)), max(0, round(y0 + v * h)), min(page.w, round(x0 + p * w)), min(high, round(y0 + q * h)))
                     if p > u and q > v: f.over.append((u - a, v - b, p - a, q - b, fast.grey(colours, page.w, high, (u, v, p, q), p - u, q - v)))
-        if colours and not self.now: self.finds(parts, stand, high)
+        if colours and not self.now and self.wished: self.finds(parts, stand, high)
         self.chooses(); self.asks()
     def nowhere(self):
         """The page is about to be laid out anew: the next look tells where it is."""
         self.boxes = {}
         if self.now: self.now.box = None; self.now.over = []; self.asks()
     def finds(self, parts, stand, high):
-        """What moves in his window as a film does, and is none: the smallest thing of the page that holds it all, if hardly any words are in it (what he reads stays calm)."""
+        """What moves in his window as a film does, and is none, and he has tapped it: the smallest thing of the page that holds it all, if hardly any words are in it (what he reads stays calm)."""
         page, now = self.page(), time.time()
         for x0, y0, x1, y1 in page.tab.moves.films(time.monotonic()):
             holds = [(w * h, (max(0, round(x)), max(0, round(y)), min(page.w, round(x + w)), min(high, round(y + h))), held) for x, y, w, h, _, held in parts.boxes.values() if x < x0 + SQUARE and y < y0 + SQUARE and x + w > x1 - SQUARE and y + h > y1 - SQUARE]
             if min(x1 - x0, y1 - y0) < LARGE or not holds: continue
             _, (x0, y0, x1, y1), held = min(holds, key=lambda b: b[0]); box = page.on_paper(stand.place, (x0, y0, x1, y1)) if held is not None else (0, x0, y0 + stand.place, x1 - x0, y1 - y0)
             words = sum(max(0, min(x1, l[0] + l[2]) - max(x0, l[0])) * max(0, min(y1, l[1] + l[3]) - max(y0, l[1])) for l in parts.letters)
-            if box in self.had or words > WORDS * (x1 - x0) * (y1 - y0): continue
-            self.had.append(box); self.begins(None, dict(MOVES, at=0, wall=now * 1e3, w=box[3], h=box[4]), box, (0, 0, 1, 1)); return
+            if not self.hits(box) or words > WORDS * (x1 - x0) * (y1 - y0): continue
+            self.wished = None; self.begins(None, dict(MOVES, at=0, wall=now * 1e3, w=box[3], h=box[4]), box, (0, 0, 1, 1)); return
     def tapped(self, where, x, row):
-        """A tap on something that has moved, and stands now: once more."""
-        self.had = [b for b in self.had if not (b[0] == where and b[1] <= x < b[1] + b[3] and b[2] <= row < b[2] + b[4])]
+        """He has tapped here. If it is something that moves, it plays for him for a while."""
+        self.wished = where, x, row
+    def hits(self, b): where, x, row = self.wished; return b[0] == where and b[1] <= x < b[1] + b[3] and b[2] <= row < b[2] + b[4]
     def on_paper(self):
         """Its place in the page, and what it shows there while it stands: ((x, row, w, h), its rows). None: it is not there, it runs."""
         f = self.now; return (f.box, self.still) if self.taken() and not f.box[0] else (None, None)
@@ -217,7 +223,7 @@ class Films:
             self.ends()
         if best: self.begins(best, films[best], *self.boxes[best])
     def begins(self, key, state, box, cut): self.count += 1; self.now = Shown(key, self.count, state); self.now.box, self.now.cut = box, cut; self.page().again_at(box); self.listens(at_once=True); self.holds()
-    def arrives(self): self.ends(); self.shy, self.had = False, []                                          # shy: this page stops its film when the film leaves the window
+    def arrives(self): self.ends(); self.shy, self.wished, self.fresh = False, None, set()                                          # shy: this page stops its film when the film leaves the window
     def stays(self):
         """Does a film run in his sight that would stop if the window went elsewhere?"""
         f = self.now; return bool(self.shy and f and f.state["wants"] and not self.held and self.sight(f.key))
@@ -240,6 +246,7 @@ class Films:
         """The page tells something about a film."""
         f = self.now
         if "words" in s: self.speaks(key, s); return
+        if "still" in s: self.fresh.add(key); page = self.page(); page and page.stirs(); return      # its picture stands now where we may have painted none
         if "over" in s: page = self.page(); page and f and key == f.key and page.looks_soon(); return      # something else of the page lies over it now
         if not f or key != f.key or "gone" in s:
             if s.get("wants") and s["locked"] and s["his"]: self.talk.say("This film is protected. You can watch it on your computer.")
@@ -298,7 +305,7 @@ class Films:
             mine = self.at(now); at = at if at and abs(at - mine) < JUMP else mine
             if not self.held: self.held, self.due = (now, at), True; self.does("pause")
             elif at != mine: self.held, self.due = (self.held[0], at), True                  # Ink has told that he stopped it, and now the app tells where
-        elif self.held and self.place and not self.on_glass(): self.starts = self.starts or time.monotonic()      # it has a new place: first the picture, then the sound
+        elif self.held and not self.on_glass(): self.starts = self.starts or time.monotonic()      # it has a new place: first the picture, then the sound
         elif self.held: self.goes_on()
         page = self.page(); page and page.looks_soon()
     def goes_on(self): self.now.clock.later(time.time() - self.held[0]); self.held = self.still = self.starts = None; self.due = False; self.does("play")
@@ -380,7 +387,9 @@ class Films:
         seen = self.at(time.time()); self.ring.append((at, grey))
         while len(self.ring) > 1 and self.ring[1][0] < seen: self.ring.popleft()
         if self.held and at <= self.held[1] + 25 and self.stream and not self.anew: self.whole(self.held[1]); return      # it was still on its way when he stopped the film, and is nearer to what he saw then
-        if self.anew or not self.stream: self.opens()
+        if self.anew or not self.stream:
+            begins = not self.stream; self.opens()
+            if begins and not self.still: self.into_page(grey)                              # the glass needs a moment before a film begins on it: until then the page has its first picture there, and no empty place
         if not self.stream.full(): self.stream.take(bytes(grey), at)
         self.lacks, self.again = self.shape[4] - 1, time.time() + 1.4 / self.place.rate; self.turn()
     def repeats(self, now):

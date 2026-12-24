@@ -137,11 +137,12 @@ static void to_glass(ink *k, box b, int how) {
     }
     glass_show_parts(&k->glass, k->turned ? k->on_glass : k->screen, WIRE_STRIDE, part, n, how >= VIEW_MOVES);
 }
-/* A film that plays shows itself, and what lies over it. So of this part of the page there remain at most four others. */
+/* A film that plays shows itself, and what lies over it; one that begins, too: a refresh of the page there would only keep it waiting. So of this part of the page there remain at most four others. */
 enum { BEGINS_MS = 50 }; /* so often it looks whether a film has begun */
 static int around_film(const ink *k, box b, box part[4]) {
     box f = box_cut(film_live(k), b);
     int n = 0;
+    if (box_empty(f) && k->film.hopes) f = box_cut(film_begins(k), b);
     if (box_empty(f)) { part[0] = b; return !box_empty(b); }
     const box all[] = {{b.x, b.y, b.w, f.y - b.y}, {b.x, f.y + f.h, b.w, b.y + b.h - f.y - f.h}, {b.x, f.y, f.x - b.x, f.h}, {f.x + f.w, f.y, b.x + b.w - f.x - f.w, f.h}};
     for (int i = 0; i < 4; i++) if (!box_empty(all[i])) part[n++] = all[i];

@@ -35,7 +35,7 @@ def address():
 def go(name, wait=.6):
     address(); k = len(h.said); s.type(h.site.at + name + '.html'); s.key(ENTER); good = until(lambda: name + '.html' in h.web.page.address and h.web.page.seen and not h.web.page.tab.loading, 'he gets to ' + name, 12)
     if not good: print('there it is %s, loading: %s; the app has said: %s' % (h.web.page.address, h.web.page.tab.loading, [m for m in h.said[k:] if m[0] not in ('got', 'at', 'want')][:9])); pic('lost-' + name)
-    s.settled(wait); s.bar(); return good
+    s.settled(wait, .5 if name.startswith('film') else 6); s.bar(); return good # a page with a film never rests, and the film would be over
 def spot(where):
     x, y = h.js("(() => { const b = %s.getBoundingClientRect(); return (b.x + Math.min(b.width / 2, 60)) + ' ' + (b.y + b.height / 2) })()" % where).split(); return int(float(x) * 2), int(float(y) * 2)
 def tour():
@@ -73,7 +73,7 @@ def films():
     go('film-words'); plays('one with words'); until(lambda: any(type == 32 for t, type, n in h.told), 'they come', 4); time.sleep(.3); pic('film-words')
     go('film-shorts'); plays('one below the other'); n, y = h.web.page.films.now.number, at(); flick(s, 1100, 800); until(lambda: h.web.page.films.now and h.web.page.films.now.number != n, 'a swipe: the next film', 5); plays('plays'); same(at(), y + H, 'a whole screen further'); pic('film-short')
     go('film-bar'); plays('one under a bar'); s.swipe(500, 1200, 500, 1000); plays('partly behind it'); pic('film-bar'); go('film-corner'); plays('one that stays in the corner'); k = len(h.heard('player')); s.swipe(500, 900, 500, 400); s.settled(); same(len(h.heard('player')), k, 'plays while the page moves'); ok(s.film()['runs'], 'on and on'); pic('film-corner')
-    go('moves-gif'); until(lambda: s.film()['whole'] == 15, 'a picture that moves', 8); until(lambda: s.film()['stream'] == -1, 'for a while', 14); s.settled(); right('then it stands')
+    go('moves-gif'); s.settled(); right('a picture that moves shows one moment of it'); n = s.state()['shows']; time.sleep(3); same(s.state()['shows'], n, 'and stands'); same(s.film()['stream'], -1, 'as no film')
 try:
     s.linked(); s.open(); until(lambda: h.web.page and h.web.page.seen, 'Chrome has started', 20); s.settled(.6); same(s.state()['front'], 'web', 'the start page'); pic('start'); learns()
     {'tour': tour, 'films': films}.get(sys.argv[3] if len(sys.argv) > 3 else '', acts)()
