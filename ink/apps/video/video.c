@@ -18,6 +18,7 @@ typedef struct {
     film list[FILMS], coming[FILMS]; int n, coming_n;
     int there, known;                        /* the computer: 1, 0, -1 nobody knows yet; the list has come once */
     int player, controls, removes;           /* the page; its buttons are there; the row he is asked about, -1 none */
+    int turned;                              /* the page lay sideways when it was shown last */
     int paused_so;                           /* the buttons came because he stopped the film, not because he asked for them: they go when it goes on */
     char id[16], title[200], given[300], notice[200], over[300], words[WIRE_TEXT]; /* over: why there is no film */
     int length, white, turned_over, muted, speed, fields, wants, film_no; /* white: what is drawn on black may be shown on white */
@@ -56,9 +57,9 @@ static box key(const ink_app *a, int act) {
     return (box){EDGE + i * (w + gap), a->turned ? 984 : up[act][2] ? 1322 : 1216, w, a->turned ? 76 : 84};
 }
 static kit_head head(const video *v) { return (kit_head){.title = v->player ? v->title[0] ? v->title : "Video" : "Video"}; }
-static box list_window(void) { return (box){0, header(), WIRE_W, WIRE_H - header()}; }
+static box list_window(const ink_app *a) { box all = ink_all(a); return (box){0, header(), all.w, all.h - header()}; }
 static int row_height(void) { return kit_row_height(&(kit_row){.name = "", .second = ""}); }
-static kit_ask question(const video *v) { return (kit_ask){.thing = {0, v->removes * row_height() - v->a->place + list_window().y, WIRE_W, row_height()}, .question = "Remove it from the list?"}; }
+static kit_ask question(const video *v) { return (kit_ask){.thing = {0, v->removes * row_height() - v->a->place + list_window(v->a).y, ink_all(v->a).w, row_height()}, .question = "Remove it from the list?"}; }
 static paper measure(const ink_app *a) { box all = ink_all(a); return (paper){0, all.w, all.h, wire_stride(a->turned), {0, 0, 0, 0}}; }
 
 /* ---- drawing ---- */
@@ -135,7 +136,7 @@ static void draw(ink_app *a, paper *p, box part) {
     (void)part;
     if (v->player) { draw_player(v, p); return; }
     kit_head h = head(v);
-    if (!v->n && *empty_text(v)) kit_empty(p, (box){0, header(), WIRE_W, 600}, empty_text(v), 0);
+    if (!v->n && *empty_text(v)) kit_empty(p, (box){0, header(), p->w, 600}, empty_text(v), 0);
     kit_header(p, &h);
     if (v->removes >= 0) { kit_ask q = question(v); kit_ask_draw(p, &q); }
 }
@@ -188,19 +189,19 @@ static void ask(video *v) { /* once more, whenever the computer is new */
     to(v, t);
 }
 static void paper_in(video *v) { /* the rows; without any it is a page with a word on it */
-    int rows = v->player || !v->n ? 0 : v->n * row_height(), h = list_window().h;
+    int rows = v->player || !v->n ? 0 : v->n * row_height(), h = list_window(v->a).h;
     if (rows && rows < h) rows = h;
-    ink_paper(v->a, rows ? list_window() : (box){0, 0, 0, 0}, rows, rows ? INK_STAY : 0);
+    ink_paper(v->a, rows ? list_window(v->a) : (box){0, 0, 0, 0}, rows, rows ? INK_STAY : 0);
 }
 static void list_page(video *v) {
     v->player = 0, v->removes = -1, v->over[0] = v->notice[0] = v->words[0] = v->given[0] = 0, v->over_film[0] = v->paces = 0, v->hide_at = 0, v->runs = 0;
-    to(v, "close"), place(v), ink_over(v->a, (box){0, 0, 0, 0}), ink_can_turn(v->a, 0);
+    to(v, "close"), place(v), ink_over(v->a, (box){0, 0, 0, 0});
     paper_in(v), again(v), ask(v), timer(v->a);
 }
 static void player_page(video *v, const char *id, const char *title, const char *given, int wants) {
     snprintf(v->id, sizeof v->id, "%s", id), snprintf(v->given, sizeof v->given, "%s", given), snprintf(v->title, sizeof v->title, "%s", title);
     v->player = 1, v->removes = -1, v->wants = wants, v->over[0] = v->notice[0] = v->words[0] = 0, v->length = v->ms = v->runs = v->slides = v->over_film[0] = v->paces = 0, v->picture = (box){0, 0, 0, 0}, v->white = 1, v->turned_over = 0, v->film_no = v->film_no % 250 + 1;
-    ink_over(v->a, (box){0, 0, 0, 0}), paper_in(v), ink_can_turn(v->a, 1);
+    ink_over(v->a, (box){0, 0, 0, 0}), paper_in(v);
     v->controls = 0, controls(v, 1), again(v), place(v), ask(v), timer(v->a);
 }
 static void show(ink_app *a, const char *kept, int kind) {
@@ -208,6 +209,9 @@ static void show(ink_app *a, const char *kept, int kind) {
     char path[900], line[300];
     struct stat s;
     if (kind == WIRE_NEW) v->a = a, v->there = -1, v->removes = -1, v->fields = 4, v->speed = 100, v->white = 1;
+    ink_can_turn(a, 1);
+    int turns = v->turned != a->turned;
+    v->turned = a->turned;
     ink_talk(a, LINE_FILM, 0, "");
     if (ink_file_given(a, path, sizeof path)) { /* from Files */
         const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
@@ -215,7 +219,10 @@ static void show(ink_app *a, const char *kept, int kind) {
     } else if (kind == WIRE_NEW) {
         if (!strncmp(kept, "film ", 5) && strlen(kept) < 20) player_page(v, kept + 5, "", "", 0); else list_page(v);
     } else if (v->player) place(v), controls(v, 1), again(v); /* also when he has turned it, or made it dark: then it goes on */
-    else ask(v);
+    else {
+        if (turns) v->removes = -1, ink_over(a, (box){0, 0, 0, 0}), paper_in(v); /* the question lay beside a row that is elsewhere now */
+        ask(v);
+    }
     timer(a);
 }
 static void hide(ink_app *a, char kept[WIRE_TEXT]) {
@@ -296,7 +303,7 @@ static box thing(ink_app *a, int x, int y, int row) {
     kit_head h = head(v);
     paper p = measure(a);
     if (v->removes >= 0) { kit_ask q = question(v); return kit_ask_hit(&p, &q, x, y, &dark) >= 0 ? dark : none(); }
-    if (row >= 0) { int i = row / row_height(); return i < v->n ? (box){0, i * row_height(), WIRE_W, row_height()} : none(); }
+    if (row >= 0) { int i = row / row_height(); return i < v->n ? (box){0, i * row_height(), ink_all(a).w, row_height()} : none(); }
     if ((!v->player || (v->controls && !a->turned) || v->over[0]) && kit_header_hit(&h, x, y, &dark) == 0) return dark;
     int act = v->player ? act_at(v, x, y) : -1;
     return act >= 0 ? key(a, act) : none();

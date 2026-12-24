@@ -61,7 +61,7 @@ int join_begin(join *j, wpa *w, const join_target *t, double now) {
     char c[40];
     snprintf(c, sizeof c, "SELECT_NETWORK %d", j->id);
     if (!wpa_ok(w, c)) { join_cancel(j, 0); return fail(j, WHY_FAILED); }
-    j->moved_on = j->previous != j->id && st.ip[0];
+    j->moved_on = j->previous != j->id; /* also when there was no address yet: the other network's can still come after this */
     return JOIN_WORKING;
 }
 
@@ -73,7 +73,11 @@ int join_step(join *j, double now) {
     int ours = st.id == j->id;
     if (!strcmp(st.state, "ASSOCIATING") || !strcmp(st.state, "ASSOCIATED") || !strcmp(st.state, "4WAY_HANDSHAKE") || !strcmp(st.state, "GROUP_HANDSHAKE")) j->saw_link = 1;
     if (!strcmp(st.state, "COMPLETED") && ours) {
-        if (!j->linked) { j->linked = now; if (j->moved_on || !st.ip[0]) dhcp_again(j->previous != j->id); }
+        if (!j->linked) {
+            j->linked = now;
+            if (j->moved_on || !st.ip[0]) dhcp_again(j->moved_on);
+            if (j->moved_on) return JOIN_WORKING; /* what stands there is still the address from the other network */
+        }
         if (!st.ip[0]) return now - j->linked > j->patience / 2 ? (join_cancel(j, 0), fail(j, WHY_NO_ADDRESS)) : JOIN_WORKING;
         wpa_ok(w, "ENABLE_NETWORK all");
         if (j->added >= 0) { /* only now, and only if nothing else changed meanwhile */

@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
     mkdir("/run/ink", 0700), mkdir(ROOT "/places", 0700), mkdir(ROOT "/line", 0700);
     if (touch_dev_open(&k.panel, 0, WIRE_W, WIRE_H) < 0) { fprintf(stderr, "ink: no touch panel\n"); return 1; }
     k.key = power_key();
-    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .words = ROOT "/words", .clip = "/run/ink/clip", .line = ROOT "/line", .files = "/mnt/us/documents", .near = {ROOT "/near/front", "/mnt/us/linux/web-near.img", "/root/.web-near"}, .home = "home", .ring_file = ROOT "/ring", .power_file = ROOT "/power", .hw = power_world_kindle(), .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
+    settings s = {.socket = WIRE_SOCKET, .apps = ROOT "/apps.txt", .places = ROOT "/places", .old_turned = "/run/own/turned", .old_dark = DARK_NOW, .words = ROOT "/words", .clip = "/run/ink/clip", .line = ROOT "/line", .files = "/mnt/us/documents", .near = {ROOT "/near/front", "/mnt/us/linux/web-near.img", "/root/.web-near"}, .home = "home", .ring_file = ROOT "/ring", .power_file = ROOT "/power", .hw = power_world_kindle(), .again = again, .dark = !access(DARK_NOW, F_OK), .darken = darken, .log = fopen("/tmp/ink.log", "ae")};
     setenv("TZ", "IST-5:30", 0), tzset(); /* its clock runs on world time */
     if (kit_open(getenv("INK_FONTS") ? getenv("INK_FONTS") : ROOT "/fonts")) fprintf(stderr, "ink: no fonts\n");
     control.w = world_of_kindle(), control.w.no_power = s.no_power = k.trial, s.sheets[0] = panel_sheet(&control);

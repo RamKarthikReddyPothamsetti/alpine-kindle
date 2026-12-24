@@ -33,7 +33,7 @@ int ink_open(ink *k, const host *h, const settings *s) {
     if (h->take(h->me, &k->out)) return -1;
     glass_open(&k->glass, &k->out, s->pulses);
     char path[300];
-    sideways_path(k, path), k->sideways = !access(path, F_OK);
+    sideways_path(k, path), ink_sideways(k, !access(path, F_OK));
     k->dark = s->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY), glass_dark(&k->glass, k->dark);
     k->rules = touch_usual(), touch_open(&k->touch, &k->rules);
     typing_open(k, s->words), sonnet_open(k);
@@ -152,14 +152,23 @@ void ink_dark(ink *k, int on) {
     k->due = ink_now(k) + FIRST_MS;
 }
 static void sleep_begins(ink *k, double now);
+static int there(const char *path, int on) { /* a file that says only that it is there */
+    if (!on) return !unlink(path) || errno == ENOENT;
+    int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) close(fd);
+    return fd >= 0;
+}
+void ink_sideways(ink *k, int on) {
+    char path[300];
+    sideways_path(k, path), k->sideways = on;
+    if (!there(path, on)) ink_log(k, "the switch cannot be kept", "rotate", errno);
+    if (k->set.old_turned) there(k->set.old_turned, on);
+}
 /* Rotate: one switch for all apps, and it outlives Ink. The app in front hears of it with SHOW and paints itself anew; until then he sees the page as it was. The others
  * hear of it when he comes to them. What cannot turn (Home) stays upright, and the switch stays as he set it. */
 int ink_rotates(ink *k) { /* does the page he sees turn? */
     app *a = front(k);
-    char path[300];
-    sideways_path(k, path), k->sideways = !k->sideways;
-    if (k->sideways) { int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644); if (fd >= 0) close(fd); else ink_log(k, "the switch cannot be kept", "rotate", errno); }
-    else unlink(path);
+    ink_sideways(k, !k->sideways);
     if (!a || a->state != OPEN || a->turned == apps_lies(k, a)) return 0;
     a->fresh = 1, apps_show(k, k->front), k->due = ink_now(k) + FIRST_MS;
     return 1;

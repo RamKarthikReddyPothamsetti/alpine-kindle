@@ -204,6 +204,28 @@ def test_kill():
         ok(all(good) and len(good) == turn + 1, 'killed: every file is whole (%d of %d)' % (len([g for g in good if g]), turn + 1)); ok(read_ink(s.sk + '/' + mine)[2].count(0) >= first > 0, 'and has what was older than two seconds'); s.open()
     over(s)
 
+def held(x, y): return W - 1 - y, x    # where a place of the turned page lies on the glass
+END = held(1172, 52)
+def test_turned():
+    """Rotate: the tools lie across the wide page, the drawing stays as it is: dot for dot, on its squares, and in its file."""
+    s = Sim(BIN); s.open(); s.tap(*NEW); s.line(line(200, 400, 700, 1300)); d = saved(s)[2]; path = s.sk + '/' + s.files()[0]; h = sha(path); up = s.page(); LEFT, FAR = 192, 384 # the drawing begins there; its lower part lies so much higher
+    def turn(): s.say('rotate'); s.rests()
+    def file(): time.sleep(2.4); return read_ink(path)[2]
+    def shows(dots, low, what, dark=False): p = s.page(); n = CH - FAR if low else W - BAR; ok(b''.join(p[y * H + LEFT:y * H + LEFT + CW] for y in range(BAR, BAR + n)) == expected(dots, dark)[FAR * low * CW:(FAR * low + n) * CW], what)
+    def draws(low, what):
+        way = line(500, 300, 1100, 800); s.line([held(*q) for q in way]); n = file(); ok(all(n[(y - BAR + FAR * low) * CW + x - LEFT] < 128 for x, y in way[::5]), what + ': the line is in the file where his finger was'); shows(n, low, what + ': and on the page')
+    turn(); same(s.state()['turned'], '1', 'the drawing turns'); shows(d, 0, 'its upper part, dot for dot'); wide = s.page(); s.tap(*END); shows(d, 1, 'its lower part, down to the last row'); s.tap(*END); ok(s.page() == wide, 'and back')
+    s.tap(*held(1356, 52)); ok(s.page() != wide, 'a menu'); turn(); ok(s.page() == up, 'turned back: the page as it was, without the menu'); time.sleep(2.4); same(sha(path), h, 'turning writes nothing'); turn()
+    for x in (150, 1300): s.line([held(*q) for q in line(x, 300, x, 900)])
+    ok(s.page() == wide, 'beside the drawing nothing is drawn'); draws(0, 'above'); s.tap(*END); draws(1, 'below'); d = file()
+    turn(); ok(canvas(s.page()) == expected(d), 'upright again: all lines, dot for dot'); s.dark(); turn(); shows(d, 1, 'sideways in the dark look', True); turn(); s.dark(); turn(); s.swipe(*held(5, 500), *held(420, 500)); wide = s.page(); ok(sum(wide[y * H + x] < 128 for y in range(230, 380) for x in range(H - 220, H - 60)) > 600, 'the list is as wide as the page: the day stands at its right')
+    s.tap(*held(NEW[0] + H - W, NEW[1])); shows(blank(), 0, 'and its button at the right opens a new drawing'); over(s)
+
+def test_turned_undo():
+    """What Undo takes away lies at the end of the drawing that he does not see: he is shown that end."""
+    s = Sim(BIN); s.open(); s.tap(*NEW); s.line(line(300, 1300, 700, 1300)); s.say('rotate'); s.rests(); s.tap(*END); low = s.page(); s.tap(*END); s.tap(*held(*TOOLS['undo'])); p = s.page()
+    row = lambda page, y: page[y * H + 192:y * H + 192 + CW]; ok(row(low, 916) != row(p, 916) == expected(blank())[1196 * CW:1197 * CW], 'the line is gone'); ok(row(p, 1067) == row(low, 1067), 'and he sees where it was'); over(s)
+
 def test_soak():
     """Random lines, steps back and forward, tools and a Clear: the page is always what the file will say."""
     s = Sim(BIN); r = random.Random(11); s.open(); s.tap(*NEW)
@@ -217,7 +239,7 @@ def test_soak():
         s.rests(); p = s.page(); time.sleep(2.4); d = saved(s, 'saved'); ok(d and canvas(p) == expected(d[2]), 'soak %d: the page is what the file holds, dot for dot' % turn)
     over(s)
 
-TESTS = [test_new, test_draw, test_tools, test_cancel, test_tap_moves, test_dark, test_squares, test_place, test_sleep, test_list, test_trash_share, test_import, test_disk, test_nowhere, test_spare, test_kill, test_soak]
+TESTS = [test_new, test_draw, test_tools, test_cancel, test_tap_moves, test_dark, test_squares, test_place, test_sleep, test_list, test_trash_share, test_import, test_disk, test_nowhere, test_spare, test_kill, test_turned, test_turned_undo, test_soak]
 def bases():
     """The two pages of a new drawing take a while to make: when BASE_FOLDER is given, they are made once (`base`) and read by the others."""
     global BASE, BASE_DARK

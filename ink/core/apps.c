@@ -399,6 +399,9 @@ void apps_reap(ink *k) {
         ink_log(k, "old app has ended", "", code);
         if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
         if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
+        /* he may have used the same two switches in its Control Panel */
+        if (k->set.old_turned) ink_sideways(k, !access(k->set.old_turned, F_OK));
+        if (k->set.old_dark && k->dark != !access(k->set.old_dark, F_OK)) k->dark = !k->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY);
         glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark);
         int from = k->old_from;
         k->old_from = -1;

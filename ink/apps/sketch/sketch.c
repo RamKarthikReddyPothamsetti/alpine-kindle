@@ -11,7 +11,7 @@
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static const char *from_env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
-static box on_page(box b) { b.y += BAR; return b; } /* a box of the canvas, as the page counts it */
+static box on_page(const sketch *n, box b) { box at = canvas_lies(n); b.x += at.x, b.y += at.y; return box_cut(b, canvas_seen(n)); } /* what he sees of a box of the canvas, as the page counts it */
 
 static int imports(const sketch *n) { return n->importing && n->page == LIST && !n->menu_n; } /* not under a menu: the rows would move away from it */
 
@@ -51,8 +51,8 @@ static void line_say(sketch *n, const char *says, double until) {
     n->line_until = says[0] ? until : 0, n->gone[0] = 0;
     if (!other) return;
     snprintf(n->line, sizeof n->line, "%s", says);
-    if (n->page == LIST) { if (moves) page_new(n, INK_STAY); else ink_change(n->a, (box){0, TOP, WIRE_W, LINE_H}); }
-    else ink_change(n->a, (box){80, BAR + 20, WIRE_W - 160, 120});
+    if (n->page == LIST) { if (moves) page_new(n, INK_STAY); else ink_change(n->a, (box){0, TOP, ink_all(n->a).w, LINE_H}); }
+    else ink_change(n->a, words_box(n));
     alarm_set(n);
 }
 
@@ -97,20 +97,21 @@ static void show_now(sketch *n) { /* Ink is told what was drawn */
     if (!box_empty(n->pending)) ink_change(n->a, n->pending);
     n->pending = (box){0, 0, 0, 0}, n->pace_at = 0, n->flushed = now_ms();
 }
+static void bar_new(sketch *n) { ink_change(n->a, (box){0, 0, ink_all(n->a).w, BAR}); }
 static void settle(sketch *n, box b) { /* the canvas changed here; and the arrows may look different */
     int can = canvas_can(n->c);
     if (!box_empty(b)) {
-        n->pending = box_join(n->pending, on_page(b));
+        n->pending = box_join(n->pending, on_page(n, b));
         if (!n->pen || now_ms() - n->flushed >= PACE_MS) show_now(n); /* the first piece of a line at once; then as often as the display can take it */
         else if (!n->pace_at) n->pace_at = n->flushed + PACE_MS, alarm_set(n);
     }
-    if (can != n->could) n->could = can, ink_change(n->a, (box){0, 0, WIRE_W, BAR});
+    if (can != n->could) n->could = can, bar_new(n);
 }
 
 /* ---- a drawing ---- */
 static void draw_enter(sketch *n) {
     n->list_place = n->page == LIST ? n->a->place : n->list_place;
-    n->page = DRAW, n->menu_n = n->asks = 0, n->pen = n->ignore = 0, n->unsaved = n->kept = 0, n->film_until = 0, n->line[0] = n->gone[0] = 0, n->line_until = 0;
+    n->page = DRAW, n->low = n->menu_n = n->asks = 0, n->pen = n->ignore = 0, n->unsaved = n->kept = 0, n->film_until = 0, n->line[0] = n->gone[0] = 0, n->line_until = 0;
     n->could = canvas_can(n->c);
     ink_pen(n->a, 1), ink_over(n->a, (box){0, 0, 0, 0}), page_new(n, INK_STAY), alarm_set(n);
 }
@@ -148,19 +149,20 @@ static int draw_close(sketch *n) { /* 0: his lines are nowhere safe yet, so he s
 }
 
 /* ---- the lines ---- */
-static void stroke_end(sketch *n, int x, int y) {
+static void stroke_end(sketch *n) {
     box b;
     if (!n->pen) return;
-    canvas_end(n->c, (float)x, (float)y - BAR, &b), n->pen = 0;
+    canvas_end(n->c, (float)n->last_x, (float)n->last_y, &b), n->pen = 0;
     n->film_until = now_ms() + FILM_MS;
     settle(n, b), changed(n), alarm_set(n);
 }
+static int thumb(const sketch *n, int x) { return x < EDGE || x >= ink_all(n->a).w - EDGE; }
 static void tapped(ink_app *a, int x, int y, int row);
 static void other(ink_app *a, const wire *m) {
     sketch *n = a->me;
-    box b;
+    box b, at = canvas_lies(n);
     if (n->page != DRAW) return;
-    n->last_x = m->at.x, n->last_y = m->at.y;
+    n->last_x = m->at.x - at.x, n->last_y = m->at.y - at.y;
     if (m->kind == WIRE_DRAG_BEGIN) n->down_x = m->at.x - m->at.w, n->down_y = m->at.y - m->at.h;
     /* A finger that moved a little on something that is not canvas, or while a menu is open, is a tap: with so small a dead zone (ink_pen) a finger that presses a button moves. */
     if (n->menu_n || (n->ignore && m->kind != WIRE_DRAG_BEGIN)) {
@@ -169,17 +171,19 @@ static void other(ink_app *a, const wire *m) {
         return;
     }
     if (m->kind == WIRE_DRAG_BEGIN) {
-        n->ignore = n->down_y < BAR || n->down_x < EDGE || n->down_x >= WIRE_W - EDGE;
+        n->ignore = !box_has(canvas_seen(n), n->down_x, n->down_y) || thumb(n, n->down_x);
         if (n->ignore) return;
-        canvas_begin(n->c, n->tool, (float)n->down_x, (float)n->down_y - BAR, &b), n->pen = 1, n->film_until = now_ms() + 3600e3;
-        settle(n, b), canvas_to(n->c, (float)m->at.x, (float)m->at.y - BAR, &b), settle(n, b);
-    } else if (m->kind == WIRE_DRAG && n->pen) canvas_to(n->c, (float)m->at.x, (float)m->at.y - BAR, &b), settle(n, b);
-    else if (m->kind == WIRE_DRAG_END && n->pen) stroke_end(n, m->at.x, m->at.y);
+        canvas_begin(n->c, n->tool, (float)(n->down_x - at.x), (float)(n->down_y - at.y), &b), n->pen = 1, n->film_until = now_ms() + 3600e3;
+        settle(n, b), canvas_to(n->c, (float)n->last_x, (float)n->last_y, &b), settle(n, b);
+    } else if (m->kind == WIRE_DRAG && n->pen) canvas_to(n->c, (float)n->last_x, (float)n->last_y, &b), settle(n, b);
+    else if (m->kind == WIRE_DRAG_END) stroke_end(n);
     else if (m->kind == WIRE_CANCEL && n->pen) { canvas_cancel(n->c, &b), n->pen = 0, n->film_until = now_ms() + FILM_MS, settle(n, b), alarm_set(n); }
 }
+static void other_end(sketch *n) { n->low = !n->low, ink_change(n->a, ink_all(n->a)); }
 static void step(sketch *n, int redo) { /* one line back or forward */
     box b;
     if (!(redo ? canvas_redo(n->c, &b) : canvas_undo(n->c, &b))) return;
+    if (box_empty(on_page(n, b))) other_end(n); /* it was at the end that he does not see now */
     settle(n, b), changed(n), alarm_set(n);
 }
 static void settings_save(sketch *n) {
@@ -209,22 +213,23 @@ static void menu_item(sketch *n, int which) {
     if (row >= 0) { share_row(n, row); return; }
     if (which == ITEM_CLEAR) canvas_wipe(n->c, &b), settle(n, b), changed(n), alarm_set(n);
     else if (which == ITEM_SHARE) { save(n); if (!share_picture(n, canvas_dots(n->c), n->time)) line_say(n, "This drawing can't be shared right now.", now_ms() + LINE_MS), alarm_set(n); }
-    else n->squares = !n->squares, settings_save(n), ink_change(n->a, (box){0, BAR, WIRE_W, CANVAS_H});
+    else n->squares = !n->squares, settings_save(n), ink_change(n->a, canvas_seen(n));
 }
 static void bar_tap(sketch *n, int part) {
     static const char *const more[] = {"Clear", "Share", ""};
-    if (part >= BAR_FINE && part <= BAR_ERASER) { n->tool = part - BAR_FINE, settings_save(n), ink_change(n->a, (box){0, 0, WIRE_W, BAR}); }
+    if (part >= BAR_FINE && part <= BAR_ERASER) { n->tool = part - BAR_FINE, settings_save(n), bar_new(n); }
     else if (part == BAR_UNDO || part == BAR_REDO) step(n, part == BAR_REDO);
+    else if (part == BAR_END) other_end(n);
     else if (part == BAR_MORE) {
         const char *items[3] = {more[0], more[1], n->squares ? "Hide squares" : "Show squares"};
-        menu_open(n, bar_box(BAR_MORE), items, 3, -1);
+        menu_open(n, bar_box(n, BAR_MORE), items, 3, -1);
     }
 }
 
 /* ---- fingers ---- */
 static void tapped(ink_app *a, int x, int y, int row) {
     sketch *n = a->me;
-    box dark, b, e;
+    box dark, b, e, at = canvas_lies(n);
     int which, hit = sketch_hit(n, x, y, row, &dark, &which);
     if (n->asks) { int i = n->menu_row; menu_away(n); if (hit == HIT_YES) remove_row(n, i); return; }
     if (n->menu_n) { if (hit == HIT_MENU) menu_item(n, which); else menu_away(n); return; }
@@ -239,8 +244,9 @@ static void tapped(ink_app *a, int x, int y, int row) {
         break;
     case HIT_BAR: bar_tap(n, which); break;
     case HIT_CANVAS: /* a dot */
-        if (x < EDGE || x >= WIRE_W - EDGE) break;
-        canvas_begin(n->c, n->tool, (float)x, (float)y - BAR, &b), canvas_end(n->c, (float)x, (float)y - BAR, &e);
+        if (thumb(n, x)) break;
+        x -= at.x, y -= at.y;
+        canvas_begin(n->c, n->tool, (float)x, (float)y, &b), canvas_end(n->c, (float)x, (float)y, &e);
         settle(n, box_join(b, e)), changed(n), alarm_set(n);
         break;
     default: break;
@@ -252,7 +258,7 @@ static void held(ink_app *a, int x, int y, int row) {
     box dark;
     int which;
     if (n->page != LIST || n->menu_n || sketch_hit(n, x, y, row, &dark, &which) != HIT_ROW) return;
-    box at = row_box(which);
+    box at = row_box(n, which);
     at.y += sketch_window(n).y - a->place;
     menu_open(n, at, (const char *const[]){"Share", "Remove"}, 2, which);
 }
@@ -276,7 +282,7 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     sketch *n = a->me;
     menu_away(n);
-    if (n->pen) stroke_end(n, n->last_x, n->last_y);
+    stroke_end(n);
     if (n->page == DRAW) save(n), alarm_set(n);
     if (n->page == DRAW && (n->there || n->unsaved)) snprintf(place, WIRE_TEXT, "draw %s", n->file);
     else snprintf(place, WIRE_TEXT, "list");
@@ -284,8 +290,12 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
 static void show(ink_app *a, const char *place, int kind) {
     sketch *n = a->me;
     char file[STORE_NAME];
-    if (kind != WIRE_NEW) { /* he is back, or it is dark now */
+    ink_can_turn(a, 1);
+    int turns = n->turned != a->turned;
+    n->turned = a->turned;
+    if (kind != WIRE_NEW) { /* he is back, or it is dark now, or he has turned it */
         if (n->page == LIST) list_show(n, INK_STAY);
+        else if (turns) stroke_end(n), menu_away(n); /* the menu lay beside a button that is elsewhere now */
         return;
     }
     char text[200];
@@ -314,7 +324,7 @@ static void timer(ink_app *a) {
     }
     alarm_set(n);
 }
-static void quit(ink_app *a) { sketch *n = a->me; if (n->pen) stroke_end(n, n->last_x, n->last_y); save(n); }
+static void quit(ink_app *a) { sketch *n = a->me; stroke_end(n), save(n); }
 
 int sketch_start(sketch *n, ink_app *a) { /* 0: no memory */
     n->a = a, n->tool = TOOL_PEN, n->squares = 1;

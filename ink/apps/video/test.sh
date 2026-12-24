@@ -1,6 +1,6 @@
 #!/bin/sh
 # Video: the real app in the real Ink, over the real line, with the real host/film on the other end and made-up films (test/test_video.py; pictures go to out/), then broken copies,
-# to prove that the tests notice. About 4 minutes. No window, no sound. Last line: "N checks, M failed". ./test.sh quick: without the broken copies; broken: only those. FILMS: a folder that keeps the made-up films for the next time.
+# to prove that the tests notice. Before that the list turned a quarter (test/test_turned.py). About 4 minutes. No window, no sound. Last line: "N checks, M failed". ./test.sh quick: without the broken copies; broken: only those. FILMS: a folder that keeps the made-up films for the next time.
 cd "$(dirname "$0")" || exit 2
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; F=${FILMS:-$T/films}; export PYTHONDONTWRITEBYTECODE=1
 sh ../../core/build.sh mac "$T/bin" > "$T/build.log" 2>&1 || { cat "$T/build.log"; echo "1 checks, 1 failed"; exit 1; }
@@ -8,6 +8,8 @@ Z=../../../tools/zig-aarch64-macos-0.17.1/zig; W="-std=c11 -D_GNU_SOURCE= -Wall 
 for f in video.c ../../core/film.c ../../glass/glass_film.c; do # it must at least build for the Kindle
     [ ! -x "$Z" ] || ZIG_GLOBAL_CACHE_DIR="$T/zc" ZIG_LOCAL_CACHE_DIR="$T/zc" "$Z" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 $W -c $f -o "$T/kindle.o" || { echo "1 checks, 1 failed"; exit 1; }
 done
+cc $W -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/turned" video.c ../turned/stand.c ../../kit/*.c -lm || { echo "1 checks, 1 failed"; exit 1; }
+python3 test/test_turned.py "$T/turned" | tee "$T/list"
 if [ "$1" = broken ]; then echo "0 checks, 0 failed" > "$T/log"; else python3 test/test_video.py "$T/bin" "$F" out | tee "$T/log"; fi
 N=0; M=0
 broken() { # what is broken, the file (from ink/), the sed command, the test that must notice
@@ -30,6 +32,7 @@ if [ "$1" != quick ]; then
     broken "Video does not say which film it was" apps/video/video.c 's/if (v->player \&\& v->id\[0\]) snprintf(kept/if (0) snprintf(kept/' away
     broken "the film from Files is forgotten" apps/video/video.c 's/if (ink_file_given(a, path, sizeof path)) {/if (0) {/' given
 fi
-l=$(tail -1 "$T/log"); A=${l%% *}; B=$(echo "$l" | sed 's/.*, \([0-9]*\) failed.*/\1/')
+A=0; B=0
+for f in "$T/list" "$T/log"; do l=$(grep '^[0-9]* checks, ' "$f" | tail -1); [ -n "$l" ] || l="1 checks, 1 failed"; A=$((A + ${l%% *})); B=$((B + $(echo "$l" | sed 's/.*, \([0-9]*\) failed.*/\1/'))); done
 echo "$((A + N)) checks, $((B + M)) failed"
 [ $((B + M)) = 0 ]

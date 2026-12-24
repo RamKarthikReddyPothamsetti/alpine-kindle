@@ -27,6 +27,7 @@ python3 test/store_kill.py "$T/store_fast" > "$T/c3" 2>&1 &
 python3 test/test_sketch.py "$T/bin" soak,new,cancel,tools,tap_moves > "$T/a1" 2>&1 &
 python3 test/test_sketch.py "$T/bin" kill,disk,dark,squares,list > "$T/a2" 2>&1 &
 python3 test/test_sketch.py "$T/bin" import,trash_share,place,draw,nowhere,sleep,spare > "$T/a3" 2>&1 &
+python3 test/test_sketch.py "$T/bin" turned,turned_undo > "$T/a4" 2>&1 &
 N=0; HERE=$(pwd)
 broken() { # what is broken, the file, the sed command, who must notice: a test of the app (its name), canvas, store or kill
     N=$((N + 1))
@@ -57,7 +58,7 @@ broken "the check number is not looked at" store.c 's/check(s->work, from + leng
 broken "a failed write leaves its half file" store.c 's/if (why) { unlink(tmp); return why; }/if (why) return why;/' store
 broken "the old Sketch palette is read wrong" store.c 's/pal\[4 \* i\] + 150 \* pal\[4 \* i + 1\] + 77 \* pal\[4 \* i + 2\]/pal[4 * i + 3] + 150 * pal[4 * i + 3] + 77 * pal[4 * i + 3]/' import
 broken "it saves only when he leaves" sketch.c 's/now + SAVE_MS/now + 600000/' draw
-broken "a thumb at the side draws" sketch.c 's/n->ignore = n->down_y < BAR || n->down_x < EDGE || n->down_x >= WIRE_W - EDGE;/n->ignore = n->down_y < BAR;/' draw
+broken "a thumb at the side draws" sketch.c 's/ || thumb(n, n->down_x);/;/' draw
 broken "a button that is pressed with a moving finger is no tap" sketch.c 's/if (m->kind == WIRE_DRAG_END \&\& hypot(m->at.w, m->at.h) < TAP_DOTS) tapped(a, n->down_x, n->down_y, -1);//' tap_moves
 broken "a second finger does not cancel the line" sketch.c 's/else if (m->kind == WIRE_CANCEL \&\& n->pen)/else if (m->kind == WIRE_CANCEL \&\& n->pen \&\& 0)/' cancel
 broken "Remove does not ask" sketch.c 's/if (row >= 0 \&\& which) {.*return; }/if (row >= 0 \&\& which) { menu_away(n), remove_row(n, row); return; }/' trash_share
@@ -66,10 +67,13 @@ broken "Remove deletes for good" sketch.c 's|int gone = trash_put(n->trash, n->d
 broken "he leaves although nothing is safe" sketch.c 's/if (!save(n)) { alarm_set(n); return 0; }/save(n);/' nowhere
 broken "no copy when the drive is full" files.c 's/if (store_save(&n->st, dir, n->file, canvas_dots(n->c), n->time, n->flags)) return 0;/return 0;/' disk
 broken "the picture to share is cut" files.c 's/CANVAS_W, CANVAS_H, CANVAS_W)/CANVAS_W, CANVAS_H - 1, CANVAS_W)/' trash_share
+broken "on a turned page lines lie beside the finger" sketch.c 's/n->last_x = m->at.x - at.x/n->last_x = m->at.x/' turned
+broken "the squares move under the drawing" sketch.h 's/LOWER = 8 \* 48/LOWER = 376/' turned
+broken "Undo at the other end is not seen" sketch.c 's/if (box_empty(on_page(n, b))) other_end(n);//' turned_undo
 wait
-cat "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" | grep -E 'FAILED|checks,|Error|Traceback' | grep -v '^noticed'
+cat "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" "$T/a4" | grep -E 'FAILED|checks,|Error|Traceback' | grep -v '^noticed'
 TOTAL=0; BAD=0
-for f in "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3"; do
+for f in "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" "$T/a4"; do
     set -- $(grep -E '^[0-9]+ checks, [0-9]+ failed' "$f" | tail -1)
     [ -n "$1" ] || { echo "FAILED: no result in $f"; tail -5 "$f"; TOTAL=$((TOTAL + 1)); BAD=$((BAD + 1)); continue; }
     TOTAL=$((TOTAL + $1)); BAD=$((BAD + $3))

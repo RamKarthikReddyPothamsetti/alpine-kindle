@@ -68,6 +68,7 @@ typedef struct {
 typedef struct {
     const char *socket, *apps, *places, *home;    /* the socket; the list of apps (apps.txt explains it); the folder for their places; which app is Home */
     int again;                                    /* Ink crashed: the apps of before will be here in a moment */
+    const char *old_turned, *old_dark;            /* files that are there while Rotate and dark mode are on: the old apps read them and may change them. 0: there are none */
     int dark; void (*darken)(void *me, int on);   /* the look at the start; tells the world outside that it changed (may be 0) */
     const char *clip, *line, *files; int port;    /* share.c: the clipboard, a file in memory; the folder for the line's notes; where files from the computer go; 0 for any: without. port: 0 the usual one */
     const char *near[3];                          /* Web without a computer (near.c): its program, its image, its own folder. The first 0: there is none */
@@ -147,6 +148,7 @@ void ink_close(ink *);
 double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
 void ink_dark(ink *, int on);
+void ink_sideways(ink *, int on);              /* Rotate is on or off from now, and stays so when Ink ends */
 int    ink_rotates(ink *);                      /* the switch Rotate. 1: the page he sees turns */
 void ink_pressed(ink *, const app *, const wire *);
 void ink_sheet(ink *, sheet *);                   /* this sheet comes over the page */
