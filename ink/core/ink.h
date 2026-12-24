@@ -7,6 +7,7 @@
  *   share.c   the clipboard, "Share" and the line to the computer           sonnet.c  "Ask"
  *   sight.c  two fingers up: what he looks at goes to the computer
  *   mouse.c  the mouse of his computer: a finger with an arrow
+ *   near.c  Web without a computer
  *   half.c  an app and its half on the computer       film.c  a film that plays in a page
  *   look.c  what Ink draws itself                  plug.h  how the sheets are plugged in
  *   host    the world outside: kindle.c, or sim.c on the Mac      starter.c  starts Ink again when it crashed */
@@ -28,6 +29,7 @@
 #include "ring.h"
 #include "film.h"
 #include "half.h"
+#include "near.h"
 #include "sight.h"
 
 enum { APPS = 12, GUESTS = 4, SHEETS = 4, BAND = 64 };
@@ -67,6 +69,7 @@ typedef struct {
     int again;                                    /* Ink crashed: the apps of before will be here in a moment */
     int dark; void (*darken)(void *me, int on);   /* the look at the start; tells the world outside that it changed (may be 0) */
     const char *clip, *line, *files; int port;    /* share.c: the clipboard, a file in memory; the folder for the line's notes; where files from the computer go; 0 for any: without. port: 0 the usual one */
+    const char *near[3];                          /* Web without a computer (near.c): its program, its image, its own folder. The first 0: there is none */
     const char *words;                            /* the folder with words.txt; 0: a keyboard without words */
     int pulses;                                   /* our own waveforms, for glass_open(): 0 none */
     sheet sheets[SHEETS];
@@ -128,6 +131,7 @@ typedef struct ink {
     power power; ring ring;
     film film;
     struct { int fd, lost; } half[LINE_CHANNELS]; /* a long message for an app, of which more is to come */
+    near near;
     int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
     uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */

@@ -14,10 +14,11 @@ void half_tell(ink *k, int channel, wire m, int fd) {
     for (int i = 0; i < APPS; i++) if (k->apps[i].state == OPEN && k->apps[i].half == channel) apps_give(k, i, m, fd);
 }
 void half_talk(ink *k, int i, const wire *m) {
-    const int here = k->share.up && k->share.line.here;
+    const int near = m->value == LINE_PAGE && near_takes(k, m->value), here = near || (k->share.up && k->share.line.here);
     if (m->value < LINE_ASK || m->value > LINE_FILM || m->kind < 0 || m->kind > 127) return; /* the other channels are Ink's */
     k->apps[i].half = m->value;
     if (!m->kind || !here) apps_say(k, i, (wire){.what = WIRE_TALKED, .kind = here});
+    else if (m->kind >= HALF_OWN && near) near_says(k, m->kind, m->text);
     else if (m->kind >= HALF_OWN && !line_say(&k->share.line, m->value, m->kind, m->text, (int)strlen(m->text))) k->apps[i].unsaid = 1;
 }
 /* The computer is there, but a message was lost: the connection has just broken, or is full. "It is there" at once would only make the app say it again, and again. It hears
@@ -52,6 +53,7 @@ void half_hears(ink *k, int channel, int type, const void *d, int n, int more) {
 void half_line(ink *k, int what) { /* half a message never gets its end on a new connection */
     if (what == LINE_JOIN) half_close(k);
     if (what != LINE_AWAY && what != LINE_HERE && (what != LINE_JOIN || !k->share.line.here)) return; /* a JOIN out of nothing is followed by HERE */
+    near_line(k);
     for (int i = 0; i < APPS; i++) k->apps[i].unsaid = 0;
-    for (int c = LINE_ASK; c <= LINE_FILM; c++) half_tell(k, c, (wire){.what = WIRE_TALKED, .kind = what != LINE_AWAY}, -1);
+    for (int c = LINE_ASK; c <= LINE_FILM; c++) if (!near_holds(k, c)) half_tell(k, c, (wire){.what = WIRE_TALKED, .kind = what != LINE_AWAY || near_can(k, c)}, -1); /* the app then says at once what it wants */
 }

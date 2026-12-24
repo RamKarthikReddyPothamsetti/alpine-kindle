@@ -4,7 +4,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { PAGE_IS = 16, ROWS, LAYERS_ARE, MARKED, WORDS, FIELD, SAY, PRESSED_IS, SAVED, GRABS = 26, WHO, MOVED, LEAVE, LOADING, SHARED, CAPTION, SCREENS, READS, FILM };
+enum { PAGE_IS = 16, ROWS, LAYERS_ARE, MARKED, WORDS, FIELD, SAY, PRESSED_IS, SAVED, GRABS = 26, WHO, MOVED, LEAVE, LOADING, SHARED, CAPTION, SCREENS, READS, FILM, ALONE };
 
 /* What is left of a message; short: it had less than was read from it. */
 typedef struct { const uint8_t *at; int n, is_short; } bytes;
@@ -53,6 +53,7 @@ static void page_says(web *w, bytes *b) {
     }
     if (other) sel_off(w);
     text_to(b, w->url, URL, 0), text_to(b, w->title, URL, 0);
+    if (!w->alone || (other && w->url[0])) w->goes[0] = 0; /* the browser on the Kindle needs a while: when the computer is back before it has the page, he goes there instead */
     w->rows = (int)rows, w->flags = flags, w->pinched = 0;
     if (!(flags & IS_LOADING)) w->loading = 100;
     if (w->bar) ink_change(w->a, above);
@@ -197,7 +198,7 @@ void web_hears(web *w, int type, const uint8_t *at, int n) {
     if (type < PAGE_IS) { line_says(w, type); return; }
     if (!w->there) w->there = w->near = 1, line_new(w);
     w->silent = 0;
-    if (type == PAGE_IS || type == SAY || type == LOADING) w->goes[0] = 0;
+    if ((type == SAY || type == LOADING) && !w->alone) w->goes[0] = 0;
     switch (type) {
     case PAGE_IS: page_says(w, &b); break;
     case ROWS: rows_say(w, &b); break;
@@ -226,6 +227,7 @@ void web_hears(web *w, int type, const uint8_t *at, int n) {
     case SCREENS: screens_say(w, &b); break;
     case READS: reads_say(w, &b); break;
     case FILM: film_says(w, &b); break;
+    case ALONE: w->alone = 1; break;
     case WHO: here(w); break;
     case LEAVE: if (w->keys != KEYS_ADDRESS) ink_leave(w->a); break; /* else he wants to go somewhere else by now */
     case LOADING: w->loading = within((int)take(&b, 1), 0, 100), ink_change(w->a, loading_box(w)); break;

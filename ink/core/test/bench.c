@@ -18,6 +18,7 @@ int typing_there(const ink *k) { (void)k; return 0; }
 void typing_lies(ink *k) { (void)k; }
 void share_draw(const ink *k, paper *p) { (void)k, (void)p; } /* no keyboard here */
 double ink_now(ink *k) { (void)k; return now(); }
+void ink_log(ink *k, const char *what, const char *who, long n) { (void)k, (void)what, (void)who, (void)n; }
 void ink_finger(ink *k, const touch_raw *r, double t) { (void)k, (void)r, (void)t; }
 void ink_gesture(ink *k, const gesture *g) { (void)k, (void)g; }
 int ink_rolls(const app *a, int x, int y) { (void)a, (void)x, (void)y; return 1; }

@@ -164,6 +164,7 @@ int main(int argc, char **argv) {
     static char clip[120];
     snprintf(clip, sizeof clip, "%s/clip", socket), set.clip = clip;
     if (getenv("INK_LINE_PORT")) mkdir("line", 0700), mkdir("files", 0700), set.line = "line", set.files = "files", set.port = atoi(getenv("INK_LINE_PORT"));
+    if (getenv("INK_NEAR")) set.near[0] = getenv("INK_NEAR"), set.near[1] = set.near[0], set.near[2] = ".";
     set.socket = strcat(socket, "/socket");
     fcntl(fileno(set.log), F_SETFD, FD_CLOEXEC), setvbuf(set.log, 0, _IOLBF, 0);
     host h = {&s, take, let_go, waits, next, now, room, degrees, awake, sleeps, shot};

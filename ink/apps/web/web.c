@@ -13,7 +13,7 @@ double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); ret
 
 /* ---- the computer ---- */
 
-static const char NO_COMPUTER[] = "Your computer isn't connected.", WAITING[] = "Waiting for your computer ...";
+static const char NO_COMPUTER[] = "Your computer isn't connected.", WAITING[] = "Waiting for your computer ...", LOADS[] = "Loading ...";
 void tell(web *w, int what, const char *fmt, ...) {
     char s[WIRE_TEXT];
     va_list ap;
@@ -35,12 +35,13 @@ void here(web *w) {
     const box all = page_glass(w);                  /* a film in full screen changes nothing of the page */
     const int dark = w->a->dark != 0;
     if (dark != w->shape.dark) w->inside_out ^= 1;
-    if (other_shape(w)) w->s.edition = w->s.coming = 0;
+    if (other_shape(w) || w->shows == OFFLINE) w->s.edition = w->s.coming = 0;
     w->shape.dark = dark, w->shape.size = w->size, w->shape.w = all.w, w->shape.h = all.h;
     snprintf(s, sizeof s, "1 %d %d %d %d %u %d", dark, w->size, all.w, all.h, w->s.edition, w->y), ink_talk(w->a, LINE_PAGE, SAY_HERE, s);
     if (w->goes[0]) ink_talk(w->a, LINE_PAGE, SAY_GO, w->goes);
     waits_for_it(w), w->next_ask = now_ms() + RETRY, w->told.edition = 0, w->want.at = 0;
 }
+static const char *waits_for(const web *w) { return w->alone ? LOADS : WAITING; }
 void line_new(web *w) { fingers_new(w); if (w->there && !strcmp(w->note, NO_COMPUTER)) note(w, "", 0); if (w->bar) ink_change(w->a, (box){0, 0, WIRE_H, BAR_H}); }
 static void nobody(web *w) { if (!w->there && (w->shows != PAGE || !w->have)) offline(w); } /* and there is nothing here that he could read on */
 static void gone(web *w) { /* what he reads stays, as far as its rows are here */
@@ -53,6 +54,7 @@ static void gone(web *w) { /* what he reads stays, as far as its rows are here *
     if (w->a->visible && w->keys != KEYS_ADDRESS) nobody(w);
 }
 void line_says(web *w, int type) { /* from Ink: 0 nobody is there, 1 somebody is (what was said last may be lost), 2 our half has just come */
+    w->alone = 0;                                   /* if it is, it says so when it hears us */
     if (w->near != (type != 0)) w->near = type != 0, white_off(w);
     w->film.wished = -1e9;                          /* what we said last may never have arrived: what the computer says from now on is so */
     if (!type) gone(w); else if (w->a->visible && type <= 2) here(w);
@@ -305,8 +307,8 @@ static void alarm_set(web *w) {
 static void clock_turn(web *w) {
     const double now = now_ms();
     if (w->note_until && now >= w->note_until) note_off(w);
-    if (white_due(w) && now >= white_due(w)) white_says(w, w->near ? WAITING : NO_COMPUTER);
-    if (mute_due(w) && now >= mute_due(w)) note(w, WAITING, NOTE);
+    if (white_due(w) && now >= white_due(w)) white_says(w, !w->near ? NO_COMPUTER : waits_for(w));
+    if (mute_due(w) && now >= mute_due(w)) note(w, waits_for(w), NOTE);
     if (w->waits && now >= w->waits) w->pinched = 0, page_comes(w);
     if (w->comes && now >= w->comes) field_lands(w);
     if (w->tap.edge && now >= w->tap.landed + PRESSED) page_turned(w);

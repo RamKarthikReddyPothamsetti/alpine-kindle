@@ -165,7 +165,7 @@ void apps_home(ink *k) {
 /* The computer touches this file every few seconds, also for the old apps and before our own line to it stands: that can take half a minute after Ink has begun. */
 static int computer(const ink *k) {
     struct stat st;
-    return !stat(k->share.line.r.link ? k->share.line.r.link : "/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15;
+    return !stat(k->share.line.r.link ? k->share.line.r.link : "/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 6; /* it comes every 2 s */
 }
 static int listed(ink *k, const char *name, int *old, char program[200]) {
     FILE *f = fopen(k->set.apps, "r");

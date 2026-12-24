@@ -150,6 +150,7 @@ void share_word(ink *k, const char *says) { word_begins(k, k->front, 1), k->shar
 /* ---- the line ---- */
 
 static int got(void *me, int channel, int type, const uint8_t *d, int n, int more) {
+    if (near_holds(me, channel)) return 1;
     if (channel == LINE_KEYS) typing_computer(me, type, d, n, more);
     else if (channel == LINE_ASK) sonnet_got(me, type, d, n, more);
     else if (channel == LINE_FILM) film_hears(me, type, d, n, more);

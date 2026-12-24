@@ -98,6 +98,8 @@ static way rule(const glass *g, int why, int s, int w) {
         return (way){DU4, !is_told(s) ? solid : is_light(w) ? PALE_WHITE : PALE_BLACK};
     }
     /* A2 moves black and white only, so greys become one of them first. */
+    /* A2 moves nothing that the driver takes for a grey. Those that stay go with those that turn, or each picture would find some more of them and hold the page up for as long as DU4 takes. */
+    if (why == BEFORE_MOVING && is_told(s)) return (way){DU4, is_light(w) ? PALE_WHITE : PALE_BLACK};
     if (why == BEFORE_MOVING) return is_unfinished(s) || s == BLACK || s == WHITE ? (way){NONE, s} : (way){DU4, solid};
     switch (s) {
     case PALE_BLACK: return (way){TELL, TOLD_BLACK};

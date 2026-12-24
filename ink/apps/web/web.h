@@ -104,6 +104,7 @@ typedef struct {
     char note[400]; double note_until;
     struct { double since, touched; int row; char why[100]; } white; /* since then rows are missing that he should see; his finger came last; what we wait for, in the middle of them, around this row of the page */
     int near;                                       /* Ink says that a computer is there, though perhaps not our half */
+    int alone;                                      /* the browser on the Kindle itself answers, for no computer is there (native/) */
     box over;                                       /* what lies over the page: the menu, a note */
 
     char shelf[SHELF][NAME]; int saved;             /* the articles he kept as books, the newest first */
