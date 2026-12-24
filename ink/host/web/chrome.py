@@ -8,6 +8,7 @@ from parts import Parts, parts
 FLAGS = ("--headless=new --remote-debugging-pipe --no-first-run --no-default-browser-check --hide-scrollbars --disable-smooth-scrolling --autoplay-policy=no-user-gesture-required "
          "--blink-settings=imageAnimationPolicy=2 "      # a picture that moves shows one moment of it
          "--disable-checker-imaging --disable-background-networking --disable-component-update --disable-sync").split()
+MUTED = "/tmp/ink-web-silent"      # while this file is there nothing is heard: he works beside the computer while we try things out
 ALONE = ("--password-store=basic", "--use-mock-keychain", "--mute-audio")      # for tests: his keychain, with which Chrome locks the cookies of a profile, is never asked for, and nothing is to be heard
 
 
@@ -23,7 +24,7 @@ class Chrome:
         # Chrome wants its pipes as numbers 3 and 4; sh puts them there and closes the others. Ours lie above 9, so that sh never writes one over the other
         theirs_r, theirs_w = (fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10) for fd in (r, w)); os.close(r); os.close(w)
         self.process = subprocess.Popen(["/bin/sh", "-c", 'exec 8<&"$1" 9>&"$2"; exec 3<&8 4>&9 8<&- 9>&-; shift 2; exec "$@"', "sh", str(theirs_r), str(theirs_w), program, *FLAGS,
-            "--user-data-dir=" + profile, "--force-device-scale-factor=%g" % scale, "--window-size=%d,%d" % (width, height), *keys, "about:blank"],
+            "--user-data-dir=" + profile, "--force-device-scale-factor=%g" % scale, "--window-size=%d,%d" % (width, height), *keys, *(["--mute-audio"] if os.path.exists(MUTED) else []), "about:blank"],
             pass_fds=(theirs_r, theirs_w), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         os.close(theirs_r); os.close(theirs_w); os.set_blocking(ours_w, False)
         self.read_end, self.write_end, self.rest, self.number, self.answers, self.waiting = ours_r, ours_w, [], 0, {}, {}
