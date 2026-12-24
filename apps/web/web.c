@@ -556,6 +556,12 @@ static void drag_lift(int d, int a) {
  * as the rows come. What lies beyond the page's top and end is no white of that kind, nor is it when the Mac has answered and sent no more: the page ends there. */
 enum { WHITE_MOST = 3, GLIDE_WAITS = 1500 };
 static int tall_lacks(int p) { return tall.is[p & (TALL - 1)] != p && !(ah.ok && tall.paged && (p < ah.f || p >= ah.l)); }
+/* Past the page's end it gives only a third of the way, and goes back when he lets go. (At the top he pulls to load it again: all of the way.) */
+static int tall_ends(int d) {
+    if (!ah.ok || !tall.paged || page.scale > 100 || drag.glide || tall.is[(ah.l + 8) & (TALL - 1)] == ah.l + 8) return d;
+    int end = tall.off - (ah.l - link_h);
+    return end <= drag.shown + link_h && d < end ? end - (end - d) / 3 : d;
+}
 static int tall_known(int to) {
     int from = stand.t > view_top() ? stand.t : view_top(), end = link_h - stand.b < view_end() ? link_h - stand.b : view_end(); /* what a bar covers does not count */
     int most = (end - from) / WHITE_MOST, d = drag.shown, best = d, white = 0, by = to < d ? -1 : 1;
@@ -586,7 +592,7 @@ static void drag_up(int d, int a) {
         int nx = vid.x + (page.scale > 100 ? a : 0), ny = vid.y + d;
         if (nx >= 0 && ny >= 0 && nx + vid.w <= link_w && ny + vid.h <= link_h) vid.x = nx, vid.y = ny, vid_tones = 0;
     }
-    if (page.scale <= 100) d = tall_known(d);
+    if (page.scale <= 100) d = tall_known(tall_ends(d));
     if (carry * v > 0 && held < 300) v += carry; /* quick swipes one after the other go faster */
     carry = 0;
     drag.d = d, drag.a = a;
@@ -692,7 +698,7 @@ static void drag_turn(double now) {
     if (drag.glide) { glide_turn(now); return; }
     if (now < view_free() - DRAW_MS) return;
     int finger = drag.d;
-    drag.d = tall_known(finger);
+    drag.d = tall_known(tall_ends(finger));
     if (drag_moved()) drag_draw(); else if (drag.d != finger) drag.late = now + 15;
     drag.d = finger;
 }
@@ -1519,6 +1525,7 @@ static void at_now(void) {
         else if (was && !ink_pinch.on && have && !keys) view_wait(), view_clear(), view_draw(0, 0, link_w, link_h), view_refresh(0, view_top(), W, view_end() - view_top(), WF_A2, 0);
     } else if (drag.on) {
         if (moving.set && tall.paged) drag.next = tall.off - moving.p;
+        if (moving.set && ah.ok && moving.p + link_h > ah.l) ah.l = moving.p + link_h; /* it has grown */
         drag.base = drag.next, drag.abase = drag.anext, tall_put();
         /* Less far than asked: the page ends there, or Chrome has not scrolled yet (it says its old place right after). Asked once more: the same place twice is the end. */
         int less = drag.glide && drag.waits && ((run.ud && abs(drag.next - drag.sent) > 24) || (run.ua && abs(drag.anext - drag.asent) > 24));

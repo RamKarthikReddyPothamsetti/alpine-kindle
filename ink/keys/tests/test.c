@@ -1,6 +1,7 @@
 /* test.c: the rules of the keyboard, through touch.c and a field that behaves like an app. ./test DIR (a folder it may write in, with words.txt and
  * made.bin: a few made-up pairs, see test.sh) */
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "field.h"
@@ -33,6 +34,9 @@ static void type(const char *s) {
 static void fresh(int kind, const char *s) { field_new(&f, &k, kind, s), f.now += 1000; }
 static void rest(double ms) { field_time(&f, f.now + ms); }
 static const char *row(void) { static char t[200]; t[0] = 0; for (int i = 0; i < k.map.quick; i++) { if (i) strcat(t, "|"); strncat(t, k.map.k[i].label, 40); } return t; }
+
+static const point *slide_at(int i, int *n) { const point *p = slides; for (int j = 0; j < i; j++) p += slides_n[j]; *n = slides_n[i]; return p; }
+static void slide(int i, int every) { int n; const point *p = slide_at(i, &n); double t = f.now + 200; for (int j = 0; j < n; j++) if (j % every == 0 || j >= n - 2) field_raw(&f, t + p[j].t / every, 0, p[j].x >= 0, p[j].x, p[j].y); f.now = t + p[n - 1].t / every + 20; }
 
 /* ---- the rules ---- */
 static void test_places(void) {
@@ -203,12 +207,88 @@ static void test_learn(void) {
     for (int i = 0; i < 3000; i++) { char w[20]; int n = 0; for (int j = i + 1000; j; j /= 10) w[n++] = (char)('b' + j % 10); w[n++] = 'q', w[n] = 0, words_used(&k.words, w, 3); }
     ok(k.words.mines <= MINE_MOST, "there is an end to it", ""), keys_save(&k), again(1), ok(k.words.mines > 900, "a full file is read again", ""), again(0);
 }
+/* What he takes back or wants instead, and what he writes together. All of it from the file, too. */
+static const char *in_file(void) { static char t[60000]; int fd = open(file, O_RDONLY), n = fd < 0 ? 0 : (int)read(fd, t, sizeof t - 1); t[n > 0 ? n : 0] = 0; if (fd >= 0) close(fd); return t; }
+static void without(const char *line) { /* he takes this line out */
+    char t[60000]; snprintf(t, sizeof t, "%s", in_file());
+    char *a = strstr(t, line); ok(a != 0, "the line is there", line);
+    if (!a) return;
+    memmove(a, a + strlen(line), strlen(a + strlen(line)) + 1);
+    FILE *o = fopen(file, "w"); fputs(t, o), fclose(o);
+}
+static void test_wanted(void) {
+    again(0), fresh(KEYS_PROSE, "so "), type("teh "), press(C_DELETE), type("teh is ");
+    again(1), fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "teh ", "typed again after the delete it is his word, also after a restart");
+    keys_save(&k), without("teh 3 !\n"), again(1), fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "the ", "until he takes its line out");
+    again(0), fresh(KEYS_PROSE, ""), type("teh "), press(C_DELETE), press_box(key_named("teh"), 80), type("is "), again(1), fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "teh ", "so is one that he took back in the row");
+    char first[80], other[80];
+    again(0);
+    for (int i = 0; i < 4; i++) {
+        fresh(KEYS_PROSE, ""), type("tge ");
+        if (!i) same(f.s, "the ", "what these letters are read as");
+        if (i == 1) same(f.s, "the ", "one slip turns nothing round");
+        if (i == 3) same(f.s, "toe ", "three times the same does");
+        else press(C_DELETE), type("toe is ");
+    }
+    ok(!words_own(&k.words, "the") && words_own(&k.words, "toe")->n == 3, "the wrong word does not count", "");
+    again(1), fresh(KEYS_PROSE, ""), type("tge "), same(f.s, "toe ", "also after a restart"), press(C_DELETE), press('x');
+    without("@> tge toe 3\n"), again(1), k.words.mines = 0, fresh(KEYS_PROSE, ""), type("tge "), same(f.s, "the ", "and it is forgotten with its line");
+    again(0), fresh(KEYS_PROSE, ""), slide(5, 1), snprintf(first, sizeof first, "%s ", k.cell[0]), snprintf(other, sizeof other, "%s", k.cell[1]), press(C_DELETE);
+    for (int i = 0; i < 3; i++) {
+        fresh(KEYS_PROSE, ""), slide(5, 1);
+        if (i < 2) same(f.s, first, "a slide stays what it was after one other choice");
+        if (strncmp(f.s, other, strlen(other))) press_box(key_named(other), 80);
+        type("is ");
+    }
+    again(1), strcat(other, " "), fresh(KEYS_PROSE, ""), slide(5, 1), same(f.s, other, "after three it is the other word");
+    /* His own pairs, without any list of pairs. */
+    char alone[80]; again(0), fresh(KEYS_PROSE, "qorvan "), type("har "), snprintf(alone, sizeof alone, "%s", f.s), press(C_DELETE);
+    for (int i = 0; i < 3; i++) fresh(KEYS_PROSE, ""), type("qorvan harm "), type("is ");
+    again(1), k.words.mines = 0, ok(strcmp(alone, "qorvan harm ") != 0, "alone it is another word", alone);
+    fresh(KEYS_PROSE, "qorvan "), type("har "), same(f.s, "qorvan harm ", "what he writes behind a word comes right behind it"), press(C_DELETE);
+    fresh(KEYS_PROSE, "there "), type("har "), ok(strcmp(f.s, "there harm ") != 0, "and only there", f.s), press(C_DELETE);
+    int there = 0; while (strcmp(slides_word[there].word, "there")) there++;
+    fresh(KEYS_PROSE, "qorvan "), slide(there, 1), same(f.s, "qorvan the ", "a slide"), press(C_DELETE);
+    for (int i = 0; i < 3; i++) words_two_used(&k.words, TWO_PAIR, "qorvan", "there");
+    fresh(KEYS_PROSE, "qorvan "), slide(there, 1), same(f.s, "qorvan there ", "knows them, too"), press(C_DELETE);
+    for (int i = 0; i < 1500; i++) { char w[20]; int n = 0; for (int j = i + 1000; j; j /= 10) w[n++] = (char)('b' + j % 10); w[n++] = 'q', w[n] = 0, words_two_used(&k.words, TWO_PAIR, w, "is"), words_two_used(&k.words, TWO_PAIR, w, "is"); }
+    num(k.words.two[TWO_PAIR].many, TWO_MOST, "there is an end to them"), ok(words_two(&k.words, TWO_PAIR, "qorvan", 0) != 0, "the most used stay", ""), again(0);
+}
+/* Two programs with one file, one of them perhaps from before there were pairs. */
+static void test_shared(void) {
+    static keys b;
+    again(0), k.words.dirty = 1, keys_save(&k), keys_open(&b, dir);
+    const word_hand start = k.hand;
+    for (int i = 0; i < 3; i++) {
+        words_used(&k.words, "qorvan", 1), words_two_used(&k.words, TWO_PAIR, "qorvan", "harm"), words_keep(&k.words, "teh"), k.hand.dx[6] -= 5, k.hand.seen[6]++;
+        words_used(&b.words, "zeltik", 1), words_two_used(&b.words, TWO_PAIR, "qorvan", "harm"), words_two_used(&b.words, TWO_SLID, "the", "there"), b.hand.dx[7] -= 5, b.hand.seen[7]++;
+    }
+    keys_save(&k), keys_save(&b), k.words.dirty = 1, keys_save(&k);
+    ok(fabsf(k.hand.dx[6] - start.dx[6] + 15) < .1f && fabsf(k.hand.dx[7] - start.dx[7] + 15) < .1f && k.hand.seen[7] == 3 && b.hand.seen[6] == 3, "where the finger lands: each has what both learned", "");
+    ok(strstr(in_file(), "\nqorvan 3\n") && strstr(in_file(), "\nzeltik 3\n") && strstr(in_file(), "\nteh 3 !\n") && strstr(in_file(), "@+ qorvan harm 6\n") && strstr(in_file(), "@~ the there 3\n"), "and so has the file", in_file());
+    int lock = open(dir, O_RDONLY); flock(lock, LOCK_EX), words_used(&k.words, "zeltik", 1);
+    num(keys_save(&k), 0, "while the other one writes, this one waits, but not for ever"), close(lock), num(keys_save(&k), 1, "and writes later");
+    FILE *o = fopen(file, "w"); fputs("# Learned by the keyboard: a word and how often you used it.\nqorvan 5\nteh 3\n@g -23.0 9.0 3\n", o), fclose(o);
+    k.words.dirty = 1, keys_save(&k), ok(strstr(in_file(), "@+ qorvan harm 6\n") && strstr(in_file(), "\nteh 3 !\n") && strstr(in_file(), "\nqorvan 5\n") && !strstr(in_file(), "zeltik"), "an older keyboard that writes the file does not take the new lines out", in_file());
+    without("@+ qorvan harm 6\n"), k.words.dirty = 1, keys_save(&k), ok(!strstr(in_file(), "@+ qorvan"), "he does, while it runs", "");
+    keys_show(&b, KEYS_PROSE, "", ""), keys_hide(&b), words_keep(&k.words, "plimzo"), keys_save(&k);
+    ok(!words_own(&b.words, "plimzo"), "a keyboard that is put away knows nothing of it yet", ""), keys_show(&b, KEYS_TERMINAL, "", "");
+    ok(words_own(&b.words, "plimzo") != 0, "when it comes up again it knows what the other one has learned", in_file());
+    b.words.dirty = 0, keys_close(&b), again(0);
+}
 static void test_kinds(void) {
     fresh(KEYS_TERMINAL, ""), same(row(), "esc|tab|ctrl|||/|-|~||||", "the terminal's row") , type("teh "), same(f.s, "teh ", "the terminal corrects nothing");
     f.said[0] = 0, press(C_ESC), press(C_TAB), press(C_CTRL), press('c'), press(C_UP), press(C_LEFT), press(C_CTRL), press(' ');
     same(f.said, "[key Esc][key Tab][key Ctrl+c][move 0 -1][move -1 0][key Ctrl+Space]", "keys of a terminal");
     f.said[0] = 0, press(C_CTRL), press(C_CTRL), press('c'), same(f.said, "[c]", "ctrl twice is off again");
     fresh(KEYS_ADDRESS, ""), same(row(), ".com|.in|.org|/|:|.|-|@", "an address has its signs"), type("teh"), press_box(key_named(".com"), 80), same(f.s, "teh.com", "and corrects nothing");
+    /* A terminal: only slid words may be learned. Nothing of what he types, or what stood beside it. */
+    again(0), fresh(KEYS_TERMINAL, "");
+    for (int i = 0; i < 4; i++) slide(0, 1), type("hunter "), slide(1, 1), press(C_DELETE), type("hunter "), slide(1, 1), press(C_DELETE), press(C_DELETE);
+    for (int i = 0; i < 3; i++) fresh(KEYS_ADDRESS, ""), slide(1, 1), type("hunter "), fresh(KEYS_PASSWORD, ""), type("hunter "), fresh(KEYS_TERMINAL, "");
+    ok(k.words.mines == 1 && words_own(&k.words, "hello") && words_own(&k.words, "hello")->n == 4, "a terminal learns the slid word that stays, and nothing else", k.words.mines > 1 ? k.words.mine[1].s : "");
+    num(k.words.two[TWO_PAIR].many + k.words.two[TWO_TYPED].many + k.words.two[TWO_SLID].many, 0, "nor what stood together");
+    keys_save(&k), ok(strstr(in_file(), "\nhello 4\n") && !strstr(in_file(), "hunter"), "so says the file", in_file());
     fresh(KEYS_PASSWORD, "");
     static const char *const secret = "correcthorsebattery";
     type("correcthorsebattery"), press(C_DELETE), press('y'), same(f.s, secret, "a password is typed");
@@ -252,8 +332,6 @@ static void test_space(void) {
     fresh(KEYS_PROSE, "teh"), space_to((int[]){500, 1266, 526, 1266, 526, 1266}, 3, 60), type(" "), same(f.s, "teh ", "after a move no old word is corrected");
     fresh(KEYS_PASSWORD, ""), space_to((int[]){500, 1266, 474, 1266, 474, 1266}, 3, 60), same(f.said, "[move -1 0]", "it works in every field");
 }
-static const point *slide_at(int i, int *n) { const point *p = slides; for (int j = 0; j < i; j++) p += slides_n[j]; *n = slides_n[i]; return p; }
-static void slide(int i, int every) { int n; const point *p = slide_at(i, &n); double t = f.now + 200; for (int j = 0; j < n; j++) if (j % every == 0 || j >= n - 2) field_raw(&f, t + p[j].t / every, 0, p[j].x >= 0, p[j].x, p[j].y); f.now = t + p[n - 1].t / every + 20; }
 static void test_slide(void) {
     again(0);
     fresh(KEYS_PROSE, ""), slide(0, 1), same(f.s, "hello ", "a slide is a word and a space"), num(k.cells, 3, "with two others to choose from");
@@ -386,7 +464,7 @@ int main(int c, char **v) {
     if (c < 2) return 2;
     dir = v[1], snprintf(file, sizeof file, "%s/learned.txt", dir), f.now = 1000, again(0);
     ok(k.words.many > 80000, "the word list is there", "");
-    test_places(), test_turned(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
+    test_places(), test_turned(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_wanted(), test_shared(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
     keys_close(&k);
     static keys none; num(keys_open(&none, "/nowhere"), 0, "without a list"), k = none, dir = "/nowhere";
     fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "teh ", "it still types"), keys_close(&k);

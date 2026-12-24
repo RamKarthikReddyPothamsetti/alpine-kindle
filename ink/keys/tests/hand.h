@@ -28,4 +28,23 @@ static void aim(const word_hand *start, char letter, int his, double scatter, in
 static void tap(field *f, double *now, int x, int y) { field_raw(f, *now, 0, 1, x, y), field_raw(f, *now + 90, 0, 0, x, y), *now += 180; }
 /* What the key says he hit there. */
 static int hit(const keys *k, int x, int y) { int s = layout_at(&k->map, &k->hand, x, y); return s >= 0 && k->map.k[s].code > 0 ? k->map.k[s].code : 0; }
+static inline int code_at(const keys *k, int code, int *x, int *y) { for (int i = 0; i < k->map.n; i++) if (k->map.k[i].code == code) { box b = k->map.k[i].b; *x = b.x + b.w / 2, *y = b.y + b.h / 2; return 1; } return 0; }
+static inline void press(field *f, double *now, int code) { int x, y; if (code_at(f->k, code, &x, &y)) tap(f, now, x, y); }
+/* From letter to letter, slower at the turns, which come out round. A finger passes to the right of the keys and low. */
+static inline void slide(field *f, double *now, const word_hand *h, const char *word, double scatter) {
+    enum { MOST = 500 };
+    double x[MOST], y[MOST], lx = 0, ly = 0;
+    int n = 0;
+    for (const char *c = word; *c; c++) {
+        if (c > word && *c == c[-1]) continue;
+        double tx = h->x[*c - 'a'] + 14 + .07 * (536 - h->x[*c - 'a']) + bell() * scatter, ty = h->y[*c - 'a'] + 18 + bell() * scatter * .85;
+        int m = c == word ? 1 : 4 + (int)(hypot(tx - lx, ty - ly) / 24);
+        for (int i = 1; i <= m && n < MOST; i++, n++) { double t = (double)i / m; t = t * t * (3 - 2 * t), x[n] = lx + (tx - lx) * t, y[n] = ly + (ty - ly) * t; if (m == 1) x[n] = tx, y[n] = ty; }
+        lx = tx, ly = ty;
+    }
+    for (int i = 0; i < n; i++) { int a = i ? i - 1 : i, b = i < n - 1 ? i + 1 : i; field_raw(f, *now, 0, 1, (int)((x[a] + x[i] + x[b]) / 3), (int)((y[a] + y[i] + y[b]) / 3)), *now += 12; }
+    field_raw(f, *now, 0, 0, (int)x[n - 1], (int)y[n - 1]), *now += 150;
+}
+/* 1: it has two letters that differ, else it cannot be slid. */
+static inline int turns(const char *w) { for (; w[1]; w++) if (w[0] != w[1]) return 1; return 0; }
 #endif

@@ -15,6 +15,7 @@ static const float OFF_X = .10f, OFF_Y = .20f;  /* the whole path may lie so muc
 static const float HAND_X = .15f, HAND_Y = .20f, HAND_IN = .075f;
 /* Second look: how far beside a letter, how far off the straight way; the ends say more. Chosen on made-up slides with his way, not on his own. */
 static const float PASS_X = .40f, PASS_Y = .28f, WAY = .30f, WAY_WEIGHT = 2.00f, PASS_END = 1.50f, PASS_OFTEN = .45f, PASS_FIRST = 4.00f;
+static const float MEANT_TWICE = 8, MEANT = 20;  /* so much better, in the second look, is what he wanted twice, or more often, instead of the word a slide is read as */
 static const float MISSED = 14;                 /* a word whose letters he passed so far away cannot win the second look: it is not looked at */
 /* Under 60 dots a finger has tapped. The panel joins two quick taps into one touch: one big jump and hardly anything else is no slide. */
 static const float TAP_DOTS = 60, JUMP_DOTS = 280;
@@ -215,14 +216,21 @@ static int prepare(slide *s, const word_hand *h, const int (*path)[2], const int
     s->hints = slow_places(&s->b, path, ms, n, all, s->slow, s->when), s->many = 0;
     return 1;
 }
-int slide_word(const word_store *w, const word_hand *h, const char *before, const int (*path)[2], const int *ms, int n, char out[3][WORD_ROOM]) {
+int slide_word(const word_store *w, const word_hand *h, const char *before, const int (*path)[2], const int *ms, int n, char out[3][WORD_ROOM], char read[WORD_ROOM]) {
     slide s;
+    char text[TOP][WORD_ROOM];
     uint8_t from[ENDS], to[ENDS], l[WORD_LONG];
-    float best[3];
-    int many = 0, last = pairs_before(w, before);
+    float best[3], worth[TOP];
+    int many = 0, first = 0, last = pairs_before(w, before);
     if (n > PATH_MOST) n = PATH_MOST;
     if (!w->pool || n < 2 || !prepare(&s, h, path, ms, n)) return 0;
     int a = near_letters(&s.b, s.p.x[0], s.p.y[0], from), b = near_letters(&s.b, s.p.x[PLACES - 1], s.p.y[PLACES - 1], to);
+    for (const word_two *o = 0; (o = words_two(w, TWO_PAIR, before, o));) { /* what he himself writes behind the word before */
+        int len = words_codes(o->b, l), p;
+        if (memchr(l, 26, (size_t)len) || !memchr(from, l[0], (size_t)a) || !memchr(to, l[len - 1], (size_t)b) || (p = words_worth(w, o->b)) < 0) continue;
+        const word_mine *m = words_own(w, o->b);
+        look_at(&s, l, len, ln_of(p) + .1f * (float)pairs_his(w, o, last), m && words_mine_prior(m) >= 0 ? MINE | (uint32_t)(m - w->mine) : words_place(w, l, len), 0);
+    }
     for (int i = 0; i < w->mines; i++) {
         const word_mine *m = &w->mine[i];
         int p = words_mine_prior(m), len = 0;
@@ -246,12 +254,20 @@ int slide_word(const word_store *w, const word_hand *h, const char *before, cons
     }
     for (int i = 0; i < s.many; i++) {
         uint32_t at = s.top[i].at;
-        char t[WORD_ROOM] = "";
+        char *t = text[i];
         int len = 0;
         if (at & MINE) { const word_mine *m = &w->mine[at & ~MINE]; len = m->len, memcpy(t, m->s, (size_t)len + 1); for (int j = 0; j < len; j++) l[j] = (uint8_t)words_code(t[j]); }
-        else { const uint8_t *q = w->pool + (at & 0xFFFFFF); len = (int)(at >> 24), memcpy(l, q + 1, (size_t)len); for (int j = 0; j < len; j++) t[j] = (char)('a' + l[j]); }
+        else { const uint8_t *q = w->pool + (at & 0xFFFFFF); len = (int)(at >> 24), memcpy(l, q + 1, (size_t)len), t[len] = 0; for (int j = 0; j < len; j++) t[j] = (char)('a' + l[j]); }
         uint8_t once[WORD_LONG];
-        float score = passes(&s.b, &s.p, once, letters_of(l, len, once)) - PASS_OFTEN * s.top[i].often + PASS_FIRST * s.top[i].score;
+        worth[i] = passes(&s.b, &s.p, once, letters_of(l, len, once)) - PASS_OFTEN * s.top[i].often + PASS_FIRST * s.top[i].score;
+        if (worth[i] < worth[first]) first = i;
+    }
+    if (!s.many) return 0;
+    strcpy(read, text[first]);
+    const word_two *meant = words_meant(w, TWO_SLID, read);
+    for (int i = 0; i < s.many; i++) {
+        const char *t = text[i];
+        float score = worth[i] - (!meant || strcmp(meant->b, t) ? 0 : meant->n < 3 ? MEANT_TWICE : MEANT);
         int k = 0;
         while (k < many && strcmp(out[k], t)) k++;
         if (k < many && best[k] <= score) continue;

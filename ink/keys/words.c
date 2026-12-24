@@ -18,6 +18,7 @@ enum {
     COST_MORE = NAT(5.5), COST_MORE_TWIN = NAT(1), COST_SWAP = NAT(3), COST_NO_SPACE = NAT(3.5), COST_GROW = NAT(.55),
     UNKNOWN = 96, UNKNOWN_LETTER = 3,            /* a word of nobody's list counts as this common (10 ln), and less with each letter */
     SURE = NAT(1.2), SURE_LISTED = NAT(4), SURE_FITS = NAT(2), SURE_NEXT = NAT(.35), SURE_SHORT = NAT(1.5), WORSE = NAT(2.5), /* a word that fits so much worse than the letters as they are is not offered */
+    MEANT_TWICE = NAT(1.5), MEANT = NAT(6),      /* what he wanted instead of these letters twice, or more often, beats the best by so much: enough against letters nobody knows, then against a word of the list, too */
     FAR = 1 << 28
 };
 static const float COMMON = .62f, PAIR = 27;     /* what being common is worth; ln of all words counted together */
@@ -107,12 +108,8 @@ int words_have(const word_store *s, const char *t) {
     uint32_t v = words_place(s, w, words_codes(t, w));
     return v ? s->pool[v & 0xFFFFFF] : -1;
 }
-static const word_mine *own(const word_store *s, const char *t) {
-    for (int i = 0; i < s->mines; i++) if (!strcmp(s->mine[i].s, t)) return &s->mine[i];
-    return 0;
-}
 int words_known(const word_store *s, const char *t) {
-    const word_mine *m = own(s, t);
+    const word_mine *m = words_own(s, t);
     return words_have(s, t) >= 0 || (m && m->n >= WORD_KNOWN);
 }
 
@@ -243,12 +240,17 @@ void words_find(const word_store *s, const word_hand *h, const char *before, con
     prepare(&f, h, t, n);
     for (int i = 0; i < n; i++) w[i] = t[i].c, sum[i + 1] = sum[i] + f.cost[i][w[i]], as[i] = letter(w[i]), as[i + 1] = 0;
     for (int i = 0; i < 256; i++) prior[i] = words_prior(i);
-    const word_mine *m = own(s, as);
-    int common = words_have(s, as), mine = m ? words_mine_prior(m) : -1, last = pairs_before(s, before), more = last < 0 ? 0 : pairs_more(s, last, pairs_number(s, as));
+    const word_mine *m = words_own(s, as);
+    int common = words_have(s, as), mine = m ? words_mine_prior(m) : -1, last = pairs_before(s, before), more = pairs_all(s, last, before, as);
     out->typed = sum[n] - (mine > 0 ? mine : words_prior(common > 0 ? common : UNKNOWN - UNKNOWN_LETTER * n)) - words_prior(more);
     if (!common) return; /* a word never to offer: what he typed stays */
     f.row = (best){WORD_ROW, 0, out->typed + WORSE, out->row}, f.fix = (best){WORD_FIX, 0, out->typed + WORSE, out->fix};
-    /* His own words first: they are few, and a good one makes the rest shorter. */
+    /* What he himself writes behind the word before, and his own words first: they are few, and a good one makes the rest shorter. */
+    for (const word_two *o = 0; (o = words_two(s, TWO_PAIR, before, o));) {
+        uint8_t q[WORD_LONG];
+        int len = words_codes(o->b, q), p = len < n - 1 ? -1 : words_worth(s, o->b);
+        if (p >= 0) look(&f, q, len, p + words_prior(pairs_his(s, o, last)));
+    }
     for (int i = 0; i < s->mines; i++) {
         uint8_t q[WORD_LONG];
         int p = words_mine_prior(&s->mine[i]), len = s->mine[i].len;
@@ -283,8 +285,14 @@ void words_find(const word_store *s, const word_hand *h, const char *before, con
             if (n < 2 || len < 2 || (k < 3 ? low[k][q[1] * 27 + q[2]] : f.cost[0][q[1]] + f.cost[1][q[2]] + cost - least[0]) - p < bound) look(&f, q + 1, len, p);
         }
     }
+    const word_two *meant = words_meant(s, TWO_TYPED, as);
+    if (meant && words_known(s, meant->b)) {
+        int best = f.fix.many && out->fix[0].score < out->typed ? out->fix[0].score : out->typed, len = (int)strlen(meant->b);
+        best -= meant->n < 3 ? MEANT_TWICE : MEANT;
+        keep(&f.fix, meant->b, len, best), keep(&f.row, meant->b, len, best);
+    }
     out->rows = f.row.many, out->fixes = f.fix.many;
-    out->fits = !more && last >= 0 && out->fixes && pairs_more(s, last, pairs_number(s, out->fix[0].s)) > 0;
+    out->fits = !more && out->fixes && pairs_all(s, last, before, out->fix[0].s) > 0;
 }
 int words_sure(const word_store *s, const word_tap *t, int n, const word_found *f) {
     char as[WORD_ROOM] = "";

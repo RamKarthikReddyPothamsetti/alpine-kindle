@@ -7,8 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static const float COUNTS = .8f;                 /* how much of what the pair list says is believed: ... */
-enum { MOST = 40 };                              /* ... and never more than this (10 ln). Both set with tests/sentence_eval.c */
+static const float COUNTS = .8f;                 /* how much of what the pair list says is believed, up to PAIR_MOST. Both set with tests/sentence_eval.c */
 
 void pairs_close(word_pairs *p) { free(p->file), free(p->word), memset(p, 0, sizeof *p); }
 /* The whole file, or 0. */
@@ -51,7 +50,7 @@ int pairs_before(const word_store *s, const char *before) {
     int n = before && *before ? pairs_number(s, before) : 0;
     return !s->pairs.words || !before || (*before && !n) ? -1 : n;
 }
-static int worth(int more) { int n = (int)((float)more * COUNTS); return n < MOST ? n : MOST; }
+static int worth(int more) { int n = (int)((float)more * COUNTS); return n < PAIR_MOST ? n : PAIR_MOST; }
 word_next pairs_next(const word_store *s, int before, uint32_t i) {
     const word_pairs *p = &s->pairs;
     if (before < 0 || (i += p->first[before]) >= p->first[before + 1]) return (word_next){0, -1};
@@ -63,4 +62,13 @@ int pairs_more(const word_store *s, int before, int number) {
     uint32_t lo = p->first[before], end = p->first[before + 1], hi = end;
     while (lo < hi) { uint32_t mid = (lo + hi) / 2; if (p->next[mid] < number) lo = mid + 1; else hi = mid; }
     return lo < end && p->next[lo] == number ? worth(p->more[lo]) : 0;
+}
+int pairs_his(const word_store *s, const word_two *o, int before) {
+    const word_mine *m = words_own(s, o->b);
+    int his = o->n < 2 ? 0 : o->n < 3 ? PAIR_MOST / 2 : PAIR_MOST, more = m ? pairs_more(s, before, m->pair) : 0;
+    return his > more ? his : more;
+}
+int pairs_all(const word_store *s, int number, const char *before, const char *t) {
+    for (const word_two *o = 0; (o = words_two(s, TWO_PAIR, before, o));) if (!strcmp(o->b, t)) return pairs_his(s, o, number);
+    return number < 0 ? 0 : pairs_more(s, number, pairs_number(s, t));
 }

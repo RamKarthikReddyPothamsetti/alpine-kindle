@@ -3,25 +3,7 @@
  * half 1 and 2: every second sentence (the numbers of pairs.c were set with half 1 only), 0: all. hand, scatter, slips: hand.h; for slides scatter is how
  * far beside a letter the finger turns. With pairs.bin in DIR and without it the fingers do the same. -v: which words went wrong. Nothing is learned. */
 #include "hand.h"
-static int code_at(const keys *k, int code, int *x, int *y) { for (int i = 0; i < k->map.n; i++) if (k->map.k[i].code == code) { box b = k->map.k[i].b; *x = b.x + b.w / 2, *y = b.y + b.h / 2; return 1; } return 0; }
-static void press(field *f, double *now, int code) { int x, y; if (code_at(f->k, code, &x, &y)) tap(f, now, x, y); }
-/* From letter to letter, slower at the turns, which come out round. A finger passes to the right of the keys and low. */
-static void slide(field *f, double *now, const word_hand *h, const char *word, double scatter) {
-    enum { MOST = 500 };
-    double x[MOST], y[MOST], lx = 0, ly = 0;
-    int n = 0;
-    for (const char *c = word; *c; c++) {
-        if (c > word && *c == c[-1]) continue;
-        double tx = h->x[*c - 'a'] + 14 + .07 * (536 - h->x[*c - 'a']) + bell() * scatter, ty = h->y[*c - 'a'] + 18 + bell() * scatter * .85;
-        int m = c == word ? 1 : 4 + (int)(hypot(tx - lx, ty - ly) / 24);
-        for (int i = 1; i <= m && n < MOST; i++, n++) { double t = (double)i / m; t = t * t * (3 - 2 * t), x[n] = lx + (tx - lx) * t, y[n] = ly + (ty - ly) * t; if (m == 1) x[n] = tx, y[n] = ty; }
-        lx = tx, ly = ty;
-    }
-    for (int i = 0; i < n; i++) { int a = i ? i - 1 : i, b = i < n - 1 ? i + 1 : i; field_raw(f, *now, 0, 1, (int)((x[a] + x[i] + x[b]) / 3), (int)((y[a] + y[i] + y[b]) / 3)), *now += 12; }
-    field_raw(f, *now, 0, 0, (int)x[n - 1], (int)y[n - 1]), *now += 150;
-}
 static void forget(keys *k) { k->use.by = k->words.mines = k->words.dirty = 0, layout_hand(&k->hand, 0); }
-static int turns(const char *w) { for (; w[1]; w++) if (w[0] != w[1]) return 1; return 0; }
 int main(int c, char **v) {
     static keys k; static field fi; static word_hand start;
     char line[400];

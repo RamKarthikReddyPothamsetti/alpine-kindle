@@ -290,6 +290,10 @@ def test_close():
     s.until(lambda t: t['fds'] == before, 'six starts and ends leave no file open'); ok(len(s.apps()) == 2, 'and no program')
     s.end()
 
+def test_again_keys():
+    """An app whose keyboard was open has it again when Ink comes back: else it would think it is open, and no tap could open it."""
+    s = Sim(); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.6); dark = row_dark(s.dump(), 1266, 860, 1040); s.p.kill(); s.p.wait(); n = Sim(again=True, folder=s.dir)
+    n.shown('typist', 'the app is in front again'); time.sleep(1); ok(dark and row_dark(n.dump(), 1266, 860, 1040), 'and its keyboard is there, as before'); n.end()
 def test_again():
     s = Sim(); s.at_home(); s.open('plain1'); s.shown('plain1'); s.home(); s.at_home(); s.open('list'); s.shown('list'); time.sleep(.2)
     s.swipe(500, 1200, 500, 300, 100); s.until(lambda t: t['rests'] and t['top'] > 800, 'scrolled'); time.sleep(1.2); st = s.state(); picture = s.dump(); kids = s.apps()

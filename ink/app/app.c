@@ -197,6 +197,7 @@ static int join(ink_app *a) {
     if (!box_empty(a->pinch)) say_pinch(a);
     if (!box_empty(a->twice[0]) || !box_empty(a->twice[1])) ink_can_double(a, a->twice[0], a->twice[1]);
     if (a->keys_told) say_keys_tap(a);
+    if (a->keys) say(a, &a->typed);
     if (a->on->moves) say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_FAR, .value = 1});
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
@@ -283,7 +284,7 @@ void ink_keys(ink_app *a, int kind, const char *before, const char *after) {
     if (b > most) for (before += b - most, b = most; b && (*before & 0xC0) == 0x80; before++) b--;
     m.value = b;
     snprintf(m.text, sizeof m.text, "%s%s", before, after);
-    say(a, &m);
+    a->typed = m, say(a, &m);
 }
 /* Longer than a message: it goes along as a file without a name. */
 static int hand_over(ink_app *a, wire m, const void *b, int n) {

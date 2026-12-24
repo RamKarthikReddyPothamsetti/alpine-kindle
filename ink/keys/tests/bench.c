@@ -13,6 +13,17 @@ int main(int c, char **v) {
     struct timespec nap = {0, idle * 1000000L};
     if (c < 2 || !keys_open(&k, v[1])) return 2;
     printf("open: %.0f ms, %u words, struct %zu kB\n", ms() - t, k.words.many, sizeof k / 1024);
+    double bare = 1e9, full = 1e9;
+    word_found h; word_tap w[] = {{.c = 7}, {.c = 0}}; /* "ha" behind "the": with nothing learned, and with all places taken, 200 of the pairs behind "the" */
+    for (int r = 0; r < 20; r++) t = ms(), words_find(&k.words, &k.hand, "the", w, 2, &h), bare = fmin(bare, ms() - t);
+    for (int i = 0; i < MINE_MOST; i++) {
+        char a[8] = {(char)('a' + i % 26), (char)('a' + i / 26 % 26), (char)('a' + i / 676), 'q', 'x', 0};
+        words_used(&k.words, a, 3);
+        if (i < TWO_MOST) for (int j = 0; j < 3; j++) words_two_used(&k.words, TWO_PAIR, i < 200 ? "the" : a, i < 200 ? a : "the");
+    }
+    for (int r = 0; r < 20; r++) t = ms(), words_find(&k.words, &k.hand, "the", w, 2, &h), full = fmin(full, ms() - t);
+    printf("find \"ha\": %.3f ms, with everything learned that has a place %.3f\n", bare, full);
+    k.words.mines = k.words.dirty = 0, memset(k.words.two, 0, sizeof k.words.two);
     const point *p = typing;
     static const char *const longs[] = {"internationalization", "congratulations", "t", "th", "te", "s", "co", "qqqqqqqq", "helo", "inthe", "tomorow"};
     for (int l = 0; l < 11; l++) {

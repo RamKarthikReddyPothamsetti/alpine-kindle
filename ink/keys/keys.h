@@ -13,7 +13,8 @@
  *
  * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns, and looks at the word before for all of it.
  * ADDRESS   signs in the quick row, slides; corrects nothing.
- * TERMINAL  letters as typed, and slides: a slid word is put in as it is, corrected and learned is nothing; Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
+ * TERMINAL  letters as typed, and slides: a slid word is put in as it is, and learned: it is one the keyboard knows already. Typed letters are never kept, nor which words stood
+ *           together: a password may be typed there. Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
 #ifndef INK_KEYS_H
 #define INK_KEYS_H
 #include "../touch/touch.h"
@@ -52,9 +53,11 @@ typedef struct keys {
     int row, cells, sure, space, last;  /* space: the last letter is a space we put in ourselves, as behind every slid word; last: the letter he typed just now, 0: he did something else */
     char cell[3][2 * WORD_ROOM];
     struct { int on, n; char lead[2], sep[2], typed[2 * WORD_ROOM]; } done; /* the word just put in: one delete takes all n letters. typed: what he had typed, if we corrected it */
-    struct { int by, n; char s[2 * WORD_ROOM]; word_tap tap[WORD_LONG]; } use; /* what will be learned if he goes on */
-    char keep[8][WORD_ROOM]; int keeps; /* words whose correction he took back: never corrected again */
+    struct { int by, n, slid, chose; char s[2 * WORD_ROOM], from[2 * WORD_ROOM], prev[WORD_ROOM]; word_tap tap[WORD_LONG]; } use; /* what will be learned if he goes on. from: what he typed, or what
+                                           his slide (slid) was read as; chose: he wanted s in the place of another word; prev: the word before, "": not known */
+    int gone;                           /* where that word was just taken out, as place_of(): what he writes there now is what he wanted. 0: nowhere */
     double now, save;
+    int shut;                      /* it was put away: before it shows again it looks into its file */
     key_out *out, spill; int outs, missed; /* missed: changes that did not fit into out: must stay 0 */
 } keys;
 

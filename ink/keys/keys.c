@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 enum { ROW_SIGNS, ROW_TYPING, ROW_DONE, ROW_GONE }; /* the quick row: signs; the word being typed; the word just put in; the word just taken out */
 enum { LATE = 600, SAVE_AFTER = 5000, SAVE_AGAIN = 60000 };
@@ -17,7 +18,7 @@ static int is_letter(int c) { return key_letter(c) || c == '\''; }
 
 /* ---- what we say ---- */
 static key_out *say(keys *k, int what) {
-    if (what == K_ENTER || what == K_MOVE || what == K_KEY) k->last = k->space = k->done.on = 0; /* the cursor is not behind the last word any more */
+    if (what == K_ENTER || what == K_MOVE || what == K_KEY) k->last = k->space = k->done.on = k->gone = 0; /* the cursor is not behind the last word any more */
     if (k->outs == 8) { k->missed++; return &k->spill; }
     key_out *o = &k->out[k->outs++];
     *o = (key_out){.what = what};
@@ -35,7 +36,7 @@ static void change(keys *k, int cut, const char *text) {
     int n = (int)strlen(text);
     o->n = cut, snprintf(o->text, sizeof o->text, "%s", text);
     k->space = 0, k->said_at = k->now, k->last = n ? (unsigned char)text[n - 1] : 0;
-    if (!has_text(k)) return;
+    if (!has_text(k)) { k->gone = 0; return; } /* we do not see where he writes: only a slide right after the delete is in the place of that word */
     while (cut-- > 0 && k->have) k->have = back(k->before, k->have);
     if (k->have + n > BEFORE_MOST) {
         int away = k->have + n - BEFORE_MOST + 40;
@@ -96,7 +97,13 @@ static void show_keys(keys *k) {
     layout_keys(&k->map, k->page, k->shift, enter[k->kind]);
 }
 static void turn_page(keys *k, int page, int shift) { if (page != k->page || shift != k->shift) k->page = page, k->shift = shift, show_keys(k); }
-static int kept(const keys *k, const char *s) { for (int i = 0; i < 8; i++) if (!strcmp(k->keep[i], s)) return 1; return 0; }
+/* Where the n letters before the cursor begin, without the spaces before them; from 1 on. */
+static int place_of(const keys *k, int n) { int at = k->have - n; while (at > 0 && k->before[at - 1] == ' ') at--; return at + 1; }
+/* s stands before the cursor: did he take back its correction, once or just now? */
+static int kept(const keys *k, const char *s) {
+    const word_mine *m = words_own(&k->words, s);
+    return (m && m->keep) || (k->gone == place_of(k, (int)strlen(s)) && !k->use.slid && !strcasecmp(k->use.from, s));
+}
 
 /* The words for what stands before the cursor now. */
 static void suggest(keys *k) {
@@ -117,7 +124,7 @@ static void suggest(keys *k) {
     show_row(k);
 }
 
-/* ---- learning: only what he left standing, only in prose ---- */
+/* ---- learning: only what he left standing, in prose, and slid words in a terminal ---- */
 static void learn_hand(keys *k) {
     enum { SURE_AFTER = 60, START = 8 };
     word_hand *h = &k->hand;
@@ -132,25 +139,37 @@ static void learn_hand(keys *k) {
 }
 /* He goes on: the last word was right. */
 static void go_on(keys *k) {
-    char low[2 * WORD_ROOM];
-    if (k->use.by && k->kind == KEYS_PROSE) {
-        int by = k->use.by;
+    char low[2 * WORD_ROOM], from[2 * WORD_ROOM];
+    if (k->use.by && (k->kind == KEYS_PROSE || k->kind == KEYS_TERMINAL)) {
+        word_store *w = &k->words;
+        const char *prev = k->use.prev;
+        int by = k->use.by, slid = k->use.slid, kind = slid ? TWO_SLID : TWO_TYPED;
         if (style_of(k->use.s, (int)strlen(k->use.s), low) >= 0 && !strchr(low, ' ')) {
-            if (by > 1 && words_known(&k->words, low)) by = 1;
-            words_used(&k->words, low, by), learn_hand(k);
+            style_of(k->use.from, (int)strlen(k->use.from), from);
+            int right = !strcmp(low, from), his = by > 1 || (right && k->use.chose && !slid);
+            if (by > 1 && words_known(w, low)) by = 1;
+            words_used(w, low, by), learn_hand(k);
+            if (his) words_keep(w, low);
+            if (right) words_two_not(w, kind, from);
+            else if (k->use.chose && (slid || strncmp(low, from, strlen(from)))) words_two_used(w, kind, from, low); /* typed letters that only go on were not wrong */
+            if (*prev && pairs_more(w, pairs_before(w, prev), pairs_number(w, low)) < PAIR_MOST) words_two_used(w, TWO_PAIR, prev, low); /* the others can count for no more */
         }
         if (k->words.dirty && k->save > 1e17) k->save = k->now + SAVE_AFTER;
     }
     k->use.by = k->done.on = k->last = 0;
 }
-static void will_learn(keys *k, const char *s, int by, int touched) {
+/* s is about to stand in the place of the cut letters before the cursor. */
+static void will_learn(keys *k, const char *s, int by, int touched, int cut) {
+    const char *prev = k->kind == KEYS_PROSE ? word_before(k, cut, k->use.prev) : 0;
+    if (!prev || !*prev) *k->use.prev = 0;
+    k->use.chose = k->gone == place_of(k, cut), k->gone = 0;
+    if (!k->use.chose) k->use.slid = 0, snprintf(k->use.from, sizeof k->use.from, "%s", s);
     k->use.by = by, k->use.n = 0;
     snprintf(k->use.s, sizeof k->use.s, "%s", s);
     int same = touched && (int)strlen(s) == k->taps;
     for (int i = 0; i < k->taps && same; i++) k->use.tap[i] = k->tap[i], k->use.tap[i].c = (uint8_t)words_code(s[i]), same = words_code(s[i]) >= 0;
     if (same) k->use.n = k->taps;
 }
-static void keep_it(keys *k, const char *s) { char low[2 * WORD_ROOM]; if (strlen(s) < WORD_ROOM && style_of(s, (int)strlen(s), low) >= 0 && !kept(k, low)) snprintf(k->keep[k->keeps++ & 7], WORD_ROOM, "%.*s", WORD_ROOM - 1, low); }
 
 /* ---- typing ---- */
 static void letter(keys *k, int c, const word_tap *t) {
@@ -185,7 +204,7 @@ static void plain(keys *k, const char *s) {
 /* Everything that is no letter. In prose it ends a word, and then the word is judged. */
 static void sign(keys *k, int c) {
     char s[2] = {(char)c, 0};
-    if (k->kind == KEYS_TERMINAL && k->ctrl) { snprintf(say(k, K_KEY)->text, 16, "Ctrl+%s", c == ' ' ? "Space" : s); k->ctrl = 0, show_row(k); return; }
+    if (k->kind == KEYS_TERMINAL && k->ctrl) { snprintf(say(k, K_KEY)->text, 16, "Ctrl+%s", c == ' ' ? "Space" : s); k->ctrl = k->use.by = 0, show_row(k); return; }
     if (k->kind == KEYS_PROSE && c == '\'') { letter(k, c, &(word_tap){.at = 1}); if (k->page) turn_page(k, PAGE_LETTERS, 0); return; }
     if (k->kind == KEYS_PROSE) {
         int ends = strchr(" .,?!:;)", c) != 0, n = word_now(k), put = k->space;
@@ -193,7 +212,8 @@ static void sign(keys *k, int c) {
             char typed[sizeof k->cell[0]];
             snprintf(typed, sizeof typed, "%s", k->cell[0]);
             go_on(k), swap_cells(k, 1);
-            will_learn(k, k->cell[0], 1, 1);
+            will_learn(k, k->cell[0], 1, 1, n);
+            if (!k->use.chose) snprintf(k->use.from, sizeof k->use.from, "%s", typed);
             put_word(k, n, "", k->cell[0], s);
             snprintf(k->done.typed, sizeof k->done.typed, "%s", typed);
             show_row(k);
@@ -201,7 +221,7 @@ static void sign(keys *k, int c) {
             return;
         }
         go_on(k);
-        if (n > 1 && ends && k->taps == n) { char w[WORD_ROOM]; snprintf(w, sizeof w, "%.*s", n, k->before + k->have - n), will_learn(k, w, 1, 1); }
+        if (n > 1 && ends && k->taps == n) { char w[WORD_ROOM]; snprintf(w, sizeof w, "%.*s", n, k->before + k->have - n), will_learn(k, w, 1, 1, n); }
         if (put && c == ' ') k->space = 0; /* our space is there already */
         else if (put && ends) change(k, 1, s); /* and it moves behind the sign's place */
         else change(k, 0, s);
@@ -220,28 +240,31 @@ static void choose(keys *k, int i) {
     snprintf(word, sizeof word, "%s", k->cell[i]);
     if (row == ROW_TYPING) {
         if (!n) return;
-        his = !i, go_on(k), will_learn(k, word, his ? WORD_KNOWN : 1, his), swap_cells(k, i);
-        put_word(k, n, "", word, " "), *k->done.typed = 0;
+        his = !i, go_on(k), will_learn(k, word, his ? WORD_KNOWN : 1, his, n);
+        if (!k->use.chose) snprintf(k->use.from, sizeof k->use.from, "%s", k->cell[0]), k->use.chose = 1;
+        swap_cells(k, i), put_word(k, n, "", word, " "), *k->done.typed = 0;
     } else {
         char typed[sizeof word], lead[2] = {*k->done.lead, 0}, sep[2] = {*k->done.sep, 0};
         snprintf(typed, sizeof typed, "%s", k->done.typed);
         his = *typed && !strcmp(typed, word);
-        will_learn(k, word, his ? WORD_KNOWN : 1, 0), swap_cells(k, i);
-        put_word(k, row == ROW_DONE ? k->done.n : 0, lead, word, sep), snprintf(k->done.typed, sizeof k->done.typed, "%s", typed);
+        int cut = row == ROW_DONE ? k->done.n : 0;
+        k->gone = place_of(k, cut); /* it comes in the place of the other one */
+        will_learn(k, word, his ? WORD_KNOWN : 1, 0, cut), swap_cells(k, i);
+        put_word(k, cut, lead, word, sep), snprintf(k->done.typed, sizeof k->done.typed, "%s", typed);
     }
-    if (his) keep_it(k, word);
     k->space = *k->done.sep == ' ';
     show_row(k);
 }
 int keys_slid(keys *k) {
-    char out[3][WORD_ROOM], before[WORD_ROOM];
-    int prose = k->kind == KEYS_PROSE, n = slide_word(&k->words, &k->hand, prose ? word_before(k, 0, before) : 0, (const int (*)[2])k->f.path, k->f.ms, k->f.n, out);
+    char out[3][WORD_ROOM], read[WORD_ROOM], before[WORD_ROOM];
+    int prose = k->kind == KEYS_PROSE, n = slide_word(&k->words, &k->hand, prose ? word_before(k, 0, before) : 0, (const int (*)[2])k->f.path, k->f.ms, k->f.n, out, read);
     if (!n) return 0;
     const int last = !has_text(k) ? k->last : k->have ? k->before[k->have - 1] : ' '; /* a shell shows us no text: there it is what he typed just now */
     go_on(k);
     for (int i = 0; i < n; i++) snprintf(k->cell[i], sizeof k->cell[0], "%s", out[i]), in_style(k->cell[i], k->shift);
     k->cells = n, *k->done.typed = 0;
-    if (prose) will_learn(k, k->cell[0], 1, 0);
+    will_learn(k, k->cell[0], 1, 0, 0);
+    if (!k->use.chose) k->use.slid = 1, snprintf(k->use.from, sizeof k->use.from, "%s", read);
     put_word(k, 0, key_letter(last) || (prose && last && strchr(".,?!:;)", last)) ? " " : "", k->cell[0], " ");
     k->space = 1;
     show_row(k);
@@ -252,12 +275,12 @@ void keys_delete(keys *k, int times) {
     enum { BLIND = 5 }; /* a word is about this long where we do not see the text */
     int cut = 1, at = k->have;
     if (k->ctrl) k->ctrl = 0, show_row(k);
-    if (k->kind == KEYS_TERMINAL && k->done.on && !times) { cut = k->done.n, k->done.on = 0, change(k, cut, ""); return; } /* the slid word goes as a whole */
-    if (!has_text(k)) { k->done.on = 0, change(k, times == 2 ? BLIND : 1, ""); return; }
+    if (k->kind == KEYS_TERMINAL && k->done.on && !times) { cut = k->done.n, k->done.on = k->use.by = 0, change(k, cut, ""), k->gone = place_of(k, 0); return; } /* the slid word goes as a whole */
+    if (!has_text(k)) { k->done.on = k->use.by = 0, change(k, times == 2 ? BLIND : 1, ""); return; }
     if (k->done.on) { /* the word came as a whole, it goes as a whole; the row can put it back, or what he had typed */
         cut = k->done.n, k->done.on = k->use.by = 0;
-        change(k, cut, "");
-        if (*k->done.typed) keep_it(k, k->done.typed), swap_cells(k, !strcmp(k->cell[1], k->done.typed) ? 1 : 0);
+        change(k, cut, ""), k->gone = place_of(k, 0);
+        if (*k->done.typed) swap_cells(k, !strcmp(k->cell[1], k->done.typed) ? 1 : 0);
         k->row = ROW_GONE, k->taps = 0, show_row(k);
         return;
     }
@@ -296,7 +319,7 @@ void keys_press(keys *k, int c, int x, int y, int slow, int twin) {
     else if (c == C_ENTER) {
         int n = word_now(k);
         go_on(k);
-        if (n > 1 && k->taps == n) { char w[WORD_ROOM]; snprintf(w, sizeof w, "%.*s", n, k->before + k->have - n), will_learn(k, w, 1, 1), go_on(k); }
+        if (n > 1 && k->taps == n) { char w[WORD_ROOM]; snprintf(w, sizeof w, "%.*s", n, k->before + k->have - n), will_learn(k, w, 1, 1, n), go_on(k); }
         if (k->kind == KEYS_PROSE) change(k, 0, "\n"), k->outs--; /* only our own copy of the text: the app decides what Enter does */
         say(k, K_ENTER), k->taps = k->ctrl = 0, suggest(k);
     }
@@ -317,7 +340,7 @@ static int last_bytes(const char *s, char *out) { /* the end of s that fits */
 static void take(keys *k, const char *before, int inside) {
     go_on(k);
     k->more = strlen(before) >= BEFORE_MOST;
-    k->have = last_bytes(before, k->before), k->inside = inside, k->lost = k->is_late = k->taps = k->space = 0;
+    k->have = last_bytes(before, k->before), k->inside = inside, k->lost = k->is_late = k->taps = k->space = k->gone = 0;
     k->says = 1, k->said[0] = look_of(k->before, k->have);
     suggest(k);
 }
@@ -325,10 +348,14 @@ static void wipe(keys *k) {
     go_on(k);
     memset(k->before, 0, sizeof k->before), memset(k->late, 0, sizeof k->late), memset(k->cell, 0, sizeof k->cell);
     memset(k->tap, 0, sizeof k->tap), memset(&k->done, 0, sizeof k->done), memset(&k->use, 0, sizeof k->use), memset(k->said, 0, sizeof k->said);
-    k->have = k->more = k->inside = k->lost = k->is_late = k->taps = k->row = k->cells = k->sure = k->space = 0;
+    k->have = k->more = k->inside = k->lost = k->is_late = k->taps = k->row = k->cells = k->sure = k->space = k->gone = 0;
     k->says = 1, k->said[0] = look_of("", 0);
 }
 void keys_show(keys *k, int kind, const char *before, const char *after) {
+    if (k->shut) { /* it comes up again: what another program has learned meanwhile counts here, too */
+        k->shut = 0, k->hands[k->map.turned] = k->hand;
+        words_fresh(&k->words, k->hands, k->file), k->hand = k->hands[k->map.turned];
+    }
     if (kind < KEYS_PROSE || kind > KEYS_PASSWORD) kind = KEYS_PASSWORD;
     if (kind != k->kind) {
         wipe(k), fingers_drop(k);
@@ -376,10 +403,11 @@ int keys_save(keys *k) {
     if (!k->words.dirty) { k->save = 1e18; return 1; }
     k->hands[k->map.turned] = k->hand;
     int ok = words_save(&k->words, k->hands, k->file);
+    k->hand = k->hands[k->map.turned]; /* with what another program has learned */
     k->save = ok ? 1e18 : k->now + SAVE_AGAIN;
     return ok;
 }
-void keys_hide(keys *k) { wipe(k), fingers_drop(k), keys_save(k), k->ctrl = 0, turn_page(k, PAGE_LETTERS, 0), show_row(k), keys_again(k); }
+void keys_hide(keys *k) { wipe(k), fingers_drop(k), keys_save(k), k->shut = 1, k->ctrl = 0, turn_page(k, PAGE_LETTERS, 0), show_row(k), keys_again(k); }
 void keys_forget(keys *k, const char *word) { words_forget(&k->words, word); if (k->words.dirty && k->save > 1e17) k->save = k->now + SAVE_AFTER; }
 int keys_open(keys *k, const char *dir) {
     char list[280];

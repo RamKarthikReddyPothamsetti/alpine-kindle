@@ -67,6 +67,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     box rich;                      /* what is being painted has a picture there: its greys stay */
     int strip_from, other_look;    /* while `strip` paints: its first row, else -1; ink_look() was used once */
     box keys_free; int keys_opens, keys_told; /* tap_keys() as Ink knows it */
+    wire typed;                    /* the last ink_keys() as it was said: a new Ink hears it again */
     double alarm, seen;            /* 0: none; when he saw the app last */
 };
 int  ink_run(ink_app *, const ink_calls *, void *me);        /* the whole life of the app; give the result to exit */
