@@ -83,7 +83,8 @@ def main():
                 if n >= 700 * W and n < 712 * W: n = 0 # the simulator's own panel is a grey box
                 if n or still < 4:
                     tells('the display does not show the page: %d dots, %s' % (n, s.state()), True); break
-                if st['due'] or not st['whole']: tells('never finished: %s' % st, True); break
+                if st['due'] or not (st['whole'] or st['cards']): # beside the cards no app's page is waited for
+                    tells('never finished: %s' % st, True); break
                 if R.random() < .5:
                     t = time.time(); f.do('swipe', 536, 1440, 536, 1000, 60)
                     if st['sheet'] or st['cards']: time.sleep(.6); f.do('swipe', 536, 1440, 536, 1000, 60)
