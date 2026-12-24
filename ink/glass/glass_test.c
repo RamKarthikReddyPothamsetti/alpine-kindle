@@ -785,7 +785,7 @@ static void old_faults(void) {
 static int most_turn(void) {
     int n = 0;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) n += (s.fb[y][x] >= 128) != (page[y][x] >= 128);
-    return n * 2 >= W * H;
+    return n * 100 >= W * H * 47;                              /* just under half: the glass counts by what it knows of each dot, not by the page */
 }
 /* Another program had the display: it moved a page in black and white, ended, and the next page comes without a flash, clean. */
 static void after_another(int degrees, unsigned sd) {
@@ -808,16 +808,17 @@ static void after_another(int degrees, unsigned sd) {
     }
     const long flashes = s.by_mode[MODE_GC16];
     memset(s.bad, 0, sizeof s.bad);                            /* that program is not what is tested here */
-    glass_open(&g, &out, 0), glass_warm(&g, degrees);
+    const int dark = rnd(2);                                   /* on a dark page the frame buffer says it, too: the app has seen to it (apps/inkshell.h, ink_stands) */
+    glass_open(&g, &out, 0), glass_dark(&g, dark), glass_warm(&g, degrees);
     OK(glass_found(&g) == !grey, "it knows black and white, and no greys", degrees, grey);
     memset(g.worn, 0, sizeof g.worn);                          /* so dense a page on so small a screen would be due for a flash */
-    letters(ALL, 0);
+    letters(ALL, dark);
     int most = most_turn();
     if (rnd(2)) show(ALL, LOOK_TEXT, 0);
     else show((box){0, 0, W, 20}, LOOK_TEXT, 0), picture((box){0, 20, W, 24}), show((box){0, 20, W, 24}, LOOK_PICTURE, 0), show((box){0, 44, W, H - 44}, LOOK_TEXT, 0);
-    if (rnd(2)) wait_ms(rnd(400)), memset(g.worn, 0, sizeof g.worn), letters(ALL, 0), most |= most_turn(), show(ALL, LOOK_TEXT, 0);
+    if (rnd(2)) wait_ms(rnd(400)), memset(g.worn, 0, sizeof g.worn), letters(ALL, dark), most |= most_turn(), show(ALL, LOOK_TEXT, 0);
     rest();
-    if (!most) OK((s.by_mode[MODE_GC16] == flashes) == !grey, "the page after another program comes without a flash", degrees, s.by_mode[MODE_GC16] - flashes);
+    if (!most) OK((s.by_mode[MODE_GC16] == flashes) == !grey, dark ? "the dark page after another program comes without a flash" : "the page after another program comes without a flash", degrees, s.by_mode[MODE_GC16] - flashes);
     at_rest(-20);
 }
 int main(int c, char **v) {

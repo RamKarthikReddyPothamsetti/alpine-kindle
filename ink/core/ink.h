@@ -69,6 +69,7 @@ typedef struct {
     const char *socket, *apps, *places, *home;    /* the socket; the list of apps (apps.txt explains it); the folder for their places; which app is Home */
     int again;                                    /* Ink crashed: the apps of before will be here in a moment */
     const char *old_turned, *old_dark;            /* files that are there while Rotate and dark mode are on: the old apps read them and may change them. 0: there are none */
+    const char *old_shown;                        /* a file that an old app leaves on a dark page when it has written into the frame buffer what is on the glass (the display turns its dots). 0: none does */
     int dark; void (*darken)(void *me, int on);   /* the look at the start; tells the world outside that it changed (may be 0) */
     const char *clip, *line, *files; int port;    /* share.c: the clipboard, a file in memory; the folder for the line's notes; where files from the computer go; 0 for any: without. port: 0 the usual one */
     const char *near[3];                          /* Web without a computer (near.c): its program, its image, its own folder. The first 0: there is none */

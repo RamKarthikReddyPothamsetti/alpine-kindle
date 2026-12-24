@@ -141,6 +141,7 @@ int glass_found(glass *g) {
         return 0;
     }
     g->unknown = (box){0, 0, 0, 0};
+    g->dark_new = 0;                                          /* it lies there in the look of now */
     glass_set_rules(g);                                       /* before the first dot counts as unfinished: under those the temperature stays */
     glass_touch(g, SCREEN, 1);
     glass_half_worn(g);

@@ -137,7 +137,7 @@ typedef struct {
 /* own_pulses: how many pushes our own waveform has that is loaded into the display (10 to 17); it is used on dark
  * pages. 0: none, all moves in A2. Another number counts as 0, and -1 is returned. */
 int glass_open(glass *, const glass_out *, int own_pulses);
-/* Right after it and glass_warm(), when another program had the display and ended in good order, on a light page, and all it sent stands still: what it left there is what the frame buffer says, so the next page needs
+/* Right after it and glass_warm(), when another program had the display and ended in good order, and all it sent stands still: what it left there is what the frame buffer says, so the next page needs
  * no flash. 0: there are greys, and nobody knows how they were made. Then all is as if it had not been called. */
 int glass_found(glass *);
 /* page: its top left dot. changed: where it may be new, in the page's dots. moving: more pictures follow at once. Those go out in the

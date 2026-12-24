@@ -229,6 +229,7 @@ void apps_open(ink *k, const char *name) {
         k->front = -1, k->due = k->cards = 0, zoom_off(k), k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0;
         ink_log(k, "old app", name, 0);
         k->h.let_go(k->h.me);
+        if (k->set.old_shown) unlink(k->set.old_shown);
         fflush(0);
         if ((k->old = fork()) == 0) { ends_with_ink(), setpriority(PRIO_PROCESS, 0, 0), setenv("INKOS", "1", 1), signal(SIGCHLD, SIG_DFL), signal(SIGPIPE, SIG_DFL), execl(program, program, (char *)0), _exit(127); }
         return;
@@ -430,8 +431,9 @@ void apps_reap(ink *k) {
         if (k->set.old_turned) ink_sideways(k, !access(k->set.old_turned, F_OK));
         if (k->set.old_dark && k->dark != !access(k->set.old_dark, F_OK)) k->dark = !k->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY);
         glass_open(&k->glass, &k->out, k->set.pulses), glass_dark(&k->glass, k->dark), glass_warm(&k->glass, k->h.degrees(k->h.me));
-        /* It ended in good order, on a light page: what it left is known, and the next page comes like any other. In the dark the display itself turns what those apps draw, so there the memory does not say what is on the glass. */
-        const int known = (code == 0 || code == 13 || code == 15) && !k->dark && !was_dark && glass_found(&k->glass);
+        /* It ended in good order, so what it left is known, and the next page comes like any other. In the dark the display itself turns what those apps draw: there the memory says what is on the glass only when the app has seen to it. */
+        const int seen_to = k->set.old_shown && !unlink(k->set.old_shown);
+        const int known = (code == 0 || code == 13 || code == 15) && (seen_to || (!k->dark && !was_dark)) && glass_found(&k->glass);
         int from = k->old_from;
         k->old_from = -1;
         if (code == 0 && from >= 0) { /* "back": to the page that opened it. 13 is "home"; anything else is a crash */

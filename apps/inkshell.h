@@ -310,9 +310,21 @@ static int ink_load(void) {
  * message. Returns 0: an app without the bar still works. Only an app that was hidden and opens the screen again gets
  * a -1: its page has the bar's size in it, so it has the bar as before, or stays hidden. */
 /* The last thing the app does: what it sent last stands still before the next one draws. Else the driver could join the two, and InkOS takes over what lies on the screen as it is (ink/glass, glass_found). */
+#define INK_SHOWN "/run/own/shown" /* there: the frame buffer says what is on the glass, also where the display has turned it */
 static void ink_stands(void) {
     unsigned m[2] = {marker, 0};
     if (marker && fbfd >= 0) ioctl(fbfd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, m);
+    if (!ink_on || ink_lies || !getenv("INKOS") || !sh_inv || !sh_inv_any()) return;
+    unsigned char *row = malloc(W); /* the frame buffer is slow to read dot by dot */
+    if (!row) return;
+    for (int y = 0; y < ink_real_h; y++) {
+        memcpy(row, ink_screen + (size_t)y * PITCH, W);
+        for (int x = 0; x < W; x++) if (sh_inv_get(x, y)) row[x] ^= 255;
+        memcpy(ink_screen + (size_t)y * PITCH, row, W);
+    }
+    free(row);
+    int f = open(INK_SHOWN, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    if (f >= 0) close(f);
 }
 static int ink_open(void) {
     static int opened;
