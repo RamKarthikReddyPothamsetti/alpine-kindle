@@ -3,7 +3,8 @@ A child that ends by itself comes back after 2 s, 4 s ... 60 s. When the supervi
 import json, os, plistlib, signal, subprocess, sys, threading, time
 import atomic
 
-MIN, MAX, HEALTHY = 2, 60, 600     # s: first pause, longest pause, uptime that counts as healthy (the pause starts again at MIN)
+MIN, MAX, HEALTHY = 2, 60, 60      # s: first pause, longest pause, uptime that counts as healthy (the pause starts again at MIN): he sits in front of it and waits
+ASKED = 5                          # s: a child that was up so long and then ended because it was told to (a new version of it) comes back after MIN, too
 ELSEWHERE = 60                     # s between looks when the child's own lock says another one runs
 GRACE = 15                         # s a child gets to end after SIGTERM, then SIGKILL
 EVERY, LOOK = 600, 15              # s between syncs while the tablet is reachable; between looks for the tablet
@@ -80,7 +81,7 @@ class Child:
                 if now - self.began >= HEALTHY: self.delay = MIN
                 return
             self.reader.join(2); self.p.stdout.close(); self.p, self.up_since = None, None
-            if now - self.began >= HEALTHY: self.delay = MIN
+            if now - self.began >= (ASKED if rc in (0, -signal.SIGTERM) else HEALTHY): self.delay = MIN
             self.later(now, self.running_elsewhere and rc != 0, rc)
         elif now >= self.next: self.spawn(now)
 

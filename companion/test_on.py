@@ -63,12 +63,16 @@ class Backoff(unittest.TestCase):
         clock.t += 1; self.c.poll(clock.t); self.assertIsNotNone(self.c.p)
         self.assertEqual(self.c.info()["restarts"], 1)
 
-    def test_back_to_2_after_10_minutes_of_health(self):
+    def test_back_to_2_after_a_minute_of_health(self):
         clock = Clock(); self.child(SLEEP)
         self.c.delay = 32; self.c.poll(clock.t)
-        clock.t += 599; self.c.poll(clock.t); self.assertEqual(self.c.delay, 32)
+        clock.t += keepup.HEALTHY - 1; self.c.poll(clock.t); self.assertEqual(self.c.delay, 32)
         clock.t += 2; self.c.poll(clock.t); self.assertEqual(self.c.delay, 2)
         self.c.p.kill(); self.cycle(clock); self.assertEqual(round(self.c.next - clock.t), 2)
+
+    def test_told_to_end_it_comes_back_at_once(self):
+        for up, pause in ((keepup.ASKED + 1, 2), (1, 32)):
+            clock = Clock(); self.child(SLEEP); self.c.delay = 32; self.c.poll(clock.t); clock.t += up; self.c.p.terminate(); self.cycle(clock); self.assertEqual(round(self.c.next - clock.t), pause)
 
     def test_elsewhere_is_said_once_and_looked_at_every_60_s(self):
         clock = Clock(); self.child(exits(1, "alpine run is already running."))
@@ -87,7 +91,7 @@ class Backoff(unittest.TestCase):
 
     def test_every_part_is_a_command_of_alpine(self):
         text = open(ALPINE).read()
-        for n in keepup.NAMES: self.assertIn('args == ["%s"]' % n, text)
+        for n in keepup.NAMES: self.assertTrue('args == ["%s"]' % n in text or 'args[:1] == ["%s"]' % n in text, n)
 
     def test_output_of_a_child_is_passed_on(self):
         clock = Clock(); self.child(exits(0, "hello from child")); self.c.poll(clock.t); self.cycle(clock)
