@@ -711,16 +711,19 @@ static void pinch_turn(double now) {
     } else if (now >= view_busy && !frame_waits && pinch_moved()) pinch_draw();
 }
 static void say_show(const char *s);
-/* His sign for the page as on a computer (24 Dec 2026): a finger on the left edge and one on the right edge, both still for three seconds. The same again: back. */
-enum { HOLD_MS = 3000, HOLD_STILL = 45 };
+/* His sign for the page as on a computer (24 Dec 2026): a finger on one side and one on the side across, both still for three seconds, however he holds the Kindle.
+ * The same again: back. A thumb is wide and rolls, and a palm can touch, too: other fingers do not matter while they lie near a side. */
+enum { HOLD_MS = 3000, HOLD_STILL = 80, HOLD_EDGE = 150 };
 static double hold_since; /* 0: they do not lie there */
 static void hold_turn(double now) {
-    int n = 0, left = 0, right = 0, wide = sh_side ? ink_real_h : W;
+    int far = 0, at[4] = {0}, glass = ink_in_page ? ink_idle.w : W, wide = sh_side ? ink_real_h : glass, high = sh_side ? glass : ink_real_h;
     for (int i = 0; i < SH_SLOTS; i++) if (sh_fingers.f[i].down) {
-        int x = sh_fingers.f[i].x, still = abs(x - sh_fingers.f[i].x0) < HOLD_STILL && abs(sh_fingers.f[i].y - sh_fingers.f[i].y0) < HOLD_STILL;
-        n++, left += still && x < GEST_EDGE, right += still && x >= wide - GEST_EDGE;
+        int x = sh_fingers.f[i].x, y = sh_fingers.f[i].y, still = abs(x - sh_fingers.f[i].x0) < HOLD_STILL && abs(y - sh_fingers.f[i].y0) < HOLD_STILL;
+        int side_of[4] = {x < HOLD_EDGE, x >= wide - HOLD_EDGE, y < HOLD_EDGE, y >= high - HOLD_EDGE}, some = 0;
+        for (int k = 0; k < 4; k++) if (still && side_of[k]) at[k]++, some = 1;
+        far += !some;
     }
-    if (n != 2 || !left || !right || sh_fingers.done || side || keys || favs_on || sh_sheet_up()) { hold_since = 0; return; }
+    if (far || !((at[0] && at[1]) || (at[2] && at[3])) || sh_fingers.done || side || keys || favs_on || sh_sheet_up()) { hold_since = 0; return; }
     if (!hold_since) hold_since = now;
     if (now < hold_since + HOLD_MS) return;
     hold_since = 0, sh_fingers.done = 1, ink_pinch.on = ink_pinch.two = 0; /* nothing else from these two until both have lifted */
