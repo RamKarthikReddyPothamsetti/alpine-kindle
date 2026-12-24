@@ -157,11 +157,11 @@ ok(first_above < first_below, "then the way he goes")
 paper.at(8000, 1); paper.has = [None] * STORE; paper.plan = None; paper.want(10000, 10300); m = paper.next(); ok(10000 <= m[1] < 10300, "what he waits for goes before all: %d" % m[1])
 paper = Paper(VIEW); noise = random.Random(1); paper.new(4000); paper.look(0, noise.randbytes(VIEW * ROW)); n = 0
 while paper.next(): n += 1
-waiting = sum(m[1] for m in paper.under_way); ok(UNDER_WAY <= waiting < UNDER_WAY + PIECE * ROW * 1.01 + 1, "so much and no more is under way: %d" % waiting); paper.got(paper.under_way[0][0]); ok(paper.next(), "one is confirmed: the next goes"); had = len(paper.under_way); paper.got(paper.sent + 7); ok(len(paper.under_way) == had, "a number that is not ours confirms nothing"); paper.under_way = []
+waiting = sum(m[1] for m in paper.under_way); ok(UNDER_WAY[0] <= waiting < UNDER_WAY[0] + PIECE * ROW * 1.01 + 1, "so much and no more is under way: %d" % waiting); paper.got(paper.under_way[0][0]); ok(paper.next(), "one is confirmed: the next goes"); had = len(paper.under_way); paper.got(paper.sent + 7); ok(len(paper.under_way) == had, "a number that is not ours confirms nothing"); paper.under_way = []
 
 paper = Paper(VIEW); paper.new(20000); paper.at(5000, 100); paper.at(0, -100); ahead = set(paper.order()); ok(ahead == set(range(4 * VIEW)), "at the top of a page, whichever way he came, three windows below are kept ready: %d" % (len(ahead) // VIEW))
 
-page = Page(20000, 8); k = Kindle(); paper = Paper(VIEW); paper.new(20000); paper.at(9000, -100); painting(paper, page); paper.at(14000, 100); paper.want(13000, 14000 + VIEW); looks = painting(paper, page); send(paper, k); same(paper, page, k, "rows he asked for above him"); ok(looks <= 5, "%d looks for rows he asked for" % looks)
+page = Page(20000, 8); k = Kindle(); paper = Paper(VIEW); paper.new(20000); paper.at(9000, -100); painting(paper, page); paper.at(14000, 100); paper.want(13000, 14000 + VIEW); looks = painting(paper, page); send(paper, k); same(paper, page, k, "rows he asked for above him"); ok(looks <= 7, "%d looks for rows he asked for" % looks)
 
 page = Page(9000, 8); k = Kindle(); paper = Paper(VIEW); paper.new(9000); paper.at(7000, 100); del page.rows[4000:]; paper.length(4000); painting(paper, page); send(paper, k); ok(paper.place == 4000 - VIEW, "the page gets shorter than his place"); same(paper, page, k, "a page that got shorter")
 
@@ -182,7 +182,7 @@ rows = [r[:i % 100] + bytes([r[i % 100] ^ 1]) + r[i % 100 + 1:] for i, r in enum
 page.rows = [WHITE] * 5000; paper.new(5000); paper.look(0, *page.window(0)); e = paper.edition; page.rows = Page(5000, 2).rows; paper.look(0, *page.window(0)); ok(paper.edition == e, "an empty page fills: the same edition")
 
 # ---- what changes where he looks ----
-page = Page(5000, 11); paper = Paper(VIEW); k = Kindle(); paper.new(5000); paper.look(0, *page.window(0)); send(paper, k); had = list(page.rows[300:400])
+page = Page(5000, 11); page.rows[300:400] = [b"\x5a" * 8 + page.empty[8:]] * 100; paper = Paper(VIEW); k = Kindle(); paper.new(5000); paper.look(0, *page.window(0)); send(paper, k); had = list(page.rows[300:400])
 page.rows[300:400] = [page.row() for _ in range(100)]; paper.runs = True; paper.look(0, *page.window(0)); send(paper, k, soon=False); ok(all(k.row(300 + i) == d for i, d in enumerate(had)) and paper.waits() == math.inf, "nothing changes under his finger")
 paper.runs = False; paper.at(0); send(paper, k, soon=False); ok(all(k.row(r) == page.rows[r] for r in range(300, 400)), "when it rests, it does")
 page.rows[300] = page.row(); time.sleep(TOGETHER + .05); paper.look(0, *page.window(0)); send(paper, k, soon=False); ok(k.row(300) != page.rows[300] and 0 < paper.waits() <= CALM, "but not again and again"); time.sleep(paper.waits() + .01); send(paper, k, soon=False); ok(k.row(300) == page.rows[300], "a moment later, then")

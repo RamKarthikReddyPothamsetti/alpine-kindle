@@ -36,7 +36,7 @@ static void land(keys *k, int slot, int x, int y, double ms) {
     f->far = f->slid = f->hop.n = f->n = f->times = f->axis = f->wait = 0, f->due = 1e18;
     int i = layout_at(&k->map, &k->hand, x, y), c = f->code = i < 0 ? C_NONE : k->map.k[i].code;
     k->pressed = i < 0 ? (box){0, 0, 0, 0} : k->map.k[i].b;
-    int words = k->kind == KEYS_PROSE || k->kind == KEYS_ADDRESS;
+    int words = k->kind == KEYS_PROSE || k->kind == KEYS_ADDRESS || (k->kind == KEYS_TERMINAL && !k->ctrl);
     f->slides = words && k->words.pool && key_letter(c);
     if (c == C_DELETE) f->due = ms + DELETE_FIRST;
     else if (layout_held(c)) f->due = ms + HELD;

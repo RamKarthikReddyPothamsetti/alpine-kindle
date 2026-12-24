@@ -5,17 +5,19 @@ from fast import pack
 from lay import between
 
 ROW = 134
-STORE = 16384                   # so many rows the Kindle keeps, each at its number % STORE (apps/web/web.h)
+STORE = 16384                   # so many rows the Kindle keeps, each at its number % STORE (apps/web/store.h)
+KEEPS = .375                    # of them: rows farther from him than that it throws away when it needs room (store.c, slot_for)
 PIECE = 64                      # rows in one message
 BETWEEN = 8                     # rows: so many that he has already go along with those on both sides of them: that costs less than another message
 LATE = 1.0                      # seconds (or twice as long as a message took last, on a slow line): if he still waits for rows after that, they were lost on their way
-AHEAD, BEHIND = 2, 1            # windows that are kept ready in the way he goes, and in the other
+AHEAD, BEHIND = 3, 1            # windows that are kept ready in the way he goes, and in the other: no more than KEEPS
+LEAD = .5                       # seconds at most: so far in front of him a page that runs is sent, for he is there when it comes
 INK = 200                       # dots: so much of the page must be known behind something to see whether it shows through
 EDGE = 72                       # rows: so near to the edge of the window, or of a bar, a thing can be cut so that it looks smaller than it is (dots.c, WIDE): they are looked at again from elsewhere
 PATTERN = 64                    # rows after which every pattern of dots.c begins again
 NEAR = 200                      # rows above and below what he sees that he may see in a moment
 TOGETHER, CALM = .25, .7        # seconds: what changes by itself where he looks comes at once, all that changes within so long, and then for so long nothing more
-UNDER_WAY = 96 << 10            # bytes he has not confirmed: more of them would only wait in front of what he needs next
+UNDER_WAY = 96 << 10, 256 << 10 # bytes he has not confirmed: more of them would only wait in front of what he needs next; and while the page runs, when his Kindle draws and is slow to say what it has taken
 
 
 def other(a, b):
@@ -39,6 +41,8 @@ class Paper:
         self.trip = 0                                                             # seconds from sending a message until he said that he has it: the longest one of late
         self.layer_lost = False                                                   # rows of something that stands did not come: web.py sends them again
         self.way = 1                                                              # he goes down, or up (-1); kept when the same page is laid out anew
+        self.near = 0, 0                                                          # the rows that he keeps for certain, if he has them
+        self.speed, self.said = 0, 0                                              # rows a second, down is more; when he told it
         self.runs, self.together, self.calm, self.later = False, 0, 0, False        # runs: the page moves under his finger, or by itself; together: until then changes may come; calm: not before then the next ones; later: some wait
         self.new(0)
 
@@ -149,6 +153,9 @@ class Paper:
 
     def at(self, place, speed=0):
         self.place, self.plan = max(0, min(place, self.rows - self.view)), None
+        self.speed, self.said = speed, time.monotonic(); far = int(min(STORE, STORE * ROW // self.row) * KEEPS); (a, b), self.near = self.near, (self.place - far, self.place + far)
+        for r in (*range(max(a, 0), min(self.near[0], b)), *range(max(self.near[1], a, 0), min(b, self.rows))):      # he may have them no more
+            if self.has[r % STORE] and self.has[r % STORE][0] == r: self.has[r % STORE] = None
         if speed: self.way = 1 if speed > 0 else -1
     def want(self, first, to):
         """He stands in front of white rows. Whatever we believed, they are not there; and what should have come long ago will not come any more."""
@@ -179,11 +186,12 @@ class Paper:
     # ---- what goes to him ----
 
     def order(self):
-        """The rows he may need, the most urgent first."""
-        p, v, down, all = self.place, self.view, self.way > 0, (AHEAD + BEHIND) * self.view
-        room = max(0, self.rows - p - v); after = min((AHEAD if down else BEHIND) * v, room); before = min(all - after, p); after = min(all - before, room)      # what one side has no room for goes to the other
+        """The rows he may need, the most urgent first. While the page runs, those come first that he sees when they get there; what he has passed by then comes last."""
+        v, down, all = self.view, self.way > 0, (AHEAD + BEHIND) * self.view; last = max(0, self.rows - v)
+        p = max(0, min(self.place + round(self.speed * min(LEAD, time.monotonic() - self.said + self.trip)), last)) if self.runs else self.place
+        room = max(0, self.rows - p - v); after = min((AHEAD if down else BEHIND) * v, room); before = min(all - after, p); after = min(all - before, AHEAD * v, room)      # what one side has no room for goes to the other
         below, above = range(p + v, p + v + after), range(p - 1, p - 1 - before, -1)
-        yield from range(*self.wants)
+        a, b = self.wants; yield from range(max(a, p), b) if down else range(a, min(b, p + v))
         yield from range(p, min(p + v, self.rows))
         yield from below if down else above
         yield from above if down else below
@@ -191,7 +199,7 @@ class Paper:
     def due(self, r):
         d, h = self.painted.get(r), self.has[r % STORE]
         if d is None or h and h[0] == r and h[1] == d: return False
-        if h is None or h[0] != r or not self.place - NEAR <= r < self.place + self.view + NEAR: return True
+        if h is None or h[0] != r or h[1] in self.empty or not self.place - NEAR <= r < self.place + self.view + NEAR: return True      # (where nothing was something may always come)
         # He sees this row, and it has changed. Not while the page moves; and what changes in quick succession changes for him at once, and then not again for a while
         now = time.monotonic()
         if self.runs or self.together <= now < self.calm: self.later = True; return False
@@ -210,7 +218,7 @@ class Paper:
         return None
     def next(self):
         """The next message, (its number, first row, how many, packed dots), or None: nothing is due, or enough is under way."""
-        if sum(m[1] for m in self.under_way) >= UNDER_WAY: return None
+        if sum(m[1] for m in self.under_way) >= UNDER_WAY[self.runs]: return None
         if not self.waits(): self.plan, self.later = None, False
         if self.plan is None: self.plan = iter([r for r in self.order() if self.due(r)])
         for r in self.plan:

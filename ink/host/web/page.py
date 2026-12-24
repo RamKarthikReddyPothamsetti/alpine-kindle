@@ -80,6 +80,8 @@ class Page:
         if t.turned: return now, self.reads_address
         if now >= t.first_by: return now, lambda: t.casts(2 * t.wait)
         stays = self.resting and self.films.stays()                                         # the window does not leave a film that would stop then
+        gaps = [(a, b - t.step + 1) for a, b in self.gaps]                                  # (it may come to stand that much higher)
+        if not self.resting and not stays and (p := paper.where(gaps)) is not None: return now, lambda: self.look_ahead(p)      # he comes there in a moment: nothing else is as urgent
         for w in self.waits:
             if not stays and not w[2] & t.pictures: return now, lambda: self.again(w)
         away, hurry = self.window != paper.place, now < self.touched + HURRY
@@ -93,7 +95,7 @@ class Page:
         if t.stirred: t.stirred, self.asks = False, True; self.later()
         again = NEVER if stays else self.moved_at
         if now >= again: return now, self.moves
-        p = None if stays else paper.where([(a, b - t.step + 1) for a, b in self.gaps])      # (it may come to stand that much higher)
+        p = None if stays or not self.resting else paper.where(gaps)
         if p is not None: return now, lambda: self.look_ahead(p)
         if self.book: return now, self.next_picture
         if self.resting and away: return now, self.look_home

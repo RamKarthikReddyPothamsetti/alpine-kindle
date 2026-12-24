@@ -228,12 +228,13 @@ int keys_slid(keys *k) {
     char out[3][WORD_ROOM], before[WORD_ROOM];
     int prose = k->kind == KEYS_PROSE, n = slide_word(&k->words, &k->hand, prose ? word_before(k, 0, before) : 0, (const int (*)[2])k->f.path, k->f.ms, k->f.n, out);
     if (!n) return 0;
+    const int next = k->kind == KEYS_TERMINAL && k->done.on; /* a shell shows us no text: a word that follows a slid one gets its space, and a tap after it goes on in the same word */
     go_on(k);
     int last = k->have ? k->before[k->have - 1] : ' ';
     for (int i = 0; i < n; i++) snprintf(k->cell[i], sizeof k->cell[0], "%s", out[i]), in_style(k->cell[i], k->shift);
     k->cells = n, *k->done.typed = 0;
     if (prose) will_learn(k, k->cell[0], 1, 0);
-    put_word(k, 0, prose && (key_letter(last) || (last && strchr(".,?!:;)", last))) ? " " : "", k->cell[0], prose ? " " : "");
+    put_word(k, 0, next || (prose && (key_letter(last) || (last && strchr(".,?!:;)", last)))) ? " " : "", k->cell[0], prose ? " " : "");
     k->space = prose;
     show_row(k);
     if (k->shift) turn_page(k, k->page, 0);
@@ -243,7 +244,8 @@ void keys_delete(keys *k, int times) {
     enum { BLIND = 5 }; /* a word is about this long where we do not see the text */
     int cut = 1, at = k->have;
     if (k->ctrl) k->ctrl = 0, show_row(k);
-    if (!has_text(k)) { change(k, times == 2 ? BLIND : 1, ""); return; }
+    if (k->kind == KEYS_TERMINAL && k->done.on && !times) { cut = k->done.n, k->done.on = 0, change(k, cut, ""); return; } /* the slid word goes as a whole */
+    if (!has_text(k)) { k->done.on = 0, change(k, times == 2 ? BLIND : 1, ""); return; }
     if (k->done.on) { /* the word came as a whole, it goes as a whole; the row can put it back, or what he had typed */
         cut = k->done.n, k->done.on = k->use.by = 0;
         change(k, cut, "");
@@ -267,7 +269,7 @@ void keys_delete(keys *k, int times) {
 void keys_moved(keys *k, int dx, int dy) {
     key_out *o = say(k, K_MOVE);
     o->dx = dx, o->dy = dy;
-    if (!has_text(k)) return;
+    if (!has_text(k)) { k->done.on = 0; return; }
     go_on(k), k->lost = k->inside = 1, k->have = k->taps = k->space = 0, k->before[0] = 0; /* the app will show us where we are */
     if (k->row != ROW_SIGNS) k->row = ROW_SIGNS, show_row(k);
 }
@@ -276,6 +278,7 @@ void keys_held(keys *k, int code) { if (code) sign(k, code); }
 void keys_press(keys *k, int c, int x, int y, int slow, int twin) {
     static const char *const named[] = {"Esc", "Tab"};
     if (c == C_NONE) return;
+    if (k->kind == KEYS_TERMINAL && c != C_DELETE && c != C_SHIFT) k->done.on = 0;
     if (key_letter(c) && !(k->kind == KEYS_TERMINAL && k->ctrl)) letter(k, c, &(word_tap){.x = (float)x, .y = (float)y, .at = 1, .slow = (uint8_t)slow, .twin = (uint8_t)twin});
     else if (c > 0) sign(k, c | (k->ctrl && key_letter(c) ? 32 : 0));
     else if (c == C_SHIFT) turn_page(k, k->page, !k->shift);

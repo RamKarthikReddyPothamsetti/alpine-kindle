@@ -60,7 +60,7 @@ static void rows_show(books *n, int rows, int place) { /* the shelf or the marks
 }
 static void shelf_show(books *n, int place) {
     nothing_over(n), n->where = SHELF;
-    ink_turn_to(n->a, n->shelf_turned), shelf_read(n), rows_show(n, n->files, place);
+    shelf_read(n), rows_show(n, n->files, place);
 }
 static void line_say(books *n, const char *says) {
     snprintf(n->line, sizeof n->line, "%s", says), n->line_until = says[0] ? now_ms() + LINE_MS : 0;
@@ -79,7 +79,6 @@ static void pace(books *n) {
 }
 static void read_show(books *n) {
     nothing_over(n), n->where = READ, n->line[0] = 0, n->line_until = 0;
-    ink_turn_to(n->a, n->k.h.look.turned);
     box all = ink_all(n->a);
     if (book_scrolls(n)) ink_can_pinch(n->a, (box){0, 0, 0, 0}), ink_paper(n->a, all, n->b.slot ? n->b.slot[n->b.pages] : all.h, n->b.top);
     else ink_paper(n->a, (box){0, 0, 0, 0}, 0, 0), ink_can_pinch(n->a, all);
@@ -585,14 +584,14 @@ static int back(ink_app *a) { /* one thing at a time, the last one first */
 
 /* ---- coming and going ---- */
 
-/* "read NAME SHELF", NAME that of the file in our folder, SHELF 1 when the shelf below it lies sideways; or "shelf". */
+/* "read NAME", NAME that of the file in our folder; or "shelf". */
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     books *n = a->me;
     char name[32];
     if (n->where == TYPE && n->typing == FOR_NOTE) keep_note(n);
     save(n), n->since = 0, alarm_set(n);
     if (n->where == SHELF) { snprintf(place, WIRE_TEXT, "shelf"); return; }
-    kept_name(n->k.h.path, name), snprintf(place, WIRE_TEXT, "read %s %d", name, n->shelf_turned);
+    kept_name(n->k.h.path, name), snprintf(place, WIRE_TEXT, "read %s", name);
 }
 static void show(ink_app *a, const char *place, int kind) {
     books *n = a->me;
@@ -608,14 +607,12 @@ static void show(ink_app *a, const char *place, int kind) {
         return;
     }
     if (kind == WIRE_NEW) {
-        n->shelf_turned = a->turned;
-        int reads = sscanf(place, "read %31s %d", name, &n->shelf_turned) >= 1 && !strchr(name, '/') && kept_read(n->own, name, &h);
+        int reads = sscanf(place, "read %31s", name) == 1 && !strchr(name, '/') && kept_read(n->own, name, &h);
         shelf_show(n, a->place);
         if (reads && !stat(h.path, &s)) begin(n, h.path), book_waits(n, 2 * TURN_MS);
         return;
     }
     if (n->where != READ && n->where != TYPE && a->turned != n->rows_turned) { /* he turned a list; the book below it follows when he is back in it */
-        if (n->where == SHELF) n->shelf_turned = a->turned;
         list_show(n, n->where, INK_STAY);
         return;
     }

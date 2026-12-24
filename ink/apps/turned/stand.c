@@ -142,7 +142,6 @@ int ink_run(ink_app *a, const ink_calls *on, void *me) {
 }
 
 void ink_can_turn(ink_app *a, int can) { a->can = !!can, shape(a); }
-void ink_turn_to(ink_app *a, int turned) { a->wish = !!turned, shape(a); }
 void ink_can_pinch(ink_app *a, box part) { a->pinch = part; }
 void ink_leaves(ink_app *a) { a->leaves = 1; }
 void ink_change(ink_app *a, box part) { (void)a, (void)part; }

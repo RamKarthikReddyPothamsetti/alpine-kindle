@@ -41,7 +41,6 @@ void ink_timer(ink_app *a, int ms) { a->alarm = ms < 0 ? 0 : clock_ms + ms; }
 void ink_film(ink_app *a, int id, box b, int fields) { (void)fields, a->film = b; if (id < 0 || id > 255 || memcmp(&b, &(box){0, 0, 0, 0}, sizeof b) * (b.w < 64 || b.h < 64) || memcmp(&b, &(box[]){box_cut(b, ink_all(a))}[0], sizeof b)) ok(0, "a place for a film that is none"); }
 void ink_film_stands(ink_app *a) { (void)a; }
 void ink_can_double(ink_app *a, box b, box c) { a->twice[0] = b, a->twice[1] = c; }
-void ink_turn_to(ink_app *a, int turned) { a->turned = turned && a->can && !a->window.h && !a->keys; }
 int  ink_run(ink_app *a, const ink_calls *on, void *me) { (void)a, (void)on, (void)me; return 0; }
 
 /* ---- messages ---- */

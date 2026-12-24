@@ -75,7 +75,7 @@ typedef struct {
     ink_app *a;
     char docs[200], own[200], before[200], trash[200];
     int where, over;
-    int shelf_turned, rows_turned;                  /* the shelf keeps its own way to lie, as each file does. rows_turned: how the page lay when the rows of a list were last said */
+    int rows_turned;                                /* how the page lay when the rows of a list were last said */
     char line[120]; double line_until;              /* on the shelf: what went wrong */
 
     shelf_file file[FILES_MOST]; int files;

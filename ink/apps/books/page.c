@@ -634,7 +634,7 @@ void book_open(books *n, const char *path) {
     struct stat s;
     book_close(n);
     n->b.way = 1, n->b.shape++, n->b.view++;
-    kept_load(&n->k, n->own, n->before, path), screen_shape(n);
+    kept_load(&n->k, n->own, n->before, path), n->k.h.look.turned = n->a->turned, screen_shape(n); /* how it lies, says Rotate, and no file for itself */
     n->unsaved = 0, n->k.h.opened = time(0), n->k.h.size = n->disk_size = stat(path, &s) ? 0 : s.st_size, n->disk_time = n->disk_size ? s.st_mtime : 0, n->k.h.print = kept_print(path);
     if (!n->k.h.print) { book_fails(n, "This file can't be read."); return; }
     ask_open(n);

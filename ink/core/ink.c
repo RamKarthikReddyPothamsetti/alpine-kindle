@@ -1,4 +1,6 @@
 /* ink.c: the loop, and what a finger means. First his finger, then the apps, then what is due by the clock; then it waits. */
+#include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -13,6 +15,7 @@ static void shot(ink *k) { paper p = ink_paper(k, k->screen); k->h.shot(k->h.me,
 static app *front(ink *k) { return k->front >= 0 ? &k->apps[k->front] : 0; }
 static void nothing(int sig) { (void)sig; } /* an ended child only has to interrupt poll() */
 
+static void sideways_path(const ink *k, char out[300]) { snprintf(out, 300, "%s/.sideways", k->set.places); }
 int ink_open(ink *k, const host *h, const settings *s) {
     memset(k, 0, sizeof *k);
     k->h = *h, k->set = *s, k->front = k->back_to = k->code = -1;
@@ -29,6 +32,8 @@ int ink_open(ink *k, const host *h, const settings *s) {
     if ((k->door = wire_socket(s->socket, 1)) < 0) return -1;
     if (h->take(h->me, &k->out)) return -1;
     glass_open(&k->glass, &k->out, s->pulses);
+    char path[300];
+    sideways_path(k, path), k->sideways = !access(path, F_OK);
     k->dark = s->dark, kit_use(k->dark ? KIT_DARK : KIT_DAY), glass_dark(&k->glass, k->dark);
     k->rules = touch_usual(), touch_open(&k->touch, &k->rules);
     typing_open(k, s->words), sonnet_open(k);
@@ -141,11 +146,17 @@ void ink_dark(ink *k, int on) {
     k->due = ink_now(k) + FIRST_MS;
 }
 static void sleep_begins(ink *k, double now);
-/* He turns the page of the app in front. The app hears of it with SHOW and paints itself anew; until then he sees the page as it was. */
-static void page_turns(ink *k) {
+/* Rotate: one switch for all apps, and it outlives Ink. The app in front hears of it with SHOW and paints itself anew; until then he sees the page as it was. The others
+ * hear of it when he comes to them. What cannot turn (Home) stays upright, and the switch stays as he set it. */
+int ink_rotates(ink *k) { /* does the page he sees turn? */
     app *a = front(k);
-    if (!a || a->state != OPEN) return;
-    a->wish = !a->wish, a->fresh = 1, apps_show(k, k->front), k->due = ink_now(k) + FIRST_MS;
+    char path[300];
+    sideways_path(k, path), k->sideways = !k->sideways;
+    if (k->sideways) { int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644); if (fd >= 0) close(fd); else ink_log(k, "the switch cannot be kept", "rotate", errno); }
+    else unlink(path);
+    if (!a || a->state != OPEN || a->turned == apps_lies(k, a)) return 0;
+    a->fresh = 1, apps_show(k, k->front), k->due = ink_now(k) + FIRST_MS;
+    return 1;
 }
 static void sheet_says(ink *k, int what, box changed) {
     if (what == SHEET_STAYS || what == SHEET_MOVES) {
@@ -155,9 +166,9 @@ static void sheet_says(ink *k, int what, box changed) {
         return;
     }
     if (what == SHEET_DARK) { ink_dark(k, !k->dark); return; }
+    if (what == SHEET_TURN) { if (ink_rotates(k)) sheet_away(k); else if (!k->due) view_show(k, k->sheet_at, VIEW_RESTS); return; } /* on a page that cannot turn he sees the switch change */
     if (what == SHEET_SHOT) { sheet_away(k), k->shot_waits = 1; return; } /* the page without the sheet */
     sheet_away(k);
-    if (what == SHEET_TURN) page_turns(k);
     if (what == SHEET_NETWORKS) apps_open(k, "wifi");
     if (what == SHEET_CLEAN) glass_flash(&k->glass);
     if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
@@ -167,7 +178,7 @@ static void sheet_comes(ink *k, sheet *s, double now) {
     sheet_away(k);
     if (k->cards) k->cards = 0, again(k);
     if (k->zoom.is) zoom_off(k), again(k);
-    k->sheet_at = box_cut(s->open(s->me, now, front(k) && !k->old ? apps_turns(front(k)) : KIT_NOT), (box){0, 0, WIRE_W, wire_page(k->turned).h});
+    k->sheet_at = box_cut(s->open(s->me, now, k->old ? KIT_NOT : k->sideways ? KIT_ON : KIT_FREE), (box){0, 0, WIRE_W, wire_page(k->turned).h});
     if (box_empty(k->sheet_at)) return;
     k->sheet = s;
     if (front(k)) roll_landed(&front(k)->paper, now); /* what lies under it stands still */

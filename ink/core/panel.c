@@ -51,7 +51,7 @@ static int touches(void *me, const gesture *g, box *changed) {
         if (!p->f.wifi_on) s->net = 0;
         break;
     case DARK: s->state[DARK] = s->state[DARK] == KIT_ON ? KIT_FREE : KIT_ON; return SHEET_DARK;
-    case ROTATE: return SHEET_TURN;
+    case ROTATE: s->state[ROTATE] = p->turn = p->turn == KIT_ON ? KIT_FREE : KIT_ON; return SHEET_TURN;
     case SHOT_: return SHEET_SHOT;
     case CLEAN_: return SHEET_CLEAN;
     case SLEEP: return SHEET_SLEEP;

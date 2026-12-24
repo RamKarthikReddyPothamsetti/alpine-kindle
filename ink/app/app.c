@@ -63,7 +63,7 @@ static void keys_tap(ink_app *a) {
     a->keys_free = free, a->keys_opens = opens, a->keys_told = told, say_keys_tap(a);
 }
 static void say_over(ink_app *a) { say(a, &(wire){.what = WIRE_OVER, .at = a->cover}); }
-static void say_can(ink_app *a, int wish) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TURN, .value = a->can, .more = wish}); }
+static void say_can(ink_app *a) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TURN, .value = a->can}); }
 
 /* Paints the hidden page and shows it. Only one page is ever on its way: until Ink has taken it, changes are collected. */
 static void paint(ink_app *a) {
@@ -185,10 +185,10 @@ static void say_paper(ink_app *a, int all_new, int place) { say(a, &(wire){.what
 static int join(ink_app *a) {
     a->in.n = 0, a->waiting = 0, a->no_power = 0;
     if ((a->sock = wire_socket(a->socket, 0)) < 0) return -1;
-    wire m = {.what = WIRE_HELLO, .id = WIRE_VERSION, .kind = a->frame ? 1 + a->visible : 0, .value = a->on->other != 0, .more = a->visible ? 0 : (int)(now() - a->seen), .at = wire_page(a->wish)};
+    wire m = {.what = WIRE_HELLO, .id = WIRE_VERSION, .kind = a->frame ? 1 + a->visible : 0, .value = a->on->other != 0, .more = a->visible ? 0 : (int)(now() - a->seen)};
     memcpy(m.text, a->name, sizeof a->name);
     if (wire_send(a->sock, &m, a->memory_file)) { close(a->sock), a->sock = -1; return -1; }
-    if (a->can) say_can(a, 0);
+    if (a->can) say_can(a);
     if (a->own_edge) ink_own_edge(a, 1);
     if (a->pen) ink_pen(a, 1);
     if (!box_empty(a->pinch)) say_pinch(a);
@@ -241,8 +241,7 @@ int ink_run(ink_app *a, const ink_calls *on, void *me) {
     return a->over ? 0 : 1;
 }
 
-void ink_can_turn(ink_app *a, int can) { if (a->can != !!can) a->can = !!can, say_can(a, 0), shape(a); }
-void ink_turn_to(ink_app *a, int turned) { a->wish = !!turned, say_can(a, 1 + a->wish), shape(a); }
+void ink_can_turn(ink_app *a, int can) { if (a->can != !!can) a->can = !!can, say_can(a), shape(a); }
 void ink_can_pinch(ink_app *a, box part) { a->pinch = box_cut(part, ink_all(a)), say_pinch(a); }
 void ink_change(ink_app *a, box part) { a->dirty = box_join(a->dirty, box_cut(part, ink_all(a))); }
 void ink_paper(ink_app *a, box window, int rows, int place) {

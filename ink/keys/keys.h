@@ -13,7 +13,7 @@
  *
  * PROSE     corrects a finished word (space . , ? ! : ;), suggests, slides, learns, and looks at the word before for all of it.
  * ADDRESS   signs in the quick row, slides without spaces.
- * TERMINAL  letters as typed; Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
+ * TERMINAL  letters as typed, and slides: a slid word is put in as it is, corrected and learned is nothing; Esc, Tab, Ctrl+x are K_KEY; the arrows are K_MOVE.      PASSWORD  letters as typed; nothing of it is kept. */
 #ifndef INK_KEYS_H
 #define INK_KEYS_H
 #include "../touch/touch.h"

@@ -60,7 +60,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     int leaves;                    /* ink_leaves() was said, or the page is the picture for the sleep */
     box twice[2], film; int film_id, fields, half; /* ink_can_double(), ink_film(), and the channel ink_talk() used last */
     int own_edge, own_esc, under, pen;      /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
-    int can, wish, keys, painted;  /* may be turned; he wants it turned; which keyboard is open; how the page Ink has was painted */
+    int can, wish, keys, painted;  /* may be turned; Rotate is on; which keyboard is open; how the page Ink has was painted */
     int part, part_from, part_to;  /* only these rows of the strip are here */
     int down;                      /* the number of his last touch */
     box cover; int cover_new;      /* what lies over the paper; Ink does not know it yet */
@@ -73,7 +73,6 @@ int  ink_run(ink_app *, const ink_calls *, void *me);        /* the whole life o
 static inline box ink_all(const ink_app *a) { return wire_page(a->turned); }                 /* the whole page */
 static inline box ink_free(const ink_app *a) { box b = ink_all(a); if (a->keys) b.h = wire_keys_top(a->turned); return b; } /* what the keyboard leaves free of it: all of it while none is open (ink_keys() comes first), else 846 rows, or 528 of a turned page */
 void ink_can_turn(ink_app *, int can);                       /* from now on he may turn this page with Rotate in the Control Panel, also while a paper scrolls or the keyboard is open. When he does, `show` is called (WIRE_AGAIN) and a->turned is the other one. The page is painted anew by itself, but the paper and what lay over it (ink_paper, ink_over) are forgotten: say them again in the new shape, and what else has a place (ink_can_pinch, ink_can_double, ink_film). The keyboard stays open. Say this first in `show`, before anything is reckoned: it may change a->turned at once, and `show` is not called for that */
-void ink_turn_to(ink_app *, int turned);                     /* turned or upright without him: for a file that remembers it. Otherwise Ink keeps it for the whole app. a->turned changes at once, and `show` is not called: the same is forgotten as above */
 void ink_can_pinch(ink_app *, box part);                     /* two fingers here (an empty box: nowhere) make this part of the page larger or smaller, and he sees it at once: Ink shows the dots it has. `other` gets the numbers: what lay at x - w, y - h lies at x, y now, `more` / 1000 times as large. Paint after WIRE_PINCH_END only, and then always, also when nothing came of it: the next page takes the place of the blocky one. It must be there within 3 s. Say it again when the page has another shape */
 void ink_leaves(ink_app *);                                  /* in `hide`: when he comes back he will find another page than the one he sees now. Otherwise Ink shows him the page as he left it at once, and then what `show` changes */
 void ink_change(ink_app *, box part);                        /* this part looks different now: `draw` is called for it soon */

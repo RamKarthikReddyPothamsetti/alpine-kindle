@@ -189,7 +189,6 @@ void film_full(web *w, int on) { /* 2: because he has turned the Kindle, so it e
     if (!f->full == !on) return;
     if (on) sel_off(w), keys_away(w), hand_stops(w), w->moving = 0;
     f->full = on;
-    if (!on) ink_turn_to(w->a, w->shape.w == WIRE_H);       /* the page lies as it did */
     f->told = 0, fingers_new(w), page_lay(w, 1), film_lies(w), over_new(w), ink_change(w->a, ink_all(w->a));
 }
 void film_leaves(web *w) { if (w->film.is.flags & LARGE) player(w, SMALL, 0); film_full(w, 0); }

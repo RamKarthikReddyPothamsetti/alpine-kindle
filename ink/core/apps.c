@@ -20,22 +20,21 @@ static int find(const ink *k, const char *name) {
 /* ---- his place in each app: one small file each, so it outlives the app, Ink and a restart ---- */
 
 static void place_path(const ink *k, const char *name, const char *end, char out[300]) { snprintf(out, 300, "%s/%s%s", k->set.places, name, end); }
-static void place_put(ink *k, const app *a, int row, const char *text) { /* "row", or "row turned"; then the app's own words */
+static void place_put(ink *k, const app *a, int row, const char *text) { /* the row; then the app's own words */
     const char *name = a->name;
     char at[300], hidden[300];
     place_path(k, name, "", at), place_path(k, name, ".new", hidden);
     FILE *f = fopen(hidden, "w");
     if (!f) { ink_log(k, "his place cannot be kept", name, errno); return; }
-    fprintf(f, "%d%s\n%s", row, a->wish ? " turned" : "", text);
+    fprintf(f, "%d\n%s", row, text);
     if (fclose(f) || rename(hidden, at)) ink_log(k, "his place cannot be kept", name, errno); /* no fsync: Ink must not wait for the disk here. Before a sleep everything is written through */
 }
 static int place_get(const ink *k, app *a, wire *m) {
-    char at[300], line[32], turned[8];
+    char at[300], line[32];
     place_path(k, a->name, "", at);
     FILE *f = fopen(at, "r");
     if (!f) return 0;
-    int n = fgets(line, sizeof line, f) ? sscanf(line, "%d %7s", &m->value, turned) : 0, ok = n >= 1;
-    a->wish = n == 2 && !strcmp(turned, "turned");
+    int ok = fgets(line, sizeof line, f) && sscanf(line, "%d", &m->value) == 1;
     if (ok) m->text[fread(m->text, 1, WIRE_TEXT - 1, f)] = 0;
     fclose(f);
     return ok;
@@ -107,7 +106,6 @@ void apps_ask(ink *k, int i, wire m) {
     if (!k->apps[i].asked) k->apps[i].asked = ink_now(k);
     apps_say(k, i, m);
 }
-int apps_turns(const app *a) { return !(a->can & WIRE_TURN) ? KIT_NOT : a->wish ? KIT_ON : KIT_FREE; }
 void apps_settle(ink *k, int i) {
     if (i < 0 || is_home(k, i) || k->apps[i].state == LEAVING || (k->many && k->order[0] == i)) return;
     out_of_order(k, i);
@@ -119,7 +117,7 @@ void apps_show(ink *k, int i) {
     wire m = {.what = WIRE_SHOW, .kind = k->night ? WIRE_NIGHT : WIRE_AGAIN, .id = WIRE_VERSION, .more = k->dark};
     a->goal = -1;
     if (a->is_new) m.kind = WIRE_NEW, a->is_new = 0, a->placed = place_get(k, a, &m), a->paper.at = a->told = m.value;
-    m.at = wire_page(a->wish);
+    m.at = wire_page(k->sideways);
     a->fresh = 1, apps_ask(k, i, m), share_shows(k, i);
 }
 static void start(ink *k, const char *name, const char *program, int i) {
@@ -154,7 +152,7 @@ void apps_go(ink *k, int i, int settle) {
         if (k->apps[was].state == OPEN) apps_ask(k, was, (wire){.what = WIRE_HIDE});
     }
     if (a->state == OPEN && (was != i || a->is_new)) apps_show(k, i);
-    k->due = a->state == OPEN && a->page >= 0 ? now + (a->leaves ? NAME_MS : SHOW_MS) : a->since + NAME_MS > now ? a->since + NAME_MS : now;
+    k->due = a->state == OPEN && a->page >= 0 ? now + (a->leaves || a->turned != apps_lies(k, a) ? NAME_MS : SHOW_MS) : a->since + NAME_MS > now ? a->since + NAME_MS : now;
 }
 void apps_home(ink *k) {
     int there = k->front >= 0 && is_home(k, k->front) && k->apps[k->front].state == OPEN && !k->due;
@@ -229,7 +227,6 @@ static int welcome(ink *k, int sock, const wire_in *in, const wire *m, int memor
         snprintf(a->name, sizeof a->name, "%s", m->text);
     }
     a->state = OPEN, a->sock = sock, a->memory = memory, a->in = *in, a->asked = 0, a->pid = other_side(sock), a->more = m->value;
-    if (m->kind) a->wish = m->at.w > m->at.h;
     if (k->set.no_power) apps_say(k, i, (wire){.what = WIRE_CANNOT, .kind = WIRE_POWER});
     if (!is_home(k, i)) { /* the order of before */
         int at = 0;
@@ -293,7 +290,6 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (m->kind == WIRE_ZOOM) a->zooms = m->value ? b : (box){0, 0, 0, 0};
         if (m->kind == WIRE_KEYS_TAP) a->keys_free = m->value ? b : (box){0, 0, 0, 0}, a->keys_opens = m->value && m->more;
         if (m->kind == WIRE_TWICE) a->twice[m->id & 1] = m->value ? b : (box){0, 0, 0, 0};
-        if (m->kind == WIRE_TURN && m->more) a->wish = m->more == 2;
         break;
     case WIRE_TALK: half_talk(k, i, m); break;
     case WIRE_FILM: film_place(k, i, m); break;

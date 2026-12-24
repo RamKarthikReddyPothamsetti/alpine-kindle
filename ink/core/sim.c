@@ -93,6 +93,7 @@ static int next(void *me, event *e) {
         if (!strcmp(word, "power")) return e->what = EVENT_POWER;
         if (!strcmp(word, "text")) return snprintf(e->text, sizeof e->text, "%.63s", rest), e->what = EVENT_TEXT;
         if (!strcmp(word, "open")) { apps_open(s->ink, rest); continue; }
+        if (!strcmp(word, "rotate")) { ink_rotates(s->ink); continue; }
         if (!strcmp(word, "film")) {
             const film *f = &s->ink->film;
             printf("runs=%d ms=%d shown=%d left=%d store=%d stream=%d wide=%d high=%d fields=%d whole=%d placed=%d covered=%d speed=%d sent=%ld worst=%d turned=%d\n", f->runs, (int)(f->place + (f->runs ? (now(0) - f->since) * f->speed / 100 : 0)), f->total, f->total_left, f->many, f->stream, f->wide, f->high, f->fields, f->whole, f->placed, f->covered, f->speed, (long)s->shows, (int)f->late, s->ink->turned), fflush(stdout);

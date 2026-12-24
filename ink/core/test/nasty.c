@@ -203,7 +203,6 @@ static void tapped(ink_app *a, int x, int y, int row) {
 static void asks(ink_app *a, int on) { ink_keys(a, on ? INK_PROSE : INK_NO_KEYS, typist, ""); }
 static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text) {
     if (is(a, "scribe")) { size_t have = strlen(typist); snprintf(typist + have, sizeof typist - have, "%d %d %d %d %s;", what, n, dx, dy, text), ink_change(a, ink_all(a)); return; } /* writes down what it hears */
-    if (is(a, "wide") && !strcmp(text, "turn")) { ink_turn_to(a, !a->turned), wide_lay(a); return; }
     if (!is(a, "typist") && !is(a, "wide")) { *(int *)a->me += (int)strlen(text), ink_change(a, ink_all(a)); return; }
     size_t have = strlen(typist);
     if (what == 2 || what == 3) have = have > (size_t)n ? have - (size_t)n : 0, typist[have] = 0;

@@ -264,7 +264,8 @@ static void test_slide(void) {
     fresh(KEYS_PROSE, "so"), slide(0, 1), same(f.s, "so hello ", "a word that hangs on another gets a space"), press(C_DELETE), same(f.s, "so", "which goes with it");
     fresh(KEYS_PROSE, ""), press(C_SHIFT), slide(0, 1), same(f.s, "Hello ", "with shift it begins big");
     fresh(KEYS_ADDRESS, ""), slide(0, 1), slide(1, 1), same(f.s, "hellothis", "in an address there are no spaces");
-    fresh(KEYS_TERMINAL, ""), slide(0, 1), ok(strlen(f.s) >= 1 && !strstr(f.s, "hello"), "a terminal gets no guessed word", f.s);
+    fresh(KEYS_TERMINAL, ""), slide(0, 1), same(f.s, "hello", "a terminal gets the word, and no space after it"), slide(1, 1), same(f.s, "hello this", "a second one gets its space"), press(C_DELETE), same(f.s, "hello", "one delete takes it");
+    fresh(KEYS_TERMINAL, ""), slide(0, 1), type("s"), slide(1, 1), same(f.s, "hellosthis", "after a tap it goes on as it is"), press(C_TAB), slide(0, 1), ok(strstr(f.s, " hello") == 0, "nor after Tab", f.s);
     fresh(KEYS_PASSWORD, ""), slide(0, 1), ok(!strstr(f.s, "hello"), "nor does a password", f.s);
     /* His recordings. Today's keyboard: 61 of 64 slides, 35 of 39 typed words. */
     int right = 0, quick = 0, unseen = 0; char got[40], want[40];

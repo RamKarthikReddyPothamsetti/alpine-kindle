@@ -120,7 +120,7 @@ void view_bare(ink *k) { k->sheet = 0, k->share.word.says[0] = 0, together(k, 0,
 int view_write(const ink *k, const char *path) { box all = wire_page(k->turned); return png_write(path, k->screen, all.w, all.h, wire_stride(k->turned)); }
 int view_aside(const ink *k) { return k->turned ? (WIRE_H - WIRE_W) / 2 : 0; }
 /* The page in front decides which way everything lies. */
-static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? k->apps[k->front].wish : k->apps[k->front].turned); }
+static int lies(const ink *k) { return k->front >= 0 && (k->apps[k->front].page < 0 ? apps_lies(k, &k->apps[k->front]) : k->apps[k->front].turned); }
 /* Each part to the glass in the way that is best for what it is, all of them as one page. */
 static void to_glass(ink *k, box b, int how) {
     glass_part part[WIRE_H / BAND + 12]; /* the bands of the page and of the paper on it, the sheet, the keys: at most 10 more edges */

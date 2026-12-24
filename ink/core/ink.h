@@ -89,7 +89,7 @@ typedef struct {
     box twice[2];                                 /* here a second tap counts as one double tap (CAN) */
     box keys_free; int keys_opens;                /* CAN: a tap here closes the keyboard; a tap in the lowest rows opens it (more: that) */
     box zooms;                                    /* the part of its page that two fingers make larger or smaller (CAN) */
-    int can, wish;                                /* CAN; he wants it turned, whenever it can be */
+    int can;                                      /* CAN */
     box cover, cover_next;                        /* the box of the page that lies over the paper; the one that comes with the next FRAME */
     int goal, told, saved, keep, placed, whole, before; /* where it was told that its paper is going, -1: it rests; the place it knows; HIDE is answered; becomes KEPT; it started with a place; its page was once on the glass; the app that opened it */
     struct { int kind, at; char text[WIRE_TEXT]; } typed; /* the keyboard it wants, 0 none; what stands around the cursor, which is after `at` bytes */
@@ -102,6 +102,7 @@ typedef struct ink {
     host h;
     settings set;
     glass_out out; glass glass;
+    int sideways;                                 /* Rotate is on, for all apps */
     int turned;                                   /* what he sees lies sideways: `screen`, all places and all fingers are counted as he holds the Kindle. Only view_show() changes it */
     touch touch; touch_rules rules;
     app apps[APPS];
@@ -141,6 +142,7 @@ void ink_close(ink *);
 double ink_now(ink *);
 void ink_log(ink *, const char *what, const char *name, long number);
 void ink_dark(ink *, int on);
+int    ink_rotates(ink *);                      /* the switch Rotate. 1: the page he sees turns */
 void ink_pressed(ink *, const app *, const wire *);
 void ink_sheet(ink *, sheet *);                   /* this sheet comes over the page */
 void ink_sheet_typed(ink *, const wire *);        /* what he typed is for the open sheet */
@@ -168,7 +170,7 @@ void apps_look(ink *, double now);                /* patience, memory */
 double apps_next(ink *);
 
 static inline int apps_scrolls(const app *a) { return a->paper.window.h && wire_lies(a->paper.window) == a->turned; } /* a paper scrolls in its page. After a turn the new paper comes before the page it belongs to */
-int  apps_turns(const app *);                     /* KIT_NOT, KIT_FREE, KIT_ON: Rotate for this app */
+static inline int apps_lies(const ink *k, const app *a) { return k->sideways && a->can & WIRE_TURN; } /* would its page lie sideways now? Rotate is one switch for all apps; what cannot turn stays upright */
 
 /* zoom.c */
 void   zoom_finger(ink *, const gesture *);       /* a pinch in the app in front, before the app hears of it */
