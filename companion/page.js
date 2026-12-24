@@ -237,7 +237,7 @@ globalThis.alpine ??= (() => {
         if (store) named.set(name, e);
         const r = e.getBoundingClientRect(), k = visualViewport.scale * z, w = Math.round(r.width * k), h = Math.round(r.height * k);   // and: what it is (picture.py: FRAME, FILM, SYMBOL); how big the whole picture is
         if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || behind(e, r) || (e.tagName === 'IMG' && !(e.complete && e.naturalWidth))) continue;   // one that still loads shows the page behind it: nothing to judge yet
-        out.push([...at[0], name, at[1], can(e, at[0]) && !taken(e) && !film(e), e.tagName === 'IFRAME' ? 1 : film(e) ? 2 : symbol(e, w, h) ? 3 : 0, w, h]);
+        out.push([...at[0], name, at[1], can(e, at[0]) && !taken(e) && !film(e), e.tagName === 'IFRAME' ? 1 : film(e) ? 2 : symbol(e, w, h) ? 3 : 0, w, h, ...(film(e) ? [Math.round(e.currentTime * 10)] : [])]);
       }
     }
     return out.sort((a, b) => b[2] * b[3] - a[2] * a[3]).slice(0, 80);

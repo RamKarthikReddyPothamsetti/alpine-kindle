@@ -40,5 +40,9 @@ for y in range(100, 300): face[y * W + 100:y * W + 400] = bytes(min(255, max(0, 
 soon = page(255); box(soon, 100, 100, 300, 200, 15); letters(soon, 300, 270, 255, 7); picture.to_dots(bytes(soon), W, H, [at], tones, memory); was = memory["face"][0]
 picture.to_dots(bytes(face), W, H, [at], tones, memory); ok(was == "light" and memory["face"] == ("never", None), "a photo that was judged before it had come is no negative", (was, memory))
 def stands(played): return dark(picture.to_dots(bytes(board), W, H, [(0, 0, W, H, "f", 1, False, 2, W, H)], {}, {("film", "f"): played} if played is not None else {}), 200, 250, 100, 60)
-ok(stands(None) == 0 and stands(True) == 0 and stands(False) == 1, "a film that stands looks as it did when it played", [stands(x) for x in (None, True, False)])
+ok(stands(None) == 0 and stands(0) == 0 and stands(False) == 1, "a film that stands looks as it did when it played", [stands(x) for x in (None, 0, False)])
+over = bytearray(board)   # a player's buttons lie over it now, in greys: judged anew it would be a photo
+for y in range(120, H): over[y * W:y * W + W] = bytes(min(255, (y - 120) // 2 + random.randrange(60)) for _ in range(W))
+def stood(dark): g = bytearray(over); return picture.fast.ground(g, W, H, (0, 0, W, H), dark)
+ok(stood(None) is None and stood(0) == (255, 0), "also when a player's buttons lie over it", (stood(None), stood(0)))
 print("test_ground:", "%d FAILED" % bad if bad else "all ok"); sys.exit(bad > 0)

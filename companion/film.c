@@ -44,7 +44,7 @@ static int blur(const float *in, float *out, int w, int h, int r) {
 
 int main(int c, char **v) {
     if (c < 8) return 2;
-    int paper = c > 11 ? atoi(v[11]) : 0, light_now = 0, other_way = 0; /* paper: 1 = what is drawn on black becomes black ink on white (ground.h), 2 = every dark scene does */ ground_t G = {0};
+    int paper = c > 11 ? atoi(v[11]) : 0, light_now = 0, other_way = 0, told_dark = -1; /* paper: 1 = what is drawn on black becomes black ink on white (ground.h), 2 = every dark scene does */ ground_t G = {0};
     int w = atoi(v[1]), h = atoi(v[2]), K = atoi(v[3]), rate = atoi(v[4]), x0 = atoi(v[5]), y0 = atoi(v[6]), dot = atoi(v[7]), bay = c > 8 && !strcmp(v[8], "bayer");
     double light = c > 9 ? atoi(v[9]) / 100.0 : 1; long long hold = c > 10 ? atoi(v[10]) : 8;
     static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};
@@ -78,7 +78,8 @@ int main(int c, char **v) {
                 other = 0, memset(now, 0, sizeof now);
             }
             moved = before != light_now;
-            if (!f || moved) fprintf(stderr, "light %d\n", light_now); /* the page shows it the same way when it stands (picture.py) */
+            int dark = ground >= 0 ? 255 - ground : -1; /* the page shows it the same way when it stands (picture.py) */
+            if (!f || dark != told_dark) fprintf(stderr, "light %d\n", dark), told_dark = dark;
             if (light_now) { memset(n, 0, sizeof n); for (int i = 0; i < size; i++) n[in[i]]++; }
         }
         for (int i = 0; i < 256; i++) now[i / 4] += n[i];

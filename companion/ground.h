@@ -6,11 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 enum { GB = 4 };                       /* px in a block */
-typedef struct { int w, h, bw, bh, on, white; /* white: % of it that is paper */ uint8_t *light, *t, *paper, *was, *px; int *q; } ground_t; /* was: the paper of the picture before; on: that one was turned */
+typedef struct { int w, h, bw, bh, on, white, must; /* white: % of it that is paper; must: 1 + the shade of its dark ground, when that is known already (a film that stands as it played): then nothing is looked for */ uint8_t *light, *t, *paper, *was, *px; int *q; } ground_t; /* was: the paper of the picture before; on: that one was turned */
 static void ground_free(ground_t *g) { free(g->light), free(g->t), free(g->paper), free(g->was), free(g->px), free(g->q), memset(g, 0, sizeof *g); }
 static int ground_size(ground_t *g, int w, int h) {
     if (g->w == w && g->h == h) return 0;
-    ground_free(g); int bw = (w + GB - 1) / GB, bh = (h + GB - 1) / GB; size_t n = (size_t)bw * bh;
+    int must = g->must; ground_free(g); g->must = must; int bw = (w + GB - 1) / GB, bh = (h + GB - 1) / GB; size_t n = (size_t)bw * bh;
     g->light = malloc(n), g->t = malloc(n), g->paper = malloc(n), g->was = calloc(n, 1), g->px = malloc((size_t)w * h), g->q = malloc(n * sizeof *g->q);
     if (!g->light || !g->t || !g->paper || !g->was || !g->px || !g->q) { ground_free(g); return -1; }
     g->w = w, g->h = h, g->bw = bw, g->bh = bh; return 0;
@@ -47,13 +47,14 @@ static int ground_light(ground_t *g, uint8_t *a, int w, int h, int pitch) {
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) n[a[y * pitch + x]]++;
     for (int i = 0; i <= 70; i++) { long s = 0; for (int j = i - 6 < 0 ? 0 : i - 6; j <= i + 6; j++) s += n[j]; if (s > best || (s == best && n[i] > n[at])) best = s, at = i; }
     for (int j = at < 6 ? 0 : at - 6, m = at, e = at + 6; j <= e; j++) { if (n[j] > n[m]) m = j; if (j == e) at = m; }   /* the shade itself */
-    if (best * 1000 > (long)w * h * 996) {                          /* nothing but black: it says nothing, so it is shown as the picture before it was */
+    if (g->must) at = g->must - 1;
+    if (!g->must && best * 1000 > (long)w * h * 996) {                          /* nothing but black: it says nothing, so it is shown as the picture before it was */
         if (g->on) for (int y = 0; y < h; y++) memset(a + y * pitch, 255 - at, w);
         return g->on ? 255 - at : -1;
     }
     long flat = 0; for (int i = at < 2 ? 0 : at - 2; i <= at + 2; i++) flat += n[i];
     /* Drawn black is one shade; black that was filmed is many. */
-    if (best * 100 < (long)w * h * 6 || flat * 100 < best * (g->on ? 55 : 70)) { g->on = 0, memset(g->was, 0, nb); return -1; }
+    if (!g->must && (best * 100 < (long)w * h * 6 || flat * 100 < best * (g->on ? 55 : 70))) { g->on = 0, memset(g->was, 0, nb); return -1; }
     for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) g->light[y * bw + x] = (uint8_t)ground_block(a, w, h, pitch, x, y, at);
     memset(g->paper, 0, nb);
     long black = ground_parts(g, 2, 10, 6); ground_parts(g, 1, 30, 18);
@@ -71,7 +72,7 @@ static int ground_light(ground_t *g, uint8_t *a, int w, int h, int pitch) {
     }
     long rest = 0; for (int p = 0; p < nb; p++) g->paper[p] = g->paper[p] == 1, rest += !g->paper[p];
     g->white = (int)((nb - rest) * 100 / nb);
-    g->on = black && black * 100 >= rest * (g->on ? 28 : 36);        /* less: a photo with a dark corner */
+    g->on = g->must || (black && black * 100 >= rest * (g->on ? 28 : 36));        /* less: a photo with a dark corner */
     if (!g->on) return -1;
     /* Dot by dot: the edge blocks of the paper hold both. */
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {

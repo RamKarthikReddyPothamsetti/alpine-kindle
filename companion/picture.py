@@ -26,9 +26,9 @@ class _C:
         lib.ground_end.argtypes = [V]
         lib.ground_at.argtypes, lib.ground_at.restype = [V, V, I, I, I, I, I, I], I
         self.lib = lib
-    def ground(self, grey, w, h, box, on=False):
-        """(the light shade that the film's dark ground got, % of it that was white paper before), or None: it stays as it is. Changes grey (a bytearray). on: it was light when it played."""
-        g = self.lib.ground_new(int(on))
+    def ground(self, grey, w, h, box, dark=None):
+        """(the light shade that the film's dark ground got, % of it that was white paper before), or None: it stays as it is. Changes grey (a bytearray). dark: its ground's shade, when that is known."""
+        g = self.lib.ground_new(0 if dark is None else dark + 1)
         try: got = self.lib.ground_at(g, ctypes.addressof(self._out(grey)), w, h, *box)
         finally: self.lib.ground_end(g)
         return None if got < 0 else (got % 1000, got // 1000)
@@ -220,7 +220,7 @@ def even(table, some, ground=None):
 def to_bits(png, w, h, pictures=(), tones=None, verdicts=None): return to_dots(greys(png, w, h), w, h, pictures, tones, verdicts)
 
 def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
-    """A view as w x h dots. pictures: places (x, y, w, h, and if known: name, share on the screen, can move, never turn, whole width, whole height)
+    """A view as w x h dots. pictures: places (x, y, w, h, and if known: name, share on the screen, can move, never turn, whole width, whole height, a film's moment)
     that get Atkinson's dots. tones: a dict that keeps each picture's tone, so that its brightness does not change while it scrolls into the view.
     verdicts: a dict that keeps which pictures are drawings on a dark ground (shown on white, see verdict()); without it none are."""
     if w <= 0 or h <= 0 or len(grey) < w * h: return b""
@@ -247,11 +247,11 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
         for p in places:
             if kind(p) != FILM: continue
             played = verdicts.get(("film", p[4])) if verdicts else None   # a film looks the same standing as playing: how that was judged counts (live.py), also when a player's buttons lie over it now
-            if played is not False: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]), bool(played))
+            if played is not False: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]), played)
     top, end = min(p[1] for p in places), max(p[3] for p in places)
     band = bytearray(grey[top * w:end * w])
     for x0, y0, x1, y1, *more in places:   # the biggest first: a small one that lies on it gets its own tone
-        more = tuple(more); name, seen, _, never = (more + (None, 1, 0, 0)[len(more):])[:4]
+        more = tuple(more); when = more[6:7]; name, seen, _, never = (more + (None, 1, 0, 0)[len(more):])[:4]
         some = sample(grey, w, (x0, y0, x1 - x0, y1 - y0))
         film = films.get((x0, y0, x1, y1))
         if film:
@@ -261,10 +261,10 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
         clear = through(grey, w, h, (x0, y0, x1, y1)) if never != FILM else None
         ground = verdict(verdicts, name, some, seen, never, more[4:6], still=True) if verdicts is not None and name and clear is None else None
         known = tones.get(name) if tones is not None and name else None
-        if not known or seen > known[0] + .15 or known[2] != ground:   # a new verdict gives a new tone
+        if not known or seen > known[0] + .15 or known[2:] != (ground, *when):   # a new verdict gives a new tone, and so does another moment of a film
             turn = turning(ground)
             table = tone(some.translate(turn))
-            known = seen, bytes(table[v] for v in turn), ground
+            known = seen, bytes(table[v] for v in turn), ground, *when
             if tones is not None and name:
                 if len(tones) > 400: tones.clear()
                 tones[name] = known

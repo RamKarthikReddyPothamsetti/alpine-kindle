@@ -237,9 +237,9 @@ int packbits(const unsigned char *in, int n, unsigned char *out)
 }
 
 /* A film that stands still in the page gets the same light ground as when it plays (film.c): greys w wide, the film's place in them. The ground's new shade less 1000 x its share of
- * white paper in %, or -1. on: it was light when it played. */
+ * white paper in %, or -1. must: 1 + the dark shade that it had when it played, 0: not known. */
 #include "ground.h"
-void *ground_new(int on) { ground_t *g = calloc(1, sizeof(ground_t)); if (g) g->on = on; return g; }
+void *ground_new(int must) { ground_t *g = calloc(1, sizeof(ground_t)); if (g) g->must = must; return g; }
 void ground_end(void *g) { if (g) ground_free(g), free(g); }
 int ground_at(void *g, unsigned char *grey, int w, int h, int x, int y, int bw, int bh) {
     if (!g || x < 0 || y < 0 || x + bw > w || y + bh > h) return -1;

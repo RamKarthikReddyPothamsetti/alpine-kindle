@@ -79,6 +79,7 @@ static enum { KEYS_OFF, KEYS_ADDRESS, KEYS_FIELD } keys;
 static int offline;            /* the offline page shows, not the view */
 static int bar_on;             /* our bar shows. It lies over the page's top rows: the page never changes its size */
 static void bar_turn(void);
+static int bar_left; /* since the bar came, or was used, he has tapped in the page: a film that begins under it then sends it away */
 /* Where a tap turns our bar: shown, the rows above its buttons; hidden, the middle third of the top edge, 60 px high, and all else is the page's (his, 21 Dec 2026). */
 static int strip_at(int x, int y) { return bar_on ? y < STRIP : y < STRIP_TAP && x >= W / 3 && x < W * 2 / 3; }
 static int view_top(void) { return bar_on ? BAR_H : 0; } /* the first row of the screen that is the page's */
@@ -206,10 +207,15 @@ static int video_fits(void) {
         !sh_sheet_up() && (!sh_peek_until || vid.y - lift + VIEW_Y >= INK_BAR) && vid.y - lift >= view_top() && vid.y + vid.h <= view_end() + lift &&
         (!keys || boxed || spot.y >= vid.y + vid.h || spot.y + spot.h <= vid.y);
 }
-/* When the film may begin: first the page around it gets its last pushes (desk/panel.h), because nothing is finished while a film runs. */
+/* When the film may begin: first the page around it gets its last pushes (desk/panel.h), because nothing is finished while a film runs. But something may always move
+ * there (a player's clock, a banner): after FILM_WAITS the page is finished as it is, and then the film begins. */
+enum { FILM_WAITS = 800, FILM_LATEST = 1300 };
+static double vid_since; /* its box came */
+static int vid_hurried;
 static double film_when(double now) {
+    if (now >= vid_since + FILM_LATEST) return view_free();
     double due = ink_on && !keys && !(sh_dark && ink_lies && (vid.w || rest.w)) ? panel_due(now) : 1e9; /* on a turned page a box with true tones holds the finishing until it ends */
-    return due < 1e9 ? fmax(view_free(), now + fmax(due, 0)) + 1 : view_free();
+    return due < 1e9 ? fmin(fmax(view_free(), now + fmax(due, 0)) + 1, fmax(now + 1, vid_since + (vid_hurried ? FILM_LATEST : FILM_WAITS))) : view_free();
 }
 static void video_turn(void) {
     if (vid.w || live_covered) {
@@ -217,6 +223,7 @@ static void video_turn(void) {
         if (!fits) busy_rest();
         /* A sheet, or keys over the film, can stay longer than the Mac waits for a view. */
         live_aside(sh_sheet_up() || ((keys || say[0] || bar_on) && !fits));
+        if (fits && !playing() && !vid_hurried && now_ms() >= vid_since + FILM_WAITS) vid_hurried = 1, panel_hurry();
         if (fits && !playing() && now_ms() >= film_when(now_ms())) {
             rect g = on_glass((rect){vid.x, vid.y - lift + VIEW_Y, vid.w, vid.h});
             live_box(g.x, g.y, g.w, g.h);
@@ -1577,12 +1584,14 @@ static void box_line(const char *s, int kind) {
     if (x % 8 || w % 8) return;
     if (kind == BOX_LIVE) {
         int was_playing = playing();
+        if (w && bar_on && bar_left && y - lift < view_top()) bar_turn();
         if (w) still.w = 0, still_tones = 0; /* the box is now a still picture, or a film plays elsewhere */
         else if (vid.w && vid_moved == moved_n) still = vid, still_tones = was_playing ? 1 : vid_tones;
         if (w && vid.w && (vid.x != x || vid.y != y || vid.w != w || vid.h != h)) vid_restore = vid, vid_restore_on = sh_dark;
         if (vid.w && vid_moved == moved_n) owed.r = vid, owed.by = now_ms() + OWED_MS;
         busy_rest(), live_box(0, 0, 0, 0);
         if (x != kept.x || y != kept.y || w != kept.w || h != kept.h) kept.w = 0;
+        vid_since = now_ms(), vid_hurried = 0;
         vid = (rect){x, y, w, h}, vid_tones = 0, vid_moved = moved_n, vid_bars.t = stand.t, vid_bars.b = stand.b;
         return;
     }
@@ -1943,6 +1952,7 @@ static void sleep_web(void) {
 }
 
 static void tool_tap(int i) {
+    bar_left = 0;
     if (!tool_can(i)) return;
     if (i == T_ADDRESS) { tools_show(), press_forget(), keys_open(KEYS_ADDRESS); return; }
     if (i == T_RELOAD) load_again();
@@ -1973,7 +1983,7 @@ static void tool_tap(int i) {
 static void bar_turn(void) {
     if (side) return;
     film_cancel();
-    busy_rest(), bar_on = !bar_on;
+    busy_rest(), bar_on = !bar_on, bar_left = 0;
     if (bar_on) { tools_show(); return; }
     press_forget();
     if (offline) offline_draw();
@@ -1990,7 +2000,7 @@ static void view_lift(const event *e) {
     if (side) { /* no drag, no glide, no swipe, no page up or down, no bar: a tap is the page's */
         if (gest_moved(e)) { if (nav > 0) go_back(); else if (nav < 0) web_forward(); return; }
         if (stopped) return;
-        tell("tap %d %d\n", x, y);
+        bar_left = 1, tell("tap %d %d\n", x, y);
         return;
     }
     if (keys == KEYS_ADDRESS) { /* it lies over the page: nothing goes through */
@@ -2022,10 +2032,10 @@ static void view_lift(const event *e) {
         /* First the blur, then the tap: the other way round, the field he taps would lose the focus again. One write. */
         tell("%stap %d %d\n", focus ? "blur\n" : "", x, y), focus = 0;
         keys_close();
-    } else if (on_controls || hit(vid, x, y)) tell("tap %d %d\n", x, y);
+    } else if (on_controls || hit(vid, x, y)) bar_left = 1, tell("tap %d %d\n", x, y);
     else if (y >= link_h - EDGE) tell("page down %d %d\n", x, y);
     else if (y < view_top() + EDGE) tell("page up %d %d\n", x, y);
-    else tell("tap %d %d\n", x, y);
+    else bar_left = 1, tell("tap %d %d\n", x, y);
 }
 static void offline_lift(const event *e) {
     if (gest_moved(e) && nav_of(e) > 0) exit(0);

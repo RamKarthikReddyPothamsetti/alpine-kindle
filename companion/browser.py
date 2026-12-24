@@ -217,7 +217,7 @@ class Page:
         self.watching, self.previews, self.tones, self.verdicts, self.lit, self.short, self.looking = False, {}, {}, picture.Verdicts(), False, False, threading.Lock()
         self.quiet, self.edges, self.rows = 0.0, False, False   # rows: the client scrolls whatever scrolls here by itself. quiet: no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.told = False
-        self.film_light = lambda: None                         # is the film that he watches shown on white? (live.py knows, once it has played)
+        self.film_light = lambda: None                         # how the film that he watches is shown (live.py knows, once it has played)
         self.moves = [0, 0]                                    # how far the page has moved by itself above and below the view since the last picture (px)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         zoom = zoom or USUAL

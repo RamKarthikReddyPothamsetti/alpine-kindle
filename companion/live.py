@@ -74,7 +74,7 @@ class Film:
         self.times = collections.deque()
         self.born, self.first, self.waits, self.stands = time.monotonic(), None, None, False   # waits: since when the player waits for the net; stands: the app's clock stands
         self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, PAPER))], stdin=video.subprocess.PIPE, stderr=video.subprocess.PIPE)
-        self.grey, self.light = w * h, None                # light: what is drawn on black is shown on white (film.c says it)
+        self.grey, self.light = w * h, None                # light: the shade of the dark ground that is shown as white paper; False: it is shown as filmed (film.c says it)
         for work in (self.feed, self.read, self.judged): threading.Thread(target=work, daemon=True).start()
 
     def put(self, text):   # in Chrome's thread: half a megabyte of text, looked at later
@@ -132,7 +132,7 @@ class Film:
     def judged(self):
         try:
             for line in self.p.stderr:
-                if line.startswith(b"light "): self.light = line[6:7] == b"1"
+                if line.startswith(b"light "): self.light = int(line[6:]) if line[6:7] != b"-" else False
         except (OSError, ValueError): pass
 
     def stop(self):
@@ -270,7 +270,7 @@ class Live:
         if page: page.film_light = self.light
         self.put(None, "page", (page,))
     def light(self):
-        """Is the film he watches shown on white? None: it has not played yet."""
+        """How the film he watches is shown (Film.light); None: it has not played yet."""
         film = self.shown
         return film.light if film and film.key == self.eye else None
     def here(self, yes): self.put(None, "web", (yes,))
@@ -437,8 +437,9 @@ class Live:
         k = self.page.zoom * v[4]; l, t, r, b = ((a[0] - v[0]) * k, (a[1] - v[1]) * k, (a[2] - v[0]) * k, (a[3] - v[1]) * k)
         lies = lie(self.page); wide, high = (self.page.h, self.page.w) if lies else (self.page.w, self.page.h)
         if across(self.page): l, t, r, b = wide - b, l, wide - t, r   # page -> glass
-        X, Y = int(l + .5) // 8 * 8, int(t + .5)
-        W, H = min(int(r - X + 15.5) // 16 * 16, (wide - X) // 16 * 16), min(int(b - Y + 1.5) // 2 * 2, (high - Y) // 2 * 2)
+        step = 8 if lies else 2                            # the app draws its page in whole bytes: on a page that lies, those run along the glass's rows
+        X, Y = int(l + .5) // 8 * 8, int(t + .5) // 8 * 8 if lies else int(t + .5)
+        W, H = min(int(r - X + 15.5) // 16 * 16, (wide - X) // 16 * 16), min(int(b - Y + step - .5) // step * step, (high - Y) // step * step)
         return (Y, wide - X - W, H, W, b - t, r - l) if lies else (X, Y, W, H, r - l, b - t)   # an app whose view lies on its side counts in that view
 
     def place(self, e):

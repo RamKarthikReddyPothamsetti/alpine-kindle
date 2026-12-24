@@ -113,6 +113,8 @@ static inline void panel_sent(int x, int y, int w, int h, int fast, int full, do
 }
 /* Not yet: a finger is, or was just, on the glass, and what it asked for may still come. */
 static inline void panel_hold(double now) { panel_it.last = now; }
+/* Whatever still changes: it is time now. */
+static inline void panel_hurry(void) { panel_it.last = panel_play.last = -1e9; }
 /* In how many ms it is time to finish; 1e9: nothing to do. */
 static inline double panel_due(double now) {
     if (panel_it.off || panel_it.x1 <= panel_it.x0 || !panel_range[panel_at()].step[0]) return 1e9;
