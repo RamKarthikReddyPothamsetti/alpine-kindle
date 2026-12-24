@@ -93,18 +93,25 @@ ifconfig lo 127.0.0.1 up
 (
     sleep 20
     echo ondemand > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
-    { pidof home || pidof desk; } >/dev/null && [ -f /mnt/us/linux/BOOT_OWN.trying ] &&
+    { pidof home || pidof desk || pidof ink; } >/dev/null && [ -f /mnt/us/linux/BOOT_OWN.trying ] &&
         mv /mnt/us/linux/BOOT_OWN.trying /mnt/us/linux/BOOT_OWN && sync
 ) &
 
 crashes=0
 while :; do
     started=$(date +%s)
-    # Desk is the home screen (his pick, 21 Dec 2026). Inkwell's home screen runs once when Desk asks for it (exit 14)
+    # Desk is the home screen (his, 21 Dec 2026). Inkwell's home screen runs once when Desk asks for it (exit 14)
     # or Settings > This Kindle does (inkwell-once); always while /mnt/us/linux/desk.off exists or Desk is missing.
     if [ -f /run/own/inkwell-once ] || [ -f /mnt/us/linux/desk.off ] || [ ! -x /root/desk/desk ]; then
         rm -f /run/own/inkwell-once
         home
+    elif [ -f /mnt/us/linux/inkos.on ] && [ ! -f /run/own/inkos-down ] && [ -x /root/chalk/starter ]; then
+        # InkOS (his, 24 Dec 2026), while inkos.on exists. After a crash it starts itself again; when it gives up (13), Desk
+        # is the home screen until the next restart.
+        /root/chalk/starter /root/chalk/ink 2>>/tmp/ink.log
+        rc=$?
+        [ $rc = 13 ] && { touch /run/own/inkos-down; rc=0 started=0; }
+        (exit $rc)
     else
         /root/desk/desk
     fi

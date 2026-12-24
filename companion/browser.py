@@ -12,6 +12,7 @@ START_URL = "file://" + urllib.parse.quote(os.path.join(HERE, START))
 LIMIT = 10.0                                                           # seconds a call to Chrome may take
 TURN = 0.85                                                            # part of the view that page up / page down moves
 FLICK = 300    # ms: a swipe that is over sooner goes on further than the finger; a slower one stays where he lets go
+WIDE = 1280     # a page as on a computer is so many px wide
 MOST = 5        # two fingers make a page at most this many times as large
 PHOTOS = 3     # s at most for the pictures of what a reading view cannot copy
 PULL = 0.5     # a pull down at the top of a page, at least this much of the view long, loads it again
@@ -225,6 +226,7 @@ class Page:
             self.frame = c.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
             # Without this name sites see "HeadlessChrome", and many refuse it.
             agent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Mobile Safari/537.36" % major
+            self.agents = agent, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36" % major
             self.setup = [("Page.enable", {}), ("Emulation.setUserAgentOverride", {"userAgent": agent}),
                 # Light colours also when the Mac is in dark mode. "reduce" would keep the page calm, but many sites (claude.dev) then show no animations at all: page.js makes it calm.
                 ("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}, {"name": "prefers-reduced-motion", "value": "no-preference"}]}),
@@ -625,6 +627,30 @@ class Page:
 
     def set_zoom(self, zoom): self.refit(self.w, self.h, zoom)
 
+    wide = False   # the page as on a computer, with every column (his, 24 Dec 2026)
+    def computer(self, on, zoom):
+        """The page is as wide as on a computer, or as on a phone again. The site is told, too: many send another page to a phone. So it is loaded again."""
+        self.whole(); self.wide = on
+        name = "Emulation.setUserAgentOverride", {"userAgent": self.agents[on]}
+        self.setup = [name if s[0] == name[0] else s for s in self.setup]
+        for t in {self.chrome.session, *(t["session"] for t in self.stack), *self.frames}: self.chrome.send(*name, t)
+        self.resize(self.w, self.h, zoom); self.reload()
+
+    def part(self, x, y):
+        """A tap into the whole page as on a computer: the column under the finger fills the screen, its letters at most a little larger than usual."""
+        at = self.point(x, y); left, width = self.js("alpine.part(%f, %f)" % (at["x"], at["y"]))
+        px, py, was = self.js("alpine.place()"); k = self.zoom
+        view, high = self.w / k, self.h / k
+        new = was * min(max(view / was / (width + 24), 1.4), USUAL / k * 1.15)
+        now = self.enlarge(new, was); room = view / now[2]
+        to = px + (left + width / 2 - room / 2 if width <= room else min(max(at["x"] - room / 2, left - 12), left + width + 12 - room))
+        self.scale, self.base, self.rest = now[2], was if now[2] > was * 1.01 else None, [0, 0]
+        self.slide(to - now[0], py + at["y"] - high / now[2] / 2 - now[1])
+
+    def slide(self, x, y):   # so many px of the page along, also inside a page that is enlarged
+        by = [round(x), round(y)]
+        if any(by): at = self.js("alpine.still()"); self.chrome.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "deltaX": by[0], "deltaY": by[1], "x": at[0], "y": at[1]})
+
     def watch(self, on):   # tells us when the page looks different: Chrome sends a small preview then
         if on == self.watching: return
         self.watching = on
@@ -683,15 +709,18 @@ class Page:
         base = self.base or was
         new = min(base * MOST, was * f / 1000)
         if new < base * 1.08: new = base
+        now = self.enlarge(new, was)
+        self.scale, self.base, self.rest = now[2], base if now[2] > base * 1.01 else None, [0, 0]
+        k = self.zoom
+        self.slide(left + x / k / was - (x + dx) / k / now[2] - now[0], top + y / k / was - (y + dy) / k / now[2] - now[1])
+
+    def enlarge(self, new, was):
         now = self.magnify(new)
         if new > was and abs(now[2] - new) > .01:   # the page forbids it
             self.js("alpine.loose()")
             for w in (self.w - round(2 * self.zoom), self.w): self.metrics(w)
             now = self.magnify(new)
-        self.scale, self.base, self.rest = now[2], base if now[2] > base * 1.01 else None, [0, 0]
-        k = self.zoom
-        by = [round(left + x / k / was - (x + dx) / k / now[2] - now[0]), round(top + y / k / was - (y + dy) / k / now[2] - now[1])]
-        if any(by): at = self.js("alpine.still()"); self.chrome.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "deltaX": by[0], "deltaY": by[1], "x": at[0], "y": at[1]})
+        return now
 
     def magnify(self, scale):
         self.chrome.call("Emulation.setPageScaleFactor", {"pageScaleFactor": scale})

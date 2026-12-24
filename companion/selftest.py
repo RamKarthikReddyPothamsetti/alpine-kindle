@@ -59,7 +59,7 @@ class Kindle:
                 self.lines.append((time.time(), line))
                 word, _, text = line.partition(" "); self.last[word] = text
                 if word == "state":
-                    m = re.fullmatch(r"back=([01]) forward=([01]) reader=([01]) canread=([01]) zoom=(2\.0|2\.5) loading=([01]) scale=(\d+) video=([01])", text)
+                    m = re.fullmatch(r"back=([01]) forward=([01]) reader=([01]) canread=([01]) zoom=(2\.0|2\.5) loading=([01]) scale=(\d+) video=([01]) wide=([01])", text)
                     self.check(m, "state line: " + line)
                     if m: self.state = dict(zip(("back", "forward", "reader", "canread", "zoom", "loading"), m.groups()))
                 elif word == "clean":
@@ -81,7 +81,8 @@ class Kindle:
                 elif word == "ahead":
                     m = re.fullmatch(r"(\d+) (\d+)", text); self.check(m and not self.expect, line)
                     self.expect = tuple(int(n) for n in m.groups()) if m else None
-                elif word == "still": self.check(re.fullmatch(r"\d{1,4} \d{1,4}", text), line)
+                elif word == "still": self.check(re.fullmatch(r"\d{1,4} \d{1,4} \d{1,4} \d{1,4}", text), line)
+                elif word == "floats": self.check(re.fullmatch(r"0|\d{1,4} \d{1,4} \d{1,4} \d{1,4}( \d{1,4} \d{1,4} \d{1,4} \d{1,4})*", text), line)
                 elif word == "field": self.check(re.fullmatch("0|1 (text|search|url|email|number|password|area)", text), line)
                 elif word == "caret": self.check(re.fullmatch(r"\d+( \d+ -?\d+ \d+ -?\d+ \d+ \d+)?", text), line)
                 else: self.check(word in ("film", "ok", "no", "url", "title", "say", "saved"), "unknown line " + line)
@@ -1070,6 +1071,21 @@ def pinch():
         ok("no error in the log", not any("rror" in l for l in mac.log), mac.log[-3:]); ok("everything the Kindle got was as agreed", not k.wrong, k.wrong[:5])
     finally: k.close(); mac.stop()
 
+def wide():
+    """The page as on a computer: it is laid out 1280 px wide, a tap makes a part larger and presses nothing, Back goes out again, then to the usual page."""
+    mac = Mac(); k = Kindle(mac.sock); until(lambda: k.frames)
+    scale = lambda: int(re.search(r"scale=(\d+)", k.last["state"])[1]); on = lambda: "wide=1" in k.last["state"]; css = lambda: mac.js("innerWidth")
+    try:
+        go(mac, k, "https://a.test/", "First"); was = css(); k.say("wide 1"); ok("as wide as on a computer", until(lambda: on() and css() == 1280, 8), (css(), k.last["state"])); until(lambda: quiet(k))
+        ok("the site hears of a computer", "Mobile" not in mac.js("navigator.userAgent"), mac.js("navigator.userAgent"))
+        x, y = mac.js("(() => { const r = document.querySelector('#go').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()"); act(k, "tap %d %d" % (x * W / 1280, y * W / 1280))
+        ok("a tap makes the part larger and opens nothing", scale() > 130 and k.last["title"] == "First", (scale(), k.last["title"]))
+        act(k, "back"); ok("Back: the whole page again", scale() == 100 and on(), k.last["state"])
+        go(mac, k, "https://long.test/", "Long"); ok("the next page is as wide", css() == 1280, css()); k.say("back"); ok("Back: the page before, still so wide", until(lambda: k.last["title"] == "First", 8) and on(), k.last); until(lambda: quiet(k))
+        k.say("back"); ok("Back: the usual page", until(lambda: not on() and css() == was, 8), (css(), k.last["state"])); ok("and a phone's name", "Mobile" in mac.js("navigator.userAgent"))
+        ok("no error in the log", not any("rror" in l for l in mac.log), mac.log[-3:]); ok("everything the Kindle got was as agreed", not k.wrong, k.wrong[:5])
+    finally: k.close(); mac.stop()
+
 def follow():
     """The page goes along with the finger: `drag`, and `at` with each picture."""
     mac = Mac(); k = Kindle(mac.sock); until(lambda: k.frames); ats = lambda n: [l[3:] for _, l in k.lines[n:] if l.startswith("at ")]
@@ -1607,7 +1623,7 @@ def rows():
         ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
     finally: k.close(); mac.stop()
 
-SUITES = {"rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
+SUITES = {"rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "wide": wide, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
 
 def main(names):
     if names:

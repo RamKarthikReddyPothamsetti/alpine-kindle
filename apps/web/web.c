@@ -63,7 +63,7 @@ static int seen_dark = -1; /* dark mode at the last turn: a switch while a video
 static int wholes;             /* pictures of the whole view since the last flash */
 static int other;              /* the next one shows another page */
 static int swiped;             /* the last thing he did was to move the page: an address that changes now is the same page further on (an endless list) */
-static struct { int back, forward, canread, video, zoom25, loading, scale; } page; /* scale: percent, what two fingers made of it */
+static struct { int back, forward, canread, video, zoom25, loading, scale, wide; } page; /* scale: percent, what two fingers made of it */
 static char url[LINK_LINE], title[LINK_LINE];
 static int focus;              /* the Mac says that a text field of the page has the focus */
 static int focus_news;         /* "field" lines of this read: 1 a field got it, -1 none has it, 0 no news */
@@ -709,6 +709,24 @@ static void pinch_turn(double now) {
         memset(&drag, 0, sizeof drag), drag.left = 1; /* the screen stands between two pictures, as after a drag */
         tell("pinch %d %d %d %d %d\n", clamp(ink_pinch.x0, link_w), clamp(ink_app_y(ink_pinch.y0) - VIEW_Y, link_h), pinch_by(), ink_pinch.x - ink_pinch.x0, ink_pinch.y - ink_pinch.y0);
     } else if (now >= view_busy && !frame_waits && pinch_moved()) pinch_draw();
+}
+static void say_show(const char *s);
+/* His sign for the page as on a computer (24 Dec 2026): a finger on the left edge and one on the right edge, both still for three seconds. The same again: back. */
+enum { HOLD_MS = 3000, HOLD_STILL = 45 };
+static double hold_since; /* 0: they do not lie there */
+static void hold_turn(double now) {
+    int n = 0, left = 0, right = 0, wide = sh_side ? ink_real_h : W;
+    for (int i = 0; i < SH_SLOTS; i++) if (sh_fingers.f[i].down) {
+        int x = sh_fingers.f[i].x, still = abs(x - sh_fingers.f[i].x0) < HOLD_STILL && abs(sh_fingers.f[i].y - sh_fingers.f[i].y0) < HOLD_STILL;
+        n++, left += still && x < GEST_EDGE, right += still && x >= wide - GEST_EDGE;
+    }
+    if (n != 2 || !left || !right || sh_fingers.done || side || keys || favs_on || sh_sheet_up()) { hold_since = 0; return; }
+    if (!hold_since) hold_since = now;
+    if (now < hold_since + HOLD_MS) return;
+    hold_since = 0, sh_fingers.done = 1, ink_pinch.on = ink_pinch.two = 0; /* nothing else from these two until both have lifted */
+    if (offline || !have || link_st != LINK_ON) { say_show("The computer view needs your computer"); return; }
+    tell("wide %d\n", !page.wide);
+    say_show(page.wide ? "Back to the usual view" : "Computer view: tap a part to make it larger");
 }
 static void say_draw(void) {
     char fit[200];
@@ -1445,7 +1463,7 @@ static void state_line(const char *s) {
     static const struct { const char *word; int *what, to; } is[] = {
         {"back=0", &page.back, 0}, {"back=1", &page.back, 1}, {"forward=0", &page.forward, 0}, {"forward=1", &page.forward, 1},
         {"canread=0", &page.canread, 0}, {"canread=1", &page.canread, 1},
-        {"video=0", &page.video, 0}, {"video=1", &page.video, 1},
+        {"video=0", &page.video, 0}, {"video=1", &page.video, 1}, {"wide=0", &page.wide, 0}, {"wide=1", &page.wide, 1},
         {"zoom=2.0", &page.zoom25, 0}, {"zoom=2.5", &page.zoom25, 1}, {"loading=0", &page.loading, 0}, {"loading=1", &page.loading, 1}};
     for (int n; *s; s += n + (s[n] == ' ')) {
         int v;
@@ -2217,6 +2235,7 @@ static void turn(void) {
     if (mark.down && mark.w && !mark.on) wait = sooner(wait, mark.land + MARK_MS, now);
     if (mark.on && !mark.down) wait = sooner(wait, mark.off, now);
     if (say[0]) wait = sooner(wait, say_until, now);
+    if (hold_since) wait = sooner(wait, hold_since + HOLD_MS, now);
     if (wheel.on) wait = sooner(wait, wheel.last + WHEEL_END, now);
     /* A possible second tap has already landed while the shell checks for a second finger. */
     int hand_wait = ink_start.n && eye.waits ? -1 : fh_wait(&eye, now);
@@ -2265,7 +2284,7 @@ static void turn(void) {
     }
     if (frame_waits && (drag.on || now >= view_busy)) frame_show(); /* on the way it only goes into the rows */
     else if (now >= clean_when()) clean_show(); /* a new picture goes first: it can be the answer to a touch */
-    drag_turn(now), pinch_turn(now), mark_turn(now), sign_turn(now);
+    drag_turn(now), pinch_turn(now), hold_turn(now), mark_turn(now), sign_turn(now);
     line_seen();
     board_turn(now);
     if (clear_at >= 0 && now >= clear_until) letter_hide();

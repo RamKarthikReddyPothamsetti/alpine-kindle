@@ -283,6 +283,18 @@ globalThis.alpine ??= (() => {
     return w * h < v.width * v.height * k * k * 0.3 && w > 4 && h > 4 ? [l, t, w, h] : null;
   };
 
+  // The page as on a computer: the column under his finger, [left, width] in px of what he sees: the widest thing there that is still clearly narrower than the page.
+  const part = (x, y) => {
+    const v = visualViewport, w = innerWidth;
+    let best = null;
+    for (let e = under(x + v.offsetLeft, y + v.offsetTop); e; e = e.assignedSlot || e.parentElement || e.getRootNode().host) {
+      const r = e.getBoundingClientRect?.();
+      if (r && r.width > w * .62) break;
+      if (r && r.width >= 160 && r.right > 0 && r.left < w) best = r;
+    }
+    return best ? [best.left - v.offsetLeft, best.width] : [x - w * .22, w * .44];
+  };
+
   // ---- a video to watch under his finger? Then the Kindle's Video app plays it (apps/SPEC-video.md), and the page is not pressed. ----
   const upward = function* (e) { for (; e; e = e.assignedSlot || e.parentElement || e.getRootNode().host) yield e; };
   const above = (e, what) => { for (const u of upward(e)) if (u.matches?.(what)) return u; return null; };
@@ -1045,7 +1057,7 @@ globalThis.alpine ??= (() => {
     // For the tests (selftest.py): one element of the sheet, which is closed to everyone else: where its first box is (the sheet's px), how far the sheet has scrolled and is too wide, some computed styles.
     sheet: (css, props = []) => { const e = shadow?.querySelector(css); if (!e) return null; const r = e.getClientRects()[0] || e.getBoundingClientRect(), c = getComputedStyle(e), u = unit();
       return { x: r.x / u, y: r.y / u, w: r.width / u, h: r.height / u, top: host.scrollTop, wide: host.scrollWidth - host.clientWidth, text: e.textContent, css: props.map(p => c[p]) }; },
-    views, photo,
+    views, photo, part,
     article: () => { const a = build(); return a && { title: a.title, author: a.author, date: a.date, url: location.href, lang: document.documentElement.lang || 'en',
       html: new XMLSerializer().serializeToString(a.body), images: [...new Set([...a.body.querySelectorAll('img')].map(i => i.src))] }; },
   };

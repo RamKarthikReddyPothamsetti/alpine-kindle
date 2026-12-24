@@ -11,10 +11,10 @@ FETCH = 120                  # seconds for a film lookup before he is told it fa
 SLIDES = 600                 # seconds for making a book of slides before the child is stopped
 STOOD = 2                    # seconds that a film must have run at one place, and the page not moved since, for a clean refresh (a black flash) where it ended
 SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app calls normal and large
-MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom")
+MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom", "wide")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "wide": "wide ([01])", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
          "film": r"film (jump -?10|toggle|speed (?:25|50|75|100|125|150|175|200|225|250|275|300)|controls)"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
@@ -347,6 +347,7 @@ class Service:
         c = self.client
         c.line("state", self.state_line({}, 1), once=True)
         began = time.time()
+        if self.wide: self.wide, self.zoom = None, self.usual
         try: self.page = self.make_page(self.profile, c.w, c.h, self.zoom, self.notify, live=self.live, **self.more)
         except (ChromeDead, ChromeTimeout, ChromeError, OSError) as e:
             self.log("Chrome did not start: %s: %s" % (type(e).__name__, e)); self.lost(); return False
@@ -413,15 +414,18 @@ class Service:
         if word == "hello":
             self.getting = None
             page.watch(True)
-            if (client.w, client.h) != (page.w, page.h): page.refit(client.w, client.h, self.zoom)
+            if (client.w, client.h) != (page.w, page.h):
+                if self.wide: self.zoom = client.w / browser.WIDE
+                page.refit(client.w, client.h, self.zoom)
             self.trail, self.exit, self.reopen = [], None, None   # a new app: nothing of the last one's reading is to come back
             self.live_state(client)
             self.acted = time.time(); self.soon(0); return
         if word == "again": self.soon(0, 1, 3); return
         n = [int(p) if p and re.fullmatch(r"-?\d+", p) else p for p in parts]
         if word in ("tap", "swipe", "drag", "touch", "pinch") and not (n[0] < client.w and n[1] < client.h): return
+        whole = bool(self.wide) and not page.base and not getattr(page, "side", False) and not self.in_full(page)   # the page as on a computer, all of it: a tap goes into a part
         if word == "touch":   # a finger has just landed, nobody knows yet what it wants
-            box = page.mark(*n)
+            box = None if whole else page.mark(*n)
             if box: client.line("mark", "%d %d %d %d" % box)
             return
         if word == "mark": self.words(page, client, n); return
@@ -432,6 +436,7 @@ class Service:
         if word in ("tap", "blur"): client.field = ""   # he may have closed the keys: say it again, also when the page kept the field
         if word not in ("look", "stop", "save", "share"): self.back_to, self.reopen = 0, None   # he went on from here
         if word not in ("look", "stop", "save", "share", "tap", "page"): self.exit = None
+        if word == "tap" and whole: self.at = "end"; page.part(*n); self.soon(0, .3, 1); return
         movie = page.movie(*n) if word == "tap" and self.films and not client.live else None
         if movie: page.pause(); self.fetch(movie, client); return
         if word in ("tap", "page", "go", "back", "forward", "reader"): self.getting = None   # he wants something else now
@@ -459,6 +464,8 @@ class Service:
                 if getattr(page, "side", False): page.side, page.bits = False, None; page.metrics(page.w)   # upright first: then the page measures itself the right way
                 try: page.js("document.exitFullscreen().then(() => 1)")
                 except (ChromeError, ChromeTimeout): pass   # leave the full screen and nothing else
+            elif self.wide and page.base: self.at = "end"; page.whole()
+            elif self.wide and page.history()[0] <= self.wide[0]: self.computer(page, False)
             elif not self.back(page): client.line("leave")   # nothing left to go back to: the app closes
         elif word == "go":
             what, text = browser.address(parts[0])
@@ -469,6 +476,9 @@ class Service:
         elif word == "blur": page.blur()
         elif word == "reader":
             if not page.reader(parts[0] == "1", self.steps) and parts[0] == "1": self.say("No article was found on this page")
+        elif word == "wide":
+            if (parts[0] == "1") != bool(self.wide): self.computer(page, parts[0] == "1")
+        elif word == "zoom" and self.wide: self.say("Tap a part of the page to make it larger")
         elif word == "zoom":
             if SIZES[parts[0]] != page.zoom: self.zoom = SIZES[parts[0]]; page.set_zoom(self.zoom)
         elif word == "save": self.keep(page, client)
@@ -499,6 +509,12 @@ class Service:
             if isinstance(s, list) and len(s) == 3 and all(type(i) is int and 0 <= i < 20 for i in s): return s   # page.js takes only what fits
         except (OSError, ValueError): pass
         return [1, 1, 1]   # the sheet as it always was
+
+    wide = usual = None   # [the place in Chrome's history where he asked for the page as on a computer]; the size of the letters before
+    def computer(self, page, on):
+        if on: self.usual, self.wide, self.zoom = self.zoom, [page.history()[0]], page.w / browser.WIDE
+        else: self.wide, self.zoom = None, self.usual
+        page.computer(on, self.zoom)
 
     def left(self, st):
         """The page has changed after a tap on a link of the reading view (or a Forward): that is a way out, and Back is to come to it again."""
@@ -636,9 +652,9 @@ class Service:
         return got["id"]
 
     def state_line(self, got, loading):
-        return "back=%d forward=%d reader=%d canread=%d zoom=%s loading=%d scale=%d video=%d" % (
-            *(bool(got.get(k)) for k in ("back", "forward", "reader", "canread")), next(n for n, z in SIZES.items() if z == self.zoom), loading,
-            self.page.larger() if self.page else 100, bool(got.get("video")))
+        return "back=%d forward=%d reader=%d canread=%d zoom=%s loading=%d scale=%d video=%d wide=%d" % (
+            *(bool(got.get(k)) for k in ("back", "forward", "reader", "canread")), next((n for n, z in SIZES.items() if z == (self.usual if self.wide else self.zoom)), "2.0"), loading,
+            self.page.larger() if self.page else 100, bool(got.get("video")), bool(self.wide))
 
     def live_box(self, box):   # from the film thread: stop at once, start only after the page is on the glass
         with self.cond:
