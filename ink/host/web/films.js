@@ -243,6 +243,11 @@ if (!ink.films) ink.films = (() => {
     const boxes = [...found].map(e => e.getBoundingClientRect()).map(r => [Math.max(0, (r.left - x) / w), Math.max(0, (r.top - y) / h), Math.min(1, (r.right - x) / w), Math.min(1, (r.bottom - y) / h)]);
     return boxes.filter((a, i) => a[2] > a[0] && a[3] > a[1] && !boxes.some((b, k) => k !== i && b[0] <= a[0] && b[1] <= a[1] && b[2] >= a[2] && b[3] >= a[3] && (k < i || b.some((s, m) => s !== a[m])))).slice(0, 12);
   };
+  // The largest film in the window that has no picture yet: its place there, or null.
+  const empty = () => {
+    const [v] = [...document.querySelectorAll('video')].filter(v => (v.readyState < 2 || !shows(v)) && size(frame(v)) > .1 * innerWidth * innerHeight).sort((a, b) => size(frame(b)) - size(frame(a)));
+    return v ? frame(v) : null;
+  };
   const quiet = () => { for (const v of [...all.values(), ...document.querySelectorAll('audio')]) if (goes(v)) v.pause(); };      // Web is not in front of him any more
-  return { lies, shoots, rests, heard, over: n => (lay = JSON.stringify(over(n)), JSON.parse(lay)), quiet, does: (n, what, value, number) => { const v = all.get(n); if (v) does[what](v, value), done.set(v, number), says(v); return !!v; }, it: n => all.get(n) };
+  return { empty, lies, shoots, rests, heard, over: n => (lay = JSON.stringify(over(n)), JSON.parse(lay)), quiet, does: (n, what, value, number) => { const v = all.get(n); if (v) does[what](v, value), done.set(v, number), says(v); return !!v; }, it: n => all.get(n) };
 })();

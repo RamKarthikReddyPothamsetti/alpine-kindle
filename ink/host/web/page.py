@@ -171,6 +171,8 @@ class Page:
         old, before = before, before and self.follows(before, now, longer, dots)
         if before is not old and dots: dots, wide = self.dots(colours, parts, 0, 0, self.w, high, s.place, his)      # their patterns hang on where the rows were
         if longer: paper.length(s.rows)
+        if his: self.films.glance = colours, high, parts.pictures
+        if dots and his and self.films.tapped_on: dots = self.films.stands_in(dots, colours, high)
         if dots: dots = self.with_film(dots, s.place, high)
         if dots and not self.flat: now = now._replace(stood=now.stood - self.shows_through(now, dots, high, {l[6] for l in parts.letters}))
         if his: self.hides_bars(now)
@@ -340,6 +342,7 @@ class Page:
     def tap(self, *place):
         found = self.touch(*place); self.films.tapped(place[3], *place[1:3])
         if not found: return
+        if at := self.on_window(*place): self.films.follows_picture(*at)
         self.tab.tap(*found[:2]); self.tapped = found[2]; self.answers()
     def answers(self): self.paper.touched(); self.touched, self.patience, self.begin, self.his = time.monotonic(), 0, 0, True; self.tab.moves.touched(self.touched); self.look_home()
     def grab(self, edition, x, row, dx, dy, on):

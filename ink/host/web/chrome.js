@@ -422,5 +422,5 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
   // The field he writes in has the cursor no more.
   const leave = () => writes().e?.blur();
 
-  return { of: document, jumps, locked, unheard, stirs, go, since, press, hold, hold_to, hold_off, marked, words, field, other, lent: () => lent, keep, found, text, on_glass, reads, readable, article, picture, empties, takes: tree => { trees.set(lent, tree); }, leave };
+  return { of: document, jumps, locked, unheard, stirs, empty: () => ink.films?.empty(), go, since, press, hold, hold_to, hold_off, marked, words, field, other, lent: () => lent, keep, found, text, on_glass, reads, readable, article, picture, empties, takes: tree => { trees.set(lent, tree); }, leave };
 })();

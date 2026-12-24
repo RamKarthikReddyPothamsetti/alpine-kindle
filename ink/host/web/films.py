@@ -8,6 +8,7 @@ from system import stop
 from chrome import No
 from dots import AUTO, Dots, unpack
 
+PICTURED, COMES, EVEN = 100 * 100, 12, 40               # dots: smaller pictures are signs; seconds: a film begins so long after he has tapped its picture, or none does; steps of grey: a place that shows less than that shows nothing
 FILM, PICTURE, CLOCK, SHELL = 1, 2, 3, 4                # to Ink
 PLACE, GOT, LOST, COVER, STOP = 1, 2, 3, 4, 5           # from Ink
 LEAD = 94                                               # ms: a dot needs so long to be half way (ink/core/film.c); so early a picture has to be there
@@ -137,6 +138,7 @@ class Films:
         self.last_stop = self.last_wish = 0                                                    # the numbers of his last stop (from Ink) and of the last thing he did with a film (from the app), as they count them: they come back in CLOCK and FILM, so that the Kindle knows which of our words are older than that
         self.now = self.place = self.part = self.stream = None; self.covered = self.away = self.shy = False      # place: what Ink has given us; part: the same, from the app
         self.boxes, self.wished, self.fresh, self.ids = {}, None, set(), itertools.count(1)                            # boxes: {key: (where the picture of this film is, as page.on_paper gives it; which part of the picture that is)}; wished: where he has tapped last: (layer, x, row)
+        self.glance = self.tapped_on = None                                                    # glance: what he sees, as Chrome painted it: (colours, high, the pictures in it); tapped_on: (until when, that, the picture in it that he has tapped)
         self.stops(); self.forgets()
     def forgets(self): self.told, self.caption = None, None                                    # what he was told last
     def stops(self):
@@ -195,6 +197,22 @@ class Films:
     def tapped(self, where, x, row):
         """He has tapped here. If it is something that moves, it plays for him for a while."""
         self.wished = where, x, row
+    def follows_picture(self, x, y):
+        """He has tapped here in the window. If a picture lies there, it may be that of a film: it stands in the place of that film until the film itself has a picture."""
+        colours, high, pictures = self.glance or (None, 0, ()); page = self.page()
+        there = [(w * h, (max(0, round(a)), max(0, round(b)), min(page.w, round(a + w)), min(high, round(b + h)))) for a, b, w, h, *_ in pictures if a <= x < a + w and b <= y < b + h and 0 <= b and b + h <= high and w * h > PICTURED]
+        self.tapped_on = (time.monotonic() + COMES, self.glance, min(there)[1]) if there else None
+    def stands_in(self, dots, colours, high):
+        """The window's rows of dots; where a film has no picture yet, with the one that he has tapped."""
+        if self.tapped_on and (time.monotonic() > self.tapped_on[0] or self.on_glass()): self.tapped_on = None
+        page = self.page(); box = page.tab.empty() if self.tapped_on and self.on else None
+        if not box: return dots
+        x0, y0, x1, y1 = max(0, box[0]) + 7 & ~7, max(0, box[1]), min(page.w, box[2]) & ~7, min(high, box[3]); w, h, row = (x1 - x0) // 16 * 16, (y1 - y0) // 2 * 2, (page.w + 7) // 8
+        if w < 64 or h < 64 or (grey := fast.grey(colours, page.w, high, (x0, y0, x0 + w, y0 + h), 16, 9)) and max(grey) - min(grey) > EVEN: return dots      # (the page shows something there itself)
+        (old, had, _), (a, b, c, d) = self.tapped_on[1:]; k = max(w / (c - a), h / (d - b)); u, v = (c - a - w / k) / 2, (d - b - h / k) / 2      # as much of it as has the shape of that place
+        out = bytearray(dots)
+        for i, r in enumerate(rows_of(fast.grey(old, page.w, had, (a + u, b + v, c - u, d - v), w, h), w, h, 1)): at = (y0 + i) * row + x0 // 8; out[at:at + w // 8] = r
+        return bytes(out)
     def hits(self, b): where, x, row = self.wished; return b[0] == where and b[1] <= x < b[1] + b[3] and b[2] <= row < b[2] + b[4]
     def on_paper(self):
         """Its place in the page, and what it shows there while it stands: ((x, row, w, h), its rows). None: it is not there, it runs."""

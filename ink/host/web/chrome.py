@@ -430,6 +430,9 @@ class Tab:
     def dots(self, box, w):
         """A box (x0, y0, x1, y1) of w in dots of the window."""
         x, y = w.corner(); return round((box[0] + x) * self.scale), round((box[1] + y) * self.scale), round((box[2] + x) * self.scale), round((box[3] + y) * self.scale)
+    def empty(self):
+        """Where a film stands that has no picture yet, or None."""
+        box = self.js("empty"); return box and self.dots(box, self.here)
     def press(self, x, y):
         """What lies under his finger: (its box or None, x, y to tap, is it a field)."""
         w, a, b = self.under(x, y); box, p, q, field = w.js("press", a, b); dx, dy = x / self.scale - a, y / self.scale - b
