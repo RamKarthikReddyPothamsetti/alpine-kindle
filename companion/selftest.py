@@ -333,6 +333,7 @@ def pieces():
     A = browser.address
     ok("addresses", all(A(a) == ("open", b) for a, b in (("example.com", "https://example.com"), ("http://a.b/c", "http://a.b/c"), ("HTTPS://A.b", "HTTPS://A.b"), ("a.b:8080/x?y=1", "https://a.b:8080/x?y=1"),
        (" example.com ", "https://example.com"), ("start.html", browser.START_URL))))
+    ok("addresses in the house have no certificate", all(A(a) == ("open", "http://" + a) for a in ("localhost:8931/", "localhost", "box.local/x", "10.0.0.7:8080", "raspberry:8080")) and all("google" in A(a)[1] for a in ("2:30", "python:3", "localhost is what")))
     ok("search words", all(A(a) == ("open", "https://www.google.com/search?q=" + b) for a, b in (("e ink", "e+ink"), ("hello", "hello"), ("is 3.5 > 2?", "is+3.5+%3E+2%3F"), ("site:example.com", "site%3Aexample.com"))))
     ok("refused schemes", all(A(a)[0] == "say" for a in ("file:///etc/hosts", "javascript:alert(1)", "JavaScript: alert('a b')", "data:text/html,hi", "chrome://settings", "view-source:https://a.b", "about:blank", "mailto:a@b.c")))
     ok("the log's addresses have no query, fragment or user", browser.clean("https://me:pw@a.b/c?d=secret#e") == "https://a.b/c")

@@ -176,6 +176,10 @@ class Wait:
         return self.m["result"]
 
 
+# what stands on this computer or in the house, where nobody has a certificate: localhost, box.local, addresses of a home network, a bare name with a port
+OWN = r"((localhost|[\w.-]+\.local|(127|10)(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})(:\d+)?|[a-z][\w-]*:\d{2,5})"
+
+
 def address(text):
     """What `go TEXT` means: ("open", address) or ("say", why not)."""
     text = text.strip()
@@ -183,6 +187,7 @@ def address(text):
     if re.match(r"https?://[^\s/]", text, re.I): return "open", text.replace(" ", "%20")
     scheme = re.match(r"(file|javascript|data|chrome|chrome-[a-z]+|devtools|about|blob|filesystem|view-source|ftp|wss?|mailto|tel|sms|facetime|https?):", text, re.I)
     if scheme: return "say", "%s: addresses are not opened here" % scheme[1].lower()
+    if re.match(OWN + r"([/?#]\S*)?$", text, re.I): return "open", "http://" + text
     if "." in text and not re.search(r"\s", text):
         try:
             parts = urllib.parse.urlsplit("https://" + text)
@@ -212,6 +217,7 @@ class Page:
         self.watching, self.previews, self.tones, self.verdicts, self.lit, self.short, self.looking = False, {}, {}, picture.Verdicts(), False, False, threading.Lock()
         self.quiet, self.edges, self.rows = 0.0, False, False   # rows: the client scrolls whatever scrolls here by itself. quiet: no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
         self.told = False
+        self.film_light = lambda: None                         # is the film that he watches shown on white? (live.py knows, once it has played)
         self.moves = [0, 0]                                    # how far the page has moved by itself above and below the view since the last picture (px)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         zoom = zoom or USUAL
@@ -525,6 +531,8 @@ class Page:
         for scheme in got["refused"]: self.refuse(scheme)
         self.short, self.verdicts.guess = got["short"], not got["thumbs"]
         if got["lit"] != self.lit: self.lit = got["lit"]; self.verdicts.clear(); self.tones.clear()   # the page was turned round: what was found out about its pictures is wrong now
+        played = self.film_light() if got.get("eye") else None
+        if played is not None: self.verdicts["film", got["eye"]] = played
         got["field"] = self.field(got["field"])
         m, (pw, ph) = self.moving, (self.h, self.w) if self.side else (self.w, self.h)
         grey = picture.greys(png, pw, ph)

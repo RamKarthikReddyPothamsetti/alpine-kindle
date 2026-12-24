@@ -73,9 +73,9 @@ class Film:
         self.next, self.shut, self.off, self.zero, self.last = None, False, False, None, 0   # shut: he jumps, what comes is neither here nor there; last: the time of the last field
         self.times = collections.deque()
         self.born, self.first, self.waits, self.stands = time.monotonic(), None, None, False   # waits: since when the player waits for the net; stands: the app's clock stands
-        self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, PAPER))], stdin=video.subprocess.PIPE)
-        self.grey = w * h
-        for work in (self.feed, self.read): threading.Thread(target=work, daemon=True).start()
+        self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, PAPER))], stdin=video.subprocess.PIPE, stderr=video.subprocess.PIPE)
+        self.grey, self.light = w * h, None                # light: what is drawn on black is shown on white (film.c says it)
+        for work in (self.feed, self.read, self.judged): threading.Thread(target=work, daemon=True).start()
 
     def put(self, text):   # in Chrome's thread: half a megabyte of text, looked at later
         with self.cond:
@@ -128,6 +128,12 @@ class Film:
                 if not self.off and not self.shut: self.done(self, n % self.fields, self.last, b)
                 n += 1
         except (OSError, ValueError, IndexError): pass
+
+    def judged(self):
+        try:
+            for line in self.p.stderr:
+                if line.startswith(b"light "): self.light = line[6:7] == b"1"
+        except (OSError, ValueError): pass
 
     def stop(self):
         with self.cond: self.off = True; self.cond.notify()
@@ -192,7 +198,7 @@ class Live:
         self.cond, self.inbox, self.ending, self.news = threading.Condition(), collections.deque(), False, False
         self.page, self.app, self.web = None, None, False
         self.clear()
-        self.box, self.gen, self.lag, self.film = NONE, 0, Lag(), None
+        self.box, self.gen, self.lag, self.film, self.shown = NONE, 0, Lag(), None, None   # shown: the last film, also when it has stopped
         self.alone, self.paused = None, None               # since when no app takes the pictures; (when, for which app, which frame) we have paused the video for that
         self.lags, self.most = {"late": LAG, "own": OWN}, 99   # the lag that was found to be right, by where the sound is (live.js); fields a second that the line can carry
         self.told, self.margins, self.old = 0, collections.deque(), 0   # the last clock message; (time, how early the fields were) of the last seconds; so often they were much too old
@@ -260,7 +266,13 @@ class Live:
         with self.cond: self.news = True; self.cond.notify()
 
     # ---- what the service says ----
-    def open(self, page): self.put(None, "page", (page,))   # None: Chrome is gone
+    def open(self, page):   # None: Chrome is gone
+        if page: page.film_light = self.light
+        self.put(None, "page", (page,))
+    def light(self):
+        """Is the film he watches shown on white? None: it has not played yet."""
+        film = self.shown
+        return film.light if film and film.key == self.eye else None
     def here(self, yes): self.put(None, "web", (yes,))
 
     # ---- what the page says (Chrome's thread: note it down, ask nothing) ----
@@ -522,7 +534,7 @@ class Live:
         pace = max(0.05, float(e.get("pace") or 0))
         side = across(self.page)
         self.gen = (self.gen + 1) % 256
-        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part; self.film.side = side
+        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part; self.film.side = side; self.shown = self.film
         far = bool(e.get("far")); self.film.cut = self.cut(e) if far else None; self.look_on(far)
         self.app.forget()
         self.app.say(message(b"M", struct.pack("<BBBBHHHHHHI", self.gen, fields, dot, 0, X, Y, w, h, rate * 100, PAPER, min(2**31 - 1, round(e["ms"] / pace)))))

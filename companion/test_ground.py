@@ -39,4 +39,6 @@ memory, tones, face = {}, {}, bytearray(page(255)); at = (100, 100, 300, 200, "f
 for y in range(100, 300): face[y * W + 100:y * W + 400] = bytes(min(255, max(0, 60 + (x * 7 + y * 3) % 150)) for x in range(300))
 soon = page(255); box(soon, 100, 100, 300, 200, 15); letters(soon, 300, 270, 255, 7); picture.to_dots(bytes(soon), W, H, [at], tones, memory); was = memory["face"][0]
 picture.to_dots(bytes(face), W, H, [at], tones, memory); ok(was == "light" and memory["face"] == ("never", None), "a photo that was judged before it had come is no negative", (was, memory))
+def stands(played): return dark(picture.to_dots(bytes(board), W, H, [(0, 0, W, H, "f", 1, False, 2, W, H)], {}, {("film", "f"): played} if played is not None else {}), 200, 250, 100, 60)
+ok(stands(None) == 0 and stands(True) == 0 and stands(False) == 1, "a film that stands looks as it did when it played", [stands(x) for x in (None, True, False)])
 print("test_ground:", "%d FAILED" % bad if bad else "all ok"); sys.exit(bad > 0)

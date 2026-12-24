@@ -78,6 +78,7 @@ int main(int c, char **v) {
                 other = 0, memset(now, 0, sizeof now);
             }
             moved = before != light_now;
+            if (!f || moved) fprintf(stderr, "light %d\n", light_now); /* the page shows it the same way when it stands (picture.py) */
             if (light_now) { memset(n, 0, sizeof n); for (int i = 0; i < size; i++) n[in[i]]++; }
         }
         for (int i = 0; i < 256; i++) now[i / 4] += n[i];

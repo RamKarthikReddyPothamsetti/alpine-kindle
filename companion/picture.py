@@ -22,13 +22,13 @@ class _C:
         lib.mix.argtypes, lib.mix.restype = [P, P, ctypes.c_void_p, I, I, I, I, ctypes.c_void_p], I
         lib.histogram.argtypes, lib.histogram.restype = [P, I, ctypes.c_void_p], I
         lib.packbits.argtypes, lib.packbits.restype = [P, I, ctypes.c_void_p], I
-        lib.ground_new.restype = V = ctypes.c_void_p
+        lib.ground_new.argtypes, lib.ground_new.restype = [I], ctypes.c_void_p; V = ctypes.c_void_p
         lib.ground_end.argtypes = [V]
         lib.ground_at.argtypes, lib.ground_at.restype = [V, V, I, I, I, I, I, I], I
         self.lib = lib
-    def ground(self, grey, w, h, box):
-        """(the light shade that the film's dark ground got, % of it that was white paper before), or None: it stays as it is. Changes grey (a bytearray)."""
-        g = self.lib.ground_new()
+    def ground(self, grey, w, h, box, on=False):
+        """(the light shade that the film's dark ground got, % of it that was white paper before), or None: it stays as it is. Changes grey (a bytearray). on: it was light when it played."""
+        g = self.lib.ground_new(int(on))
         try: got = self.lib.ground_at(g, ctypes.addressof(self._out(grey)), w, h, *box)
         finally: self.lib.ground_end(g)
         return None if got < 0 else (got % 1000, got // 1000)
@@ -245,7 +245,9 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
     if fast and any(kind(p) == FILM for p in places):
         grey = bytearray(grey)
         for p in places:
-            if kind(p) == FILM: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]))
+            if kind(p) != FILM: continue
+            played = verdicts.get(("film", p[4])) if verdicts else None   # a film looks the same standing as playing: how that was judged counts (live.py), also when a player's buttons lie over it now
+            if played is not False: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]), bool(played))
     top, end = min(p[1] for p in places), max(p[3] for p in places)
     band = bytearray(grey[top * w:end * w])
     for x0, y0, x1, y1, *more in places:   # the biggest first: a small one that lies on it gets its own tone
