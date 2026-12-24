@@ -3,6 +3,7 @@
 Letters get a plain cut (sharp), the places with pictures get Atkinson's dots. There is no numpy, so whole pictures are
 treated as one very long number: Python adds, shifts and masks those fast. Measured: 19 ms for a view without pictures."""
 import ctypes, hashlib, math, os, re, struct, subprocess, zlib
+from operator import sub
 
 CUT = 160            # darker than this becomes black
 BLACK = bytes(1 if i < CUT else 0 for i in range(256))
@@ -359,14 +360,25 @@ def main_shade(some): return max(range(256), key=[some.count(v) for v in range(2
 def blank(some): return share(some, main_shade(some)) > .995
 
 def dark_drawing(some):
-    """The shade of the ground, if this is a drawing on one dark shade; else None. Photos have their greys spread, also on a black night."""
+    """The shade of the ground, if this is a drawing on one dark shade; else None (a photo, also one with a black surround).
+    Measured: photos have .79 and more of what is not ground in soft stretches, drawings .60 and less (a wide button that runs from grey to grey)."""
     ground = main_shade(some)
     if ground > 80 or not .5 <= share(some, ground) <= .995: return None
-    rest = [sum(some.count(v) for v in range(a, a + 16)) for a in range(0, 256, 16)]
-    for v in range(max(0, ground - 4), min(256, ground + 5)): rest[v // 16] -= some.count(v)
-    # on a very flat ground (88 % and more) the rest can be many greys: letters with soft edges, a video's noise; a photo is not that flat
-    few = sum(sorted(rest)[-4:])   # under 60 % ground (a drawing at its fullest) the rest must be very plain
-    return ground if share(some, ground) >= .88 or few >= (.7 if share(some, ground) >= .6 else .9) * sum(rest) else None
+    soft, _, rest = stretches(some, ground)
+    return ground if soft <= .7 * rest else None
+
+def stretches(some, ground):
+    """How the greys on the ground lie along the rows: (dots in soft stretches, in flat ones that stand out from the ground, all dots that are not ground).
+    A photo changes softly over a long way. A drawing has thin lines and letters, too short to count here, and areas of a flat shade: half of
+    such a stretch lies within 7 neighbouring shades (a video's noise is less)."""
+    rest, soft, flat = some.translate(bytes(0 if abs(v - ground) <= 12 else max(1, v) for v in range(256))), 0, 0
+    for s in map(sorted, re.findall(rb"[^\0]{8,}", rest)):   # 8 dots of a sample are 24 on the screen
+        half = len(s) // 2
+        if min(map(sub, s[half:], s)) > 6: soft += len(s)
+        elif s[half] > ground + 40: flat += len(s)   # nearer to it, it can be the edge of a glow
+    return soft, flat, len(rest) - rest.count(0)
+
+def outlined(some, ground): soft, flat, _ = stretches(some, ground); return flat > soft   # a drawing for sure, however little of it is seen
 
 def turning(ground):
     """Greys -> greys of a drawing on this dark ground, turned into one on white (everything on the page's picture turns: white letters over it come out black)."""
@@ -382,13 +394,13 @@ def verdict(memory, name, some, seen=1, never=0, size=(), still=False):
     """The dark ground if this picture is shown as a drawing on white, else None. It is decided once for each picture (memory[name] = (state, ground)),
     the first time any part of it is on the screen, and stays: no change from dark to light and back while he scrolls.
     Not turned: small ones (under 64 dots), what `never` says (frames), photos and film (dark_drawing). A strip of one flat dark shade says nothing:
-    it is shown light at once, as "maybe" (a drawing begins that way), until other shades come or 30 % of the picture was seen; if that says photo, it changes once."""
+    it is shown light at once, as "maybe" (a drawing begins that way), until other shades come or 30 % of the picture was seen (90 % while nothing in it is surely drawn: outlined); if that says photo, it changes once."""
     got = memory.get(name)
     if got and got[0] == "light" and still and seen > .5 and share(some, got[1]) < .25 and not blank(some) and dark_drawing(some) is None: memory[name] = "never", None; return None   # it was judged before it had come (faces as negatives, his picture of 21 Dec 2026)
     if got and got[0] not in ("maybe", "plain"): return got[1]
     drawing = dark_drawing(some)
     flat = blank(some) and main_shade(some) <= 80
-    unsure = drawing is not None and (seen < .3 and share(some, drawing) < .85 or seen < .9 and not getattr(memory, "guess", True))   # a strip with a good deal of non-ground looks like a drawing, also on a photo
+    unsure = drawing is not None and (seen < .3 and share(some, drawing) < .85 or seen < .9 and not (getattr(memory, "guess", True) and outlined(some, drawing)))   # a strip with a good deal of non-ground looks like a drawing, also on a photo; so do stars and the edge of a glow, for longer
     if not got and (never or any(s < 64 for s in size)): state, ground = "never", None
     elif got and got[0] == "plain":   # a drawing that plays may have begun at a busy moment: it may still turn light, one time
         if drawing is None or unsure: return None

@@ -506,6 +506,10 @@ class Live:
         if film: self.beat(e, film, now)
         elif e["s"] != "seek" and app.view[2:4] == ([box[3], box[2]] if lie(self.page) else [box[2], box[3]]): self.begin(e, at[1])   # the app's film half says its place on the glass
 
+    def apart(self):
+        """May the page go to another place for one picture while the film plays? Its pictures come out of the video itself; only photographs of the page need it to stay."""
+        film = self.film
+        return not (film and film.cut)
     def rest_for(self, app): self.ask("pause()"); self.alone, self.paused = None, (time.monotonic(), app, self.eye)
     def go_on(self):   # only a video that we have stopped ourselves, and not after a long time
         if self.paused and self.eye == self.paused[2] and time.monotonic() - self.paused[0] < BACK: self.ask("play()")

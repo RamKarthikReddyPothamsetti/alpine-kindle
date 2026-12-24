@@ -9,6 +9,7 @@ FAR = 20                     # seconds: a video he has seen that much of goes on
 AGAIN = 60                   # a Chrome that dies twice within so many seconds is not started again at once
 FETCH = 120                  # seconds for a film lookup before he is told it failed
 SLIDES = 600                 # seconds for making a book of slides before the child is stopped
+AGAIN = 5                    # looks in a row, at most, while something that floats over the page is changing its size
 STOOD = 2                    # seconds that a film must have run at one place, and the page not moved since, for a clean refresh (a black flash) where it ended
 SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app calls normal and large
 MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom", "wide")
@@ -72,6 +73,12 @@ class Client:
     def place(self, place):   # the place alone, when no picture goes with it
         with self.cond:
             if place != self.place_want: self.place_want = place; self.cond.notify()
+
+    def forget(self, a):   # rows it has that are wrong now: `gone FIRST STOP`; and what was just on its way
+        with self.cond:
+            self.strips.clear()
+            self.lines += [line_of("gone", "%d %d" % (max(0, a.number(x)), a.number(y))) for x, y in a.gone]
+            a.gone.clear(); self.cond.notify()
 
     def strip(self, v, first, rows, bits):   # rows of the page for later: `ahead V P` and a frame 0
         small = picture.packbits(bits)
@@ -165,6 +172,8 @@ class Service:
         self.slid = 0          # ahead.Ahead.slid when his finger began to drag
         self.box = self.after = None; self.stands = 0         # the film's box; where one has ended; since when it stood there
         self.cond, self.inbox, self.ending = threading.Condition(), collections.deque(), False
+        self.film_at = None    # where the film lay in the view at the last look
+        self.again = 0         # so many looks in a row found what floats at two places
         self.due, self.later, self.acted, self.looked = None, [], 0, 0   # when to look at the page next, and when for sure; last touch, last look
         self.peek, self.peeked = None, 0                     # when to compare Chrome's previews next, and when that was last
         self.at = None                                      # a finger drags the page ("drag": not answered yet, "held"), or has just let go ("end")
@@ -673,7 +682,12 @@ class Service:
                     self.after, self.box = self.box if time.time() - self.stands >= STOOD else None, None
                     self.soon(0, .3, 1); self.cond.notify()
 
-    def still(self, client, bits):
+    def still(self, client, bits, got=None):
+        """In the box of a film that plays the Kindle draws by itself: there the picture before stays, or every look would send that part again. Not when the film
+        lies elsewhere in the view than in the picture before: its old picture would stand in the page."""
+        if got:
+            was, self.film_at = self.film_at, got["film"] if got.get("film") is not None else -1e6 - (got.get("main") or got)["y"]
+            if self.film_at != was: return bits
         if self.box and client.want:
             return picture.paste(bits, client.w, self.box, picture.cut_out(client.want, client.w, self.box))
         return bits
@@ -717,16 +731,22 @@ class Service:
             if not self.back_to or age < 3: return
         if page.loading and age < 3 and got["bits"].count(b"\x00") == len(got["bits"]): self.soon(0.2); return   # still empty: do not flash a white screen
         at, self.at = self.at, "held" if self.at in ("drag", "held") else None   # each drag gets one answer
+        slid = client.a.slid if client.a else 0
         row, dragged = None, page.dragged() if at == "drag" else at if at == "end" else None
         if at in ("drag", "held") and client.a and client.a.any and not page.base and got.get("bars"):   # has a list moved its parts under his finger? What counts is what he sees
-            client.a.drift(ahead.rows_at(got["y"], self.zoom), *got["bars"], got["bits"], [(max(0, r[1]), min(client.h, r[1] + r[3])) for r in (*got["pictures"], *(got.get("floats") or ()))])
+            client.a.drift(ahead.rows_at(got["y"], self.zoom), *got["bars"], got["bits"], [(max(0, r[1]), min(client.h, r[1] + r[3])) for r in (*got["pictures"], *(got.get("floats") or ()), *(got.get("hides") or ()))])
             if at == "drag": dragged = dragged[0] + self.since(client), dragged[1]
             if client.a.ok: row = client.a.number(ahead.rows_at(got["y"], self.zoom) - client.a.slid)
         with self.cond:
             if client is not self.client: return
-            got["bits"] = self.still(client, got["bits"])
-            client.picture(got["bits"], at=dragged, place=self.where(client, page, got, st) if at not in ("drag", "held") else None, spot=spot, fixed=self.fixed(client, page, got), row=row)
+            got["bits"] = self.still(client, got["bits"], got)
+            where = self.where(client, page, got, st) if at not in ("drag", "held") else None
+            if client.a and client.a.ok: client.a.parted(*(ahead.rows_at(n, self.zoom) for n in got["moves"]), slid)
+            if client.a and client.a.gone: client.forget(client.a)
+            client.picture(got["bits"], at=dragged, place=where, spot=spot, fixed=self.fixed(client, page, got), row=row)
             if self.after and not self.box: client.clean([self.after]); self.after = None
+        self.again = self.again + 1 if got.get("changes") else 0
+        if 0 < self.again <= AGAIN: self.soon(.12)   # a bar was just growing or going: of its two places one is wrong, and what lies there would stand still under his next swipe
         self.remember(st["url"], got["y"])
 
     # ---- read ahead: the Kindle keeps rows of the page above and below its picture, so that a swipe is drawn from its own memory ----
@@ -742,14 +762,15 @@ class Service:
         if client.rows: got, fits, key = {**got, "y": main["y"], "len": main["len"], "bars": main["bars"]} if main else got, bool(main) and not page.base and abs(page.scale - 1) < .005, (*key, main and main["id"])
         spans = [(max(0, y), min(h, y + b)) for x, y, a, b, *_ in got["pictures"]]
         return client.a.see(key, ahead.rows_at(got["y"], z), ahead.rows_at(got.get("len", 0), z) if fits else 0,
-                            *got.get("bars", (0, 0)), got["bits"], spans, fits, [(max(0, y), min(h, y + b)) for x, y, a, b in got.get("floats") or ()])
+                            *got.get("bars", (0, 0)), got["bits"], spans, fits, [(max(0, y), min(h, y + b)) for x, y, a, b in (*(got.get("floats") or ()), *(got.get("hides") or ()))])
 
     def since(self, client): return client.a.slid - self.slid if client.a else 0   # so many rows has the page moved by itself since his finger landed: it has to be scrolled that much less
 
     def fixed(self, client, page, got):
         """What does not go along with his finger, as lines: rows at the top and the bottom, columns at the left and the right, and boxes that float over the page (it goes on under them)."""
-        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\n" % client.h
-        return b"still %d %d %d %d\n" % tuple(got["still"]) + b"floats %s\n" % (b" ".join(b"%d %d %d %d" % tuple(b) for b in got.get("floats") or ()) or b"0")
+        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\nhides 0\n" % client.h
+        boxes = lambda word: word + b" %s\n" % (b" ".join(b"%d %d %d %d" % tuple(b) for b in got.get(word.decode()) or ()) or b"0")
+        return b"still %d %d %d %d\n" % tuple(got["still"]) + boxes(b"floats") + boxes(b"hides")   # hides: where they were a moment ago, too: no part of the page
 
     def words(self, page, client, n):
         """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`. The answers: `marked X Y W H ...`, a box for each line; `link X Y W H ADDRESS`; `quote`."""
@@ -770,7 +791,7 @@ class Service:
     def next_ahead(self):
         """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle."""
         c, page, now = self.client, self.page, time.time()
-        if getattr(page, "side", False) or self.box or not (c and page and c.a and c.a.plan()) or self.inbox or self.back_to or self.at or not c.free(): return None
+        if getattr(page, "side", False) or self.box and not self.live.apart() or not (c and page and c.a and c.a.plan()) or self.inbox or self.back_to or self.at or not c.free(): return None
         if (self.due and self.due <= now or any(t <= now for t in self.later)) and not self.touched < now - .3 < self.looked: return None   # a look first; on a page that changes all the time a look and a step take turns
         return max(self.touched + .25, self.hold, page.arrived + 1.5 if page.loading else 0)
 

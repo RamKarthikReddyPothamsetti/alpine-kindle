@@ -380,6 +380,7 @@ globalThis.alpineLive ??= (() => {
     if (b && (short() || b.checkVisibility())) pressed.add(film), b.click();   // a Short has it too, but hidden
   };
   const see = () => {
+    if (globalThis.alpine?.apart?.()) return;   // the page is elsewhere for one picture: the film stands where it stood
     for (const [name, e] of frames) if (!e.isConnected) frames.delete(name);
     const f = frames.size ? JSON.stringify({ frames: Object.fromEntries([...frames].map(([name, e]) => [name, round(inner(e))])), view: view() }) : '';
     if (f !== toldFrames) { toldFrames = f; tell(f || { frames: {}, view: view() }); }

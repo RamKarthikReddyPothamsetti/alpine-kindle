@@ -64,6 +64,35 @@ def b11_a_page_that_moves_as_a_whole_keeps_its_rows():
 
 
 @test
+def b13_what_lies_beyond_a_change_is_forgotten():
+    """A post grows by 300 rows in the middle of the picture: what was sent for the rows below it belongs to the page as it was. What lies above stays."""
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    for moving in (True, False):
+        a = ahead.Ahead(80, 1000, nxt, True, True); page = [words(i, 1) for i in range(6000)]
+        a.see("doc", 2000, 6000, 0, 0, b"".join(page[2000:3000]), [], True)
+        for first in (1000, 3000): assert a.cut(1 if first > 2000 else -1, first, 0, 0, first, first + 1000, b"".join(page[first:first + 1000]))
+        new = page[:2600] + [words(i, 1) for i in range(20000, 20300)] + page[2600:]   # 300 rows more from row 2600 on
+        if moving: a.drift(2000, 0, 0, b"".join(new[2000:3000]), [])
+        else: a.see("doc", 2000, 6300, 0, 0, b"".join(new[2000:3000]), [], True)
+        assert [f for f, _ in a.gone] == [3000], (moving, a.gone)
+        assert 3500 not in a.rows and 1500 in a.rows, moving
+
+
+@test
+def b14_the_page_says_where_it_moved():
+    """The picture shows nothing but a photo, and what lies below has moved by 300: only the rows below are forgotten. When all of it has moved alike, nothing is."""
+    v = [0]
+    def nxt(): v[0] += 1; return v[0]
+    for above, below, gone in ((0, 300, [3000]), (0, 0, []), (-300, 0, [2000 - ahead.FAR])):
+        a = ahead.Ahead(80, 1000, nxt, True, True); page = [words(i, 1) for i in range(6000)]
+        a.see("doc", 2000, 6000, 0, 0, b"".join(page[2000:3000]), [], True)
+        for first in (1000, 3000): assert a.cut(1 if first > 2000 else -1, first, 0, 0, first, first + 1000, b"".join(page[first:first + 1000]))
+        a.drift(2000, 0, 0, b"".join(page[2000:3000]), [(0, 1000)]); a.parted(above, below, a.slid)
+        assert [f for f, _ in a.gone] == gone, (above, below, a.gone)
+
+
+@test
 def b12_another_page_begins_anew():
     v = [0]
     def nxt(): v[0] += 1; return v[0]

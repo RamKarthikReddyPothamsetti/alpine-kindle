@@ -85,7 +85,7 @@ globalThis.alpine ??= (() => {
   // ---- read ahead (companion/SPEC.md section 2): the page is scrolled away for one picture and back at once; the page must not notice ----
   // A scroll event comes a frame or two after the scroll itself, so the quiet lasts a little longer than the scrolling (`quiet`: until then, performance.now()).
   // Added at document start, in the world that runs first: no listener of the page comes before it.
-  let quiet = 0, lane = null;   // lane: the list that scrolls instead of the window (`scroller`), null: the window does
+  let quiet = 0, apart = false, lane = null;   // apart: the page is at another place for one picture (away), but he sees it where it was;  lane: the list that scrolls instead of the window (`scroller`), null: the window does
   for (const kind of ['scroll', 'scrollend'])
     addEventListener(kind, e => { if (performance.now() < quiet && (e.target === document || e.target === document.documentElement || e.target === lane)) e.stopImmediatePropagation(); }, true);
 
@@ -419,8 +419,16 @@ globalThis.alpine ??= (() => {
     e.style.setProperty('background-color', paper, 'important'); e.style.setProperty('backdrop-filter', 'none', 'important');
   };
   const floats = z => {
+    const now = performance.now();
+    return boxes(floating.map(e => { const r = e.getBoundingClientRect(); lay.set(e, [...(lay.get(e) || []).filter(q => q[0] > now - 400), [now, r]]); return r; }), z);
+  };
+  // Where they were in the last moment. One that grows or shrinks while he scrolls can still be on the picture at its old size: such a place is no part of the page.
+  const lay = new WeakMap();
+  const hides = z => boxes(floating.map(e => (lay.get(e) || []).map(q => q[1]).reduce((a, r) => ({ left: Math.min(a.left, r.left), top: Math.min(a.top, r.top), right: Math.max(a.right, r.right), bottom: Math.max(a.bottom, r.bottom) }),
+    { left: 1e9, top: 1e9, right: -1e9, bottom: -1e9 })), z);
+  const boxes = (all, z) => {
     const w = innerWidth, vh = innerHeight;
-    return floating.map(e => e.getBoundingClientRect()).filter(r => r.width > 8 && r.height > 8 && r.right > 0 && r.left < w && r.bottom > 0 && r.top < vh).slice(0, 12)
+    return all.filter(r => r.right - r.left > 8 && r.bottom - r.top > 8 && r.right > 0 && r.left < w && r.bottom > 0 && r.top < vh).slice(0, 12)
       .map(r => { const x = Math.max(0, r.left), y = Math.max(0, r.top); return [Math.floor(x * z), Math.floor(y * z), Math.ceil((Math.min(w, r.right) - x) * z), Math.ceil((Math.min(vh, r.bottom) - y) * z)]; });
   };
   // For a picture of the page without them. Not `visibility`: what is in them would follow one picture later for each step inwards.
@@ -983,9 +991,37 @@ globalThis.alpine ??= (() => {
   // browser.py counts from the corner of the screen, the page from the corner of its window: not the same place in a page he has zoomed into.
   const here = f => (x, y, ...more) => f(x + visualViewport.offsetLeft, y + visualViewport.offsetTop, ...more);
 
+  // Has a part of the page moved, for a picture has come or a list is being built? The rows that the Kindle keeps from there are wrong then. Some things in the view and beside it are
+  // remembered with their place in the page. Gives how far the page has moved since the last time just above the view, and just below it (px); null: nothing is known.
+  const marks = new Map(); let marked = null;
+  const moves = () => {
+    const off = lane ? lane.scrollTop : scrollY, vh = innerHeight, at = [], stuck = e => /fixed|sticky/.test(getComputedStyle(e).position);
+    if (marked !== lane) { marks.clear(); marked = lane; }
+    for (const [e, was] of marks) {
+      const r = e.isConnected && e.getBoundingClientRect();
+      if (!r || !r.height) { marks.delete(e); continue; }
+      marks.set(e, r.top + off); at.push([r.top, r.top + off - was]);
+    }
+    for (const y of [.1, .35, .6, .85]) {
+      const way = []; let e = under(innerWidth / 2, y * vh);
+      for (; e && e !== document.body && e !== document.documentElement && e !== lane; e = e.parentElement) { if (stuck(e)) break; way.push(e); }
+      if (e && e !== document.body && e !== document.documentElement && e !== lane) continue;   // a bar
+      for (const p of way.slice(0, 16)) for (const next of ['previousElementSibling', 'nextElementSibling'])
+        for (let s = p, n = 0; s && n < 4; s = s[next], n++) if (!marks.has(s) && !stuck(s)) { const r = s.getBoundingClientRect(); if (r.height) marks.set(s, r.top + off); }
+    }
+    for (const e of marks.keys()) { if (marks.size <= 120) break; marks.delete(e); }
+    if (!at.length) return null;
+    const most = side => {   // of the five that are nearest to that end of the view, what most of them say
+      const beyond = at.filter(a => side < 0 ? a[0] <= 0 : a[0] >= vh), from = beyond.length ? beyond : at, end = side < 0 ? 0 : vh, n = {};
+      for (const [, by] of from.sort((a, b) => Math.abs(a[0] - end) - Math.abs(b[0] - end)).slice(0, 5)) n[Math.round(by)] = (n[Math.round(by)] || 0) + 1;
+      return +Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+    };
+    return [most(-1), most(1)];
+  };
+
   let mark = null;
   return {
-    place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
+    moves, place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here(movie),
     pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
     press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
     look: (z, moving, ahead, live, rows) => {
@@ -996,22 +1032,23 @@ globalThis.alpine ??= (() => {
       const film = globalThis.alpineLive?.eye();
       const main = rows ? scroller(z, getBars) : (lane = null);
       const still = stands(z, getBars);
-      return { main, still, floats: still[0] >= innerHeight * z - 1 || visualViewport.scale > 1.01 || reading() || !gotBars ? [] : floats(z), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
+      return { main, still, film: film ? Math.round(film.getBoundingClientRect().top * z) : null, floats: still[0] >= innerHeight * z - 1 || visualViewport.scale > 1.01 || reading() || !gotBars ? [] : floats(z), there: there(), full: !!document.fullscreenElement && (!film || film.videoWidth >= film.videoHeight), short: globalThis.alpineTube.short(), thumbs: !!globalThis.alpineTube.thumbs, place: place(), lit: document.adoptedStyleSheets.includes(lit), y: scrollY, field: field(), caret: caret(z), reader: reading(), canread: !!article(), type: reading() ? steps : null, video: isVideo(), tube: tube(location.href), title: document.title, pictures: all, signs: live ? [] : signs(z, getBars), over: Object.fromEntries(moving.map(n => [n, where(n, z)?.[1]])), refused: refused.splice(0),
         ...(ahead && { len: (document.scrollingElement || document.documentElement).scrollHeight, scrolls: scrolls(), bars: getBars() }) };
     },
     // Read ahead: to y (a page's own px) for one picture, with what that place holds; and back. Nothing else moves in between.
-    away: (y, z, live) => { quiet = performance.now() + 3000;
+    apart: () => apart && performance.now() < quiet,
+    away: (y, z, live) => { quiet = performance.now() + 3000, apart = true;
       try { const before = place(); scrollTo({ top: y, behavior: 'instant' }); const b = bars(z); unseen(true); lands(); return { before, at: scrollY, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
-      catch (e) { quiet = performance.now() + 150; throw e; } },
+      catch (e) { quiet = performance.now() + 150, apart = false; throw e; } },
     there,
-    floats: z => floats(z),
+    floats: z => floats(z), hides: z => hides(z),
     slipped: () => stood.y !== scrollY || stood.at.some(([e, top]) => !e.isConnected || Math.abs(e.getBoundingClientRect().top - top) > .5),
-    back: y => { try { unseen(false); scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150; } },
+    back: y => { try { unseen(false); scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150, apart = false; } },
     lane: laneAt, laneTo,
-    laneAway: (y, z, live) => { quiet = performance.now() + 3000;
+    laneAway: (y, z, live) => { quiet = performance.now() + 3000, apart = true;
       try { const [, at] = laneTo(y), b = lane ? around(lane, z) : bars(z); return { at, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
-      catch (e) { quiet = performance.now() + 150; throw e; } },
-    laneBack: y => { try { return laneTo(y); } finally { quiet = performance.now() + 150; } },
+      catch (e) { quiet = performance.now() + 150, apart = false; throw e; } },
+    laneBack: y => { try { return laneTo(y); } finally { quiet = performance.now() + 150, apart = false; } },
     words: { ...words, start: here(words.start), to: here(words.to) },
     to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
     blur: () => active()?.blur?.(),

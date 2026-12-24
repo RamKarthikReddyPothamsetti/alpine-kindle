@@ -211,6 +211,7 @@ class Page:
         self.backed, self.bounced = None, set()   # the page that Back went to, until he touches something; pages that send him forward again
         self.watching, self.previews, self.tones, self.verdicts, self.lit, self.short, self.looking = False, {}, {}, picture.Verdicts(), False, False, threading.Lock()
         self.quiet, self.edges, self.rows = 0.0, False, False   # rows: the client scrolls whatever scrolls here by itself. quiet: no previews count until then (our own scrolling, read ahead); alpine.look also finds the bars (a client reads ahead)
+        self.moves = [0, 0]                                    # how far the page has moved by itself above and below the view since the last picture (px)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         zoom = zoom or USUAL
         self.w, self.h, self.zoom = w, h, zoom
@@ -503,12 +504,15 @@ class Page:
                 png = base64.b64decode(shot.get()["data"])
                 # Right after a swipe the page still tells its old place, and the picture has the new one already: the places of the pictures
                 # are then one step behind (a light drawing got dark strips at its top and bottom). So: asked again once the picture is there.
-                after, boxes = self.js("[alpine.there(), alpine.floats(%s)]" % self.zoom)
-                if after[:3] != got["there"][:3] and after[3:] == got["there"][3:]: got = self.js(ask); after = self.js("alpine.there()")
+                after, boxes, got["hides"], by = self.js("[alpine.there(), alpine.floats(%s), alpine.hides(%s), alpine.moves()]" % (self.zoom, self.zoom))
+                if by: self.moves = [a + b for a, b in zip(self.moves, by)]
+                if after[:3] != got["there"][:3] and after[3:] == got["there"][3:]: got = {**self.js(ask), "hides": got["hides"]}; after = self.js("alpine.there()")
             except ChromeError: time.sleep(0.05); continue
-            if got.get("floats"): got["floats"] = (got["floats"] + [b for b in boxes if b not in got["floats"]])[:12]   # what floats and is just moving may lie at either place in the picture
+            got["changes"] = bool(got.get("floats")) and boxes != got["floats"]
+            if got["changes"]: got["floats"] = boxes   # what stays while he scrolls: its last place. Where it was a moment ago is in "hides"
             if after == got["there"]: break   # else it goes on by itself: another picture
         else: return None
+        got["moves"], self.moves = self.moves, [0, 0]
         want = bool(self.turned and got.get("full") and not self.base and not self.lies)
         if want != self.side:   # a film in full screen lies sideways while Rotate is on: Chrome gets the turned shape, and the next look shows it
             self.side, self.bits = want, None
