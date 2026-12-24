@@ -296,6 +296,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (m->kind != 0 && m->kind != 1) break;
         int first = a->page < 0;
         if (memcmp(&a->cover, &a->cover_next, sizeof a->cover)) b = box_join(b, box_join(a->cover, a->cover_next));
+        if (!box_empty(a->calms)) b = box_join(b, box_cut(a->calms, wire_page(m->value == 1))), a->calms = (box){0, 0, 0, 0};
         if (front && a->turned != (m->value == 1)) zoom_off(k); /* what he pinched had the other shape */
         a->page = m->kind, a->turned = m->value == 1, a->cover = a->cover_next, a->fresh = 0;
         if (a->paper.window.h && !apps_scrolls(a)) roll_paper(&a->paper, (box){0, 0, 0, 0}, 0, -1, 1); /* it was one of the page before he turned it */
@@ -322,7 +323,10 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (m->kind < LOOK_TEXT || m->kind > LOOK_FILM || !b.h || b.h > WIRE_RING) break;
         for (int y = b.y; y < b.y + b.h; y++)
             if (m->value) a->paper_look[y % wire_ring(wire_lies(a->paper.window)) / BAND] = (uint8_t)m->kind;
-            else if (y < WIRE_H) a->look[y / BAND] = (uint8_t)m->kind;
+            else if (y < WIRE_H) {
+                if (a->look[y / BAND] == LOOK_FILM && m->kind != LOOK_FILM) a->calms = box_join(a->calms, (box){0, y / BAND * BAND, WIRE_H, BAND}); /* the look goes by whole bands */
+                a->look[y / BAND] = (uint8_t)m->kind;
+            }
         break;
     case WIRE_OVER:
         a->cover_next = box_cut(b, WHOLE);

@@ -90,6 +90,7 @@ typedef struct {
     wire_in in;
     int page, turned, fresh, is_new, leaves;              /* the page to show, -1 none yet; that page lies sideways; it has not answered SHOW; it was never shown; he will find another page than the one that is kept */
     uint8_t look[WIRE_H / BAND + 1], paper_look[WIRE_RING / BAND + 1];
+    box calms;                                    /* it was shown in black and white while it moved, and rests now: its greys come with the next page */
     roll paper;
     box twice[2];                                 /* here a second tap counts as one double tap (CAN) */
     box keys_free; int keys_opens;                /* CAN: a tap here closes the keyboard; a tap in the lowest rows opens it (more: that) */

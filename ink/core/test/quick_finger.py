@@ -25,7 +25,7 @@ def world(d):
 
 def wrong(s):
     """How many dots of the display are more than two of its sixteen greys away from what Ink wants there."""
-    page, glass = s.dump('page'), s.dump('glass')
+    glass, page = s.dump('glass'), s.dump('page') # in this order: to ask for the page draws it anew
     return 0 if page == glass else sum(1 for a, b in zip(page, glass) if a != b and abs(a - b) > 40)
 
 class Finger:
@@ -59,7 +59,7 @@ def main():
         def tells(what, pictures=False):
             nonlocal found; found += 1; n = '%s/%d-%d' % (OUT, SEED, found)
             if pictures:
-                for k in ('page', 'glass'): open('%s-%s.pgm' % (n, k), 'wb').write(b'P5 %d %d 255\n' % (W, H) + s.dump(k))
+                for k in ('glass', 'page'): open('%s-%s.pgm' % (n, k), 'wb').write(b'P5 %d %d 255\n' % (W, H) + s.dump(k))
             err = open(s.dir + '/err').read()
             open(n + '.txt', 'w').write('%s\nseed %d\n\n%s\n\nLAST OF ink.log\n%s\n\nLAST OF err\n%s\n' % (what, SEED, '\n'.join(f.did[-60:]), s.log()[-3000:], err[-6000:])); print('FOUND %s: %s' % (n, what), flush=True)
         try:
@@ -74,11 +74,13 @@ def main():
                 until = time.time() + 6
                 while time.time() < until and (s.state()['due'] or not s.state()['whole']): time.sleep(.1)
                 time.sleep(1.2); st = s.state()
-                if wrong(s):
-                    late = time.time() + 45 # what lies beside moving drawings is finished when they pause: on Home after 10 s, on a busy Mac later
-                    while wrong(s) and time.time() < late: time.sleep(1)
-                    n = wrong(s)
-                    if n: tells('the display does not show the page: %d dots, %d of them unfinished, %s' % (n, s.sent()[0], st), True); break
+                late = time.time() + 45 # what lies beside moving drawings is finished when they pause: on Home after 10 s, on a busy Mac later
+                still = 0 # two seconds without a dot to finish: a page may just be coming
+                while still < 4 and time.time() < late: still = 0 if s.state()['cells'] else still + 1; time.sleep(.5)
+                n = wrong(s) # once: then all is cleaned again
+                if s.state()['sheet'] and n > 700 * W: n = 0 # the simulator's own panel is a grey box
+                if n or still < 4:
+                    tells('the display does not show the page: %d dots, %s' % (n, s.state()), True); break
                 if st['due'] or not st['whole']: tells('never finished: %s' % st, True); break
                 if R.random() < .5:
                     t = time.time(); f.do('swipe', 536, 1440, 536, 1000, 60)

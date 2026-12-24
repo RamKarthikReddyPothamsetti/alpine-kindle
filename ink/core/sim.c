@@ -49,6 +49,9 @@ static void state(sim *s) {
     for (int i = 0; i < 256; i++) fds += fcntl(i, F_GETFD) >= 0;
     getrusage(RUSAGE_SELF, &u);
     const app *a = k->front >= 0 ? &k->apps[k->front] : 0;
+    int cells = 0; /* that the fast mode has drawn and nothing has finished yet */
+    for (int r = 0; r < GLASS_ROWS; r++) for (int c = 0; c < GLASS_COLS; c++) cells += k->glass.open[r][c] > 0;
+    printf("cells=%d ", cells);
     printf("turns=%ld front=%s whole=%d due=%d cards=%d sheet=%d turned=%d top=%d rests=%d shows=%d flashes=%d sleeps=%d fds=%d cpu=%ld old=%d places=%d open=", k->turns, a ? a->name : "-", !k->went, k->due != 0, k->cards, k->sheet != 0, k->turned, a ? a->paper.top : 0,
            a ? roll_rests(&a->paper) : 1, s->shows, s->flashes, s->sleeps, fds, (long)(u.ru_utime.tv_sec * 1000 + u.ru_utime.tv_usec / 1000 + u.ru_stime.tv_sec * 1000 + u.ru_stime.tv_usec / 1000), k->old != 0, a ? a->told : 0);
     for (int i = 0; i < k->many; i++) printf("%s%s%s", i ? "," : "", k->apps[k->order[i]].name, k->apps[k->order[i]].state == KEPT ? "*" : "");
