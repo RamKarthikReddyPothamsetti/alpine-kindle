@@ -35,6 +35,7 @@ class Web:
         self.state, self.line, self.log, self.door, self.b, self.next_try = state, line, log, None, bytearray(), 0
         self.engine = self.page = self.shape = self.open = None         # shape: (w, h, scale, dark) of the Kindle; open: is the app in front there?
         self.talk, self.kept, self.kept_at, self.share_at, self.begun, self.slow_at = talk.Talk(self.send), self.saved(), 0, 0, 0, math.inf
+        self.hole = -math.inf                                           # when we last wrote that he waits for rows
         self.finger, self.load = -math.inf, None                       # when he did something last; for the log: {what of the next page was when}
         self.forgets()
         self.fell, self.next_start = -FAULTS, 0; self.films = Films(lambda type, m: self.send(type, m, FILM), self.talk, lambda: self.page, with_films)
@@ -81,7 +82,7 @@ class Web:
             if name == "go": self.kept = v[0], 0                        # Chrome is only starting: it begins there
         elif name == "got": page.paper.got(v[0])
         elif name == "at": page.at(*v)
-        elif name == "want": page.want(*v)
+        elif name == "want": self.logs_hole(page, *v); page.want(*v)
         elif name == "go": self.goes(v[0])
         elif name == "part": self.films.sees(*v)
         elif name == "player": self.films.wishes(*v)
@@ -134,6 +135,12 @@ class Web:
         if page.tab.answered: l.setdefault("answer", time.monotonic())
         if "first rows" in l and all(r in p.painted and not p.due(r) for r in range(p.place, min(p.place + p.view, p.rows))):
             l["all in sight"] = time.monotonic(); self.load = None; self.log("a page, ms after his finger: " + ", ".join("%s %d" % (k, (t - self.finger) * 1000) for k, t in l.items()))
+    def logs_hole(self, page, edition, first, to):
+        """He stands in front of rows that he does not have. Why? Not more than once in a while."""
+        p, now = page.paper, time.monotonic()
+        if edition != p.edition or now < self.hole + 1: return
+        self.hole = now; rows = range(max(0, first), min(to, p.rows)); flying = {r for _, _, some, _ in p.under_way for r in some or ()}; there = [r for r in rows if r in p.painted]
+        self.log("he waits for %d rows, %d below the first he sees: %d not painted yet, %d under way, %d painted and not sent, %d sent and not taken" % (len(rows), first - p.place, len(rows) - len(there), sum(r in flying for r in there), sum(p.due(r) and r not in flying for r in there), sum(not p.due(r) and r not in flying for r in there)))
     def sends_page(self, now, how, much):
         page = self.page; self.told = now; aside, page.aside = page.aside, None; edition, rows, size, flags, address, title, loading = now; self.talk.page(edition, rows, much, page.w, self.talk.STAYS if aside is None else aside, size, flags | loading * self.talk.UNDER_WAY | (how == "by") * self.talk.ALONG, address, title); self.standing = None
         if page.seen and page.tab.failed: self.talk.say(page.tab.failed, stays=True)

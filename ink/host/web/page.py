@@ -5,7 +5,7 @@ import fast, lay
 from chrome import Gone, No
 from films import Films
 from moves import OWN
-from paper import AHEAD, Paper
+from paper import AHEAD, EDGE, Paper
 
 NEVER = float("inf")
 HURRY, CALM = 1, .15       # seconds: for so long after a touch every change is its answer; and we stay until nothing has changed for a moment
@@ -14,6 +14,7 @@ AROUND = 48                # dots around a thing with round corners while its do
 STIR, PATIENCE = .3, 60    # seconds until rows are looked at again that move by themselves where he does not see them: twice as long each time, up to this
 PIECES = 6                 # of a picture that is higher than the window, at most
 NORMAL, LARGEST = 1.08, 5  # times: he may make a page so much larger; what is hardly larger is as before
+LEAVE = 100                   # rows: so far from what he sees a picture may wait until it is seen whole
 LINE = 2                   # rows: so thick is the line below a film
 GIVE_UP = 8                # seconds: a page that has painted nothing until then is shown as it is
 
@@ -174,12 +175,17 @@ class Page:
         if not picture: self.films.looked(parts, s, None, high); return s
         self.looked = time.monotonic()
         if his: t.moves.look(looked); t.film_at = self.films.in_window(s.place)
-        paper.look(s.place, dots, [(s.place + a, s.place + b) for a, b in hidden], lay.replaced(old, now, high), wide)
+        paper.look(s.place, dots, [(s.place + a, s.place + b) for a, b in hidden], lay.replaced(old, now, high), wide, [] if his or self.tried == s.place else self.cut(parts, s.place, high))
         if under_way: self.waits = [w for w in self.waits if w[0] != s.place][-8:] + [(s.place, s.place + high, under_way)]
         if since and not his: self.moved.append((s.place, s.place + high)); self.later()     # it was still changing there
         if his: self.stands(rects if hidden else [], high, colours, parts); self.others = [(x0, s.place + y0, x1 - x0, y1 - y0, ways) for x0, y0, x1, y1, ways in s.others]; self.screens = s.screens if self.w == self.glass else None      # (a larger page is wider than the glass: he goes about in it freely)
         self.films.looked(parts, s, colours if his else None, high)
         return s
+    def cut(self, parts, place, high):
+        """Rows out of his sight, of pictures that this window does not show whole though it could, and never has: what they are is not known yet. They are painted when it does."""
+        def known(n, h): seen, photo = self.photos.get(n, (0, 0)); return photo == 1 or seen >= int(h)
+        rows = [(int(y), int(y + h)) for x, y, w, h, n, held in parts.pictures if held is None and lay.THIN < h < high - 2 * EDGE and (y < 0 or y + h > high) and not known(n, h)]
+        return [(place + max(a, 0), place + min(b, high)) for a, b in rows if place + b < self.paper.place - LEAVE or place + a > self.paper.place + self.h + LEAVE]
     def with_film(self, dots, place, high):
         """Where a film is, Ink shows it. The rows there stay as they were, or show it as it stands; below it is a thin line."""
         box, still = self.films.on_paper(); row = (self.w + 7) // 8
@@ -247,9 +253,9 @@ class Page:
             if box and box[1] + self.seen.place < b and box[1] + box[3] + self.seen.place > a: self.photos[n] = 0, self.photos[n][1]
 
     def dots(self, colours, parts, x0, y0, w, h, row, his):
-        """This piece of the window as (dots, and where the window can have cut something, see fast.dots); row: the page's row at its top, None: it is of no page. A picture is a photo or it is none, wherever the window cuts it: the largest part that we have seen says so."""
+        """This piece of the window as (dots, and where the window can have cut something, see fast.dots); row: the page's row at its top, None: it is of no page. A picture is a photo or it is none, wherever the window cuts it: the largest part that we have seen says so; and once a photo, always one."""
         pictures = pictures_in(parts.pictures, x0, y0, w, h); rows = [min(p[1] + p[3], h) - max(p[1], 0) for p in pictures]; known = [self.photos.get(p[4], (0, -1)) for p in pictures]
-        dots, photos, wide = fast.dots(colours, w, h, letters_in(parts.letters, x0, y0, w, h), [(*p[:4], -1 if n > k[0] or (his and n == k[0]) else k[1]) for p, n, k in zip(pictures, rows, known)], self.page_box(row) + boxes_in(parts.boxes, x0, y0, w, h), range(h) if row is None else self.paper.born(row, h), self.dark)
+        dots, photos, wide = fast.dots(colours, w, h, letters_in(parts.letters, x0, y0, w, h), [(*p[:4], -1 if k[1] != 1 and (n > k[0] or (his and n == k[0])) else k[1]) for p, n, k in zip(pictures, rows, known)], self.page_box(row) + boxes_in(parts.boxes, x0, y0, w, h), range(h) if row is None else self.paper.born(row, h), self.dark)
         for p, n, k, photo in zip(pictures, rows, known, photos):
             self.photos[p[4]] = max(n, k[0]), photo
             if photo != k[1] != -1 and row is not None: self.paper.clear.difference_update(range(row + p[1], row + p[1] + p[3]))      # what he has of it already was made with the other answer

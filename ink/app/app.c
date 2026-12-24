@@ -196,6 +196,7 @@ static int join(ink_app *a) {
     if (a->window.h) say_paper(a, 1, a->place); /* a new Ink: it finds the page as it was, and asks for the paper once more */
     say(a, &(wire){.what = WIRE_FRAME, .id = a->waiting = ++a->frame, .kind = a->shown, .value = a->painted, .at = wire_page(a->painted)});
     if (!box_empty(a->film)) ink_film(a, a->film_id, a->film, a->fields);
+    if (a->half) ink_talk(a, a->half, 0, ""); /* the new Ink does not know yet whom to tell that the computer is there; then the app says there who it is, as at the start */
     return 0;
 }
 
@@ -311,7 +312,7 @@ void ink_set(ink_app *a, int what, int value) { say(a, &(wire){.what = WIRE_SET,
 int  ink_saver(const ink_app *a) { char at[128]; const char *end = strrchr(a->socket, '/'); snprintf(at, sizeof at, "%.*s/saver", end ? (int)(end - a->socket) : 1, end ? a->socket : "."); return !access(at, F_OK); }
 void ink_film(ink_app *a, int id, box part, int fields) { a->film = part, a->film_id = id, a->fields = fields, say(a, &(wire){.what = WIRE_FILM, .id = id, .kind = fields, .value = a->turned, .at = part}); }
 void ink_film_stands(ink_app *a) { say(a, &(wire){.what = WIRE_FILM, .id = a->film_id}); }
-void ink_talk(ink_app *a, int channel, int type, const char *text) { wire m = {.what = WIRE_TALK, .kind = type, .value = channel}; snprintf(m.text, sizeof m.text, "%s", text), say(a, &m); }
+void ink_talk(ink_app *a, int channel, int type, const char *text) { a->half = channel; wire m = {.what = WIRE_TALK, .kind = type, .value = channel}; snprintf(m.text, sizeof m.text, "%s", text), say(a, &m); }
 void ink_can_double(ink_app *a, box one, box other) { a->twice[0] = one, a->twice[1] = other; for (int i = 0; i < 2; i++) say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TWICE, .id = i, .value = !box_empty(a->twice[i]), .at = a->twice[i]}); }
 void ink_open_app(ink_app *a, const char *name) { wire m = {.what = WIRE_OPEN}; snprintf(m.text, sizeof m.text, "%s", name), say(a, &m); }
 int ink_open_file(ink_app *a, const char *name, const char *path) {

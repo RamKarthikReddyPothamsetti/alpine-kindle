@@ -18,6 +18,7 @@ enum { STEP = 3,          /* neighbours that differ by no more belong to one are
        FAINT = 40, PALE = 110, DEEP = 160,  /* below: one dot in four, two in four, three in four; above: black */
        EDGE = 16,         /* two grounds that differ by more get a line between them */
        SOFT = 8,          /* dots: the soft edge of something flat ends within this */
+       TILES = 10, LEAST = 300, FEW = 20, PIECES = 4,  /* a picture is looked at in TILES x TILES pieces, too: where fewer than FEW of 100 dots are exactly like their neighbours, that piece is photographed; and so many of those make a photo. LEAST: every second dot of every second row; smaller pieces say nothing */
        PHOTO = 20, SHARE = 3 };  /* of 100: in a photo at least so many of the calm dots drift (a sky that is too bright is flat there, too), and so many of all */
 
 typedef struct { int32_t n, in, votes; uint8_t ground, of_large, doubt; } area;   /* in: so many of its n dots lie within lines of words; of_large: it is ground of a large box; doubt: where the window cuts it, it could be the other */
@@ -231,6 +232,7 @@ static int is_photo(const sheet *s, part p, int counted) {
     const int w = s->w;
     const uint8_t *most = 0;
     int all = 0, calm = 0, drift = 0, votes = 0;
+    int in[TILES][TILES] = {{0}}, same[TILES][TILES] = {{0}}, pieces = 0;     /* the same for each piece of the picture */
     for (int turn = 0; turn < 2; turn++)       /* the commonest colour is the ground, if any is common */
         for (int y = p.y0 + 1; y < p.y1; y += 2)
             for (int x = p.x0 + 1; x < p.x1; x += 2) {
@@ -239,12 +241,16 @@ static int is_photo(const sheet *s, part p, int counted) {
                 if (s->photo[i] > counted) continue;
                 const int exact = exactly(q, w);
                 if (!turn) { if (exact) { if (!votes) most = q, votes = 1; else votes += far_from(q, most) <= STEP ? 1 : -1; } continue; }
-                all++;
+                const int i1 = (y - p.y0) * TILES / (p.y1 - p.y0), i2 = (x - p.x0) * TILES / (p.x1 - p.x0);
+                all++, in[i1][i2]++;
+                if (exact) same[i1][i2]++;
                 if (most && far_from(q, most) <= STEP) continue;
                 if (exact) calm++;
                 else if (far_from(q, a) <= STEP && far_from(q, b) <= STEP && !by_flat(s, p, x, y)) calm++, drift++;
             }
-    return drift * 100 > all * SHARE && drift * 100 > calm * PHOTO;
+    /* Something photographed on an even ground is a photo, too. */
+    for (int i = 0; i < TILES * TILES; i++) pieces += in[0][i] > LEAST && same[0][i] * 100 < in[0][i] * FEW;
+    return pieces >= PIECES || (drift * 100 > all * SHARE && drift * 100 > calm * PHOTO);
 }
 
 /* A photo's shades as dots: each dot against its own threshold, which hangs on its place in the page, so that a photo never changes when the window moves. */

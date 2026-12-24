@@ -58,7 +58,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     box window; int rows;          /* the paper that scrolls */
     int dark;                      /* the look it was painted in */
     int leaves;                    /* ink_leaves() was said, or the page is the picture for the sleep */
-    box twice[2], film; int film_id, fields; /* ink_can_double(), ink_film() */
+    box twice[2], film; int film_id, fields, half; /* ink_can_double(), ink_film(), and the channel ink_talk() used last */
     int own_edge, own_esc, under, pen;      /* under: `strip` paints below what lies over the paper: nobody waits for these rows, they are shown as they are */
     int can, wish, keys, painted;  /* may be turned; he wants it turned; which keyboard is open; how the page Ink has was painted */
     int part, part_from, part_to;  /* only these rows of the strip are here */
