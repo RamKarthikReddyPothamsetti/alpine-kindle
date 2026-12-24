@@ -81,6 +81,19 @@ int main(void) {
         for (double t = 0; t < 1000; t += 5) turn(t, 1e9);
         OK(asks == 1 && !r.seen && !roll_ready(&r) && roll_next(&r) > 1e17, "no answer: %d questions, and Ink need not wake up", asks);
     }
+    for (int some = 0; some < 1400; some += 700) { /* a new page, far down, and the app has no rows for it, or some of what he should see: a second at most, then he sees it as it is */
+        double t = 5, shown = 0;
+        begin(48000, 7000);
+        OK(r.top == 7000, "a new page lies at its place at once, whoever draws it: %d", r.top);
+        for (; t < 3000; t += 5) {
+            int news = ring.id != 0;
+            if (ring.id) { for (int k = ring.from; k < ring.to; k++) ring.row[k % WIRE_RING] = k < 7000 + some ? k : -2; roll_part(&r, ring.id, 7000, 7000 + some), ring.id = 0; }
+            ask(t, 0);
+            if ((news || t >= roll_next(&r)) && roll_step(&r, t, &a, &b) == ROLL_MOVED && !shown) shown = t; /* Ink sleeps until something comes, or until roll_next() */
+        }
+        OK(shown > 0 && shown <= ROLL_WAITS + 20 && r.top == 7000, "%d rows of a new page: seen after %.0f ms, at %d", some, shown, r.top);
+        OK(asks < 8 && roll_next(&r) > 1e17, "%d rows of a new page: %d questions, and then nothing more", some, asks);
+    }
     { /* the end of the paper, papers that are shorter than the window, and none */
         double t = 0;
         begin(3000, 9999999);
@@ -169,7 +182,7 @@ int main(void) {
         static uint8_t here[ALL];
         double t = 0, went = 0, held = 0, runs = 0; int down = 0, y = 700, news = 0, slow = rand() % 3 * 20;
         memset(here, 0, sizeof here), begin(ALL, rand() % ALL);
-        int until = r.at + 3000;
+        int until = r.at + (round % 3 ? 3000 : 0); /* or nothing yet: a page that comes late, while he is far down in it */
         for (int i = (int)r.at; i < until && i < ALL; i++) here[i] = 1; /* what was sent ahead */
         for (int i = 0; i < 6000; i++) {
             t += 5;
@@ -205,7 +218,7 @@ int main(void) {
         if (down) roll_lift(&r, t, 0);
         memset(here, 1, sizeof here), roll_stale(&r, 0, ALL);
         for (int i = 0; i < 600; i++) turn(t += 5, 10);
-        OK(roll_rests(&r) && whole() && went > 5000, "round %d: when all has come he sees all of it", round);
+        OK(roll_rests(&r) && whole() && went > 1000, "round %d: when all has come he sees all of it", round);
         int had = asks;
         for (int i = 0; i < 600; i++) turn(t += 5, 10);
         OK(asks == had && roll_next(&r) > 1e17, "round %d: then it is quiet", round);

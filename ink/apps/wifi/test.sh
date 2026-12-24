@@ -3,6 +3,7 @@
 # networks (test/test_wifi.py, in groups; the pictures go to out/), then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 # Nothing outside temporary folders is touched; no file of his, no Kindle.
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"; pkill -f "$T" 2> /dev/null' EXIT
 F="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../../app -I../../kit -I../../text -g"
 SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -23,7 +24,7 @@ wait
 N=0
 broken() { # what is broken, the file, the sed command, which test must notice: rules, or a group of test_wifi.py
     N=$((N + 1))
-    (
+    turn; (
         D="$T/b$N"; mkdir -p "$D/test" && cp ./*.c ./*.h "$D/" && cp test/rules.c "$D/test/"
         sed "$3" "$2" > "$D/$2"
         if cmp -s "$2" "$D/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

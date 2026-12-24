@@ -2,6 +2,7 @@
 # Home: its rules on a clock of its own (test/rules.c, every picture beside today's house), Home in the real Ink on a pretend screen (test/test_home.py), then
 # broken copies, to prove that the tests notice. Needs desk/out/house.bin (desk/build.sh) for the house of before. Last line: "N checks, M failed".
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 DESK=$(cd ../../../desk && pwd)
 [ -s "$DESK/out/house.bin" ] || { echo "no desk/out/house.bin: run desk/build.sh"; echo "1 checks, 1 failed"; exit 1; }
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
@@ -22,7 +23,7 @@ python3 test/test_home.py "$T/bin" > "$T/2" 2>&1 &
 N=0
 broken() { # what is broken, the file, the sed command
     N=$((N + 1))
-    (
+    turn; (
         mkdir -p "$T/b$N/ink/apps/home" && cp -R ./*.c ./*.h test "$T/b$N/ink/apps/home/" && cp ../../box.h "$T/b$N/ink/" && ln -s "$DESK" "$T/b$N/desk" && ln -s "$DESK/../apps" "$T/b$N/apps"
         D="$T/b$N/ink/apps/home"
         sed "$3" "$2" > "$D/$2"

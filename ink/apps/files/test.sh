@@ -5,6 +5,7 @@
 #   ./test.sh kindle           times on the Kindle: a program in /tmp there that only computes, on made-up files in /tmp
 #   python3 test/test_files.py FOLDER pictures PICTURES [scenes]    pictures of every page, light and dark, to look at (FOLDER: where the programs were built)
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 F="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../../app -I../../kit -g"
 SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 PUFF=../../../third_party/puff/puff.c
@@ -26,7 +27,7 @@ python3 test/test_files.py "$T/bin" > "$T/2" 2>&1 &
 N=0
 broken_rules() { # what is broken, the file, the sed command
     N=$((N + 1))
-    (
+    turn; (
         D="$T/b$N"; mkdir -p "$D/test" && cp ./*.c ./*.h "$D/" && cp test/rules.c "$D/test/"
         sed "$3" "$2" > "$D/$2"
         if cmp -s "$2" "$D/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
@@ -36,7 +37,7 @@ broken_rules() { # what is broken, the file, the sed command
 }
 broken_app() { # what is broken, the file, the sed command, the test that must notice
     N=$((N + 1))
-    (
+    turn; (
         D="$T/b$N"; mkdir -p "$D/ink/apps/files" "$D/bin" && cp ./*.c ./*.h "$D/ink/apps/files/" && cp ../../box.h "$D/ink/" && cp -R ../../text ../../app ../../kit "$D/ink/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/files"
         sed "$3" "$2" > "$D/ink/apps/files/$2"
         if cmp -s "$2" "$D/ink/apps/files/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

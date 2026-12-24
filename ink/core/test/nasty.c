@@ -1,6 +1,7 @@
 /* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short;
- * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves. "dumb" never says what he looks at. */
+ * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves, half. "dumb" never says what he looks at. */
 #include "app.h"
+#include "../../line/line.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,7 +128,7 @@ static void timer(ink_app *a) {
     ++*(int *)a->me, ink_change(a, ink_all(a)), ink_timer(a, 5);
 }
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe", "comes", "leaves"};
+    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe", "comes", "leaves", "half"};
     if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 100 * 5 + x / 215]); return; }
     if (is(a, "turner")) {
         at_x = x, at_y = y, *(int *)a->me += box_has(BUTTON, x, y);
@@ -189,6 +190,15 @@ static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text)
     asks(a, 1), ink_change(a, (box){0, 0, WIRE_W, HEAD});
 }
 
+/* "half": has a half on the computer, on the channel of the pages, and says back what it heard: so many bytes, and a sum in which each has its place. */
+static void talked(ink_app *a, int type, const char *text, int n) {
+    char b[40];
+    uint32_t sum = 0;
+    for (int i = 0; i < n; i++) sum = sum * 31 + (uint8_t)text[i] + 1;
+    if (type >= 16) snprintf(b, sizeof b, "%d %u", n, sum), ink_talk(a, LINE_PAGE, type, b);
+}
+static void half_show(ink_app *a, const char *place, int kind) { show(a, place, kind), ink_talk(a, LINE_PAGE, 0, ""); }
+
 int main(void) {
     static ink_app app;
     static int n;
@@ -199,5 +209,6 @@ int main(void) {
     more = all, more.other = other;
     if (name && !strcmp(name, "shows")) more.other = 0, more.send = sends;
     if (name && !strcmp(name, "dumb")) more.other = 0, more.send = dumb;
-    return ink_run(&app, name && (!strcmp(name, "pinch") || more.send) ? &more : &all, &n);
+    if (name && !strcmp(name, "half")) more.other = 0, more.show = half_show, more.talked = talked;
+    return ink_run(&app, name && (!strcmp(name, "pinch") || more.send || more.talked) ? &more : &all, &n);
 }

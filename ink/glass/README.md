@@ -42,6 +42,8 @@ ghost remains.
 6. After 12 changes of a place (6 on a dark page), or when light and dark change places, a flash is due. It comes as the next
    new page, in one refresh, and never by itself: nobody wants the page that he reads to blink. Only a flash that somebody
    asked for, and the one after a film, come alone, when nothing is unfinished and nothing has moved for a second.
+   A flash cannot turn dots that still lack pushes. If he opens the page quickly, much of the last one is like that, and what he has
+   pressed always is. These dots go first, in the fast mode, and the flash follows at once. Otherwise they would stand black on the new page.
 7. A light page of text comes in the fast mode, moving or not, so it is there at once. What the fast mode drew is finished
    later, cell by cell (64 x 32 dots): each when it has been still for 0.6 s and no finger is on it, whatever goes on beside
    it. First all black and white, then the soft edges.
@@ -90,7 +92,7 @@ for the Kindle or `glass_sim.c` for a test. It calls `glass_show()` for a new pa
 
 `./test.sh` runs everything on an ordinary computer. `glass_sim.c` is a pretend display that reads late, joins, waits, and
 counts every push. The tests send thousands of random pages through it and ask: is every dot what it should be, with all
-its pushes? `glass_film_test.c` does the same with films. `pages` opens new pages while little films go on, and asks how soon a page is whole. Then 37 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
+its pushes? `glass_film_test.c` does the same with films. `pages` opens new pages while little films go on, and asks how soon a page is whole. Then 39 rules are broken on purpose, and each time the tests must fail. They need the display's waveform
 table, which belongs to its maker; `test.sh` says where to put it. `glass_dots_test.c` checks NEON against plain C.
 
 If you only tidy up, build `glass_trace.c` with the old and the new code: it prints a checksum of everything that is sent

@@ -126,6 +126,10 @@ breaks "a picture that overtakes the page that waits there" glass.c "        if 
 breaks "a page that comes piece by piece, because there are different things on it" glass.c "|| !goes_fast(g, next.look, moving)) break;" "|| 1) break;"
 ARGS="$B 0 faults"
 breaks "a part that waits because the one beside it does" glass.c "        if (overlap(b, g->job[i].b)) {  " "        if (touching(b, g->job[i].b)) {  "
+breaks "a flash that leaves the last page standing where it was not finished" glass_jobs.c \
+    "if (job->flash && (found.count[FAST] || found.count[FINISH2])) {" "if (0) {"
+breaks "pieces of the new page in the old one, long before the flash" glass_jobs.c \
+    "const double still = glass_still_at(g, b);" "const double still = 0;"
 breaks "waiting until dots that are finished half are finished whole" glass_rules.c \
     "if (is_half(s) && is_light(w) != is_light(s)) return (way){FINISH2, s == HALF_WHITE ? WHITE : BLACK};" ""
 ARGS="$B 300 pages"

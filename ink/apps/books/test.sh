@@ -2,6 +2,7 @@
 # Books: the real program and the real MuPDF in the real Ink on a pretend screen (test/test_books.py), then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 # Made-up books in temporary folders (test/files.py). It needs a `mutool` of the Mac: from the PATH, $MUTOOL, or built from the source of MuPDF 1.27 (make HAVE_X11=no HAVE_GLUT=no build/release/mutool).
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 sh ../../core/build.sh mac "$T/bin" > "$T/log" 2>&1 || { cat "$T/log"; echo "1 checks, 1 failed"; exit 1; }
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -I../../app -I../../kit"
@@ -10,7 +11,7 @@ N=0
 cc $W -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/dict" test/dict.c dict.c ../../../third_party/puff/puff.c && python3 -c 'import sys; sys.path.insert(0, "test"); import files; files.dictionary(sys.argv[1] + "/words/small")' "$T" && "$T/dict" "$T/words" > "$T/dictionary" 2>&1 || echo "FAILED: the dictionary" >> "$T/dictionary"
 broken() { # what is broken, the file, the sed command, the test that must notice
     N=$((N + 1))
-    (
+    turn; (
         D="$T/$N"; mkdir -p "$D/ink/apps" "$D/bin" "$D/third_party" && ln -s "$PWD/../../app" "$PWD/../../kit" "$PWD/../../text" "$PWD/../../box.h" "$D/ink/" && ln -s "$PWD/../notes" "$D/ink/apps/" && mkdir "$D/ink/apps/books" && cp ./*.c ./*.h render.js "$D/ink/apps/books/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/books" "$D/bin/books.js"
         ln -s "$PWD/../../../third_party/puff" "$D/third_party/"
         sed "$3" "$2" > "$D/ink/apps/books/$2"

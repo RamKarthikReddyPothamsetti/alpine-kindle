@@ -2,6 +2,7 @@
 # Settings: its rules without Ink (test/rules.c), then the whole app in the real Ink on a pretend screen with a made-up Kindle (test/test_settings.py; the pictures go to out/),
 # then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 F="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../../app -I../../kit -g"
 SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -16,7 +17,7 @@ python3 test/test_settings.py "$T/bin" out > "$T/2" 2>&1 &
 N=0
 broken() { # what is broken, the file, the sed command, which test must notice (1 rules, 2 the whole)
     N=$((N + 1))
-    (
+    turn; (
         D="$T/b$N"; mkdir -p "$D/test" && cp ./*.c ./*.h "$D/" && cp test/rules.c "$D/test/"
         sed "$3" "$2" > "$D/$2"
         if cmp -s "$2" "$D/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

@@ -110,7 +110,7 @@ int  ink_open_file(ink_app *, const char *name, const char *path); /* open that 
 int  ink_file_given(ink_app *, char *path, int room);        /* in `show`: another app opened this one with a file, here is its path. It says so once; 0: with none */
 void ink_system(ink_app *, int what);                        /* from a tap on such a button. Ink asks him first, in its own words, and does it; you hear `hide` before */
 int  ink_ask_this(ink_app *, const void *parts, int n);      /* for the app Sonnet: a whole question. It gets a number (`asked`) and arrives, also when the computer comes tomorrow. 0: it did not work */
-void ink_talk(ink_app *, int channel, int type, const char *text); /* to our half on the computer, now or never; channel: which half (LINE_ASK, LINE_PAGE, LINE_FILM of line/line.h), type: 16 to 255. The answers come to `talked`. type 0 only asks whether the computer is there */
+void ink_talk(ink_app *, int channel, int type, const char *text); /* to our half on the computer, now or never; channel: which half (LINE_ASK, LINE_PAGE, LINE_FILM of line/line.h), type: 16 to 127. The answers come to `talked`. type 0 only asks whether the computer is there */
 void ink_leave(ink_app *);                                   /* go to the page before this app */
 void ink_timer(ink_app *, int ms);                           /* `timer` once, after so long; -1: not */
 void ink_watch(ink_app *, int fd, int on);                   /* `readable` whenever there is something to read; 4 at most */

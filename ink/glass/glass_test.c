@@ -702,6 +702,52 @@ static void old_faults(void) {
             for (int x = b.x; x < b.x + b.w; x++) late += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
     }
     must(late, "what he does while a page is being finished is there within 0.9 s (dots)");
+    /* The flash that is due comes with a page he opens at any moment: the last one is not finished, a little film plays on it, he has just
+     * pressed something. It must take all of the last page away, and nothing may stay behind for good. */
+    long stands = 0, stays = 0, came = 0, pieces = 0;
+    for (int i = 0; i < 300; i++) {
+        start(0, 6 + i % 28, i + 1);
+        s.hiccups = 0, s.walls = 1;                           /* ink stops at both ends */
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        rest();
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        const box b = somewhere();
+        for (int k = rnd(16); k > 0; k--) {
+            dots(b);
+            show(b, LOOK_FILM, 0);
+            wait_ms(100);
+        }
+        const box pressed = somewhere();
+        turn_over(pressed);
+        show(pressed, LOOK_PRESS, 1);
+        wait_ms(rnd(150));
+        g.old = ALL;
+        const long f = s.flashes, sends = s.sends;
+        double first = 0;                                     /* when something of the new page goes to the display */
+        letters(ALL, 0);
+        show(ALL, LOOK_TEXT, 0);
+        for (int k = 0; k < 400 && s.flashes == f && glass_next(&g) < 1e17; k++) {
+            if (!first && s.sends > sends) first = s.clock;
+            wait_ms(5);
+        }
+        pieces += s.flashes > f && first && g.told >= 24 && s.clock - first > 220; /* one refresh in the fast mode takes 0.14 to 0.18 s here */
+        wait_ms(40);                                          /* the driver has read it */
+        if (s.flashes > f) {
+            came++;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) stands += (s.fb[y][x] >= 128) != (page[y][x] >= 128) && !is_soft(g.state[y][x]);
+        }
+        rest();
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) stays += !right(x, y);
+        s.walls = 0;
+    }
+    must(came < 60, "a flash comes with a page he opens quickly");
+    must(pieces, "before the flash he does not see pieces of the new page in the old one for long");
+    must(stands, "a page that comes as a flash has nothing black of the last one in it (dots)");
+    must(stays, "nothing of the last page stays for good after a flash (dots)");
     /* What the code notes for itself must be true after every call. */
     long unknown = 0, greys = 0, marks = 0;
     for (int i = 0; i < 300; i++) {

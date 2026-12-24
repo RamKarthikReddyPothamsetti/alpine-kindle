@@ -4,6 +4,7 @@
 #   ./test.sh keep     after a wanted change: look at the pictures in FOLDER (it says where), then this makes them the new ones, and kit.png
 #   ./test.sh kindle   times on the Kindle: a program in /tmp there that only computes
 cd "$(dirname "$0")" || exit 2
+. ../turns.sh
 FONTS="$(cd ../.. && pwd)/third_party/inkwell-1.2.0/fonts"
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror"
 if [ "$1" = kindle ]; then
@@ -39,7 +40,7 @@ done; done
 B=0
 broken() { # what is broken, the file, the sed command
     B=$((B + 1))
-    (
+    turn; (
         D="$O/$B/a/ink"; mkdir -p "$D/kit" "$O/$B/a/apps" && cp ../box.h "$D/" && cp ../../apps/hand_pics.h "$O/$B/a/apps/" && cp -R ./*.c ./*.h test third "$D/kit/"
         sed "$3" "$2" > "$D/kit/$2"
         if cmp -s "$2" "$D/kit/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

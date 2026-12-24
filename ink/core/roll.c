@@ -26,6 +26,7 @@ void roll_paper(roll *r, box window, int rows, int place, int all_new) {
     if (place >= 0) r->at = place, coast_stop(&r->run);
     r->at = inside(r->at, 0, last_top(r));
     if (place >= 0) r->anchor = r->at + finger;
+    if (!r->seen) r->top = target(r);
     if (r->run.on) coast_limit(&r->run, r->next, r->run.v > 0 ? last_top(r) : 0);
 }
 /* Rows he sees are painted anew where they are. Of the others the ring just lets go: they come again when they are needed. */
@@ -86,16 +87,17 @@ int roll_filled(roll *r, int id) {
 }
 void roll_part(roll *r, int id, int from, int to) {
     if (!id || id != r->ask_id) return;
-    const int lo = r->ask_lo, hi = r->ask_hi, first = r->lo >= r->hi, again = lo < r->hi && hi > r->lo;
+    const int lo = r->ask_lo, hi = r->ask_hi, again = lo < r->hi && hi > r->lo;
     from = most(from, lo), to = least(to, hi);
     if (to <= from) from = to = hi;
+    const int first = r->lo >= r->hi && lo == r->hi && from < to; /* the first rows of a window: not those above it while there are none in it */
     if (from == lo && to == hi) { roll_filled(r, id); return; }
     if (again) { /* he had them, and the app has painted over them: what is left ends at the first one that is missing */
         const int gone = from > lo ? lo : to;
         if (gone > r->top) r->hi = least(r->hi, gone), r->dry_down = 1;
         else r->lo = least(from > lo ? from : hi, r->hi), r->dry_up = 1;
     }
-    else if (first) r->lo = r->hi = from < to ? from : lo, r->dry_up = from > lo && from < to, r->dry_down = to < hi || from == to;
+    else if (first) r->lo = r->hi = from, r->dry_up = from > lo, r->dry_down = to < hi;
     else if (lo == r->hi) r->dry_down = 1;
     else r->dry_up = 1;
     r->ask_lo = from, r->ask_hi = to, roll_filled(r, id);
@@ -137,10 +139,12 @@ static double patience(const roll *r) { return r->finger ? ROLL_PAINTS : ROLL_WA
 /* Where it goes now. Rows are missing there: as far as there are some, never back; and when it has waited long enough, there all the same. */
 static int goes(roll *r, double now) {
     int to = target(r), can = reach(r);
-    if (can == to || !r->seen) { r->stuck = 0; return can; }
-    if (to == r->top) return to;
+    if (can == to || (!r->seen && can >= 0)) { r->stuck = 0; return can; }
+    if (!r->seen && !r->stuck && !dry(r, to)) return -1; /* a new page that the app is painting: he sees the old one until it is there */
+    if (r->seen && to == r->top) return to;
     if (!r->stuck) r->stuck = now;
     if (now - r->stuck >= patience(r) || (r->finger && !r->ask_id && dry(r, to))) return to;
+    if (!r->seen) return -1; /* its rows come from elsewhere, and late: no longer than this, since his fingers mean the new page already */
     return can >= 0 && (to > r->top ? can > r->top : can < r->top) ? can : r->top;
 }
 /* It must not go there yet. A place it was sent to is shown when it is as it shall be; a finger never waits for that. */
@@ -168,6 +172,6 @@ int roll_end(const roll *r) { return r->run.on ? (int)lround(inside(r->run.end, 
 int roll_rests(const roll *r) { return !r->run.on && !r->finger && r->top == target(r); }
 double roll_next(const roll *r) {
     int to = target(r), can = reach(r);
-    if (r->run.on || (can != r->top && !waits(r, can) && (can == to || !r->seen))) return r->next;
-    return r->seen && can != to && to != r->top ? fmax(r->next, r->stuck ? r->stuck + patience(r) : 0) : 1e18;
+    if (r->run.on || (!waits(r, can) && (!r->seen || (can != r->top && can == to)))) return r->next;
+    return can != to && (r->seen ? to != r->top : r->stuck > 0) ? fmax(r->next, r->stuck ? r->stuck + patience(r) : 0) : 1e18;
 }

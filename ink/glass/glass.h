@@ -63,6 +63,7 @@ typedef struct {
     double due;             /* when to go on with it */
     int fast;               /* in the fast mode; 0: a page that is drawn clean at once */
     int counted;            /* its wear is counted; or it is no new page, so it brings no flash */
+    int flash;              /* it is the new page with which the flash comes that is due */
 } glass_job;
 
 /* A refresh under way. */

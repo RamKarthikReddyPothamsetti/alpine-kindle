@@ -2,13 +2,14 @@
 # Notes: the real program in the real Ink on a pretend screen (test/test_notes.py), then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 # Made-up notes in temporary folders; one of them is a small FAT drive that is full.
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 sh ../../core/build.sh mac "$T/bin" > "$T/log" 2>&1 || { cat "$T/log"; echo "1 checks, 1 failed"; exit 1; }
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -I../../app -I../../kit"
 N=0
 broken() { # what is broken, the file, the sed command, the test that must notice
     N=$((N + 1))
-    (
+    turn; (
         D="$T/$N"; mkdir -p "$D/ink/apps/notes" "$D/bin" && cp ./*.c ./*.h "$D/ink/apps/notes/" && cp ../../box.h "$D/ink/" && cp -R ../../text ../../app ../../kit "$D/ink/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/notes"
         sed "$3" "$2" > "$D/ink/apps/notes/$2"
         if cmp -s "$2" "$D/ink/apps/notes/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

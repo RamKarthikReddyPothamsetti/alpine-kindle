@@ -2,6 +2,7 @@
 # Sketch: the pen and the steps back (test/canvas_test.c), its files (test/store_test.c, test/store_kill.py), then the whole app in the real Ink on a pretend screen
 # (test/test_sketch.py), then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 QUICK=1 sh ../../core/build.sh mac "$T/bin" > "$T/build.log" 2>&1 || { cat "$T/build.log"; echo "1 checks, 1 failed"; exit 1; }
 W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -g -I. -I../../app -I../../kit"
@@ -29,7 +30,7 @@ python3 test/test_sketch.py "$T/bin" import,trash_share,place,draw,nowhere,sleep
 N=0; HERE=$(pwd)
 broken() { # what is broken, the file, the sed command, who must notice: a test of the app (its name), canvas, store or kill
     N=$((N + 1))
-    (
+    turn; (
         D="$T/b$N"; mkdir -p "$D/ink/apps/notes" "$D/bin" && cp -R . "$D/ink/apps/sketch" && cp ../notes/*.c ../notes/*.h "$D/ink/apps/notes/" && cp ../../box.h "$D/ink/" && cp -R ../../text ../../app ../../kit ../../png "$D/ink/" && cp "$T"/bin/* "$D/bin/" 2> /dev/null
         cd "$D/ink/apps/sketch" || exit
         sed "$3" "$2" > "$2.new" && mv "$2.new" "$2"

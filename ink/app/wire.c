@@ -34,7 +34,7 @@ typedef union { struct cmsghdr h; char room[CMSG_SPACE(sizeof(int))]; } passenge
 
 int wire_send(int sock, const wire *m, int fd) {
     wire out = *m;
-    size_t text = strnlen(m->text, WIRE_TEXT - 1);
+    size_t text = m->what == WIRE_TALKED && fd < 0 && m->value > 0 && m->value < WIRE_TEXT ? (size_t)m->value : strnlen(m->text, WIRE_TEXT - 1); /* what the computer's half says is bytes, and a 0 is one of them */
     out.len = (uint16_t)(WIRE_LEAST + (text ? text + 1 : 0)), out.text[text] = 0;
     passenger p = {.room = {0}};
     struct iovec v = {&out, out.len};

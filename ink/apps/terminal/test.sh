@@ -2,6 +2,7 @@
 # Terminal: one screen by itself (test/vt_test.c, with recordings of vim, less and top), the keeper by itself (test/test_shells.py), then app and keeper in the real Ink on a
 # pretend screen (test/test_terminal.py); then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 VT=third/libvterm; W="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -g -O1 -I../../app -I../../kit -I$VT/include"; SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 bad() { cat "$1"; echo "1 checks, 1 failed"; exit 1; }
@@ -15,7 +16,7 @@ wait # first the real one: the tests are about time
 N=0
 broken() { # what is broken, the file, the sed command, which test must notice (vt, shells, or one of test_terminal.py)
     N=$((N + 1))
-    (
+    turn; (
         D="$T/b$N"; mkdir -p "$D/bin" && cp ./*.c ./*.h "$D/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/terminal" "$D/bin/shells"
         sed "$3" "$2" > "$D/$2"
         if cmp -s "$2" "$D/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

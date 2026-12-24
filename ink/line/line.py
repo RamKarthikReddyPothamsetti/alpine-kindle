@@ -182,7 +182,7 @@ class Line:
         """A live message. False: no line, or too much is waiting already; a film leaves this picture out then, and nothing piles up."""
         with self.mutex:
             l = self.live
-            if not l or c not in ROOM or (c == ASK and type < 16) or l.waiting[c] + sum(len(d) for k, _, d in self.outside if k == c) + len(data) > ROOM[c]: return False
+            if not l or c not in ROOM or not 0 < type < MORE or (c == ASK and type < 16) or l.waiting[c] + sum(len(d) for k, _, d in self.outside if k == c) + len(data) > ROOM[c]: return False
             self.outside.append((c, type, data))
         self.wake(); return True
 

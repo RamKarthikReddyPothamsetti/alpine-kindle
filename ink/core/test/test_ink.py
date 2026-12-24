@@ -22,8 +22,8 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves']
-ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves', 'half']
+ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves', 'half']
 
 def processes():
     out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='] if MAC else ['ps', '-o', 'pid,ppid,args'], capture_output=True, text=True).stdout
@@ -513,6 +513,25 @@ def test_computer_keys():
     s.open('typist'); s.shown('typist'); s.tap(500, 400); time.sleep(.3); s.tap(500, 400); time.sleep(.3); s.tap(500, 400); time.sleep(.3); c.types('closed '); c.types(paste='') # our keyboard is closed; the last one: paste what is there
     time.sleep(.3); s.home(); s.at_home(); time.sleep(.3); ok('closed' in open(s.dir + '/places/typist').read(), 'also when our own keyboard is closed')
     n = len(c.heard); s.open('old'); wait_for(lambda: (1, 5, b'\0') in c.heard[n:], 'an old app has the screen: the computer hears it at once'); c.types('lost'); s.until(lambda t: t['old'] == 0, 'it ends'); wait_for(lambda: c.heard[-1] == (1, 5, b'\1'), 'and that they are for us again'); s.at_home()
+    c.end(); s.end()
+
+def test_half():
+    """What the computer's half of an app says arrives byte for byte, in order, whatever it is: nothing, a 0, a short word, a long one in pieces, a hundred at once. And the answers go back."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); from computer import Computer, free_port; port = free_port()
+    s = Sim(port=port); s.at_home(); c = Computer(port); wait_for(lambda: c.heard[-1:] == [(1, 5, b'\1')], 'the line'); rng = random.Random(); PAGES = 5
+    s.open('half'); s.shown('half'); time.sleep(.3); answers = lambda: [(t, b.decode()) for ch, t, b in list(c.heard) if ch == PAGES and t >= 16]
+    def says(d):
+        n = 0
+        for b in d: n = (n * 31 + b + 1) & 0xffffffff
+        return '%d %d' % (len(d), n)
+    for many in [1, 100, 1, 33, 64] + [rng.randint(1, 100) for _ in range(12)]:
+        was = len(answers()); out = []
+        for i in range(many):
+            size = rng.choice((0, 1, rng.randint(2, 439), 439, 440, rng.randint(441, 9000) if i % 10 == 0 else 7)); kind = rng.randint(16, 127)
+            d = bytes(rng.choice((0, 0, rng.randrange(256))) for _ in range(size)); out.append((kind, says(d))); c.line.say(PAGES, kind, d)
+        end = time.time() + 5
+        while len(answers()) - was < many and time.time() < end: time.sleep(.01)
+        got = answers()[was:]; ok(got == out, '%d at once: %d came back, and the first that is wrong is no. %s' % (many, len(got), next((i for i, (a, b) in enumerate(zip(got, out)) if a != b), len(got)))); time.sleep(.25)
     c.end(); s.end()
 
 def test_mouse():

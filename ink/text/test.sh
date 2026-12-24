@@ -2,6 +2,7 @@
 # Builds and runs the tests on the Mac, then proves with broken copies of text.c, note.c and talk.c that they can fail. Prints "N checks, M failed" as the last line.
 set -e
 cd "$(dirname "$0")"
+. ../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 W="-std=c11 -Wall -Wextra -Werror"
 export INK_FONTS="${INK_FONTS:-$PWD/../../third_party/inkwell-1.2.0/fonts}" # talk_test looks at letters
@@ -17,7 +18,7 @@ for F in tests/test tests/note_test text; do clang -std=c11 -O1 -c -o "$T/$(base
 M=0
 broken() { # which test, what it breaks, the sed command
     M=$((M + 1))
-    try "$T/m$M" "$@" &
+    turn; try "$T/m$M" "$@" &
     [ $((M % 6)) != 0 ] || wait
 }
 try() {

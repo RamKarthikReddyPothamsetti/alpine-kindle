@@ -15,7 +15,7 @@ void half_tell(ink *k, int channel, wire m, int fd) {
 }
 void half_talk(ink *k, int i, const wire *m) {
     const int here = k->share.up && k->share.line.here;
-    if (m->value < LINE_ASK || m->value > LINE_FILM || m->kind < 0 || m->kind > 255) return; /* the other channels are Ink's */
+    if (m->value < LINE_ASK || m->value > LINE_FILM || m->kind < 0 || m->kind > 127) return; /* the other channels are Ink's */
     k->apps[i].half = m->value;
     if (!m->kind || !here) apps_say(k, i, (wire){.what = WIRE_TALKED, .kind = here});
     else if (m->kind >= HALF_OWN && !line_say(&k->share.line, m->value, m->kind, m->text, (int)strlen(m->text))) k->apps[i].unsaid = 1;

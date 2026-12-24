@@ -153,7 +153,8 @@ static int got(void *me, int channel, int type, const uint8_t *d, int n, int mor
     if (channel == LINE_KEYS) typing_computer(me, type, d, n, more);
     else if (channel == LINE_ASK) sonnet_got(me, type, d, n, more);
     else if (channel == LINE_FILM) film_hears(me, type, d, n, more);
-    return 1; /* pages: not yet */
+    else if (channel == LINE_PAGE) half_hears(me, channel, type, d, n, more);
+    return 1;
 }
 static void arrived(ink *k, const char *path) { /* every open app hears it, not only the one he sees */
     wire m = {.what = WIRE_ARRIVED};

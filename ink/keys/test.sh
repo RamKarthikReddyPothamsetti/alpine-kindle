@@ -2,6 +2,7 @@
 # Builds and runs the tests on the Mac, then proves with broken copies that they can fail. The last line: "N checks, M failed".
 set -e
 cd "$(dirname "$0")"
+. ../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 python3 -I tests/data.py ../../apps/tests > "$T/data.h"
 mkdir -p "$T/dir" "$T/b/ink/keys" && cp ../../apps/words/words.txt "$T/dir/"
@@ -21,7 +22,7 @@ broken() { # what it breaks, the file, the sed command
     M=$((M + 1)); n=$M; B="$T/b/ink/keys"
     sed "$3" "$2" > "$B/$n-$2"
     if cmp -s "$2" "$B/$n-$2"; then echo "FAILED: nothing was broken: $1" > "$T/bad$n"; return; fi
-    (   all=""; for f in $OURS; do [ "$f" = "$2" ] && all="$all $B/$n-$f" || all="$all $f"; done
+    turn; (   all=""; for f in $OURS; do [ "$f" = "$2" ] && all="$all $B/$n-$f" || all="$all $f"; done
         mkdir "$T/d$n" && ln "$T/dir/words.txt" "$T/dir/made.bin" "$T/d$n/"
         clang -std=c11 -D_GNU_SOURCE= -w -O1 -I"$T" -I. -o "$T/t$n" tests/test.c $all "$T"/*.o -lm || { echo "FAILED: does not build: $1" > "$T/bad$n"; exit; }
         if "$T/t$n" "$T/d$n" > "$T/l$n" 2>&1; then echo "FAILED: not noticed: $1" > "$T/bad$n"; fi ) 2> /dev/null &

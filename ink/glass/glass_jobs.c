@@ -25,7 +25,7 @@ void glass_add_job(glass *g, glass_job new) {
         }
         if (other < 0) continue;
         const glass_job j = glass_take_job(g, other);
-        new = (glass_job){box_join(new.b, j.b), new.due > j.due ? new.due : j.due, new.fast && j.fast, new.counted || j.counted};
+        new = (glass_job){box_join(new.b, j.b), new.due > j.due ? new.due : j.due, new.fast && j.fast, new.counted || j.counted, new.flash || j.flash};
         i = -1;                                               /* it is larger now: begin again */
     }
     g->job[g->jobs++] = new;
@@ -75,15 +75,16 @@ static int another_page(const glass *g, box b) {
 void glass_forget_marks(glass *g, box b) {
     FOR_CELLS(b, r, c) for (int p = 0; p < GLASS_PASSES; p++) g->cell[p][r][c].n = 0;
 }
-/* The flash that is due comes as this new page, in one refresh: he sees something else anyway. Never by itself, while he
- * reads. For the rules it is as if nobody knew what is there. But GC16 counts wrong from the soft greys, and from dots that
- * still lack pushes (the thing he has just pressed). Those blink with the others, stay what they are, and go their usual way
- * right after, together with the soft greys of the new page. */
+/* The flash that is due comes as this new page: he sees something else anyway. Never by itself, while he reads. */
 int glass_page_flashes(glass *g, box b, int turned, int count) {
     if (count) count_wear(g, b);
     if (turned * 2 >= area(SCREEN)) g->old = SCREEN;          /* light and dark changed places */
-    const int flashes = !box_empty(g->old) && another_page(g, b);
-    if (!flashes) return 0;
+    return !box_empty(g->old) && another_page(g, b);
+}
+/* For the rules it is then as if nobody knew what is there. But GC16 counts wrong from the soft greys, and from dots that still lack
+ * pushes. Those blink with the others, stay what they are, and go their usual way right after. For the soft ones, the edges of old
+ * letters, that is soon enough. What lacks pushes looks right already: glass_settle() has seen to that. */
+static void forget_all(glass *g, box b) {
     glass_forget_marks(g, b);
     for (int y = b.y; y < b.y + b.h; y++)
         for (int x = b.x; x < b.x + b.w; x++)
@@ -92,7 +93,6 @@ int glass_page_flashes(glass *g, box b, int turned, int count) {
     if (inside(g->old, b)) g->old = (box){0, 0, 0, 0};
     FOR_PLACES(b, r, c)
         if (inside(place_box(r, c), b)) g->worn[r][c] = 0;
-    return 1;
 }
 /* Rule 6: a flash that was asked for goes when nothing is unfinished and all stands still. */
 double glass_flash_time(const glass *g) {
@@ -123,19 +123,19 @@ int glass_paint(glass *g, box b, int why, int pass, int full) {
     glass_lost(g, b);
     return 0;
 }
-/* The passes that glass_scan() found, each in a few boxes. around: in boxes that go around what moves. Returns until when the next round has
- * to wait, 0: there is nothing more to do. */
+/* The passes that glass_scan() found, each in a few boxes. around: in boxes that go around what moves. only: bits of the passes that may go
+ * now, 0: all. Returns until when the next round has to wait, 0: there is nothing more to do. */
 typedef struct { double until; int sent; } round_done;            /* sent: all of it, and nothing failed */
-static round_done passes(glass *g, box b, int why, const glass_tally *found, int around) {
+static round_done passes(glass *g, box b, int why, const glass_tally *found, int around, int only) {
     const double now = glass_now(g);
     int kinds = 0, more = found->more, failed = 0, second_step = 0;
     round_done done = {0, 1};
     for (int p = 0; p < GLASS_PASSES; p++) kinds += found->count[p] > 0;
     /* Beside films the display's places are few: first black and white, in as large boxes as there are, and the greys after it. */
-    const int only = !around ? -1 : found->count[FINISH2] ? FINISH2 : found->count[FINISH] ? FINISH : -1;
+    if (around) only = found->count[FINISH2] ? 1 << FINISH2 : found->count[FINISH] ? 1 << FINISH : 0;
     for (int p = 0; p < GLASS_PASSES; p++) {
         if (!found->count[p]) continue;
-        if (only >= 0 && p != only) {
+        if (only && !(only >> p & 1)) {
             FOR_CELLS(SCREEN, r, c) g->cell[p][r][c].n = 0;
             more = 1;
             continue;
@@ -173,11 +173,18 @@ double glass_settle(glass *g, glass_job *job) {
     const box b = job->b;
     g->round++;
     glass_tally found = glass_scan(g, b, AT_REST);
-    if (!job->counted && !found.count[INIT]) {
-        job->counted = 1;
-        if (glass_page_flashes(g, b, found.turned, 1)) found = glass_scan(g, b, AT_REST);
+    if (!job->counted && !found.count[INIT]) job->counted = 1, job->flash = glass_page_flashes(g, b, found.turned, 1);
+    /* A flash leaves dots that lack pushes as they are. Those of the last page (all of it, if he was quick; the thing he has pressed)
+     * would stand black on the new one. So they go first, and then they lack nothing. That takes 0.12 s and begins when all stands still,
+     * so that the flash follows at once and he does not see pieces of the new page in the old one. */
+    if (job->flash && (found.count[FAST] || found.count[FINISH2])) {
+        const double still = glass_still_at(g, b);
+        if (!still) return passes(g, b, AT_REST, &found, 0, 1 << FAST | 1 << FINISH2).until;
+        glass_forget_marks(g, b);
+        return still;
     }
-    const round_done done = passes(g, b, AT_REST, &found, 0);
+    if (job->flash) forget_all(g, b), job->flash = 0, found = glass_scan(g, b, AT_REST);
+    const round_done done = passes(g, b, AT_REST, &found, 0, 0);
     if (found.count[INIT] && done.sent) {      /* that was a flash, and now all is known */
         if (inside(g->unknown, b)) g->unknown = (box){0, 0, 0, 0};
         if (inside(g->flash, b)) g->flash = (box){0, 0, 0, 0};
@@ -244,7 +251,7 @@ void glass_finish_round(glass *g) {
         }
         if (kind == OPEN) count_wear(g, SCREEN);
     }
-    g->finish_at = passes(g, SCREEN, AFTER_MOVING, &all, 1).until;
+    g->finish_at = passes(g, SCREEN, AFTER_MOVING, &all, 1, 0).until;
     if (g->finish_at > 0) return;
     FOR_CELLS(SCREEN, r, c) if (rests[r][c]) g->open[r][c] = FINISHED;
 }

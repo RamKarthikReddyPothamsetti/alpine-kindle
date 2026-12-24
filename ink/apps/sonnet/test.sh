@@ -2,12 +2,13 @@
 # Sonnet: the real program in the real Ink on a pretend screen, over the real line (test/test_sonnet.py), then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 # Made-up talks in temporary folders; for Claude stands host/ask/test/claude.py.
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 sh ../../core/build.sh mac "$T/bin" > "$T/log" 2>&1 || { cat "$T/log"; echo "1 checks, 1 failed"; exit 1; }
 N=0
 broken() { # what is broken, the file, the sed command, the test that must notice
     N=$((N + 1))
-    (
+    turn; (
         D="$T/$N"; mkdir -p "$D/src" "$D/bin" && cp ./*.c ./*.h "$D/src/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/sonnet"
         sed "$3" "$2" > "$D/src/$2"
         if cmp -s "$2" "$D/src/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

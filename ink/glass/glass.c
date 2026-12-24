@@ -129,7 +129,7 @@ static void show(glass *g, glass_page page, box b, int moving) {
         g->dark_new = 0;
     }
     const int small = look == LOOK_PRESS || look == LOOK_ARROW;                  /* what he presses, and the arrow: the page itself stands */
-    int counted = 0, quick = !overlap(b, g->unknown) && goes_fast(g, look, moving);
+    int flashes = 0, quick = !overlap(b, g->unknown) && goes_fast(g, look, moving);
     if (!small && (moving || look == LOOK_FILM)) g->moved = now;
     for (int i = 0; i < g->jobs; i++)
         if (overlap(b, g->job[i].b)) {                        /* it goes with the one that waits there */
@@ -141,8 +141,8 @@ static void show(glass *g, glass_page page, box b, int moving) {
         if (page.dots) glass_keep(g, page, b);
         page.dots = 0;
         const glass_tally found = glass_scan(g, b, AT_REST);
-        if (glass_page_flashes(g, b, found.turned, 0)) quick = 0, counted = 1;
-        else glass_forget_marks(g, b);
+        flashes = glass_page_flashes(g, b, found.turned, 0), quick = !flashes;
+        glass_forget_marks(g, b);
     }
     if (quick) {
         const double until = fast(g, page, b, moving);
@@ -150,7 +150,7 @@ static void show(glass *g, glass_page page, box b, int moving) {
         return;
     }
     if (page.dots) glass_keep(g, page, b);
-    glass_job job = {.b = b, .counted = counted};
+    glass_job job = {.b = b, .counted = flashes, .flash = flashes};
     job.due = glass_settle(g, &job);
     if (job.due > 0) glass_add_job(g, job);
 }

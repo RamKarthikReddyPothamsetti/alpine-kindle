@@ -8,7 +8,8 @@
  *
  * Rows that are not there yet: an app that paints gets ROLL_PAINTS more ms, so that nothing blinks. After that a finger moves the paper all the same,
  * and what is missing is empty until it comes: a page must never stick to the glass while he pulls. A page that runs by itself waits for its rows where
- * it is, ROLL_WAITS at most, and goes on with the speed it had. */
+ * it is, ROLL_WAITS at most, and goes on with the speed it had. A new page comes
+ * with all its rows; if the app does not have them, after the same time with those that are there. */
 #ifndef INK_ROLL_H
 #define INK_ROLL_H
 #include "../box.h"

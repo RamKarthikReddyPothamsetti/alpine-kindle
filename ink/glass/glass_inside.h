@@ -136,7 +136,7 @@ void glass_touch(glass *, box, int drawn);              /* something moves there
 double glass_finish_time(const glass *);                /* when the next cells want to be finished; 1e18: none */
 int glass_unfinished(const glass *, box);
 void glass_finish_round(glass *);                       /* finishes what has rested long enough */
-/* counts what glass_scan() has marked; whether this is another page, and a flash is due with it: then it is prepared */
+/* counts what glass_scan() has marked; whether this is another page, and a flash is due with it */
 int glass_page_flashes(glass *, box, int turned, int count);
 void glass_forget_marks(glass *, box);                  /* they are not used */
 void glass_lost(glass *, box);                          /* a refresh failed: nobody knows now what is there */

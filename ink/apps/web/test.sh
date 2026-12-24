@@ -2,6 +2,7 @@
 # Web: the real program in the real Ink on a pretend screen, with a made-up computer (test/test_web.py), then broken copies, to prove that the tests notice. Last line: "N checks, M failed".
 #   sh test.sh          all of that      sh test.sh joint     instead: with the true companion/ and a Chrome of its own (test/test_joint.py)
 cd "$(dirname "$0")" || exit 2
+. ../../turns.sh
 HERE=$PWD; T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 INK=$(cd ../.. && pwd)
 sh "$INK/core/build.sh" mac "$T/bin" > "$T/log" 2>&1 || { cat "$T/log"; echo "1 checks, 1 failed"; exit 1; }
@@ -10,7 +11,7 @@ N=0
 cc -std=c11 -Wall -Wextra -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/link" test/link_test.c link.c && "$T/link" > "$T/links" 2>&1; tail -1 "$T/links" | grep -q ' 0 failed' || { cat "$T/links"; echo "FAILED: link_test"; } > "$T/broken0"
 broken() { # what is broken, the file, the sed command, the test that must notice
     N=$((N + 1))
-    (
+    turn; (
         D="$T/$N"; mkdir -p "$D/bin" "$D/a/web" && cp ./*.c ./*.h "$D/a/web/" && ln -s "$T"/bin/* "$D/bin/" && rm "$D/bin/web"
         sed "$3" "$2" > "$D/a/web/$2"
         if cmp -s "$2" "$D/a/web/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi

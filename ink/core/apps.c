@@ -346,7 +346,7 @@ void apps_hear(ink *k, const struct pollfd *p, int n) {
         for (int i = 0; i < APPS; i++) {
             app *a = &k->apps[i];
             if (a->sock != p[j].fd || p[j].fd < 0) continue;
-            for (int turn = 0, got = 1, fd; turn < 32 && a->sock == p[j].fd; turn++) { /* then the others have their turn, and his finger */
+            for (int turn = 0, got = 1, fd; (turn < 32 || a->in.n >= 4) && a->sock == p[j].fd; turn++) { /* then the others have their turn, and his finger; what lies in our own buffer already nobody would wake us for */
                 if ((got = wire_take(a->sock, &a->in, &m, &fd, 0)) == 0) break;
                 if (now - a->second > 1000) a->second = now, a->heard = 0;
                 if (got < 0) lost(k, i, a->state == LEAVING ? "has ended" : "has gone");

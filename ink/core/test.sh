@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds everything on the Mac, runs all tests, then breaks copies of the code to prove that the tests notice. Last line: "N checks, M failed".
 cd "$(dirname "$0")" || exit 2
+. ../turns.sh
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 sh build.sh mac "$T/bin" || { echo "1 checks, 1 failed"; exit 1; }
 "$T/bin/roll_test" > "$T/roll"
@@ -10,7 +11,7 @@ sh build.sh mac "$T/bin" || { echo "1 checks, 1 failed"; exit 1; }
 N=0
 broken() { # what is broken, the file, the sed command, the test that must notice (roll: roll_test; mouse:PART: that part of mouse_test)
     N=$((N + 1))
-    (
+    turn; (
         D="$T/$N"; mkdir -p "$D/ink" && mkdir "$D/ink/apps" && cp -R ../apps/start.c ../apps/settings "$D/ink/apps/" && cp -R ../png ../app ../kit ../keys ../line ../text ../glass ../touch ../box.h "$D/ink/" && mkdir "$D/ink/core" && cp -R ./*.c ./*.h build.sh test "$D/ink/core/"
         sed "$3" "$D/ink/$2" > "$D/new"
         if cmp -s "$D/new" "$D/ink/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
@@ -25,6 +26,12 @@ broken "rows are shown while the app paints them" core/roll.c 's/^static int blo
 broken "a strip goes round the end of the ring" core/roll.c 's/else to = least(to, (from . WIRE_RING + 1) \* WIRE_RING);//' roll
 broken "the run-out leaps to where it should be by now" core/roll.c 's/coast_hold(&r->run, now, can), r->at = can;/{}/' roll
 broken "a finger that stops the paper is forgotten" core/roll.c 's/    return went;/    return 0;/' roll
+broken "it asks for rows that nobody has without end" core/roll.c 's/r->lo >= r->hi \&\& lo == r->hi \&\& from < to;/r->lo >= r->hi;/; s/r->lo = r->hi = from, r->dry_up = from > lo, r->dry_down = to < hi;/r->lo = r->hi = from < to ? from : lo, r->dry_up = from > lo \&\& from < to, r->dry_down = to < hi || from == to;/' roll
+broken "a new page whose rows are late leaves the old one there" core/roll.c 's/!r->seen \&\& !r->stuck \&\& !dry(r, to)/!r->seen/' roll
+broken "nobody wakes Ink to show such a page" core/roll.c 's/(r->seen ? to != r->top : r->stuck > 0)/(r->seen \&\& to != r->top)/' roll
+broken "what the half says of a page is dropped" core/share.c 's/if (channel == LINE_PAGE) half_hears.*;/if (0) {}/' half
+broken "what the half says ends at its first 0" app/wire.c 's/m->what == WIRE_TALKED \&\& fd < 0/0/' half
+broken "the last of many messages lie unread" core/apps.c 's/(turn < 32 || a->in.n >= 4)/turn < 32/' half
 broken "the app paints on without waiting for SHOWN" app/app.c 's/if (!a->visible || a->waiting || a->sock < 0) return;/if (!a->visible || a->sock < 0) return;/' whole
 broken "his place is not kept" core/apps.c 's/ok = n >= 1;/ok = n >= 5;/' memory
 broken "Ink takes the fingers of an old app" core/ink.c 's/i < n \&\& !k->old; i++) ink_gesture/i < n; i++) ink_gesture/' old
