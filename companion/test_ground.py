@@ -11,8 +11,8 @@ def box(g, x, y, w, h, shade, wide=W):
     for r in range(y, y + h): g[r * wide + x:r * wide + x + w] = bytes([shade]) * w
 def letters(g, x, y, shade, n=20, wide=W):   # strokes, 3 px wide
     for i in range(n): box(g, x + i * 12, y, 3, 14, shade, wide); box(g, x + i * 12, y + 6, 8, 3, shade, wide)
-def film(*pictures, paper=1):   # the share of black in each picture that comes out
-    out = subprocess.run([video.film_tool(), str(W), str(H), "1", "2100", "0", "0", "1", "blue", "100", "8", str(paper)], input=b"".join(map(bytes, pictures)), stdout=subprocess.PIPE, check=True).stdout[20:]
+def film(*pictures, paper=1, night=0):   # the share of black in each picture that comes out
+    out = subprocess.run([video.film_tool(), str(W), str(H), "1", "2100", "0", "0", "1", "blue", "100", "8", str(paper), str(night)], input=b"".join(map(bytes, pictures)), stdout=subprocess.PIPE, check=True).stdout[20:]
     n = W * H // 8; return [sum(b.bit_count() for b in out[i:i + n]) / (W * H) for i in range(0, len(out), n)]
 def dark(bits, x, y, w, h, wide=W): return sum(bits[r * wide // 8 + c // 8] >> (7 - c % 8) & 1 for r in range(y, y + h) for c in range(x, x + w)) / (w * h)
 
@@ -21,13 +21,16 @@ board = page(0); letters(board, 60, 60, 255); letters(board, 60, 200, 200)
 half = page(0); box(half, 40, 0, 560, 170, 255); letters(half, 60, 40, 0); letters(half, 60, 100, 20); letters(half, 60, 260, 255)
 slide = page(255); box(slide, 0, 0, 60, H, 0); box(slide, 580, 0, 60, H, 0); letters(slide, 100, 100, 0)
 night = bytearray(min(255, max(0, int(random.gauss(22 + (x + y) / 40, 9)))) for y in range(H) for x in range(W))
-empty = page(0)
+empty, words = page(0), page(255); letters(words, 100, 100, 0)
 b, h_, s, n, e = (film(x)[0] for x in (board, half, slide, night, empty))
 ok(b < .1, "white letters on black: black letters on white", b); ok(h_ < .1, "half white, half black: all white", h_); ok(s < .1, "a slide between black bars: all white", s)
 ok(n > .5, "a night that was filmed stays dark", n); ok(e > .99, "nothing but black stays black", e); ok(film(board, paper=0)[0] > .8, "as filmed, when he wants it so")
 got = film(board, empty, empty, board, slide, half); ok(all(x < .1 for x in got), "paper stays paper from cut to cut, and black between two boards does not flash", ["%.2f" % x for x in got])
 got = film(board, *[night] * 8, *[board] * 8); ok(all(a < b for a, b in zip(got[:6], got[1:7])) and got[0] < .1 and got[8] > .5 and all(a > b for a, b in zip(got[8:14], got[9:15])) and got[-1] < .1, "light to dark and back in a quick fade", ["%.2f" % x for x in got])
 g = bytearray(half); r = picture.fast.ground(g, W, H, (0, 0, W, H)); ok(r and r[0] > 240 and 30 < r[1] < 60, "how much was paper", r); ok(g[300 * W + 300] > 240 and g[10 * W + 300] == 255 and any(g[100 * W + x] == 0 for x in range(34, 46)), "a line where the paper ends")
+light, turned = film(board, half, night), film(board, half, night, night=1)   # on a dark page
+ok(all(abs(a + b - 1) < .01 for a, b in zip(light[:2], turned)), "on a dark page a drawing on black is the same picture, turned: white ink on black", [light[:2], turned[:2]])
+ok(film(night, words) == film(night, words, night=1), "and what was filmed, or stands on white, is as ever")
 def view(g, *places): return picture.to_dots(bytes(g), W, H, places, {}, {})
 for shade, name in ((15, "dark"), (100, "middle grey"), (190, "light grey"), (255, "white")):   # a sign on a flat ground: its box must not be seen
     g = page(shade); box(g, 110, 110, 20, 20, 255 if shade < 160 else 0); bits = view(g, (100, 100, 48, 48, "s", 1, False, 3, 48, 48)); inside, beside = dark(bits, 101, 101, 8, 46), dark(bits, 60, 101, 8, 46)
@@ -41,6 +44,8 @@ soon = page(255); box(soon, 100, 100, 300, 200, 15); letters(soon, 300, 270, 255
 picture.to_dots(bytes(face), W, H, [at], tones, memory); ok(was == "light" and memory["face"] == ("never", None), "a photo that was judged before it had come is no negative", (was, memory))
 def stands(played): return dark(picture.to_dots(bytes(board), W, H, [(0, 0, W, H, "f", 1, False, 2, W, H)], {}, {("film", "f"): played} if played is not None else {}), 200, 250, 100, 60)
 ok(stands(None) == 0 and stands(0) == 0 and stands(False) == 1, "a film that stands looks as it did when it played", [stands(x) for x in (None, 0, False)])
+def drawn(g): v = {}; picture.to_dots(bytes(g), W, H, [(0, 0, W, H, "f", 1, False, 2, W, H)], {}, v); return v["drawn", "f"]
+ok(drawn(board) and not drawn(night), "the app hears which film that stands was turned to paper")
 over = bytearray(board)   # a player's buttons lie over it now, in greys: judged anew it would be a photo
 for y in range(120, H): over[y * W:y * W + W] = bytes(min(255, (y - 120) // 2 + random.randrange(60)) for _ in range(W))
 def stood(dark): g = bytearray(over); return picture.fast.ground(g, W, H, (0, 0, W, H), dark)

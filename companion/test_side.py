@@ -242,6 +242,29 @@ def service_side_before_picture_and_new_client():
         c1.close(); b.close()
 
 
+@test
+def dark_page_reaches_the_film_and_drawn_goes_with_the_picture():
+    assert service.understand("dark 1") == ("dark", ("1",)) and service.understand("dark 2") is None
+    page = FakePage(); svc = bare_service(page); got = {"still": (0, 0, 0, 0), "film": 100, "drawn": True}
+    assert not live.dark(page); svc.do("dark", ("1",)); assert live.dark(page)
+    # the film that plays begins anew when the page has become dark, and is told so
+    lv, began = live.Live.__new__(live.Live), []
+    e = {"s": "play", "top": 1, "over": (0, 0, 0), "cover": 0, "pace": 1, "film": (640, 360)}
+    lv.eye, lv.eyes, lv.up, lv.page, lv.web, lv.waits, lv.alone, lv.paused = "k", {"k": e}, {}, page, True, None, None, None
+    lv.app = types.SimpleNamespace(heard=time.monotonic(), view=[0, 0, 640, 360]); lv.box = (0, 0, 640, 360); lv.was, lv.since = ((0, 0, 640, 360), "part"), 0
+    lv.place, lv.eye_box, lv.sharpen, lv.announce = lambda e: lv.was, lambda e: live.NONE, lambda *a: None, lambda *a: None
+    lv.beat, lv.hold, lv.begin = lambda *a: None, lambda: None, lambda e, part: began.append(live.dark(lv.page))
+    lv.film = types.SimpleNamespace(shut=False, pace=1, part="part", side=False, dark=False); lv.think()
+    assert began == [True], began
+    lv.film.dark = True; lv.think(); assert len(began) == 1
+    # `drawn` is what the picture on the Kindle shows: while the film plays the old one stays in its place, and so does the word
+    svc.film_at, svc.client.want = 100, None
+    svc.still(svc.client, b"", got); assert svc.fixed(svc.client, page, got).endswith(b"drawn 1\n")
+    svc.box, svc.client.want = (0, 0, 8, 1), bytes(1072 * 1448 // 8)
+    svc.still(svc.client, svc.client.want, {**got, "drawn": False}); assert svc.fixed(svc.client, page, got).endswith(b"drawn 1\n")
+    svc.box = None; svc.still(svc.client, svc.client.want, {**got, "drawn": False}); assert svc.fixed(svc.client, page, got).endswith(b"drawn 0\n")
+
+
 class FakePage:
     def __init__(self):
         self.w, self.h, self.zoom = 1072, 1448, 2.0

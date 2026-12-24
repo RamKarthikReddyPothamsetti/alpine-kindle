@@ -1,12 +1,16 @@
 /* test.c: the rules of the keyboard, through touch.c and a field that behaves like an app. ./test DIR (a folder it may write in, with words.txt and
  * made.bin: a few made-up pairs, see test.sh) */
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include "field.h"
 #include "data.h"
 static int checks, failed;
+static int breaks; /* the read of this number, counted from now, goes wrong */
+ssize_t read(int fd, void *to, size_t n) { struct iovec v = {to, n}; if (breaks && !--breaks) { errno = EIO; return -1; } return readv(fd, &v, 1); }
 static keys k; static field f; static const char *dir; static char file[300];
 static void ok(int good, const char *what, const char *got) { checks++; if (!good) failed++, printf("FAILED: %s: \"%s\"\n", what, got); }
 static void same(const char *got, const char *want, const char *what) { checks++; if (strcmp(got, want)) failed++, printf("FAILED: %s: \"%s\", not \"%s\"\n", what, got, want); }
@@ -279,6 +283,22 @@ static void test_shared(void) {
     ok(strstr(in_file(), "\nplimzo 3 !\n") && strstr(in_file(), "\nzeltik 3\n"), "and nothing that it had learned is lost", in_file());
     b.words.dirty = 0, keys_close(&b), again(0);
 }
+/* The file cannot be read to its end: no word is lost, neither from the memory nor from the file. */
+static void test_half_read(void) {
+    static char was[60000];
+    struct stat st;
+    again(0);
+    for (int i = 0; i < 700; i++) { char w[20]; int n = 0; for (int j = i + 1000; j; j /= 10) w[n++] = (char)('b' + j % 10); w[n++] = 'q', w[n] = 0, words_used(&k.words, w, 3); }
+    words_two_used(&k.words, TWO_PAIR, "qorvan", "harm"), words_two_used(&k.words, TWO_PAIR, "qorvan", "harm"), keys_save(&k), stat(file, &st);
+    int mines = k.words.mines;
+    ok(st.st_size > 4096, "the file is longer than one read", ""), snprintf(was, sizeof was, "%s", in_file());
+    k.words.stamp[1]--, breaks = 2, words_fresh(&k.words, k.hands, file);
+    ok(k.words.mines == mines && words_two(&k.words, TWO_PAIR, "qorvan", 0), "read in part: what was not read stays known", "");
+    words_used(&k.words, "zeltik", 3), k.words.stamp[1]--, breaks = 2;
+    num(keys_save(&k), 0, "and the file is not written over"), same(in_file(), was, "it is as it was");
+    k.words.mines = 0, breaks = 2, words_load(&k.words, k.hands, file), words_used(&k.words, "zeltik", 3), keys_save(&k);
+    ok(k.words.mines == mines + 1 && strstr(in_file(), "\nzeltik 3\n") && strstr(in_file(), "@+ qorvan harm 2\n"), "broken at the start: the next time all of it is there", ""), again(0);
+}
 static void test_kinds(void) {
     fresh(KEYS_TERMINAL, ""), same(row(), "esc|tab|ctrl|||/|-|~||||", "the terminal's row") , type("teh "), same(f.s, "teh ", "the terminal corrects nothing");
     f.said[0] = 0, press(C_ESC), press(C_TAB), press(C_CTRL), press('c'), press(C_UP), press(C_LEFT), press(C_CTRL), press(' ');
@@ -467,7 +487,7 @@ int main(int c, char **v) {
     if (c < 2) return 2;
     dir = v[1], snprintf(file, sizeof file, "%s/learned.txt", dir), f.now = 1000, again(0);
     ok(k.words.many > 80000, "the word list is there", "");
-    test_places(), test_turned(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_wanted(), test_shared(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
+    test_places(), test_turned(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_wanted(), test_shared(), test_half_read(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
     keys_close(&k);
     static keys none; num(keys_open(&none, "/nowhere"), 0, "without a list"), k = none, dir = "/nowhere";
     fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "teh ", "it still types"), keys_close(&k);

@@ -24,6 +24,7 @@ SYSTEM = os.environ.get("LINE_SYSTEM") or ("mac" if sys.platform == "darwin" els
 
 
 LATE = 1.5                                      # s without an answer: then another way is made ready. The first that answers has the line
+SILENT, PATIENT = 4, 12                         # s that a new way may say nothing: while nothing else works, the next one soon gets its turn; when all were tried, and beside a line that works, a slow one has its time
 def credit(c): return CREDIT                    # what may be under way to us, per channel
 
 
@@ -158,6 +159,7 @@ def rings(system, channel, type, data):
 class Line:
     """The one line. got(channel, type, message) for live channels, event(what, channel, **more) for the rest; run() until stop(). All of it in one thread;
     say() and stop() may be called from others."""
+    slow = False                                                       # all ways were tried in vain: from now on each gets more time
     def __init__(self, state, files, system, got=lambda *a: None, event=lambda *a, **k: None, ways=road.WAYS, ask=None, busy=lambda: False, take_over=False, port=road.PORT, talks=None):
         os.makedirs(state, mode=0o700, exist_ok=True)
         self.lock = open(os.path.join(state, "lock"), "w")
@@ -212,7 +214,7 @@ class Line:
             else:
                 if a: road.end(*a[1:])
                 self.next_look = now + (10 if self.live else (.5, 1, 1, 1)[min(self.tries, 3)] if now - self.lost < 600 else 3)
-                if self.skip: self.next_look = now + min(30, 1 + self.tries)  # it is awake but nobody listens: each try costs it half a second of work
+                if self.skip: self.slow = True; self.next_look = now + min(30, 1 + self.tries)  # it is awake but nobody listens: each try costs it half a second of work
                 self.tries += 1; self.skip.clear()
         if late and not self.trying and not self.road.asking and now >= self.hurry:
             self.hurry = now + 1; rank, host, _ = self.live.way
@@ -234,9 +236,9 @@ class Line:
                 if t.ready:
                     old, self.live, self.trying = self.live, t, None
                     if old: old.close()
-                    self.keeper.up(); self.skip.clear(); self.tries = 0; self.next_look = now + 10; self.road.remember(t.address)
+                    self.keeper.up(); self.skip.clear(); self.slow = False; self.tries = 0; self.next_look = now + 10; self.road.remember(t.address)
                     self.event("join", 0, way=t.way[1].split(":")[0], ms=round((now - t.born) * 1e3)); t.write(now)
-                elif now - t.born > 12: self.give_up(now, "silent")
+                elif now - t.born > (PATIENT if self.slow or (self.live and not self.live.late(now)) else SILENT): self.give_up(now, "silent")
         l = self.live
         if l:
             try:

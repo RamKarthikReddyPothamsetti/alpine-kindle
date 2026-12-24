@@ -121,6 +121,37 @@ static int plays(void) {
     }
     return 0;
 }
+/* Dark mode is switched, and the page sent again in the fast mode: every dot has moved, though the frame buffer is the same. */
+static int switched(void) {
+    now = "32"; for (int k = 0; k < 60; k++) panel_temp();
+    all = 9 + 15, fresh();
+    for (int k = 0; k < P * HH; k++) if (k % P < WW && k % 3) glass[k] ^= 255;
+    for (int times = 0; times < 3; times++) {
+        send(0, 0, WW, HH, 1), panel_sent(0, 0, WW, HH, 1, 0, times), panel_finish(send);
+        for (int k = 0; k < P * HH; k++) if (lack[k] > 0) { printf("FAIL switched %d times: dot %d lacks %d pushes\n", times, k, lack[k]); return -1; }
+        dark = panel_dark = !dark;
+    }
+    dark = panel_dark = !dark;
+    if (bad || idle) puts("FAIL switched: wrong ways, or for nothing");
+    return bad || idle;
+}
+/* Two small pictures that move by turns: the page around them does not wait for ever. A film (panel_hold) is never disturbed. */
+static int by_turns(int film) {
+    fresh();
+    for (int k = 0; k < P * HH; k++) if (k % P < WW && k % 3) glass[k] ^= 255;
+    send(0, 0, WW, HH, 1), panel_sent(0, 0, WW, HH, 1, 0, 0);
+    double done = 0;
+    for (double at = 100; at < 9000 && !done; at += 100) {
+        int x = (int)(at / 100) % 2 ? 0 : 40;
+        for (int j = 0; j < 8; j++) for (int i = x; i < x + 8; i++) glass[j * P + i] ^= 255;
+        send(x, 0, 8, 8, 1), panel_sent(x, 0, 8, 8, 1, 0, at);
+        if (film) panel_hold(at);
+        if (panel_due(at) <= 0) panel_finish(send), done = at;
+    }
+    if (film ? done != 0 : done < 3500 || done > 4500) { printf("FAIL by turns%s: finished at %.0f\n", film ? ", a film" : "", done); return -1; }
+    for (int k = 0; k < P * HH && !film; k++) if (lack[k] > 0) { printf("FAIL by turns: dot %d lacks %d\n", k, lack[k]); return -1; }
+    return 0;
+}
 int main(void) {
     struct { const char *s; int told, a2, gc; } t[] = {{"32\n",26,145,469},{"28",26,145,469},{"26",24,145,469},{"25",23,168,563},{"23",21,168,563},{"20",18,204,670},{"10",8,357,1224},{"2",0,440,1566},{"0",0,440,1566},{"-5",0,440,1566},{"60",0x1000,204,670},{"junk",0x1000,204,670},{0,0x1000,204,670}};
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
@@ -151,7 +182,7 @@ int main(void) {
     panel_sent(0, 0, 0, 10, 1, 0, 3.0);
     panel_sent(0, 0, 10, -5, 1, 0, 3.0);
     if (panel_it.x1 > panel_it.x0) { puts("FAIL clip: outside box marked dirty"); return 1; }
-    for (dark = 0; dark < 2; dark++) if (holes() || plays()) return 1;
+    for (dark = 0; dark < 2; dark++) if (holes() || plays() || switched() || by_turns(0) || by_turns(1)) return 1;
     dark = panel_dark = 0;
     puts("panel: 13 temperatures, 4000 steps at each of 10, light and dark, 400 pages with boxes that are left alone, 0 failed"); return 0;
 }

@@ -84,6 +84,7 @@ class Kindle:
                 elif word == "still": self.check(re.fullmatch(r"\d{1,4} \d{1,4} \d{1,4} \d{1,4}", text), line)
                 elif word == "gone": self.check(re.fullmatch(r"\d{1,9} \d{1,9}", text) and int(text.split()[0]) < int(text.split()[1]), line)
                 elif word in ("floats", "hides"): self.check(re.fullmatch(r"0|\d{1,4} \d{1,4} \d{1,4} \d{1,4}( \d{1,4} \d{1,4} \d{1,4} \d{1,4})*", text), line)
+                elif word == "drawn": self.check(text in ("0", "1"), line)
                 elif word == "field": self.check(re.fullmatch("0|1 (text|search|url|email|number|password|area)", text), line)
                 elif word == "caret": self.check(re.fullmatch(r"\d+( \d+ -?\d+ \d+ -?\d+ \d+ \d+)?", text), line)
                 else: self.check(word in ("film", "ok", "no", "url", "title", "say", "saved"), "unknown line " + line)

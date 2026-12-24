@@ -591,7 +591,31 @@ def test_heartbeat():
             os.utime(path, (1, 1))
 
 
+def test_answers_again():
+    """The way was silent, a worse one has just been made ready, and the good one answers in the same moment: it stays. A better one is taken."""
+    class Way:
+        def __init__(self, way):
+            self.way, (r, self.w) = way, os.pipe(); self.stdout, self.stdin, self.left = os.fdopen(r, "rb", 0), self, 60
+        def write(self, b): pass
+        def flush(self): pass
+        def poll(self): self.left -= 1; return None if self.left > 0 else 0
+    def hold(has, other, silent):
+        lk, p, q = link.Link("s", hosts=("kindle-usb", "kindle", "kindle-ts"), log=lambda text: None), Way(has), Way(other)
+        lk._best_candidate = lambda skip, cancel: (other, None)
+        def enter(host, address, cancel):
+            if silent: os.write(p.w, b"\n")   # its answer comes now
+            return q
+        lk._enter, lk._close = enter, lambda q, wait=0: None
+        return lk._hold(p)[0]
+    keep = link.LATE, link.CABLE
+    try:
+        link.LATE, link.CABLE = 0.3, 99; got = hold("kindle-usb", "kindle-ts", True); ok("the good way answers again: no move to a worse one", got is None, got and got.way)
+        link.LATE, link.CABLE = 99, 0.3; got = hold("kindle-ts", "kindle-usb", False); ok("a better one is taken", got and got.way == "kindle-usb")
+    finally: link.LATE, link.CABLE = keep
+
+
 def main():
+    test_answers_again()
     test_heartbeat()
     saved = link.BEAT, link.CABLE, link.WAITS
     link.BEAT, link.CABLE, link.WAITS = 0.2, 0.2, (0.1, 0.2, 0.2)

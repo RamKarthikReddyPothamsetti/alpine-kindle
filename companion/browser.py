@@ -549,6 +549,7 @@ class Page:
             still = bytes(still)
         bits = picture.to_dots(still, pw, ph, [p for p in got["pictures"] if p[4] not in {i.name for i in mine}], self.tones, self.verdicts)   # one that shows less than 64 dots is not "mine" now: it stands
         for i in mine: bits = picture.paste(bits, pw, *i.dots) if i.dots else m.draw(i, grey, bits, shares[i.name], self.verdicts)
+        got["drawn"] = self.verdicts.get(("drawn", got.get("eye")), False)
         bits = picture.sign(bits, pw, ph, got["signs"])
         self.bits = got["bits"] = picture.turn(bits, pw, ph) if self.side else bits
         return got

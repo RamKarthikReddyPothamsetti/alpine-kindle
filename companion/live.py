@@ -34,12 +34,13 @@ FLAGS = ("--autoplay-policy=no-user-gesture-required",)   # the player begins by
 SHARP = "(p => { p?.setPlaybackQualityRange?.('hd720', 'hd720'); p?.setPlaybackQuality?.('hd720'); })(document.querySelector('#movie_player, .html5-video-player'))"   # YouTube: for a small player it would take 360p
 
 
-def film_args(w, h, fields, rate, x, y, dot, paper):
+def film_args(w, h, fields, rate, x, y, dot, paper, dark):
     """All that film.c is told, here and nowhere else: the size, the fields, and how it looks."""
-    return [w, h, fields, rate * 100, x, y, dot, "blue", 100, 8 if fields == 4 else 16, paper]
+    return [w, h, fields, rate * 100, x, y, dot, "blue", 100, 8 if fields == 4 else 16, paper, int(dark)]
 
 
 def lie(page): return bool(getattr(page, "lies", False))                             # the app's whole view lies on its side
+def dark(page): return bool(getattr(page, "dark", False))                            # the app shows its pages in dark mode
 def across(page): return lie(page) or bool(getattr(page, "side", False))             # the glass shows the page on its side: a film's pictures go there as they lie there
 
 class Clock:
@@ -65,7 +66,8 @@ class Lag:
 class Film:
     """film.c at work on one video in one place. Only the newest picture waits for it: what comes too fast is left out, never late.
     The film's time is cut into turns, `rate` a second; each turn has a field. A video with fewer pictures than that gives some of them several turns, so that all its dots come."""
-    def __init__(self, key, gen, box, rate, fields, pace, done):
+    def __init__(self, key, gen, box, rate, fields, pace, done, dark=False):
+        self.dark = dark                                   # what is drawn on a dark ground stays white on black: the page around it is dark, too
         self.key, self.gen, self.box, self.rate, self.fields, self.pace, self.done = key, gen, box, rate, fields, max(0.05, float(pace or 0)), done
         x, y, w, h, dot = box
         self.size, self.clock, self.cond = w * h // 8 // fields, Clock(), threading.Condition()
@@ -73,7 +75,7 @@ class Film:
         self.next, self.shut, self.off, self.zero, self.last = None, False, False, None, 0   # shut: he jumps, what comes is neither here nor there; last: the time of the last field
         self.times = collections.deque()
         self.born, self.first, self.waits, self.stands = time.monotonic(), None, None, False   # waits: since when the player waits for the net; stands: the app's clock stands
-        self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, PAPER))], stdin=video.subprocess.PIPE, stderr=video.subprocess.PIPE)
+        self.p = video.start([video.film_tool(), *map(str, film_args(w, h, fields, rate, x, y, dot, PAPER, dark))], stdin=video.subprocess.PIPE, stderr=video.subprocess.PIPE)
         self.grey, self.light = w * h, None                # light: the shade of the dark ground that is shown as white paper; False: it is shown as filmed (film.c says it)
         for work in (self.feed, self.read, self.judged): threading.Thread(target=work, daemon=True).start()
 
@@ -516,7 +518,7 @@ class Live:
         if not shown or not app or not app.view: return
         film = self.film
         side = across(self.page)
-        if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1] or getattr(film, "side", False) != side): self.hold(); film = None
+        if film and (film.shut and e["s"] == "play" or film.pace != max(.05, float(e.get("pace") or 0)) or film.part != at[1] or getattr(film, "side", False) != side or film.dark != dark(self.page)): self.hold(); film = None
         if film: self.beat(e, film, now)
         elif e["s"] != "seek" and app.view[2:4] == ([box[3], box[2]] if lie(self.page) else [box[2], box[3]]): self.begin(e, at[1])   # the app's film half says its place on the glass
 
@@ -536,7 +538,7 @@ class Live:
         pace = max(0.05, float(e.get("pace") or 0))
         side = across(self.page)
         self.gen = (self.gen + 1) % 256
-        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part; self.film.side = side; self.shown = self.film
+        self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done, dark(self.page)); self.film.part = part; self.film.side = side; self.shown = self.film
         far = bool(e.get("far")); self.film.cut = self.cut(e) if far else None; self.look_on(far)
         self.app.forget()
         self.app.say(message(b"M", struct.pack("<BBBBHHHHHHI", self.gen, fields, dot, 0, X, Y, w, h, rate * 100, PAPER, min(2**31 - 1, round(e["ms"] / pace)))))

@@ -66,7 +66,7 @@ static double live_ms;
 
 static void live_forget(void) {
     /* Now panel.h learns what the film left on its box, as finished dots: so the page that A2 draws over it is finished too, without a flash. */
-    if (live_have && !live_prime) panel_sent(live_m.x, live_m.y, live_m.w * live_m.dot, live_m.h * live_m.dot, 0, 1, live_now());
+    if (live_have && !live_prime) panel_dark = 0, panel_sent(live_m.x, live_m.y, live_m.w * live_m.dot, live_m.h * live_m.dot, 0, 1, live_now());
     if (live_into >= 0) live_skip = live_size - live_into_n, live_into = -1;
     live_head = live_count = live_have = live_have_place = live_prime = live_drew = 0, live_paused = 1, live_early = 9999;
 }

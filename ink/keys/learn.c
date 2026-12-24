@@ -116,15 +116,15 @@ void words_forget(word_store *s, const char *t) {
 static const char OLD[] = "# Learned by the keyboard:";
 static const char SIGNS[TWO_KINDS + 1] = "+>~";
 static const char *const about[TWO_KINDS] = {"# @+ Two words that you write one after the other, how often.\n", "# @> What you typed, what you wanted instead, how often.\n", "# @~ What a slide was read as, what you wanted instead, how often.\n"};
-typedef struct { int fd, n, at, end; char b[4096]; } lines;
-/* The next line without its end, cut to room. 0: the end. */
+typedef struct { int fd, n, at, end, bad; char b[4096]; } lines;
+/* The next line without its end, cut to room. 0: the end, or (bad) it cannot be read any further. */
 static int line(lines *l, char *t, int room) {
     int n = 0, any = 0;
     for (;; any = 1) {
         if (l->at == l->n) {
             do l->n = l->end ? 0 : (int)read(l->fd, l->b, sizeof l->b); while (l->n < 0 && errno == EINTR);
             l->at = 0;
-            if (l->n <= 0) { l->n = 0, l->end = 1, t[n] = 0; return any; }
+            if (l->n <= 0) { l->bad = l->n < 0, l->n = 0, l->end = 1, t[n] = 0; return any && !l->bad; } /* half a line is no word */
         }
         char c = l->b[l->at++];
         if (c == '\n') { t[n] = 0; return 1; }
@@ -133,7 +133,8 @@ static int line(lines *l, char *t, int room) {
 }
 static void stamp_of(const struct stat *st, long at[4]) { at[0] = 1 + (long)st->st_size, at[1] = (long)st->st_mtime, at[2] = (long)st->st_ino, at[3] = (long)st->st_ctime; }
 static float within(float x, float most) { return fmaxf(-most, fminf(most, x)); }
-/* Reads the file into what we have: a line that is gone is a word he took out, a number he changed counts, what came since we wrote is added. */
+/* Reads the file into what we have: a line that is gone is a word he took out, a number he changed counts, what came since we wrote is added.
+ * If it can be read only in part, nothing is gone: the file stays unknown (stamp), and is read again the next time. */
 static int merge(word_store *s, word_hand hand[2], const char *file) {
     static const char *const space = " \t\r";
     lines l = {.fd = open(file, O_RDONLY | O_CLOEXEC)};
@@ -183,6 +184,11 @@ static int merge(word_store *s, word_hand hand[2], const char *file) {
         m->keep = kept ? 2 : m->keep == 2 && !old ? 0 : m->keep;
     }
     close(l.fd);
+    if (l.bad) {
+        for (int i = 0; i < s->mines; i++) s->mine[i].saved = abs(s->mine[i].saved);
+        for (word_twos *o = s->two; o < s->two + TWO_KINDS; o++) for (int i = 0; i < o->many; i++) o->at[i].saved = abs(o->at[i].saved);
+        return 0;
+    }
     for (int i = 0; i < s->mines; i++) if (s->mine[i].saved < 0) s->mine[i--] = s->mine[--s->mines];
     for (word_twos *o = s->two; old && o < s->two + TWO_KINDS; o++) for (int i = 0; i < o->many; i++) if (o->at[i].saved < 0) o->at[i].saved = 0;
     drop_twos(s, 0), stamp_of(&st, s->stamp);
@@ -221,9 +227,12 @@ static int most_used(const void *a, const void *b) { return ((const word_two *)b
 static int save(word_store *s, word_hand hand[2], const char *file) {
     struct stat st;
     char tmp[512], t[128];
+    long now[4];
     if (snprintf(tmp, sizeof tmp, "%s.new", file) >= (int)sizeof tmp) return 0;
-    if (!stat(file, &st)) words_fresh(s, hand, file);
-    else if (errno == ENOENT && s->stamp[0]) { /* he threw the file away: forget it all */
+    if (!stat(file, &st)) {
+        words_fresh(s, hand, file), stamp_of(&st, now);
+        if (memcmp(now, s->stamp, sizeof now)) return 0; /* it could not be read: writing over it would lose what only the file knows */
+    } else if (errno == ENOENT && s->stamp[0]) { /* he threw the file away: forget it all */
         for (int i = 0; i < s->mines; i++) if (s->mine[i].saved) s->mine[i--] = s->mine[--s->mines];
         for (word_twos *o = s->two; o < s->two + TWO_KINDS; o++) for (int i = 0; i < o->many; i++) o->at[i].saved = -o->at[i].saved;
         drop_twos(s, 0);

@@ -214,7 +214,7 @@ static void update(int wave, int full, int top, int height) {
     if (ioctl(fbfd, SEND_UPDATE, &u) < 0) perror("desk: send update");
     else {
         sh_inv_note(0, top, W, height, (u.flags & 1) != 0);
-        panel_sent(0, top, W, height, wave == A2, full, screen_ms());
+        panel_dark = u.flags & 1, panel_sent(0, top, W, height, wave == A2, full, screen_ms());
         if (ioctl(fbfd, WAIT_UPDATE, w) < 0) perror("desk: wait for update");
     }
 }
@@ -238,7 +238,7 @@ static void update_box(int x, int y, int w, int h, int wave) {
 }
 static void refresh(int wave, int full) { update(wave, full, 0, H); }
 /* A box of the house that has changed for good (unlike the arrow's: panel.h must know it). */
-static void update_piece(int x, int y, int w, int h) { update_box(x, y, w, h, A2), panel_sent(x, y, w, h, 1, 0, screen_ms()); }
+static void update_piece(int x, int y, int w, int h) { update_box(x, y, w, h, A2), panel_dark = sh_dark_flags() != 0, panel_sent(x, y, w, h, 1, 0, screen_ms()); }
 static void pause_ms(double ms) { if (ms > 0) usleep((useconds_t)(ms * 1000)); }
 /* Only some rows, in the fast mode. what names them in the Mac's test output. */
 static void refresh_part(int top, int bottom, const char *what) { (void)what; update(A2, 0, top, bottom - top + 1); }

@@ -426,7 +426,7 @@ class Link(threading.Thread):
                 if looks and not looks[2] and silent: looks[1].set(); looks = None
                 if looks and not looks[0].is_alive() and not box: looks = None
                 if box:
-                    if silent or not self.busy():
+                    if silent or (not self.busy() and self.hosts.index(box[0].way) < self.hosts.index(p.way)):   # a worse one was sought while this one was silent: it is not wanted when this one answers again
                         self.log("link: %s, moving to %s" % ("no answer", box[0].way) if silent else "link: %s is there, moving to it" % box[0].way)
                         return box.pop(), now
                     self._close(box.pop()); looks = None

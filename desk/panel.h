@@ -46,12 +46,15 @@ static inline int panel_du_ms(void) { return (panel_range[panel_at()].du * 118 +
  * ranges. Each refresh may name its own range, so these three steps serve every temperature: 15 pushes, 24 or 27, or two steps
  * after each other. There and back with A2 does not bring the ink home (seen on film, 24 Dec 2026; NOTES.md): such a dot looks right and stays pale for minutes.
  * So every dot that A2 has moved gets the rest of its pushes, also one that is again what it was. A few more than it takes only press it against the wall. */
-enum { PANEL_REST_MS = 600, PANEL_PALE = 0x80 };
+enum { PANEL_REST_MS = 600, PANEL_LATEST_MS = 4000, PANEL_PALE = 0x80 }; /* LATEST: small places that keep changing here and there put it off no longer than this */
 static const struct { int told, frames, to_white, to_black; } panel_step[] = {{0, 0, 0, 0}, {26, 22, 0x20, 0x40}, {20, 31, 0x10, 0x50}, {17, 37, 0x10, 0x30}};
 static struct {
     unsigned char *glass, *shown, *solid; /* the frame buffer; what the display was sent last; what each dot was when it last got all its pushes, PANEL_PALE: A2 has moved it since */
+    unsigned char *turned;                /* 0xFF: the display shows this dot turned (dark mode), 0: as it is */
+    int known;                            /* `turned` is: the first refresh says how what others left here lies */
     int pitch, w, h, x0, y0, x1, y1;      /* the box of what A2 changed since */
     double last;                          /* when A2 was sent last, except for a picture that plays */
+    double since;                         /* from here on something waited to be finished, and neither a finger, a film nor most of the page moved */
     int off;                              /* no memory, or it is finishing just now */
 } panel_it;
 /* A picture in the page that plays: one small place that changes again and again. The page around it rests, and is finished meanwhile; its own place when it stops. */
@@ -69,19 +72,27 @@ static inline void panel_plays(int x, int y, int w, int h, double now) {
     panel_play.x = x, panel_play.y = y, panel_play.w = w, panel_play.h = h, panel_play.last = now;
 }
 
+static inline int panel_alone(void) { return panel_play.n >= PANEL_PLAYS && panel_it.x0 >= panel_play.x && panel_it.y0 >= panel_play.y && panel_it.x1 <= panel_play.x + panel_play.w && panel_it.y1 <= panel_play.y + panel_play.h; } /* nothing else waits */
+/* The display turns what is sent now (dark mode). Said before each panel_sent(), and before panel_finish(), whose greys tell the display which way to push: they are turned beforehand. */
+static int panel_dark;
+
 /* The screen is this program's from now on. What others left on it counts as finished. */
 static inline void panel_start(unsigned char *glass, int pitch, int w, int h) {
     size_t n = (size_t)pitch * h;
-    if (n != (size_t)panel_it.pitch * panel_it.h) free(panel_it.shown), free(panel_it.solid), panel_it.shown = panel_it.solid = 0;
-    if (!panel_it.shown) panel_it.shown = malloc(n), panel_it.solid = malloc(n);
-    panel_it.off = !panel_it.shown || !panel_it.solid;
-    panel_play.n = panel_play.on = 0;
+    if (n != (size_t)panel_it.pitch * panel_it.h) free(panel_it.shown), free(panel_it.solid), free(panel_it.turned), panel_it.shown = panel_it.solid = panel_it.turned = 0;
+    if (!panel_it.shown) panel_it.shown = malloc(n), panel_it.solid = malloc(n), panel_it.turned = malloc(n);
+    panel_it.off = !panel_it.shown || !panel_it.solid || !panel_it.turned;
+    panel_play.n = panel_play.on = panel_it.known = 0;
     panel_it.glass = glass, panel_it.pitch = pitch, panel_it.w = w, panel_it.h = h, panel_it.x0 = panel_it.x1 = 0;
     if (!panel_it.off) memcpy(panel_it.shown, glass, n), memcpy(panel_it.solid, glass, n);
 }
 /* Told of every refresh, right after it was sent. fast: A2. full: every dot is pushed, also one that stays. */
 static inline void panel_paled(unsigned char *restrict s, const unsigned char *restrict new, const unsigned char *restrict was, int w) { /* so written that 16 dots go at once */
     for (int i = 0; i < w; i++) s[i] = new[i] != was[i] ? PANEL_PALE : s[i];
+}
+/* Dark mode was switched for these dots since: what they were, said as it would be now. So one that stays the same in the frame buffer has changed. */
+static inline void panel_turn(unsigned char *restrict was, unsigned char *restrict s, unsigned char *restrict turned, unsigned char turn, int w) {
+    for (int i = 0; i < w; i++) was[i] ^= turned[i] ^ turn, s[i] ^= turned[i] ^ turn, turned[i] = turn;
 }
 static inline void panel_sent(int x, int y, int w, int h, int fast, int full, double now) {
     if (panel_it.off || !panel_it.glass) return;
@@ -92,17 +103,20 @@ static inline void panel_sent(int x, int y, int w, int h, int fast, int full, do
     if (w <= 0 || h <= 0) return;
     unsigned char row[4096]; /* the glass is slow to read dot by dot: 175 ms for the screen, in whole rows 10 */
     if (w > (int)sizeof row) return;
-    int changed = 0;
+    int changed = 0, turn = panel_dark ? 0xFF : 0;
+    if (!panel_it.known) memset(panel_it.turned, turn, (size_t)panel_it.pitch * panel_it.h), panel_it.known = 1;
     for (int j = y; j < y + h; j++) {
         size_t at = (size_t)j * panel_it.pitch + x;
         unsigned char *was = panel_it.shown + at, *s = panel_it.solid + at;
         memcpy(row, panel_it.glass + at, w);
+        if (memchr(panel_it.turned + at, turn ^ 0xFF, w)) panel_turn(was, s, panel_it.turned + at, turn, w);
         if (fast) { if (memcmp(row, was, w)) panel_paled(s, row, was, w), changed = 1; }
         else if (full) memcpy(s, row, w);
         else if (memcmp(row, was, w)) for (int i = 0; i < w; i++) if (row[i] != was[i]) s[i] = row[i];
         memcpy(was, row, w);
     }
     if (!fast) return;
+    if (panel_it.x1 <= panel_it.x0 || panel_alone() || (long)w * h * 4 > (long)panel_it.w * panel_it.h) panel_it.since = now;
     if (changed) panel_plays(x, y, w, h, now);
     if (panel_play.n < PANEL_PLAYS) panel_it.last = now;
     if (panel_it.x1 <= panel_it.x0) panel_it.x0 = x, panel_it.y0 = y, panel_it.x1 = x + w, panel_it.y1 = y + h;
@@ -111,19 +125,18 @@ static inline void panel_sent(int x, int y, int w, int h, int fast, int full, do
     if (x + w > panel_it.x1) panel_it.x1 = x + w;
     if (y + h > panel_it.y1) panel_it.y1 = y + h;
 }
-/* Not yet: a finger is, or was just, on the glass, and what it asked for may still come. */
-static inline void panel_hold(double now) { panel_it.last = now; }
+/* Not yet: a finger is, or was just, on the glass, and what it asked for may still come; or a film plays, which must not pause. */
+static inline void panel_hold(double now) { panel_it.last = panel_it.since = now; }
 /* Whatever still changes: it is time now. */
 static inline void panel_hurry(void) { panel_it.last = panel_play.last = -1e9; }
 /* In how many ms it is time to finish; 1e9: nothing to do. */
 static inline double panel_due(double now) {
     if (panel_it.off || panel_it.x1 <= panel_it.x0 || !panel_range[panel_at()].step[0]) return 1e9;
     panel_play.on = panel_play.n >= PANEL_PLAYS && now - panel_play.last < PANEL_REST_MS;
-    int alone = panel_play.on && panel_it.x0 >= panel_play.x && panel_it.y0 >= panel_play.y && panel_it.x1 <= panel_play.x + panel_play.w && panel_it.y1 <= panel_play.y + panel_play.h;
-    return (alone ? panel_play.last : panel_it.last) + PANEL_REST_MS - now;
+    if (panel_play.on && panel_alone()) return panel_play.last + PANEL_REST_MS - now;
+    double rest = panel_it.last + PANEL_REST_MS, latest = panel_it.since + PANEL_LATEST_MS;
+    return (rest < latest ? rest : latest) - now;
 }
-/* The display turns what is sent now (dark mode): then the greys that tell it which way to push are turned beforehand. */
-static int panel_dark;
 /* Boxes of the glass that are to be left alone, as x, y, w, h: in dark mode a picture lies there in its true tones, and what is sent goes with the display's dark bit. */
 static int panel_hole[4][4], panel_holes; /* the last one is for what plays (panel_finish) */
 static inline void panel_around(void (*send)(int, int, int, int, int), int k, int x, int y, int w, int h, int a2) {
@@ -179,7 +192,7 @@ static inline int panel_finish(void (*send)(int, int, int, int, int)) {
             to = w;
             if (behind) { to = behind - x < w ? behind - x : w; continue; }
             for (int k = 0; k < panel_holes; k++) { const int *o = panel_hole[k]; if (y + j >= o[1] && y + j < o[1] + o[3] && o[0] > x + i && o[0] - x < to) to = o[0] - x; }
-            memcpy(panel_it.solid + row + i, panel_it.shown + row + i, to - i);
+            memcpy(panel_it.solid + row + i, panel_it.shown + row + i, to - i), memset(panel_it.turned + row + i, turn, to - i);
         }
         memcpy(panel_it.glass + row, keep + (size_t)j * w, w);
     }

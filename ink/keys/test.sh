@@ -62,10 +62,11 @@ broken "one slip turns the keyboard round" learn.c 's/if (o->n > 1 \&\&/if (o->n
 broken "his own pairs mean nothing" pairs.c 's/int his = o->n < 2/int his = o->n < 9999/'
 broken "typed letters of a terminal are learned" keys.c 's/if (!has_text(k)) { k->gone = 0; return; }/if (k->kind == KEYS_PASSWORD) return;/; s/if (k->kind == KEYS_PROSE) {$/if (k->kind != KEYS_ADDRESS) {/; s/if (k->kind == KEYS_PROSE \&\& k->taps == n/if (k->taps == n/'
 broken "a slid word that he deletes in a terminal is learned" keys.c 's/k->done.on = k->use.by = 0, change(k, cut, "")/k->done.on = 0, change(k, cut, "")/'
-broken "what the other program learned is written over" learn.c 's/if (!stat(file, .st)) words_fresh(s, hand, file);/if (!stat(file, \&st)) { }/'
+broken "what the other program learned is written over" learn.c 's/words_fresh(s, hand, file), stamp_of(&st, now);/stamp_of(\&st, now), memcpy(s->stamp, now, sizeof now);/'
 broken "where the finger lands for the other one is lost" learn.c 's/x + h->dx\[c\] - base->dx\[c\]/h->dx[c]/'
 broken "both write at the same time" learn.c 's/LOCK_EX | LOCK_NB/LOCK_UN/'
 broken "an older keyboard takes the new lines out" learn.c 's/old |= .*$//'
+broken "what cannot be read counts as taken out" learn.c 's/if (l.bad) {/if (0) {/'
 wait
 for n in $(seq $M); do if [ -f "$T/bad$n" ]; then cat "$T/bad$n"; else K=$((K + 1)); fi; done
 echo "broken copies noticed: $K of $M"

@@ -15,7 +15,7 @@ SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app cal
 MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom", "wide")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "wide": "wide ([01])", "turn": r"turn ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "wide": "wide ([01])", "turn": r"turn ([01])", "dark": r"dark ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
          "film": r"film (jump -?10|toggle|speed (?:25|50|75|100|125|150|175|200|225|250|275|300)|controls)"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
@@ -46,6 +46,7 @@ class Client:
         self.n, self.shown = 0, 0                            # last frame sent, last frame that it has on its screen
         self.live, self.pending = False, None                 # inline video, and its box waiting for the last shown
         self.turned = False                                  # its Rotate switch (`turn`): off until it says so
+        self.dark = False                                    # the same for dark mode (`dark`)
         self.rows = False                                    # it scrolls by itself whatever scrolls here (`rows 1`): asks for places with `scroll`
         self.fixed = self.fixed_want = self.row = None
         self.ahead, self.a = 0, None                         # it keeps rows for later (`ahead 1`; 2: its first row may have any number); what we know of that page (ahead.Ahead)
@@ -366,7 +367,7 @@ class Service:
         except (ChromeDead, ChromeTimeout, ChromeError, OSError) as e:
             self.log("Chrome did not start: %s: %s" % (type(e).__name__, e)); self.lost(); return False
         self.log("Chrome: started in %.0f ms" % ((time.time() - began) * 1e3))
-        self.page.turned = c.turned   # a Chrome that has started again: the app does not say it once more
+        self.page.turned, self.page.dark = c.turned, c.dark   # a Chrome that has started again: the app does not say it once more
         self.live.open(self.page)
         self.page.watch(True)
         url, y = self.load()
@@ -423,12 +424,13 @@ class Service:
             self.turn_by = time.time() + 6 if page.turned and his and not self.in_full(page) and not self.film_full(page) else 0   # the film may still wait for the Control Panel to go
             self.soon(0, .2, .4, .7, 1, 1.5, 2, 2.5, 3, 4, 5)
             return
+        if word == "dark": page.dark = client.dark = parts[0] == "1"; return   # live.py begins its film anew for it
         if word not in ("drag", "swipe"): page.held = None   # a drag is over unless this word is its drag/swipe
         if getattr(page, "side", False) and word in ("drag", "swipe", "pinch"):
             page.held = None; self.at = None; return   # sideways the page does not scroll
         if word == "hello":
             self.getting = self.at = None   # a finger of the last link lifts no more
-            page.turned = False   # a new link says it only when it is on
+            page.turned = page.dark = False   # a new link says it only when it is on
             with self.cond: names, self.unsaid = self.unsaid, []
             for name in names: client.line("saved", name)
             page.watch(True)
@@ -692,12 +694,13 @@ class Service:
                     self.after, self.box = self.box if time.time() - self.stands >= STOOD else None, None
                     self.soon(0, .3, 1); self.cond.notify()
 
+    drawn = False   # the film in the picture that the Kindle has is a drawing on a dark ground, turned to black on white
     def still(self, client, bits, got=None):
         """In the box of a film that plays the Kindle draws by itself: there the picture before stays, or every look would send that part again. Not when the film
         lies elsewhere in the view than in the picture before: its old picture would stand in the page."""
         if got:
             was, self.film_at = self.film_at, got["film"] if got.get("film") is not None else -1e6 - (got.get("main") or got)["y"]
-            if self.film_at != was: return bits
+            if self.film_at != was or not (self.box and client.want): self.drawn = got.get("drawn", False); return bits
         if self.box and client.want:
             return picture.paste(bits, client.w, self.box, picture.cut_out(client.want, client.w, self.box))
         return bits
@@ -787,10 +790,10 @@ class Service:
 
     def fixed(self, client, page, got):
         """What does not go along with his finger, as lines: rows at the top and the bottom, columns at the left and the right, and boxes that float over the page (it goes on under them)."""
-        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\nhides 0\n" % client.h
+        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\nhides 0\ndrawn %d\n" % (client.h, self.drawn)
         boxes = lambda word: word + b" %s\n" % (b" ".join(b"%d %d %d %d" % tuple(b) for b in got.get(word.decode()) or ()) or b"0")
         t, b, l, r = got["still"]; t = min(t, client.h); b = min(b, client.h - t)   # a view of 724.5 px is a row more after rounding, and the app takes no bar that is higher than its view
-        return b"still %d %d %d %d\n" % (t, b, l, r) + boxes(b"floats") + boxes(b"hides")   # hides: where they were a moment ago, too: no part of the page
+        return b"still %d %d %d %d\n" % (t, b, l, r) + boxes(b"floats") + boxes(b"hides") + b"drawn %d\n" % self.drawn   # hides: where they were a moment ago, too: no part of the page
 
     def words(self, page, client, n):
         """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`. The answers: `marked X Y W H ...`, a box for each line; `link X Y W H ADDRESS`; `quote`."""

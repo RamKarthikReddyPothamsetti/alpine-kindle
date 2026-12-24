@@ -44,7 +44,7 @@
  }
  
  /* full=1 flashes the panel and clears ghosting, full=0 changes only what
-@@ -74,14 +95,18 @@
+@@ -74,14 +95,19 @@
      if (x + w > W) w = W - x;
      if (y + h > H) h = H - y;
      if (w <= 0 || h <= 0) return;
@@ -60,11 +60,12 @@
 +    u.flags |= ink_update_flags();
      if (ioctl(fbfd, MXCFB_SEND_UPDATE, &u) < 0) { perror("SEND_UPDATE"); return; }
 +    ink_note_inv(x, y, w, h, (u.flags & 1) != 0);
++    panel_dark = u.flags & 1;
 +    panel_sent(x, y, w, h, wf == WF_A2, full, ink_now());
      if (wait) {
          unsigned m[2] = {marker, 0};
          ioctl(fbfd, MXCFB_WAIT_FOR_UPDATE_COMPLETE, m);
-@@ -94,7 +119,7 @@
+@@ -94,7 +120,7 @@
   * ghosting that partial updates leave behind. */
  static int pages_since_flash;
  static void flip(void) {
@@ -73,7 +74,7 @@
      else refresh(0, 0, W, H, WF_GC16, 0, 0);
  }
  static void flip_flash(void) { pages_since_flash = 0; refresh(0, 0, W, H, WF_GC16, 1, 0); }
-@@ -304,6 +329,7 @@
+@@ -304,6 +330,7 @@
  static void touch_load(void) {
      FILE *f = fopen(TOUCH_STATE, "r");
      if (f) { if (fscanf(f, "%d %d", &t_x, &t_y) != 2) t_x = t_y = 0; fclose(f); }
@@ -81,7 +82,7 @@
  }
  
  
-@@ -364,7 +390,7 @@
+@@ -364,7 +391,7 @@
   * the finger), but still follows the finger so the position stays right. */
  static void input_drain(void) {
      input_events(1);
@@ -90,7 +91,7 @@
      evq_head = evq_tail = 0;
  }
  
-@@ -376,6 +402,7 @@
+@@ -376,6 +403,7 @@
      while (keyfd >= 0 && (n = read(keyfd, ev, sizeof ev)) > 0)
          for (int i = 0; i < n / (long)sizeof *ev; i++)
              if (!quiet && ev[i].type == EV_KEY && ev[i].code == KEY_POWER && ev[i].value == 1) evq_push((event){EV_POWER, 0, 0, 0, 0});
@@ -98,7 +99,7 @@
      while (touchfd >= 0 && (n = read(touchfd, ev, sizeof ev)) > 0)
          for (int i = 0; i < n / (long)sizeof *ev; i++) {
              struct input_event *e = &ev[i];
-@@ -417,4 +444,5 @@
+@@ -417,4 +445,5 @@
      return e;
  }
  

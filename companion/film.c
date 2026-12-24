@@ -1,5 +1,5 @@
 /* film: grey pictures (one byte a dot, stdin) become black-and-white ones for the Kindle (stdout), cut into fields.
- *   film W H FIELDS RATE*100 X Y DOT [bayer|blue] [LIGHT*100: 100, more is lighter] [HOLD: 8]
+ *   film W H FIELDS RATE*100 X Y DOT [bayer|blue] [LIGHT*100: 100, more is lighter] [HOLD: 8] [PAPER: 0] [DARK: 0]
  * Field f of picture f: only every FIELDS-th dot, so that the display can work on several pictures at once. */
 #include <math.h>
 #include <stdint.h>
@@ -44,7 +44,7 @@ static int blur(const float *in, float *out, int w, int h, int r) {
 
 int main(int c, char **v) {
     if (c < 8) return 2;
-    int paper = c > 11 ? atoi(v[11]) : 0, light_now = 0, other_way = 0, told_dark = -1; /* paper: 1 = what is drawn on black becomes black ink on white (ground.h), 2 = every dark scene does */ ground_t G = {0};
+    int paper = c > 11 ? atoi(v[11]) : 0, night = c > 12 && atoi(v[12]), light_now = 0, other_way = 0, told_dark = -1; /* night: the page around it is dark: that drawing is white ink on black. paper: 1 = what is drawn on black becomes black ink on white (ground.h), 2 = every dark scene does */ ground_t G = {0};
     int w = atoi(v[1]), h = atoi(v[2]), K = atoi(v[3]), rate = atoi(v[4]), x0 = atoi(v[5]), y0 = atoi(v[6]), dot = atoi(v[7]), bay = c > 8 && !strcmp(v[8], "bayer");
     double light = c > 9 ? atoi(v[9]) / 100.0 : 1; long long hold = c > 10 ? atoi(v[10]) : 8;
     static const int FX[4] = {0, 1, 1, 0}, FY[4] = {0, 1, 0, 1};
@@ -109,6 +109,7 @@ int main(int c, char **v) {
         lo += (a - lo) * k, hi += (b - hi) * k, bend += ((g1 + g2) / 2 - bend) * k;
         for (int i = 0; i <= 256; i++) { double u = (i - lo) / (hi - lo); curve[i] = (float)(255 * pow(u < 0 ? 0 : u > 1 ? 1 : u, bend)); }
         for (int i = 0; i < size; i++) { int j = (int)calm[i]; tone[i] = curve[j] + (curve[j + 1] - curve[j]) * (calm[i] - j); }
+        if (night && ground >= 0) for (int i = 0; i < size; i++) tone[i] = 255 - tone[i];
         /* From a light scene to a dark one or back: a quick fade, no hard switch (his, 21 Dec 2026). */
         double now_mean = 0; for (int i = 0; i < size; i++) now_mean += tone[i] / size;
         if (paper && f && cut && fabs(now_mean - mean) > 80) memcpy(from, last, sizeof *from * size), fade = fades;

@@ -1,5 +1,5 @@
 """Three ways at the same time, without a socket: the cable has fallen silent, at Wi-Fi's address somebody else answers, Tailscale works. Prints "N checks, M failed"."""
-import os, sys, types
+import os, sys, threading, types
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.dont_write_bytecode = True
 import line
 
@@ -26,4 +26,24 @@ for i in range(25):                              # five seconds
     if l.trying: tried.append(l.trying.way); l.give_up(100 + i / 5, "closed")
 good = tried[:3] == [WIFI, FAR, WIFI]            # and when all were tried it begins again
 if not good: print("FAILED: the way that works has its turn, too:", [w[1] for w in tried])
-print("1 checks, %d failed" % (not good))
+
+# A new way that says nothing: beside a dead line, or without any, the next one soon gets its turn; when all were tried they get more time, and so does a better one beside a line that works.
+def silent(live, slow):                          # after how many seconds it is given up
+    t = types.SimpleNamespace(way=WIFI, refused=0, ready=False, born=100, read=lambda now: [], write=lambda now: None, close=lambda: None)
+    l = line.Line.__new__(line.Line)
+    l.look, l.answer, l.live, l.trying, l.slow, l.skip, l.there, l.lost = lambda now: None, lambda now: None, live, t, slow, set(), False, 0
+    now = 100
+    while l.trying and now < 200: now += .5; l.turn(now)
+    return now - 100
+class Old:                                       # the line that is there
+    way, beat, heard = CABLE, 2, 1e9
+    def __init__(self, late): self.is_late = late
+    def late(self, now): return self.is_late
+    def read(self, now): return []
+    def write(self, now): pass
+line.Line.keeper = types.SimpleNamespace(work=lambda: False)
+line.Line.mutex, line.Line.outside, line.Line.event = threading.Lock(), (), lambda *a, **k: None
+got = [silent(None, False), silent(Old(True), False), silent(None, True), silent(Old(False), False)]
+soon = got[0] < 5 and got[1] < 5 and got[2] > 10 and got[3] > 10
+if not soon: print("FAILED: a silent way is given up after", got)
+print("2 checks, %d failed" % ((not good) + (not soon)))

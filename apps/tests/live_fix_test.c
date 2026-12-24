@@ -24,6 +24,7 @@ static int ink_off = 40, fbfd = -1;
 static unsigned marker;
 
 static int fake_ioctl(int fd, unsigned long req, void *p) { (void)fd; (void)req; (void)p; return 0; }
+static int panel_dark;
 static void panel_sent(int x, int y, int w, int h, int fast, int full, double now) { (void)x; (void)y; (void)w; (void)h; (void)fast; (void)full; (void)now; }
 static void idle_touch(void) {}
 static void ink_note_inv(int x, int y, int w, int h, int dark) { (void)x; (void)y; (void)w; (void)h; (void)dark; }

@@ -248,6 +248,7 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
             if kind(p) != FILM: continue
             played = verdicts.get(("film", p[4])) if verdicts else None   # a film looks the same standing as playing: how that was judged counts (live.py), also when a player's buttons lie over it now
             if played is not False: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]), played)
+            if verdicts is not None: verdicts["drawn", p[4]] = bool(films.get(p[:4]))   # it is black ink on white now: the app has to know (service.py)
     top, end = min(p[1] for p in places), max(p[3] for p in places)
     band = bytearray(grey[top * w:end * w])
     for x0, y0, x1, y1, *more in places:   # the biggest first: a small one that lies on it gets its own tone
