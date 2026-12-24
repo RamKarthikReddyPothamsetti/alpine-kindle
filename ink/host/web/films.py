@@ -32,7 +32,7 @@ STEERS, WANTS, SOUND, SILENT, TEXTS, SAYS, FULL, LIVE, ROUND = (1 << i for i in 
 PLAY, PAUSE, SEEK, SPEED, MUTE, CAPTIONS, SMALL = range(1, 8)                                 # what he wants of the player (PROTOCOL.md)
 
 
-MOVES = dict(wants=True, runs=True, seeking=False, steers=False, speed=1, length=0, live=True, round=False, sound=False, silent=True, own=True, texts=False, full=False, shut=True, locked=False, his=0, done=0)      # what is no film, in the words of films.js
+MOVES = dict(wants=True, runs=True, seeking=False, steers=False, speed=1, length=0, live=True, round=False, sound=False, silent=True, own=True, texts=False, full=False, shut=True, locked=False, alone=False, his=0, done=0)      # what is no film, in the words of films.js
 
 
 class Clock:
@@ -224,6 +224,9 @@ class Films:
         if best: self.begins(best, films[best], *self.boxes[best])
     def begins(self, key, state, box, cut): self.count += 1; self.now = Shown(key, self.count, state); self.now.box, self.now.cut = box, cut; self.page().again_at(box); self.listens(at_once=True); self.holds()
     def arrives(self): self.ends(); self.shy, self.wished, self.fresh = False, None, set()                                          # shy: this page stops its film when the film leaves the window
+    def alone(self):
+        """This page is nothing but the film: a swipe up or down brings the next one."""
+        return bool(self.now and self.now.state["alone"])
     def stays(self):
         """Does a film run in his sight that would stop if the window went elsewhere?"""
         f = self.now; return bool(self.shy and f and f.state["wants"] and not self.held and self.sight(f.key))

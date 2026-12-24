@@ -15,6 +15,7 @@ STIR, PATIENCE = .3, 60    # seconds until rows are looked at again that move by
 PIECES = 6                 # of a picture that is higher than the window, at most
 NORMAL, LARGEST = 1.08, 5  # times: he may make a page so much larger; what is hardly larger is as before
 LEAVE = 100                   # rows: so far from what he sees a picture may wait until it is seen whole
+PULL = 100                    # dots: so far his finger goes for the next film
 LINE = 2                   # rows: so thick is the line below a film
 GIVE_UP = 8                # seconds: a page that has painted nothing until then is shown as it is
 
@@ -55,6 +56,7 @@ class Page:
         self.tried = None                                                                    # from where we have just looked ahead
         self.waits, self.moved, self.moved_at, self.patience = [], [], NEVER, 0             # rows to look at again: when their pictures are there; those that move by themselves, when they had some time
         self.asks = False                                                                    # the page has changed somewhere: where?
+        self.pulled = None                                                                   # (how far his finger has come on a page that is nothing but a film, has that brought another one)
 
     # ---- what the Kindle says of the paper ----
     def at(self, edition, place, speed, how):
@@ -155,6 +157,7 @@ class Page:
         if picture: t.attends = his
         under_way = set(t.pictures); high, colours, parts = t.look(near, not his and not s.box and all(self.seen.boxes[n][4] for n in self.seen.stood)) if picture else (self.high, None, t.parts(near))
         if not his and self.deeds: return None
+        if self.films.alone(): parts = parts._replace(pictures=[p for p in parts.pictures if p[2] * p[3] < .8 * self.w * high])      # what the page has behind its only film, for its looks
         since = t.since(); under_way |= t.pictures                                           # also those that have begun or ended meanwhile
         if since == 2 and s.lane: self.soon = True; return None                              # it went somewhere while we looked: nothing fits together
         if (s.lane, s.aside) != self.lane:                                                   # another thing scrolls now, or the page has gone to the side
@@ -339,8 +342,16 @@ class Page:
     def answers(self): self.paper.touched(); self.touched, self.patience, self.begin, self.his = time.monotonic(), 0, 0, True; self.tab.moves.touched(self.touched); self.look_home()
     def grab(self, edition, x, row, dx, dy, on):
         """His finger moves something that is not the paper. More of the same that waits already goes along."""
-        while self.deeds and self.deeds[0][0] == "grab": _, _, _, a, b, on = self.deeds.popleft()[1]; dx += a; dy += b
+        while on and self.deeds and self.deeds[0][0] == "grab": _, _, _, a, b, on = self.deeds.popleft()[1]; dx += a; dy += b
+        if self.pulled or self.films.alone() and abs(dy) >= abs(dx): self.pulls(dy, on); return
+        if not self.seen: return
         s = self.goes_home(self.paper.place); self.tab.drag(x, min(max(row - s.place, 0), self.high - 1), -dx, -dy); self.answers()
+
+    def pulls(self, dy, on):
+        """A page that is nothing but one film. He swipes for the next one, or the last: once for each time his finger comes down."""
+        way, done = self.pulled or (0, False); way += dy
+        if not done and abs(way) > PULL: done = True; self.tab.key("Down" if way < 0 else "Up"); self.answers()
+        self.pulled = (way, done) if on else None
 
     # ---- words he marks, and the field he writes in ----
     def hold(self, *place, go_on=False):

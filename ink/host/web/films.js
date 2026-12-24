@@ -28,7 +28,7 @@ if (!ink.films) ink.films = (() => {
   };
   const state = (v, n) => ({ n, wants: goes(v), runs: goes(v) && !v.seeking && v.readyState > 2, seeking: v.seeking, speed: v.playbackRate, length: Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : 0,
     live: v.duration === Infinity, round: v.loop, w: v.videoWidth, h: v.videoHeight, silent: mute(v), sound: v.webkitAudioDecodedByteCount > 0, own: /* its sound does not wait for its pictures */ shut.has(v) || chains.get(v) === null, texts: texts(v).length > 0,
-    shut: shut.has(v), locked: !!v.mediaKeys, full: !!document.fullscreenElement?.contains(v), his: his.get(v) ?? 0, done: done.get(v) ?? 0, address: location.href, steers: may(v) });
+    shut: shut.has(v), locked: !!v.mediaKeys, full: !!document.fullscreenElement?.contains(v), his: his.get(v) ?? 0, done: done.get(v) ?? 0, address: location.href, steers: may(v), alone: wholes.has(v) });
   const says = v => {
     const s = state(v, numbers.get(v)), words = JSON.stringify(s);
     if (told.get(s.n) !== words && globalThis.ink_film) told.set(s.n, words), tell({ ...s, at: v.currentTime * 1000, wall: wall(now()) });
@@ -41,7 +41,8 @@ if (!ink.films) ink.films = (() => {
     if (e.type === 'volumechange' && !v.muted) silenced.delete(v);
     if (e.type === 'seeking' && v === eye) empties(v);
     if (e.type === 'emptied') told.delete(numbers.get(v));
-    if (shows(v)) knows(v); halts(v); if (shows(v)) says(v);
+    if (e.type === 'emptied') gives_back(v);
+    if (shows(v)) knows(v); halts(v); if (shows(v)) { if (/^(loadeddata|resize)$/.test(e.type) && top === self) whole(v); says(v); }
   };
   const EVENTS = ['play', 'playing', 'pause', 'ended', 'waiting', 'seeking', 'seeked', 'emptied', 'loadeddata', 'resize', 'ratechange', 'volumechange', 'durationchange'];
   const tree = root => {                                        // what happens in a shadow tree is told to nobody outside it, so each is listened to
@@ -56,21 +57,99 @@ if (!ink.films) ink.films = (() => {
     for (const [n, v] of all) if (v.isConnected && shows(v)) halts(v), says(v); else if (!v.isConnected && !goes(v)) all.delete(n), told.delete(n), tell({ n, gone: true });
     for (const v of stands.keys()) if (!v.isConnected) stands.delete(v); else if (!v.paused) v.pause();      // the page has set it going, not he (some pages never give in; no sound is heard meanwhile)
     if (eye) speaks(eye), goes(eye) || (stood = now());
-    if (eye && ++ticks % 4 === 0) { const o = JSON.stringify(over(numbers.get(eye))); if (o !== lay) lay = o, tell({ n: numbers.get(eye), over: true }); }
+    if (++ticks % 2 === 0 && top === self) for (const v of new Set([...all.values(), ...wholes.keys()])) if (wholes.has(v) || (goes(v) && shows(v))) whole(v);
+    if (eye && ticks % 4 === 0) { const o = JSON.stringify(over(numbers.get(eye))); if (o !== lay) lay = o, tell({ n: numbers.get(eye), over: true }); }
     if (ctx?.state === 'running' && (idle = [...all.values()].some(goes) ? 0 : idle + 1) > REST) ctx.suspend();
   }, TICK);
 
-  // ---- where its picture lies in the element, and which part of the picture that is: both as shares [x, y, w, h] ----
+  // ---- where its picture lies in the element (within its border and what it keeps free around it), and which part of the picture that is: both as shares [x, y, w, h] ----
+  const room = v => {                                            // that place, as [left, top, width, height] of the window; k: so much larger does the page show it
+    const s = getComputedStyle(v), r = v.getBoundingClientRect(), k = r.width / v.offsetWidth || 1, p = side => parseFloat(s['padding' + side]) || 0;
+    return [r.left + (v.clientLeft + p('Left')) * k, r.top + (v.clientTop + p('Top')) * k, (v.clientWidth - p('Left') - p('Right')) * k, (v.clientHeight - p('Top') - p('Bottom')) * k, k];
+  };
   const lies = n => {
-    const v = all.get(n), s = v && getComputedStyle(v), w = v?.clientWidth, h = v?.clientHeight;
-    if (!v?.isConnected || !w || !h || !shows(v) || !v.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+    const v = all.get(n), s = v && getComputedStyle(v), [, , W, H, k0] = v ? room(v) : [], w = W / k0, h = H / k0;
+    if (!v?.isConnected || !(w > 0) || !(h > 0) || !shows(v) || !v.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
     const { videoWidth: a, videoHeight: b } = v, [px, py] = s.objectPosition.match(/calc\([^)]*\)|\S+/g), fit = s.objectFit;      // each: 50%, 0px, or calc(100% - 10px)
     const begins = (p, free) => [...p.matchAll(/([+-] ?)?([\d.]+)(%|px)/g)].reduce((sum, [, sign, n, unit]) => sum + (sign?.[0] === '-' ? -n : +n) * (unit === '%' ? free / 100 : 1), 0);
-    const of = ([x, y, a, b], cut) => ({ box: [(v.clientLeft + x * w) / v.offsetWidth, (v.clientTop + y * h) / v.offsetHeight, a * w / v.offsetWidth, b * h / v.offsetHeight], cut });      // (with its border)
     const inside = Math.min(w / a, h / b), k = fit === 'cover' ? Math.max(w / a, h / b) : fit === 'none' || (fit === 'scale-down' && inside > 1) ? 1 : inside;
     const one = (size, p, room) => { const o = begins(p, room - size), from = Math.max(0, o), to = Math.min(room, o + size); return [from / room, (to - from) / room, (from - o) / size, (to - from) / size]; };      // the whole picture lies from o on, in a room that can be smaller
     const [bx, bw, cx, cw] = one(fit === 'fill' ? w : a * k, px, w), [by, bh, cy, ch] = one(fit === 'fill' ? h : b * k, py, h);
-    return of([bx, by, bw, bh], [cx, cy, cw, ch]);
+    return { box: [bx, by, bw, bh], cut: [cx, cy, cw, ch] };
+  };
+
+  // ---- a page that is nothing but one film ----
+  // Such a page fills its window with the film, cuts off what is too much, and lays its words and signs over it. He sees the film whole, in the largest place that those leave free. Its element stays where the page has it, only the picture in it gets smaller: so nothing of the page moves.
+  const wholes = new Map(), SIDES = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'], OURS = [...SIDES, 'box-sizing', 'object-fit', 'object-position', 'background', 'width', 'height'], FREE = 6;      // FREE: so far from words and signs
+  const rect = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, common = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])], size = b => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const around = v => { const all = []; for (let e = above(v); e && e !== document.body && e !== document.documentElement; e = above(e)) all.push(e); return all; };
+  const alone = v => {                                           // he cannot go on from it to something else, only to the next one
+    const long = e => e.scrollHeight - e.clientHeight > .5 * e.clientHeight, root = document.scrollingElement ?? document.documentElement;
+    for (const e of around(v)) {
+      const s = getComputedStyle(e);
+      if (/auto|scroll/.test(s.overflowY) && long(e)) return ink.jumps(e);
+      if (s.position === 'fixed') break;
+    }
+    return !long(root) || ink.locked('overflowY') || ink.jumps(root);
+  };
+  const frame = v => around(v).reduce((b, e) => getComputedStyle(e).overflowY === 'visible' ? b : common(b, rect(e)), common([0, 0, innerWidth, innerHeight], rect(v)));      // so much of its element can be seen
+  // What has come up from below over it, such as what others say about it: [its top, the elements that make it]. When it is so high that hardly anything of the film is left, it gets lower, if all that is in it can still be reached then, and only for as long as the page itself wants it there.
+  const lowered = new Map(), SHEET = .6, refuses = new WeakSet();      // SHEET: of the window. What scrolls in it still fills more than half of the window then, so that it goes with his finger as a page does (chrome.js, `find`)
+  const sheet = (v, box) => {
+    const all = []; for (const e of document.elementsFromPoint((box[0] + box[2]) / 2, box[3] - 8)) { if (e === v || e.contains(v)) break; const r = rect(e); if (r[2] - r[0] > .8 * (box[2] - box[0]) && r[1] > box[1] + .05 * (box[3] - box[1])) all.push(e); }
+    const top = Math.min(...all.filter(hides).map(e => rect(e)[1])); return top < Infinity ? [top, all.filter(e => Math.abs(rect(e)[1] - top) < 40 && rect(e)[3] > box[3] - 2)] : null;
+  };
+  const PUTS = ['height', 'max-height', 'min-height', 'top', 'bottom'], keeps = (e, all) => all.map(p => [p, e.style.getPropertyValue(p), e.style.getPropertyPriority(p)]), back = (e, was) => { for (const [p, value, how] of was) e.style.removeProperty(p), value && e.style.setProperty(p, value, how); };
+  const lowers = (v, box) => {
+    for (const [e, was] of lowered) back(e, was); lowered.clear();
+    const s = sheet(v, box), high = box[3] - box[1]; if (!s || s[0] - box[1] > (1 - SHEET) * high - 24 || s[1].some(e => refuses.has(e))) return;
+    for (const e of s[1]) {
+      lowered.set(e, keeps(e, PUTS)); const set = (p, value) => e.style.setProperty(p, value, 'important');
+      set('height', SHEET * high + 'px'); set('max-height', 'none'); set('min-height', '0'); if (/absolute|fixed/.test(getComputedStyle(e).position)) set('top', 'auto'), set('bottom', '0');
+    }
+    const fits = s[1].every(e => Math.abs(rect(e)[3] - box[3]) < 3 && rect(e)[1] > box[1] + (1 - SHEET) * high - 3 && [...e.querySelectorAll('*')].every(i => !/auto|scroll/.test(getComputedStyle(i).overflowY) || rect(i)[3] < box[3] + 3));
+    if (!fits) { for (const [e, was] of lowered) back(e, was), refuses.add(e); lowered.clear(); }
+  };
+  // What the page shows over it: lines of words, signs, things to press, and a sheet that has come up from below.
+  const over_it = (v, box) => {
+    const large = size(box) * .25, found = [], at = (x, y) => document.elementsFromPoint(x, y), hidden = (e, x, y) => { const l = at(x, y), i = l.indexOf(e), k = l.indexOf(v); return i < 0 ? size(common(rect(e), frame(e))) < .5 * size(rect(e)) || !(v.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) : k >= 0 && i > k; };
+    const low = sheet(v, box)?.[0] ?? box[3]; let light = 0;
+    const takes = (e, r) => { const [x, y] = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]; if (size(r) > 0 && size(r) < large && x > box[0] && x < box[2] && y > box[1] && y < low && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !hidden(e, x, y)) { found.push(r); return true; } };
+    for (const root of roots) {
+      for (const e of root.querySelectorAll('svg, img, button, a, [role=button], [tabindex]')) takes(e, rect(e));
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walk.nextNode());) if (/\S/.test(n.data) && size(rect(n.parentElement ?? root.host))) {
+        const range = document.createRange(); range.selectNodeContents(n);
+        for (const r of range.getClientRects()) if (takes(n.parentElement ?? root.host, [r.left, r.top, r.right, r.bottom])) { const c = getComputedStyle(n.parentElement ?? root.host).color.match(/[\d.]+/g); light += +c[0] + +c[1] + +c[2] > 383 ? 1 : -1; }
+      }
+    }
+    return { found, low, light: light > 0 };
+  };
+  const place = (v, [x0, y0, x1, y1], found) => {                // the largest one for a picture of this shape, that touches nothing at the edges. What lies in the middle comes and goes
+    const w = x1 - x0, h = y1 - y0, shape = v.videoWidth / v.videoHeight, mid = r => [(r[0] + r[2]) / 2 - x0, (r[1] + r[3]) / 2 - y0], some = (all, start) => [...new Set([start, ...all.map(Math.round)])];
+    const left = found.filter(r => mid(r)[0] < .3 * w), right = found.filter(r => mid(r)[0] > .7 * w), top = found.filter(r => mid(r)[1] < .25 * h), low = found.filter(r => mid(r)[1] > .65 * h), edges = [...new Set([...left, ...right, ...top, ...low])]; let best = null;
+    for (const a of some(left.map(r => r[2] + FREE), x0)) for (const c of some(right.map(r => r[0] - FREE), x1)) for (const b of some(top.map(r => r[3] + FREE), y0)) for (const d of some(low.map(r => r[1] - FREE), y1)) {
+      const wide = Math.min(c - a, (d - b) * shape), box = [a, b, a + wide, b + wide / shape];
+      if (wide > 0 && (!best || size(box) > size(best)) && !edges.some(r => size(common(r, box)))) best = box;
+    }
+    return best;
+  };
+  const gives_back = v => { const w = wholes.get(v); if (!w) return; wholes.delete(v); back(v, w.was); for (const [e, was] of lowered) back(e, was); lowered.clear(); };
+  const whole = v => {
+    const had = wholes.get(v), box = frame(v), large = size([0, 0, innerWidth, innerHeight]);
+    if (had && Math.abs(rect(v)[1] - had.top) > 2 && v.isConnected && goes(v)) { had.top = rect(v)[1]; return; }      // it is on its way in or out
+    if (!v.isConnected || document.fullscreenElement || size(box) < .8 * large || !alone(v) || !(had || v.videoHeight > v.videoWidth || getComputedStyle(v).objectFit === 'cover')) { gives_back(v); return; }
+    if (had) { const lay = () => [...lowered.keys()].map(e => rect(e)[1]).join(), was = lay(); ink.unheard(() => lowers(v, box)); if (lay() !== was) ink.stirs(); }
+    const { found, low, light } = over_it(v, box), to = place(v, [box[0], box[1], box[2], low], found); if (!to || size(to) < .02 * large) return;
+    const r = rect(v), k = (r[2] - r[0]) / v.offsetWidth || 1, side = [v.clientTop, v.offsetWidth - v.clientWidth - v.clientLeft, v.offsetHeight - v.clientHeight - v.clientTop, v.clientLeft], free = [to[1] - r[1], r[2] - to[2], r[3] - to[3], to[0] - r[0]].map((n, i) => Math.max(0, Math.round(n / k - side[i])));
+    const now = [...free, light], still_ours = had && had.now.every((n, i) => i > 3 || v.style.getPropertyValue(SIDES[i]) === n + 'px');
+    if (still_ours && now.every((n, i) => Math.abs(n - had.now[i]) < 3)) { had.next = null; return; }
+    if (still_ours && JSON.stringify(now) !== had.next) { had.next = JSON.stringify(now); return; }      // twice the same: then nothing is on its way any more
+    const mine = had ?? { was: keeps(v, OURS) }, set = (p, value) => v.style.setProperty(p, value, 'important'), [wide, high] = [v.offsetWidth, v.offsetHeight];
+    wholes.set(v, Object.assign(mine, { now, next: null, top: r[1] }));
+    set('box-sizing', 'border-box'); set('object-fit', 'contain'); set('object-position', '0 0'); set('background', light ? '#000' : '#fff'); SIDES.forEach((p, i) => set(p, free[i] + 'px'));      // the ground is what those words were made for
+    if (Math.abs(v.offsetWidth - wide) > 1 || Math.abs(v.offsetHeight - high) > 1) set('width', wide + 'px'), set('height', high + 'px');
+    says(v);
   };
 
   // ---- its pictures ----
@@ -151,8 +230,8 @@ if (!ink.films) ink.films = (() => {
   const hides = e => { const s = getComputedStyle(e); return e instanceof HTMLImageElement || e instanceof HTMLIFrameElement || !/^rgba\(.*, 0?\.\d+\)$|, 0\)$|transparent/.test(s.backgroundColor); };
   const pressed = e => e.tabIndex >= 0 || getComputedStyle(e).cursor === 'pointer';
   const over = n => {
-    const v = all.get(n), at = v && lies(n), r = v?.getBoundingClientRect(), calm = goes(v) && now() - Math.max(stood, touched) > SETTLES; if (!at) return [];
-    const [x, y, w, h] = [r.left + at.box[0] * r.width, r.top + at.box[1] * r.height, at.box[2] * r.width, at.box[3] * r.height], area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+    const v = all.get(n), at = v && lies(n), r = at && room(v), calm = goes(v) && now() - Math.max(stood, touched) > SETTLES; if (!at) return [];
+    const [x, y, w, h] = [r[0] + at.box[0] * r[2], r[1] + at.box[1] * r[3], at.box[2] * r[2], at.box[3] * r[3]], area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
     let own = v; for (let e = v; e; e = above(e)) if (area(e) <= area(v) * 1.35) own = e; else if (area(e)) break;
     const mine = new Set(); for (let e = v; e; e = above(e)) mine.add(e);
     const deep = (a, b, root) => root.elementsFromPoint(a, b).flatMap(e => e.shadowRoot && e.shadowRoot !== root ? [...deep(a, b, e.shadowRoot), e] : [e]), found = new Set();

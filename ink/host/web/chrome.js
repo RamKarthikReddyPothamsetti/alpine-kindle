@@ -113,7 +113,8 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
   // Anything may have changed, also where he does not see it: said a moment later, once for all that happens meanwhile.
   let says = 0;
   const stirs = () => { changed = true; says ||= setTimeout(() => { says = 0; globalThis.ink_stirs?.(''); }, 100); };
-  new MutationObserver(stirs).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const watcher = new MutationObserver(stirs); watcher.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const unheard = does => { if (watcher.takeRecords().length) stirs(); does(); watcher.takeRecords(); };      // what we do to the page ourselves is no news
   if (document.documentElement) new ResizeObserver(stirs).observe(document.documentElement);         // a picture has come: the page is longer, and nothing else tells it
   // Since `go`: 0 nothing, 1 the page has changed, 2 it has gone somewhere.
   const since = () => Math.abs((stands.lane?.scrollTop ?? 0) - stands.at) > .01 || Math.abs((stands.lane?.scrollLeft ?? 0) - stands.aside) > .01 ? 2 : +changed;
@@ -421,5 +422,5 @@ if (globalThis.ink?.of !== document) globalThis.ink = (() => {
   // The field he writes in has the cursor no more.
   const leave = () => writes().e?.blur();
 
-  return { of: document, go, since, press, hold, hold_to, hold_off, marked, words, field, other, lent: () => lent, keep, found, text, on_glass, reads, readable, article, picture, empties, takes: tree => { trees.set(lent, tree); }, leave };
+  return { of: document, jumps, locked, unheard, stirs, go, since, press, hold, hold_to, hold_off, marked, words, field, other, lent: () => lent, keep, found, text, on_glass, reads, readable, article, picture, empties, takes: tree => { trees.set(lent, tree); }, leave };
 })();
