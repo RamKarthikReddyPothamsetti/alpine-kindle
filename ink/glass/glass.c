@@ -5,7 +5,7 @@
 #include "glass_inside.h"
 
 /* The greys that the fast mode moves nothing out of. Our own waveform knows the soft ones. */
-static int stuck_greys(const glass *g) { return g->own ? PICTURE_GREYS : SOFT_GREYS | PICTURE_GREYS | TOLD_DOTS; }
+static int stuck_greys(const glass *g) { return g->own ? PICTURE_GREYS | TOLD_DOTS : SOFT_GREYS | PICTURE_GREYS | TOLD_DOTS; }
 static int has_greys(const glass *g, box b) {
     FOR_CELLS(b, r, c) if (g->greys[r][c] & stuck_greys(g)) return 1;
     return 0;

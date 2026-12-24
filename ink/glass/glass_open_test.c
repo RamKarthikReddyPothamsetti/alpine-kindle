@@ -38,13 +38,14 @@ static int comes_to_rest(double ms) {                         /* and how long th
     while ((glass_next(&g) < 1e17 || !sim_idle(&s)) && s.clock < from + ms) wait_ms(5);
     return (int)(s.clock - from);
 }
+static int own;                                               /* dark pages, and our own waveform has so many pushes */
 /* Lines, letters with soft edges, now and then a dark place; on squared paper or without. */
 static void draw(uint8_t to[H][W]) {
     const int squared = rnd(2);
     for (int y = 0; y < H; y++)
         for (int x = 0, run = 0, v = 255; x < W; x++) {
             if (run-- <= 0) run = 1 + rnd(5), v = rnd(3) ? 255 : rnd(4) ? 0 : 60 + rnd(130);
-            to[y][x] = (uint8_t)(squared && v == 255 && (x % 12 == 0 || y % 12 == 0) ? 170 : v);
+            to[y][x] = (uint8_t)((own ? 255 : 0) ^ (squared && v == 255 && (x % 12 == 0 || y % 12 == 0) ? 170 : v));
         }
 }
 static box room(void) {
@@ -75,7 +76,7 @@ static void note(times *t, double ms, int nr) {
 
 static void he_opens(int nr, int degrees) {
     sim_reset(&s, (unsigned)nr + 7), s.hiccups = 0, went = 0, seed = (unsigned)nr * 7919 + 1;
-    glass_open(&g, &out, 0), glass_warm(&g, degrees), s.told = &g.told;
+    glass_open(&g, &out, own), glass_warm(&g, degrees), glass_dark(&g, own > 0), s.told = &g.told;
     draw(page), glass_show(&g, page[0], W, ALL, LOOK_TEXT, 0), comes_to_rest(9000);
     for (int turn = 0; turn < 3; turn++) {
         draw(home), memcpy(page, home, sizeof page);
@@ -115,8 +116,9 @@ static void he_opens(int nr, int degrees) {
 }
 
 int main(int c, char **v) {
-    if (c < 3 || sim_open(&s, v[1], 0, 1, &out)) return 2;
-    quiet = c > 3, really = out.send, out.send = sends;
+    own = c > 4 ? atoi(v[3]) : 0;                             /* then: PUSHES and the file of that waveform */
+    if (c < 3 || sim_open(&s, v[1], own ? v[4] : 0, 1, &out)) return 2;
+    quiet = c == 4, really = out.send, out.send = sends;
     static const int warmth[] = {30, 22, 15, 3};
     const int many = atoi(v[2]);
     if (!quiet) puts("  degrees   ms at the mean (at worst): the new page begins, all of it moves, nothing is left to do; what he presses turns");

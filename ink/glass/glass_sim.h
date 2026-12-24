@@ -51,6 +51,7 @@ typedef struct {
     int key[GLASS_H][GLASS_W];      /* the kind of refresh that a dot was last sent for */
     short pos[GLASS_H][GLASS_W];    /* pushes from black */
     short run[GLASS_H][GLASS_W];    /* pushes since they last changed their direction, above 0: towards white */
+    uint8_t true_run[GLASS_H][GLASS_W];         /* its last pushes began at a real shade, not at a loose one */
     double until[GLASS_H][GLASS_W]; /* it moves until then */
     long sends, by_mode[16], flashes, dots, area, held; /* held: refreshes that had to wait for dots that still moved */
     double waited, longest;

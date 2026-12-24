@@ -187,14 +187,16 @@ static void table_adds_up(void) {
 /* From every state, for every wish, for every reason: the refresh that the rules name is sent to one dot. Its ink has to be what the next
  * state says, and the way has to end at the wish, cleanly. The ink of an unfinished state may lie at many places; all are tried. */
 static int enough;                                            /* so many pushes the right way a pale dot has at least, and finishing adds the rest */
+static int is_fast(int state) { return state == FAST_BLACK || state == FAST_WHITE; }
 static int fits(int state) {
     const int n = s.name[0][0], run = s.run[0][0];
     if (s.belief[0][0] != g.shine[state] / 17 * 2) return 0;
-    if (state == FAST_BLACK || state == FAST_WHITE) return s.pos[0][0] == (state == FAST_WHITE ? g.pushes : sim_number(&s, 30) - g.pushes);
-    return is_unfinished(state) ? (is_light(state) ? run : -run) >= enough : n == state;
+    /* on its way from a clean grey, and just as far as our waveform counts */
+    if (is_fast(state) && s.true_run[0][0] && s.pos[0][0] == (state == FAST_WHITE ? g.pushes : sim_number(&s, 30) - g.pushes)) return 1;
+    return is_unfinished(state) ? (is_light(state) ? run : -run) >= (is_fast(state) ? g.pushes : enough) : n == state;
 }
 static void put(int state, int at, int run) {
-    s.belief[0][0] = g.shine[state] / 17 * 2, s.run[0][0] = is_light(state) ? run : -run;
+    s.belief[0][0] = g.shine[state] / 17 * 2, s.run[0][0] = is_light(state) ? run : -run, s.true_run[0][0] = 0;
     s.name[0][0] = is_unfinished(state) ? SIM_LOOSE : state, s.pos[0][0] = is_unfinished(state) ? at : sim_number(&s, state);
 }
 static void refresh(int pass, int next) {
@@ -213,7 +215,7 @@ static void every_way(void) {
             const int white = sim_number(&s, 30), fast = own ? own : s.maker[6][s.range].net[0][30];
             OK(g.told == told && g.own == !!own, "told", g.told, told);
             int missing = 0;                                  /* what finishing adds, the lesser of the two sides */
-            for (int side = BLACK; !own && side <= WHITE; side += WHITE) {
+            for (int side = BLACK; side <= WHITE; side += WHITE) {
                 const int st = side ? TOLD_WHITE : TOLD_BLACK, once = g.next[AT_REST][st][side] == side;
                 put(st, 0, 0), refresh(FINISH, side);
                 const int n = abs(s.run[0][0]) * (once ? 1 : 2);
@@ -221,17 +223,16 @@ static void every_way(void) {
             }
             enough = white - missing;
             OK(own || enough <= fast, "finishing and what A2 gives are at least the way from wall to wall", enough, fast);
-            static const int odd[] = {PALE_BLACK, PALE_WHITE, TOLD_BLACK, TOLD_WHITE, HALF_BLACK, HALF_WHITE, LAST_BLACK, LAST_WHITE};
-            for (int i = 0; i < 16 + (own ? 2 : 8); i++)
+            static const int odd[2][8] = {{PALE_BLACK, PALE_WHITE, TOLD_BLACK, TOLD_WHITE, HALF_BLACK, HALF_WHITE, LAST_BLACK, LAST_WHITE}, {PALE_BLACK, PALE_WHITE, TOLD_BLACK, TOLD_WHITE, FAST_BLACK, FAST_WHITE}};
+            for (int i = 0; i < 16 + (own ? 6 : 8); i++)
                 for (int w = 0; w <= 30; w += 2)
                     for (int why = AT_REST; why <= MOVING; why++)
                         for (int at = 0; at <= white; at++) {
-                            int st = i < 16 ? i * 2 : own ? (i % 2 ? FAST_WHITE : FAST_BLACK) : odd[i - 16], steps = 0;
+                            int st = i < 16 ? i * 2 : odd[!!own][i - 16], steps = 0;
                             if (!is_unfinished(st) && at) break;
-                            if (own && is_unfinished(st) && at != (is_light(st) ? own : white - own)) continue;
-                            const int half = st == HALF_BLACK || st == HALF_WHITE || st == LAST_BLACK || st == LAST_WHITE, before = enough + (half ? missing / 2 : 0);
+                            const int half = st == HALF_BLACK || st == HALF_WHITE || st == LAST_BLACK || st == LAST_WHITE, before = is_fast(st) ? own : enough + (half ? missing / 2 : 0);
                             if (half && g.next[AT_REST][TOLD_WHITE][WHITE] == WHITE) break;        /* only where there are two steps */
-                            if (!own && is_unfinished(st) && (is_light(st) ? at : white - at) < before) continue;
+                            if (is_unfinished(st) && (is_light(st) ? at : white - at) < before) continue;
                             put(st, at, before);
                             for (; st != w && steps < 8; steps++) {
                                 const int pass = why < MOVING ? g.pass[why][st][w] : FAST, next = why < MOVING ? g.next[why][st][w] : (w >= 16 ? g.to_white : g.to_black)[st];
@@ -251,7 +252,7 @@ static void every_way(void) {
             /* A page follows a press that the driver still holds back and then skips: from the grey right to the page. */
             for (int st = 0; !own && st < 2; st++)
                 for (int at = enough; at <= white; at++) {
-                    put(odd[2 + st], st ? at : white - at, enough), refresh(DU4, st ? PALE_WHITE : PALE_BLACK);
+                    put(odd[0][2 + st], st ? at : white - at, enough), refresh(DU4, st ? PALE_WHITE : PALE_BLACK);
                     OK(fits(st ? PALE_WHITE : PALE_BLACK), "a skipped step does no harm", told, at);
                 }
         }

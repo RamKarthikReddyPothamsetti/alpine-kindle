@@ -158,7 +158,9 @@ static round_done passes(glass *g, box b, int why, const glass_tally *found, int
     }
     for (int p = 0; p < GLASS_PASSES; p++) {
         if (!found->count[p] || p == took) continue;
-        if ((first != NONE && p != first) || (p == TELL && found->pale)) {
+        /* Settling leaves black and white where a soft grey is wanted, and DU4 would take that on. A page goes first. */
+        const int other = p == SETTLE && why == AT_REST ? DU4 : p == DU4 && why == AFTER_MOVING ? SETTLE : p;
+        if ((first != NONE && p != first) || (p == TELL && found->pale) || (other != p && found->count[other])) {
             forget_marks(g, p);
             more = 1;
             continue;

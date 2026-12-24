@@ -236,7 +236,6 @@ static inline uint8x16_t passes_of(const ways *t, uint8x16_t w, uint8x16_t s, in
         uint8x16_t unfinished = vtstq_u8(s, vdupq_n_u8(1));
         uint8x16_t both = vbslq_u8(light(w), look_up(t->odd[1], s), look_up(t->odd[0], s));
         uint8x16_t p = vshrq_n_u8(both, 5), n = vandq_u8(both, vdupq_n_u8(31));
-        n = vbslq_u8(vandq_u8(is(p, SETTLE), text), w, n);
         pass = vbslq_u8(unfinished, p, pass);
         *next = vbslq_u8(unfinished, n, *next);
     }

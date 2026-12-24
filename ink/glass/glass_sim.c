@@ -85,8 +85,10 @@ void sim_push(glass_sim *s, int x, int y, int mode, int told, int to) {
     const int shade = mode >= 7 ? to : to == 10 ? SIM_G10 : to == 20 ? SIM_G20 : to;
     int at = s->pos[y][x], run = s->run[y][x];
     s->belief[y][x] = to;
+    if (was < SIM_LOOSE) s->true_run[y][x] = 1;               /* what goes one way from a real shade is counted right */
+    else if (t->pushes[a][to][0] && (run > 0) != (t->pushes[a][to][0] > 0)) s->true_run[y][x] = 0;
     if (!t->pushes[a][to][0]) {                               /* the ink stays as it is, whatever the driver believes */
-        if (mode == 8 && to % 10 == 0 && at == sim_number(s, to)) s->name[y][x] = to; /* 10 or 17 pushes: fast black is as dark as dark grey */
+        if (mode == 8 && s->true_run[y][x] && to % 10 == 0 && at == sim_number(s, to)) s->name[y][x] = to; /* 10 or 17 pushes: fast black is as dark as dark grey */
         return;
     }
     const int sum = at + t->net[a][to], known = was < SIM_LOOSE && a == (was == SIM_G10 ? 10 : was == SIM_G20 ? 20 : was);
@@ -102,7 +104,7 @@ void sim_push(glass_sim *s, int x, int y, int mode, int told, int to) {
     else if ((to == 0 && run <= -white) || (to == 30 && run >= white)) clean = 1;
     else {
         const int all = to == 0 ? sum <= 0 : to == 30 ? sum >= white : sum == sim_number(s, shade) && (mode == 8 || sim_range(told) == s->range);
-        clean = all && (mode == 8 ? to % 10 == 0 : known && mode != 4);
+        clean = all && (mode == 8 ? to % 10 == 0 && s->true_run[y][x] : known && mode != 4);
     }
     s->name[y][x] = !clean ? SIM_LOOSE : known && a == to ? was : shade;
     s->pos[y][x] = clean ? sim_number(s, s->name[y][x]) : at;

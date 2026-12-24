@@ -19,8 +19,8 @@
 enum {
     GLASS_CHANGES = 12,     /* after this many changes of a place, the next new page comes with a flash */
     GLASS_CHANGES_DARK = 6, /* dark pages show old letters sooner (a guess) */
-    /* ms without movement until a dark page is settled: that takes 0.14 s and nothing blinks */
-    GLASS_REST_OWN = 200,
+    /* ms without movement until a dark page is settled: that takes 0.14 s, and up to 0.7 s where something went there and back */
+    GLASS_REST_OWN = 600,
     GLASS_REST_A2 = 1000,   /* the same for a light page: that takes 0.4 to 0.7 s, and his next swipe would have to wait for it */
     GLASS_REST_ARROW = 3500, /* where an arrow went: not while he uses it, for it would have to wait those 0.35 s */
     GLASS_AGAIN = 450,      /* what changes for the third time within so long moves: pictures come five times a second or more, a man opens two pages in half a second at best */

@@ -71,7 +71,7 @@ static int dark_rule(const glass *g, int why, int s, int w, way *to) {
         return 1;
     }
     if (why != BEFORE_MOVING && same_side && (s == FAST_WHITE || s == FAST_BLACK)) {
-        *to = (way){SETTLE, is_text(w) ? w : solid};
+        *to = (way){SETTLE, solid};
         return 1;
     }
     if (why != BEFORE_MOVING && (s == FAST_WHITE || s == FAST_BLACK)) {
@@ -123,11 +123,16 @@ static void set_fast_states(glass *g) {
         g->to_black[WHITE] = g->to_black[PALE_WHITE] = g->to_black[HALF_WHITE] = PALE_BLACK;
         return;
     }
-    g->to_white[BLACK] = FAST_WHITE;
-    g->to_white[FAST_BLACK] = g->to_white[DARK] = g->to_white[LIGHT] = WHITE;
-    g->to_black[WHITE] = g->to_black[LIGHT] = FAST_BLACK;
-    g->to_black[FAST_WHITE] = BLACK;
-    g->to_black[DARK] = g->pushes >= 11 ? BLACK : FAST_BLACK; /* dark grey is 11 pushes from black */
+    /* 10 to 17 pushes of 21, and settling adds the others. There and back is not clean here either: the driver believes it is home, the ink
+     * is pale. */
+    g->to_white[BLACK] = g->to_white[PALE_BLACK] = FAST_WHITE;
+    g->to_black[WHITE] = g->to_black[PALE_WHITE] = FAST_BLACK;
+    g->to_white[FAST_BLACK] = PALE_WHITE;
+    g->to_black[FAST_WHITE] = PALE_BLACK;
+    /* From a clean grey the pushes to the wall are counted right. Dark grey is 11 pushes from black. */
+    g->to_white[DARK] = g->to_white[LIGHT] = WHITE;
+    g->to_black[LIGHT] = FAST_BLACK;
+    g->to_black[DARK] = g->pushes >= 11 ? BLACK : FAST_BLACK;
 }
 static void set_shine(glass *g) {
     const glass_finish *f = &range[range_of(g->told)].finish;
