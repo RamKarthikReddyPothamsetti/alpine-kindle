@@ -71,7 +71,7 @@ static int give(int fd, int type, const void *d, int n) {
     return all_of(fd, h, HEAD + n);                       /* a small one in one piece: each piece takes a place in the connection */
 }
 static void tell(int type, const void *d, int n) { if (type == PAGE) F.stands = 1; if (!give(0, type, d, n)) exit(0); }
-static void say(const char *s, int stays) { char m[400]; if (stays) F.stands = 0; int n = snprintf(m + 1, sizeof m - 1, "%s", s); m[0] = (char)stays, tell(SAY, m, n + 2); }
+static void say(const char *s, int stays) { char m[1 + 400 + 1]; /* engine.c: a sentence has up to 400 bytes */ if (stays) F.stands = 0; int n = snprintf(m + 1, sizeof m - 1, "%s", s); m[0] = (char)stays, tell(SAY, m, n + 2); }
 static void start_page(front *f) {                         /* the app draws it itself */
     uint8_t m[22] = {0};
     f->keeps = 0, f->url[0] = 0, f->edition++, memcpy(m, &f->edition, 4), m[4] = 1, m[12] = 1072 & 255, m[13] = 1072 >> 8, m[16] = 200, tell(PAGE, m, sizeof m);

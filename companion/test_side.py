@@ -150,7 +150,7 @@ def look_once_sideways_back_and_high_film():
                 "full": state["full"], "still": (0, 0)}
     def js(expr):
         there = got()["there"]
-        return there if expr == "alpine.there()" else [there, [], [], None] if expr.startswith("[alpine.there()") else got()
+        return there if expr == "alpine.there()" else [there, [], [], None, {}] if expr.startswith("[alpine.there()") else got()
     p.js = js
     # turned on and film full screen: first look sets the side and asks for another one
     assert p.look_once() is None

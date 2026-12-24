@@ -1,8 +1,8 @@
 // Checks for companion/live.js findings with node and a small fake DOM. Run: node companion/tests/test_live_js.js [NAME ...]
 'use strict';
 const assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const { makeEnvironment, Element } = require('./fakedom.js');
-const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'live.js'), 'utf8');
+const { makeEnvironment, inkCanvas, Element } = require('./fakedom.js');
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'live.js'), 'utf8'), PAGE = ['tube.js', 'page.js'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
@@ -91,6 +91,27 @@ test('l17_live_look_skips_unchanged_dom', () => {
   assert(look, 'look interval missing');
   look.fn(); look.fn();
   assert.strictEqual(scans, 0, 'look() walked the whole DOM with no changes: ' + scans);
+});
+
+test('l18_a_film_in_a_shadow_that_comes_late_is_found', () => {   // <my-player> stands in the page, and its program comes later: the page has no more elements than before
+  const { env, intervals } = rawEnv(), host = new Element('my-player', env.document); env.document.body.append(host);
+  vm.runInNewContext(SOURCE, env);
+  const look = [...intervals.values()].find(i => i.ms === 1000), v = video(env); look.fn(); v.remove();
+  env.alpineLive.drop(); look.fn(); look.fn();
+  const late = video(env); late.remove(); host.attachShadow({ mode: 'open' }).append(late);
+  for (let i = 0; i < 5; i++) look.fn();
+  assert(env.alpineLive.eye() === late, 'nobody looked into it');
+});
+
+test('l19_a_faint_veil_in_any_notation_of_colours_covers_no_film', () => {
+  const over = backgroundColor => {
+    const { env, told } = rawEnv({ ctx: inkCanvas({ 'oklab(0 0 0 / 0.1)': [0, 0, 0, 26] }), performance: { now: () => 5000, timeOrigin: 1000 } }), v = video(env, { readyState: 4 });
+    const veil = new Element('div', env.document, { rect: { left: 0, top: 0, width: 400, height: 400 }, computed: { backgroundColor } }); env.document.body.append(veil); env.document.body.rect = { left: 0, top: 0, width: 535, height: 672 };
+    env.document.elementsFromPoint = () => [veil, v];
+    vm.runInNewContext(PAGE, env); vm.runInNewContext(SOURCE, env); env.alpineLive.see();
+    return JSON.parse(told.filter(m => m.includes('"over"')).at(-1)).over[2];
+  };
+  assert.deepStrictEqual(['rgba(0, 0, 0, 0.1)', 'oklab(0 0 0 / 0.1)', 'rgb(0, 0, 0)'].map(over), [0, 0, 1]);
 });
 
 (async () => {

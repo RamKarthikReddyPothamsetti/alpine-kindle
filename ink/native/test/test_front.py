@@ -32,4 +32,12 @@ with tempfile.TemporaryDirectory() as d:
     t = started(d, 77, 'a.example'); check(t < 1.5, 'he wants a page: at once', t)
     t = started(d, 77); check(2.5 < t < 3.9, 'he reads a page of the computer, which may come back: later', t)
     t = started(d, 0, 'a.example', 'wait'); check(2.5 < t < 3.9, 'for measuring: later, as it was', t)
+    # What a page says in a dialog comes as a sentence of up to 400 bytes (engine.c): all of it goes on, and nothing that lies behind it.
+    ours, its = socket.socketpair(); words = b'x' * 400; open(d + '/engine', 'w').write('#!/usr/bin/env python3\nimport os, struct, time\nrec = lambda t, m: struct.pack("<IBB", len(m), 5, t) + m\nos.write(0, rec(27, b"") + rec(22, b"\\0" + b"x" * 400 + b"\\0")); time.sleep(2)\n')
+    p = subprocess.Popen([d + '/front', 'image', 'folder'], stdin=its, stderr=subprocess.DEVNULL); its.close(); ours.settimeout(4); ours.sendall(struct.pack('<IBB', 25, 5, 16) + b'1 0 200 1072 1448 0 0     '[:25]); got = b''
+    try:
+        while words not in got and (more := ours.recv(4096)): got += more
+    except OSError: pass
+    ours.close(); p.wait(5); checks += 1
+    if struct.pack('<IBB', 402, 5, 22) + b'\0' + words + b'\0' not in got: failed += 1; print('FAILED: a long sentence goes on whole')
 print(checks, 'checks,', failed, 'failed'); raise SystemExit(failed > 0)

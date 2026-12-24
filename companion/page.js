@@ -27,16 +27,18 @@ globalThis.alpine ??= (() => {
   const lit = new CSSStyleSheet();
   lit.replaceSync(`html { filter: invert(1) brightness(1.25) !important; } ${PHOTOS} { filter: brightness(.8) invert(1) !important; } ${PHOTOS} ${PHOTOS} { filter: none !important; }
     *, ::before, ::after { backdrop-filter: none !important; }`);   // Chrome draws those white under a turned page
-  const inks = new Map(), dot = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
-  const ink = c => {   // a colour in any notation -> how light it is, 0 to 255; null: one sees through it
-    if (!inks.has(c)) {
-      if (inks.size > 500) inks.clear();
+  const tints = new Map(), dot = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  const tint = c => {   // a colour in any notation (rgb, oklch, color-mix ...) -> [red, green, blue: 0 to 255, how solid it is: 0 to 1]
+    if (!tints.has(c)) {
+      if (tints.size > 500) tints.clear();
       dot.clearRect(0, 0, 1, 1); dot.fillStyle = '#000'; dot.fillStyle = c; dot.fillRect(0, 0, 1, 1);
       const [r, g, b, a] = dot.getImageData(0, 0, 1, 1).data;
-      inks.set(c, a < 128 ? null : .3 * r + .59 * g + .11 * b);
+      tints.set(c, [r, g, b, a / 255]);
     }
-    return inks.get(c);
+    return tints.get(c);
   };
+  const light = c => { const [r, g, b] = tint(c); return .3 * r + .59 * g + .11 * b; };   // 0 to 255
+  const ink = c => tint(c)[3] < .5 ? null : light(c);   // null: one sees through it
   let litAt = 0, litFrom = 0, litKey = null;
   const lighten = () => {
     if (window !== top || !document.body || !/html/.test(document.contentType)) return;
@@ -223,11 +225,11 @@ globalThis.alpine ??= (() => {
     return n < 5;
   };
   const pictures = (z, store = true) => {
-    const root = reading() ? shadow : document, found = new Set(root.querySelectorAll('img, video, canvas, svg, iframe')), out = [];
+    const root = reading() ? shadow : document, found = new Set(root.querySelectorAll('img, video, canvas, svg, iframe')), asked = new Set(found), out = [];
     // Backgrounds: only the elements under a grid of points are asked, because asking every element is slow on a long page.
     for (let i = 0; i < 8; i++) for (let j = 0; j < 10; j++)
       for (const e of root.elementsFromPoint((i + .5) * innerWidth / 8, (j + .5) * innerHeight / 10))
-        if (!found.has(e) && getComputedStyle(e).backgroundImage.includes('url(')) found.add(e);
+        if (!asked.has(e)) { asked.add(e); if (getComputedStyle(e).backgroundImage.includes('url(')) found.add(e); }   // what holds the whole page lies under every point: asked once
     if (store) named.clear();
     for (const e of found) {
       const at = spot(e, z);
@@ -373,9 +375,10 @@ globalThis.alpine ??= (() => {
 
   // ---- can anything under this point still move up or down? ----
   const movable = (e, down) => down ? e.scrollTop + e.clientHeight < e.scrollHeight - 1 : e.scrollTop > 0;
+  const flow = e => e ? getComputedStyle(e).overflowY : '';   // a drawing or a feed opened by itself (.svg, .xml) has no body
   const room = (x, y, down) => {
     if (reading()) return movable(host, down);
-    const page = document.scrollingElement || document.documentElement, flow = e => e ? getComputedStyle(e).overflowY : '';
+    const page = document.scrollingElement || document.documentElement;
     let e = document.elementFromPoint(x, y);
     for (let inner; (inner = e?.shadowRoot?.elementFromPoint(x, y)) && inner !== e;) e = inner;
     for (; e; e = e.assignedSlot || e.parentElement || e.getRootNode().host)
@@ -402,7 +405,7 @@ globalThis.alpine ??= (() => {
   // things sit (some points near both edges); one that is higher than 60 % of the view is no bar but a sheet, and left out.
   // Of a thing that stands still only what one can see of it stands still: many sites lay a see-through box over the page, with a round button and a bar in it (X). Its parts with a
   // ground of their own, or itself. A bar from edge to edge counts in whole rows (bars); all others are boxes that float over the page (floats): the page goes on under them.
-  const paints = st => { const a = st.backgroundColor.match(/[\d.]+/g); return a && (a[3] === undefined || +a[3] > .05) || st.backgroundImage !== 'none' || !!st.backdropFilter && st.backdropFilter !== 'none'; };
+  const paints = st => tint(st.backgroundColor)[3] > .05 || st.backgroundImage !== 'none' || !!st.backdropFilter && st.backdropFilter !== 'none';
   // Signs and words without a ground count as well, and so does what sticks out of its ground (a bar that is just growing smaller). What cannot be seen is no part.
   // Signs that lie over half of the view together are one bar, with a ground or without: what holds them all. Gives [element, has it a ground].
   const inside = (r, o) => r.left > o.left - 2 && r.right < o.right + 2 && r.top > o.top - 2 && r.bottom < o.bottom + 2;
@@ -427,12 +430,12 @@ globalThis.alpine ??= (() => {
   };
   let floating = [];   // the parts that float over the page in this view
   // The page's own ground, for a bar through which the page shines: on paper that is only dirt.
-  const ground = () => { for (const e of [document.body, document.documentElement]) { const c = getComputedStyle(e).backgroundColor, a = c.match(/[\d.]+/g); if (a && a[3] === undefined) return c; } return '#fff'; };
+  const ground = () => { for (const e of [document.body, document.documentElement]) { const c = getComputedStyle(e).backgroundColor; if (tint(c)[3] === 1) return c; } return '#fff'; };
   const solid = e => {
-    const st = getComputedStyle(e), a = st.backgroundColor.match(/[\d.]+/g);
-    if (st.backgroundImage !== 'none' || a && a[3] === undefined) return;
-    const light = c => { const q = c.match(/[\d.]+/g); return q && q.length > 2 ? .3 * q[0] + .59 * q[1] + .11 * q[2] : 255; }, words = [...e.querySelectorAll('*')].find(c => c.tagName === 'svg' || [...c.childNodes].some(d => d.nodeType === 3 && d.data.trim()));
-    const paper = [ground(), a && +a[3] > .05 && `rgb(${a.slice(0, 3)})`].find(c => c && Math.abs(light(c) - light(getComputedStyle(words || e).color)) > 90);
+    const st = getComputedStyle(e), own = tint(st.backgroundColor);
+    if (st.backgroundImage !== 'none' || own[3] === 1) return;
+    const words = [...e.querySelectorAll('*')].find(c => c.tagName === 'svg' || [...c.childNodes].some(d => d.nodeType === 3 && d.data.trim()));
+    const paper = [ground(), own[3] > .05 && `rgb(${own.slice(0, 3)})`].find(c => c && Math.abs(light(c) - light(getComputedStyle(words || e).color)) > 90);
     if (!paper) return;   // its words could not be read on it
     e.style.setProperty('background-color', paper, 'important'); e.style.setProperty('backdrop-filter', 'none', 'important');
   };
@@ -450,9 +453,15 @@ globalThis.alpine ??= (() => {
       .map(r => { const x = Math.max(0, r.left), y = Math.max(0, r.top); return [Math.floor(x * z), Math.floor(y * z), Math.ceil((Math.min(w, r.right) - x) * z), Math.ceil((Math.min(vh, r.bottom) - y) * z)]; });
   };
   // For a picture of the page without them. Not `visibility`: what is in them would follow one picture later for each step inwards.
+  const veiled = new Map();   // what its own style said meanwhile: many sites hide a thing in their style sheet and show it with `opacity: 1` here
   const unseen = on => {
-    for (const e of floating) if (on) { e.style.setProperty('transition', 'none', 'important'); e.style.setProperty('opacity', '0', 'important'); }
-      else { e.style.removeProperty('opacity'); getComputedStyle(e).opacity; e.style.removeProperty('transition'); }   // seen again at once
+    if (on) for (const e of floating) {
+      if (!veiled.has(e)) veiled.set(e, ['opacity', 'transition'].map(k => [k, e.style.getPropertyValue(k), e.style.getPropertyPriority(k)]));
+      e.style.setProperty('transition', 'none', 'important'); e.style.setProperty('opacity', '0', 'important');
+    } else {
+      for (const [e, [opacity, transition]] of veiled) { e.style.setProperty(...opacity); getComputedStyle(e).opacity; e.style.setProperty(...transition); }   // seen again at once
+      veiled.clear();
+    }
   };
   // A list that is built while one scrolls moves its lines once it knows how high they are: then the picture shows another place than the one we asked for. Where some things stood:
   let stood = { y: 0, at: [] };
@@ -497,8 +506,8 @@ globalThis.alpine ??= (() => {
   };
   // Does the window itself scroll? (Not when a list inside the page does, or the page is shorter than its window.)
   const scrolls = () => {
-    const root = document.scrollingElement || document.documentElement, flow = getComputedStyle(document.documentElement).overflowY;
-    return !reading() && root.scrollHeight > innerHeight + 1 && flow !== 'hidden' && !(flow === 'visible' && getComputedStyle(document.body).overflowY === 'hidden');
+    const root = document.scrollingElement || document.documentElement, own = flow(document.documentElement);
+    return !reading() && root.scrollHeight > innerHeight + 1 && own !== 'hidden' && !(own === 'visible' && flow(document.body) === 'hidden');
   };
 
   // Rows at the top and at the bottom of the view that stay where they are when he scrolls: the Kindle moves only the others with his finger. Bars, or all that is outside of
@@ -1056,7 +1065,7 @@ globalThis.alpine ??= (() => {
 
   let mark = null;
   return {
-    moves, place, field, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here((x, y) => movie(x, y, true)),
+    moves, place, field, tint, ink, loose, still, room: here(room), aside: here(aside), button: here(button), box: here(box), where, reader, undo, reopen, exits: (x, y, near) => x === null ? exits(null) : here(exits)(x, y, near), video: isVideo, movie: here((x, y) => movie(x, y, true)),
     pause: () => { for (const v of document.querySelectorAll('video')) v.pause(); },
     press: (x, y) => { const p = here(press)(x, y); return p && [p[0] - visualViewport.offsetLeft, p[1] - visualViewport.offsetTop]; },
     look: (z, moving, ahead, live, rows) => {
@@ -1077,6 +1086,7 @@ globalThis.alpine ??= (() => {
       catch (e) { quiet = performance.now() + 150, apart = false; throw e; } },
     there,
     floats: z => floats(z), hides: z => hides(z),
+    lie: z => Object.fromEntries([...named].map(([name, e]) => [name, spot(e, z)?.[0]])),   // where the pictures of the last look are now
     slipped: () => stood.y !== scrollY || stood.at.some(([e, top]) => !e.isConnected || Math.abs(e.getBoundingClientRect().top - top) > .5),
     back: y => { try { unseen(false); scrollTo({ top: y, behavior: 'instant' }); return place(); } finally { quiet = performance.now() + 150, apart = false; } },
     lane: laneAt, laneTo,

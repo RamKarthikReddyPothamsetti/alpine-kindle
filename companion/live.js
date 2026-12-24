@@ -4,7 +4,7 @@ globalThis.alpineLive ??= (() => {
   const tell = o => globalThis.alpineToMac?.(typeof o === 'string' ? o : JSON.stringify(o));
   const ids = new WeakMap(), hushed = new WeakSet(), voiced = new WeakSet(), quiet = new WeakSet(), keyed = new WeakSet(), lit = new WeakSet(), away = new WeakSet(), sound = new WeakMap(), roots = new Set(), frames = new Map();
   const now = () => performance.now(), runs = v => !v.paused && !v.ended;
-  let count = 0, eye = null, paused = null, job = null, ctx = null, lag = 250, cover = null, tapped = -1e9, told = '', toldFrames = '', timer = 0, over = [0, 0, 0], overAt = -1e9, last = null, watch = 0, lookSig = null;
+  let count = 0, eye = null, paused = null, job = null, ctx = null, lag = 250, cover = null, tapped = -1e9, told = '', toldFrames = '', timer = 0, over = [0, 0, 0], overAt = -1e9, last = null, watch = 0, lookSig = null, same = 0;
 
   // ---- which one he watches ----
   // As in page.js: drawings that play round and round are none; on YouTube only the page's own video, not the moving samples in a list.
@@ -56,7 +56,7 @@ globalThis.alpineLive ??= (() => {
   const scan = () => {   // what is inside open shadow roots tells the document nothing: they are looked for
     for (const r of roots) if (r.host && !r.host.isConnected) roots.delete(r);
     const sig = () => [document.getElementsByTagName('*').length, document.getElementsByTagName('video').length, document.getElementsByTagName('audio').length, roots.size].join();
-    if (sig() === lookSig) return;
+    if (sig() === lookSig && ++same % 5) return;   // a shadow that an element gets later, and what changes inside one, is in none of these numbers: every fifth time all the same
     const all = [document]; let root;
     while ((root = all.pop())) {
       if (!roots.has(root)) { roots.add(root); for (const k of ['play', 'playing', 'pause', 'ended', 'waiting', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'resize', 'ratechange', 'volumechange', 'encrypted', 'waitingforkey']) root.addEventListener(k, heard, true); }
@@ -107,7 +107,7 @@ globalThis.alpineLive ??= (() => {
 
   // What the page has laid over it and what is not the player's own: [rows covered at its top, at its bottom (a bar that stands still), share of the rest].
   const player = v => { let box = v; for (const u of upward(v)) if (size(u) <= size(v) * 1.35) box = u; else if (size(u)) break; return box; };
-  const paint = e => { const s = getComputedStyle(e); return /^(img|canvas|iframe|video|svg)$/i.test(e.tagName) || s.backgroundImage !== 'none' || (s.backgroundColor.startsWith('rgba') ? parseFloat(s.backgroundColor.split(',')[3]) > .25 : true); };
+  const paint = e => { const s = getComputedStyle(e); return /^(img|canvas|iframe|video|svg)$/i.test(e.tagName) || s.backgroundImage !== 'none' || alpine.tint(s.backgroundColor)[3] > .252; };   // a quarter is 64 of 255
   const covers = (v, [x, y, w, h]) => {
     const box = player(v), mine = new Set(upward(v)), deep = (a, b, root = document) => root.elementsFromPoint(a, b).flatMap(e => e.shadowRoot && e.shadowRoot !== root ? [...deep(a, b, e.shadowRoot), e] : [e]);
     let top = 0, bottom = 0, n = 0, hit = 0;
@@ -172,7 +172,7 @@ globalThis.alpineLive ??= (() => {
         'white-space': 'pre-line', font: '300 20px/26px "Helvetica Neue", Helvetica, Arial, sans-serif' })) line.style.setProperty(k, c, 'important');
     }
     if (line.parentNode !== f) f.append(line);
-    let c = '#fff'; for (let e = f; e; e = e.parentElement) { const g = getComputedStyle(e).backgroundColor.match(/[\d.]+/g); if (g && g[3] !== '0') { c = +g[0] > 127 ? '#000' : '#fff'; break; } }
+    let c = '#fff'; for (let e = f; e; e = e.parentElement) { const g = alpine.ink(getComputedStyle(e).backgroundColor); if (g !== null) { c = g > 127 ? '#000' : '#fff'; break; } }
     line.style.setProperty('color', c, 'important'); line.style.setProperty('top', Math.round(r.bottom + used + (tall ? 14 : 4)) + 'px', 'important');
     text = text.replace(/\s+/g, ' ').trim(); if (line.textContent !== text) line.textContent = text;
     return true;

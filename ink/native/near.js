@@ -60,7 +60,7 @@ globalThis.near = (() => {
       const says = i.n ? i.n.data : i.kind === 1 ? (i.e.currentSrc ?? '') + i.e.complete + i.e.naturalWidth : i.e.value, was = seen.get(key); now.set(key, [i.y, i.y + i.h, says, i.x]);
       if (!was) rows.push([i.y, i.y + i.h]); else { if (far(was[0], i.y) || far(was[1], i.y + i.h) || far(was[3], i.x) || was[2] !== says) rows.push([was[0], was[1]], [i.y, i.y + i.h]); seen.delete(key); }
     }
-    for (const [key, w] of seen) if (w[1] < from || w[0] > to) now.set(key, w); else rows.push([w[0], w[1]]);
+    for (const [key, w] of seen) if (key.isConnected && (w[1] < from || w[0] > to)) now.set(key, w); else rows.push([w[0], w[1]]);
     seen = now; rows.sort((a, b) => a[0] - b[0]); const out = [];
     for (const [a, b] of rows) { const l = out.at(-1); if (l && a < l[1] + 64) l[1] = Math.max(l[1], b); else out.push([a, b]); }
     const long = document.documentElement.scrollHeight; if (long !== length) { if (from > 0) out.unshift([0, Math.max(0, from)]); out.push([to, 1e7]); length = long; }      // all that lies further away may have moved

@@ -94,7 +94,8 @@ class Film:
                     text, self.next = self.next, None
                     if not text and (self.shut or not again): continue
                 if not text:                               # nothing new comes: the last picture gets the fields that it lacks
-                    turn, again = max(turn + 1, int(self.clock.at(time.time()) * self.rate // 1000)), again - 1
+                    at = self.clock.at(time.time())   # None: beat() has just forgotten it, for the player goes on after a wait
+                    turn, again = turn + 1 if at is None else max(turn + 1, int(at * self.rate // 1000)), again - 1
                     self.work(turn, grey); continue
                 _, _, at, gap, wall, data = text.split(" ", 5)
                 at, gap = int(at) / 1000 / self.pace, int(gap) / 1000 / self.pace   # ms
@@ -347,10 +348,9 @@ class Live:
                 if not self.news and not self.ending: self.cond.wait(0.05 if self.film or self.box != NONE or self.runs(self.eyes.get(self.eye)) else 1)
                 if self.ending: break
                 jobs, self.inbox, self.news = list(self.inbox), collections.deque(), False
-            try:
-                for job in jobs: self.do(*job)
-                self.think()
-            except Exception as e: self.log("live: %s: %s" % (type(e).__name__, str(e)[:200])); time.sleep(0.2)   # one video may fail, the service never
+            for step, *what in [(self.do, *job) for job in jobs] + [(self.think,)]:
+                try: step(*what)
+                except Exception as e: self.log("live: %s: %s" % (type(e).__name__, str(e)[:200])); time.sleep(0.2)   # one video may fail, the service never, nor what else was said
         self.end()
 
     def do(self, who, word, parts):
@@ -423,13 +423,13 @@ class Live:
         while True:
             v = self.holds[key]["view"] if key != self.eye else e["view"]
             a = [max(a[0], v[0]), max(a[1], v[1]), min(a[2], v[0] + v[2]), min(a[3], v[1] + v[3])]
+            if a[2] <= a[0] or a[3] <= a[1]: return None   # also a frame without width, which has no scale
             if key not in self.up: break
             name, outer = "%s %s" % key, self.up[key]
             if outer not in self.holds or name not in self.holds[outer]["frames"]: return None
             fx, fy, fw, fh = self.holds[outer]["frames"][name]; k, key = fw / v[2], outer
             x, y, w, h = fx + x * k, fy + y * k, w * k, h * k
             a = [max(fx, fx + a[0] * k), max(fy, fy + a[1] * k), min(fx + fw, fx + a[2] * k), min(fy + fh, fy + a[3] * k)]
-        if a[2] <= a[0] or a[3] <= a[1]: return None
         return a, v, x, y, w, h
 
     def glass(self, a, v):
@@ -469,16 +469,17 @@ class Live:
         def parents(t):
             yield t["frame"]["id"], t["frame"].get("parentId")
             for k in t.get("childFrames", ()): yield from parents(k)
+        way = {}                                           # known only when all of it is: half of it would put the film at a wrong place for good
         while key not in self.up:
             frame = self.worlds.get(key); outer = frame and dict(parents(c.call("Page.getFrameTree", {}, key[0], 2)["frameTree"])).get(frame)
-            if not outer: return key != self.eye           # the top
+            if not outer: self.up.update(way); return key != self.eye   # the top
             up = next((k for k, f in self.worlds.items() if f == outer), None)   # it may be in another process
             if not up: return False
             node = c.call("DOM.getFrameOwner", {"frameId": frame}, up[0], 2)["backendNodeId"]
             item = c.call("DOM.resolveNode", {"backendNodeId": node, "executionContextId": up[1]}, up[0], 2)["object"]["objectId"]
             c.call("Runtime.callFunctionOn", {"objectId": item, "functionDeclaration": "function (n) { alpineLive.follow.call(this, n); }", "arguments": [{"value": "%s %s" % key}]}, up[0], 2)
-            self.up[key] = key = up
-        return True
+            way[key] = up; key = up
+        self.up.update(way); return True
 
     # ---- what is to be seen now ----
     def runs(self, e): return bool(e) and e["s"] in ("play", "wait", "seek") and not e.get("no")

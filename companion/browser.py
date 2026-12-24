@@ -512,10 +512,11 @@ class Page:
                 shot = c.send("Page.captureScreenshot", {"format": "png", "optimizeForSpeed": True})
                 png = base64.b64decode(shot.get()["data"])
                 # Right after a swipe the page still tells its old place, and the picture has the new one already: the places of the pictures
-                # are then one step behind (a light drawing got dark strips at its top and bottom). So: asked again once the picture is there.
-                after, boxes, got["hides"], by = self.js("[alpine.there(), alpine.floats(%s), alpine.hides(%s), alpine.moves()]" % (self.zoom, self.zoom))
+                # are then one step behind (a light drawing got dark strips at its top and bottom). So: asked again once the picture is there. The same when a bar
+                # has just come back over them: it is no part of the picture behind it, and must not be turned with it.
+                after, boxes, got["hides"], by, lie = self.js("[alpine.there(), alpine.floats(%s), alpine.hides(%s), alpine.moves(), alpine.lie(%s)]" % ((self.zoom,) * 3))
                 if by: self.moves, self.told = [a + b for a, b in zip(self.moves, by)], True
-                if after[:3] != got["there"][:3] and after[3:] == got["there"][3:]: got = {**self.js(ask), "hides": got["hides"]}; after = self.js("alpine.there()")
+                if after[3:] == got["there"][3:] and (after[:3] != got["there"][:3] or any(lie.get(p[4]) != p[:4] for p in got["pictures"])): got = {**self.js(ask), "hides": got["hides"]}; after = self.js("alpine.there()")
             except ChromeError: time.sleep(0.05); continue
             got["changes"] = bool(got.get("floats")) and boxes != got["floats"]
             if got["changes"]: got["floats"] = boxes   # what stays while he scrolls: its last place. Where it was a moment ago is in "hides"

@@ -1,7 +1,7 @@
 // Checks for companion/page.js findings with node and a small fake DOM. Run: node companion/tests/test_page_js.js [NAME ...]
 'use strict';
 const assert = require('assert'), fs = require('fs'), vm = require('vm'), path = require('path');
-const { makeEnvironment, Element, Text } = require('./fakedom.js');
+const { makeEnvironment, inkCanvas, Element, Text } = require('./fakedom.js');
 const SOURCE = ['tube.js', 'page.js'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');   // together, as browser.py loads them
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -293,6 +293,46 @@ test('p24_rows_sent_ahead_have_no_floating_button', () => {
   env.alpine.look(2, [], true, false, true);
   env.alpine.laneAway(900, 2, false); assert.strictEqual(round.style.getPropertyValue('opacity'), '0', 'it is in the rows, and once more on the screen');
   env.alpine.laneBack(0); assert.strictEqual(round.style.getPropertyValue('opacity'), '', 'it did not come back');
+});
+
+// A thing that stands still in the window, on a page that scrolls.
+function stuck(env, tag, rect, computed, style = {}) {
+  const doc = env.document, e = new Element(tag, doc, { text: 'Menu', rect, computed: { position: 'fixed', transform: 'none', ...computed } });
+  for (const [k, v] of Object.entries(style)) e.style.setProperty(k, v);
+  doc.body.append(e); doc.documentElement.scrollHeight = 5000;
+  doc.elementsFromPoint = (x, y) => x >= rect.left && x < rect.left + rect.width && y >= rect.top && y < rect.top + rect.height ? [e] : [];
+  return e;
+}
+
+test('p25_a_page_without_a_body_can_be_looked_at', () => {   // a tall drawing (.svg) or a feed (.xml) that is opened by itself
+  const env = makeEnvironment(), doc = env.document; doc.body = null; doc.documentElement.scrollHeight = 5000;
+  vm.runInNewContext(SOURCE, env);
+  assert.strictEqual(env.alpine.look(2, [], true, false, true).scrolls, true);
+});
+
+test('p26_read_ahead_leaves_the_pages_own_opacity', () => {   // jQuery's fadeIn and many others leave `opacity: 1` on what their style sheet hides
+  const env = makeEnvironment(), e = stuck(env, 'button', { left: 460, top: 560, width: 56, height: 56 }, {}, { opacity: '1', transition: 'opacity 1s' });
+  vm.runInNewContext(SOURCE, env);
+  env.alpine.look(2, [], true, false, true); env.alpine.laneAway(900, 2, false); assert.strictEqual(e.style.getPropertyValue('opacity'), '0');
+  env.alpine.laneBack(0); env.alpine.laneBack(0);   // browser.py asks up to three times
+  assert.deepStrictEqual(['opacity', 'transition'].map(k => [e.style.getPropertyValue(k), e.style.getPropertyPriority(k)]), [['1', ''], ['opacity 1s', '']]);
+});
+
+test('p27_a_bar_in_any_notation_of_colours_keeps_its_words', () => {   // white words on a dark bar one sees through: on white paper they would be gone
+  const known = { 'oklab(0.2 0 0 / 0.8)': [22, 22, 22, 204], 'oklch(1 0 0)': [255, 255, 255, 255], '#fff': [255, 255, 255, 255] };
+  const paper = (backgroundColor, color) => { const env = makeEnvironment({ ctx: inkCanvas(known) }), e = stuck(env, 'header', { left: 0, top: 0, width: 535, height: 50 }, { backgroundColor, color });
+    vm.runInNewContext(SOURCE, env); env.alpine.look(2, [], true, false, true); return e.style.getPropertyValue('background-color'); };
+  assert.strictEqual(paper('rgba(22, 22, 22, 0.8)', 'rgb(255, 255, 255)'), 'rgb(22,22,22)');
+  assert.strictEqual(paper('oklab(0.2 0 0 / 0.8)', 'oklch(1 0 0)'), 'rgb(22,22,22)');
+});
+
+test('p28_a_background_is_asked_for_once_in_a_look', () => {   // 80 points, and what holds the whole page lies under all of them
+  const env = makeEnvironment(), doc = env.document, whole = { left: 0, top: 0, width: 535, height: 672 };
+  const photo = new Element('div', doc, { rect: whole, computed: { backgroundImage: 'url("a.jpg")' } }), plain = new Element('div', doc, { rect: whole }); doc.body.append(photo, plain);
+  doc.elementsFromPoint = () => [plain, photo]; doc.elementFromPoint = () => photo;
+  let asked = 0; const style = env.getComputedStyle; env.getComputedStyle = e => { if (e === plain) asked++; return style(e); };
+  vm.runInNewContext(SOURCE, env); const got = env.alpine.look(2, []);
+  assert.strictEqual(got.pictures.length, 1); assert(asked < 10, 'asked ' + asked + ' times');
 });
 
 (async () => {

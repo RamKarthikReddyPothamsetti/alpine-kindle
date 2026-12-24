@@ -1267,6 +1267,15 @@ def strips():
             ok("%d dots a second: no dark row in any picture" % speed, len(seen) >= 10 and not bad, "%d pictures, %d with a dark row %s" % (len(seen), len(bad), bad[:4]))
             mac.js("scrollTo(0, 0)"); time.sleep(.8)
         ok("no error in the log", not any("rror" in l for l in mac.log), mac.log[-3:]); ok("everything the Kindle got was as agreed", not k.wrong, k.wrong[:5])
+        # A bar that comes back over a drawing between the question where the drawings are and the picture (a list on X, 25 Dec 2026): it stays white.
+        mac.js("scrollTo(0, 600); document.body.insertAdjacentHTML('beforeend', `<div id=bar style='position:fixed;top:0;left:0;right:0;height:120px;background:#fff;transform:translateY(-200px)'>Bar</div>`), 1"); time.sleep(1.2)
+        mac.js("scrollTo(0, document.querySelectorAll('svg')[1].getBoundingClientRect().top + scrollY + 150), 1"); time.sleep(1.2); chrome, send = mac.page.chrome, mac.page.chrome.send
+        def late(method, *a, **how):
+            if method == "Page.captureScreenshot": chrome.send = send; mac.js("document.getElementById('bar').style.transform = '', 1")
+            return send(method, *a, **how)
+        with mac.page.looking: chrome.send = late
+        bits = mac.page.look()["bits"]; row = W // 8; n = sum(int.from_bytes(bits[y * row:(y + 1) * row], "big").bit_count() for y in range(60, 200)) * 100 // (140 * W)
+        ok("a bar that has just come back is not turned with the drawing behind it", n < 20, "%d %% black" % n)
     finally: moving.PLAY = play; k.close(); mac.stop()
 
 
@@ -1392,7 +1401,8 @@ def film():
     PAGES["https://www.youtube.com/@talks"] = body("Channel", "<a id=small href='/watch?v=%s'><video loop muted></video></a>" % ID)
     PAGES["https://films.test/"] = body("My film", "<div id=box><video id=long controls src='https://films.test/long.mp4'></video></div><p id=beside>Words</p><video id=loop loop muted autoplay></video><iframe id=frame src='https://www.youtube-nocookie.com/embed/%s?rel=0'></iframe><iframe id=map src='https://other.test/'></iframe><video id=bad controls src='https://films.test/bad.mp4'></video>" % ID)
     PAGES["https://www.youtube-nocookie.com/embed/%s?rel=0" % ID] = body("e", "e"); PAGES["https://other.test/"] = body("o", "o")
-    PAGES["https://x.com/home"] = body("X", "<article><a href='/someone/status/12345/photo/1'>2 h</a><video id=post muted></video><script>document.querySelector('#post').src = URL.createObjectURL(new MediaSource())</script></article>")
+    cell = lambda who, n, what: "<div class=cell><article><a href='/%s'>%s</a> <a href='/%s/status/%d'><time>2 h</time></a><p>Some words</p>%s</article></div>" % (who, who, who, n, what)
+    PAGES["https://x.com/home"] = body("X", cell("someone", 12345, "<a href='/someone/status/12345/photo/1'>photo</a><video id=post muted></video><script>document.querySelector('#post').src = URL.createObjectURL(new MediaSource())</script>") + cell("another", 67890, ""))
     films = ListOfFilms(); mac = Mac(films=lambda: films); k = Kindle(mac.sock)
     said = lambda word: [t[len(word) + 1:] for _, t in k.lines if t.startswith(word + " ")]
     def tap(css):

@@ -4,9 +4,10 @@
 function camel(s) { return s.replace(/-([a-z])/g, (_, c) => c.toUpperCase()); }
 
 class Style {
-  constructor(owner) { this.owner = owner; this._props = {}; this.cssText = ''; }
-  setProperty(k, v, p) { this._props[k] = String(v); if (k.startsWith('--')) this[k] = String(v); }
+  constructor(owner) { this.owner = owner; this._props = {}; this._important = {}; this.cssText = ''; }
+  setProperty(k, v, p) { this._props[k] = String(v); this._important[k] = p || ''; if (k.startsWith('--')) this[k] = String(v); }
   getPropertyValue(k) { return this._props[k] || ''; }
+  getPropertyPriority(k) { return this._props[k] ? this._important[k] || '' : ''; }
   removeProperty(k) { delete this._props[k]; }
   set cssText(v) { this._css = v; }
   get cssText() { return this._css || ''; }
@@ -261,6 +262,11 @@ class Document extends Node {
   elementsFromPoint() { return []; }
   hasFocus() { return true; }
 }
+// A canvas of one dot that knows colours as Chrome does: rgb(), and those of `known` ({ 'oklch(1 0 0)': [255, 255, 255, 255] }).
+function inkCanvas(known) {
+  const read = c => known[c] ?? (([r, g, b, a = 1]) => [+r, +g, +b, Math.round(a * 255)])(c.match(/[\d.]+/g) ?? [0, 0, 0]);
+  return () => ({ fillStyle: '', clearRect() {}, fillRect() {}, drawImage() {}, getImageData() { return { data: read(this.fillStyle) }; } });
+}
 function makeEnvironment(opts = {}) {
   const listeners = {};
   const vv = opts.visualViewport || { pageLeft: 0, pageTop: 0, scale: 1, offsetLeft: 0, offsetTop: 0, width: opts.innerWidth || 535, height: opts.innerHeight || 672 };
@@ -283,7 +289,7 @@ function makeEnvironment(opts = {}) {
     CSS: { escape: s => { s = String(s); if (s === '') return ''; return s.replace(/[^a-zA-Z0-9_-]/g, c => '\\' + c.codePointAt(0).toString(16) + ' '); } },
     XMLSerializer: class XMLSerializer { serializeToString(n) { return serialize(n); } },
     Image: opts.Image || class Image { constructor() { this.src = ''; } decode() { return opts.decode ? opts.decode(this) : Promise.resolve(); } },
-    OffscreenCanvas: opts.OffscreenCanvas || class OffscreenCanvas { constructor(w, h) { this.width = w; this.height = h; } getContext() { return opts.ctx ? opts.ctx(this) : { drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(this.width * this.height * 4) }) }; } },
+    OffscreenCanvas: opts.OffscreenCanvas || class OffscreenCanvas { constructor(w, h) { this.width = w; this.height = h; } getContext() { return opts.ctx ? opts.ctx(this) : { clearRect() {}, fillRect() {}, drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(this.width * this.height * 4) }) }; } },
     AudioContext: opts.AudioContext,
     MutationObserver: opts.MutationObserver, fetch: opts.fetch,
     addEventListener(k, f) { (listeners[k] ||= []).push(f); },
@@ -291,7 +297,8 @@ function makeEnvironment(opts = {}) {
     dispatchWindow(k, ev = {}) { ev.target = doc; ev.addEventListener = null; for (const f of [...(listeners[k] || [])]) { f.call(sandbox, ev); if (ev._stopped) break; } },
     getSelection: () => sandbox.selection || opts.selection || { rangeCount: 0 },
     getComputedStyle: e => {
-      const d = defaultComputed(e || doc.documentElement); const extra = e?.computed || {};
+      if (!e) throw new TypeError("Failed to execute 'getComputedStyle' on 'Window': parameter 1 is not of type 'Element'.");
+      const d = defaultComputed(e), extra = e.computed;
       return new Proxy({ ...d, ...extra }, { get: (t, p) => {
         if (p in t) return t[p];
         if (p === 'getPropertyValue') return k => t[k] || '';
@@ -321,4 +328,4 @@ function serialize(n) {
   for (const [k, v] of n._attrs) attrs += ` ${k}="${String(v).replace(/"/g, '&quot;')}"`;
   return `<${tag}${attrs}>${n.childNodes.map(serialize).join('')}</${tag}>`;
 }
-module.exports = { makeEnvironment, Element, Text, Document, ShadowRoot, serialize };
+module.exports = { makeEnvironment, inkCanvas, Element, Text, Document, ShadowRoot, serialize };
