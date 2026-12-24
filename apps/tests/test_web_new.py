@@ -133,6 +133,14 @@ def standing():
     a, b = r.px[:2]
     check("standing: the rows above and below stay", rows(a, 0, 600) == rows(b, 0, 600) and rows(a, H - 200, H) == rows(b, H - 200, H))
     check("standing: the rows between go along", rows(a, 600, H - 200) != rows(b, 600, H - 200))
+    def menu(c, l):
+        if l.startswith("look"): c.line("still 0 0 160 96")
+        return l.startswith("drag")
+    r = Run("standing beside", "wait 1500\ndump\ndown 500 1100\nwait 40\n" + "".join(f"move 500 {1100 - 30 * i}\nwait 40\n" for i in range(1, 11)) + "wait 700\ndump\nup\nwait 900", FakeMac(menu))
+    a, b = r.px[:2]
+    part = lambda p, x0, x1: b"".join(p[y * W + x0:y * W + x1] for y in range(60, H - 10))
+    check("standing: a menu at the left and one at the right stay", part(a, 0, 160) == part(b, 0, 160) and part(a, W - 96, W) == part(b, W - 96, W))
+    check("standing: the page between them goes along", part(a, 160, W - 96) != part(b, 160, W - 96))
 
 
 @test

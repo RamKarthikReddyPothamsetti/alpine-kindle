@@ -392,8 +392,9 @@ static void tall_clear(void) { tall_wipe(), tall.off = 0, tall.paged = 0; }
  * the rows above and below (`ahead V P` and a frame 0), and they go into the ring by their row in the page: at rest tall.off = P, so that p = y - d + off is always
  * the page's row. A V that changes means: the rows before are no longer right. */
 static struct { int ok, v, p, l, t, b, in_v, in_p; struct { int set, v, p, l, t, b; } pend; } ah; /* ok: a place is known and the page scrolls; pend: came, but its picture is not here yet */
-/* `still T B`: so many rows at the top and the bottom of the view stay where they are when he scrolls (a site's bar, a player, all that is outside of a list in the page). */
-static struct { int t, b; } stand;
+/* `still T B L R`: so many rows at the top and the bottom of the view, and so many of its columns at the left and the right, stay where they are when he scrolls (a site's
+ * bar or menu, a player, all that is outside of a list in the page). */
+static struct { int t, b, l, r; } stand;
 static int stands(int j) { return page.scale <= 100 && (j < stand.t || j >= link_h - stand.b); }
 static int film_stands(void) { return vid.w && page.scale <= 100 && (vid.y + vid.h <= stand.t + 4 || vid.y >= link_h - stand.b - 4); }
 static int ah_keep(void) { return ah.ok && page.scale <= 100; }
@@ -465,9 +466,15 @@ static void drag_draw(void) {
         if (stands(y) && (y < drag.st || y >= link_h - drag.sb)) continue;
         if (stands(y)) { dots_draw(fb + (y + VIEW_Y) * PITCH, view + y * (link_w / 8), 0, link_w / 8); continue; }
         int p = y - drag.d + tall.off, i = p & (TALL - 1);
-        if (tall.is[i] != p) { memset(fb + (y + VIEW_Y) * PITCH, WHITE, W), white++; continue; }
-        int aside = (int)lround((drag.a - tall.aside[i]) / 8.0);
-        dots_draw(fb + (y + VIEW_Y) * PITCH, tall.rows + i * (link_w / 8), -aside, link_w / 8 - aside);
+        unsigned char *to = fb + (y + VIEW_Y) * PITCH;
+        if (tall.is[i] != p) memset(to, WHITE, W), white++;
+        else {
+            int aside = (int)lround((drag.a - tall.aside[i]) / 8.0);
+            dots_draw(to, tall.rows + i * (link_w / 8), -aside, link_w / 8 - aside);
+        }
+        if (page.scale > 100) continue;
+        const unsigned char *there = view + y * (link_w / 8);
+        dots_draw(to, there, 0, stand.l), dots_draw(to + link_w - stand.r * 8, there, link_w / 8 - stand.r, link_w / 8);
     }
     /* The page did not go along and he pulls on: it is at its top, and a lift from here loads it again (the Mac's PULL). */
     if (drag.told && page.scale <= 100 && stand.t < link_h && abs(drag.base) < GEST_DEAD && drag.d * 2 >= link_h) ink_center(&f_ui_bold, 34, W / 2, VIEW_Y + by / 2 - 20, "Let go to load again", BLACK, 0);
@@ -1613,8 +1620,9 @@ static void mac_says(const char *s) {
         if (got >= 1 && c.n >= 0) spot_new = c, spot_came = 1;
     }
     else if ((t = after(s, "still"))) {
-        int a, b;
-        if (sscanf(t, "%d %d", &a, &b) == 2 && a >= 0 && b >= 0 && a <= link_h && b <= link_h) stand.t = a, stand.b = b;
+        int a, b, l = 0, r = 0, n = sscanf(t, "%d %d %d %d", &a, &b, &l, &r); /* a Mac of before tells two */
+        if (n >= 2 && a >= 0 && b >= 0 && a <= link_h && b <= link_h) stand.t = a, stand.b = b;
+        if (n >= 2) stand.l = n == 4 && l > 0 && r >= 0 && l + r < link_w ? (l + 7) / 8 : 0, stand.r = n == 4 && r > 0 && l >= 0 && l + r < link_w ? (r + 7) / 8 : 0; /* bytes */
     }
     else if (link_ahead_on && (t = after(s, "place"))) {
         int v[5];

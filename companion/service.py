@@ -786,7 +786,7 @@ class Service:
         side = bool(getattr(self.page, "side", False))
         client.line("side", "1" if side else "0", once=True)
         client.line("state", self.state_line({**got, **st}, self.page.loading), once=True)
-        if "still" in got: client.line("still", "%d %d" % ((client.h, 0) if side else tuple(got["still"])), once=True)   # rows at the top and the bottom that do not go with his finger
+        if "still" in got: client.line("still", "%d %d %d %d" % ((client.h, 0, 0, 0) if side else tuple(got["still"])), once=True)   # rows at the top and the bottom, and columns at the left and the right, that do not go with his finger
         if st["url"] == "about:blank": return   # nothing is open yet
         client.line("url", browser.START if st["url"] == browser.START_URL else st["url"], once=True)
         client.line("title", got.get("title") or st["title"], once=True)

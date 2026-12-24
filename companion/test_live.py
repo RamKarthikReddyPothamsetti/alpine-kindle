@@ -421,6 +421,18 @@ def part_wide():   # Rotate is on: every page lies on its side, laid out for tha
     y = mac.js("document.exitFullscreen(), document.body.insertAdjacentHTML('beforeend', [...Array(80)].map((_, i) => `<p id=p${i}>line ${i}</p>`).join('')), document.querySelector('#p40').scrollIntoView(), 1"); time.sleep(.5)
     first = lambda: mac.js("[...document.querySelectorAll('p')].findIndex(p => p.getBoundingClientRect().top > innerHeight / 6 - 20)"); was = first(); mac.page.refit(W, H, 2.0); time.sleep(.3); ok(mac.js("innerWidth") < 560 and abs(first() - was) < 3, "Rotate off: upright, at the same place of the page", (was, first(), mac.js("innerWidth"))); mac.end()
 
+def part_sides():   # a menu at the side that stands still while the page goes on; one that still goes along, a button that floats over the words, and a list with something beside it
+    text = "<div style='padding:0 20px'>" + "words and more words of the page, " * 1500 + "</div>"; menu = lambda css, h="100%": "<nav style='%s;width:80px;height:%s;background:#eee'>menu</nav>" % (css, h)
+    pages = {"left": menu("position:fixed;left:0;top:0") + "<div style='margin-left:80px'>" + text + "</div>", "right": menu("position:fixed;right:0;top:0") + "<div style='margin-right:80px'>" + text + "</div>",
+             "sticky": "<div style='display:flex'>" + menu("position:sticky;top:0;flex:none", "100vh") + "<div>" + text + "</div></div>", "goes": "<div style='display:flex'>" + menu("flex:none", "100vh") + "<div>" + text + "</div></div>",
+             "button": menu("position:fixed;left:0;top:300px", "80px") + text, "over": menu("position:fixed;left:0;top:0;pointer-events:none;opacity:.3", "60%") + text,
+             "list": "<div style='display:flex;height:100vh'><div style='width:70px'>beside</div><div style='flex:1;overflow-y:auto'>" + text + "</div></div>"}
+    want = {"left": (80, 0), "right": (0, 80), "sticky": (80, 0), "goes": (0, 0), "button": (0, 0), "over": (0, 0), "list": (70, 0)}; mac = Mac(app=False)
+    for name, body in pages.items():
+        mac.go(site("sides-%s.test" % name, "<body style='margin:0'>" + body)); got = mac.page.look(); z = mac.page.zoom if hasattr(mac.page, "zoom") else 2
+        still = tuple(got["still"]) if got else None; ok(still and all(abs(still[i + 2] - want[name][i] * z) <= 1 for i in (0, 1)), name, still)
+    mac.end()
+
 def part_middle():   # a site whose player begins at the top, with words under it, as on X: in full screen the film stands in the middle all the same, and what lay under it still does; one that is there already is left alone
     f = film("mid.mp4", 30); card = "<div id=%s style='background:#000;color:#fff'><div class=in><div style='width:100%%'>" + player("/mid.mp4", "width:100%%;height:auto", id="%s") + "</div><p class=under>words under it</p></div></div>"
     url = site("mid.test", "<body style='margin:0'><div style='width:400px;margin-left:60px'>" + card % ("low", "v") + "</div>", f); mac = Mac(); a = mac.app; mac.go(url)

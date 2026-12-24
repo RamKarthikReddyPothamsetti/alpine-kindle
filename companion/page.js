@@ -411,10 +411,27 @@ globalThis.alpine ??= (() => {
   // a list that scrolls inside the page (comments in a panel); in a Short everything (it is no page: a swipe brings the next one).
   const stands = (z, getBars) => {
     const v = visualViewport, vh = innerHeight;
-    if (reading() || v.scale > 1.01) return [0, 0];
-    if (globalThis.alpineTube.short()) return [Math.round(vh * z), 0];
+    if (reading() || v.scale > 1.01) return [0, 0, 0, 0];
+    if (globalThis.alpineTube.short()) return [Math.round(vh * z), 0, 0, 0];
     const e = list();
-    return e ? around(e, z) : scrolls() ? getBars() : [0, 0];
+    if (e) { const r = e.getBoundingClientRect(); return [...around(e, z), Math.ceil(Math.max(0, r.left) * z), Math.ceil(Math.max(0, innerWidth - r.right) * z)]; }
+    return scrolls() ? [...getBars(), ...sides(z)] : [0, 0, 0, 0];
+  };
+  // The same at the left and at the right: a column that stands still while the page goes on beside it (a site's menu). Only where nothing that moves lies in that column, too.
+  const sides = z => {
+    const w = innerWidth, vh = innerHeight, seen = new Set(), wide = [0, 0];
+    for (const b of [.25, .5, .75]) for (const a of [.02, .08, .2, .8, .92, .98]) for (const hit of document.elementsFromPoint(a * w, b * vh))
+      for (let e = hit; e && e !== document.body && e !== document.documentElement && !seen.has(e); e = e.parentElement) {
+        seen.add(e);
+        const st = getComputedStyle(e);
+        if (st.position !== 'fixed' && st.position !== 'sticky') continue;
+        const r = e.getBoundingClientRect(), right = r.left > w / 2;
+        if (r.height < .5 * vh || r.width < 8 || (right ? w - r.left : r.right) > .5 * w) continue;
+        if (st.position === 'sticky' && !(st.top !== 'auto' && Math.abs(r.top - parseFloat(st.top)) < 1.5)) continue;   // it still goes along
+        const x = (Math.max(0, r.left) + Math.min(w, r.right)) / 2;
+        if ([.15, .3, .45, .6, .75, .9].every(y => { const t = document.elementFromPoint(x, y * vh); return !t || e.contains(t) || t.contains(e); })) wide[+right] = Math.max(wide[+right], right ? w - r.left : r.right);
+      }
+    return wide.map(n => Math.ceil(n * z));
   };
   // The big list that scrolls inside the page, where his finger most likely is; and how much of the view lies above and below it.
   const list = () => {
