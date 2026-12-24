@@ -13,9 +13,10 @@ OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "Control
 # On the Kindle: answer each heartbeat. "mine": end the ssh session that had this port before (its number is in the file) and note ours: so a new way is
 # logged in while the old one still works, and a dead one does not keep the port. After 12 s without a heartbeat (an 8 s weak Wi-Fi stall and some more), or
 # when we close the line, end this ssh session (the shell's parent). Never the main dropbear, or nobody could log in any more.
+# `: >` instead of `touch`: no program is started for it, five links a second on a small processor (measured 25 Dec 2026).
 HEART = ("f=/run/own/link-%d; m=0; read m < /run/dropbear.pid; ends() { [ \"$1\" -gt 1 ] && [ \"$1\" != \"$m\" ] && kill $1; }; "
          "echo up $(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \\([0-9.]*\\).*/\\1/p'); while read -t 12 x; do "
-         "if [ \"$x\" = mine ]; then o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] || ends $o; echo $PPID > $f; fi; touch /run/own/mac-link; echo; done; "
+         "if [ \"$x\" = mine ]; then o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] || ends $o; echo $PPID > $f; fi; : > /run/own/mac-link; echo; done; "
          "o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] && rm -f $f; ends $PPID")
 # Saving: first under another name, so that nothing half-written is ever seen as a book; never over an existing file.
 SAVE = """folder=%s; cd "$folder" || exit 1
