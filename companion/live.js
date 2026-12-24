@@ -2,7 +2,7 @@
 // of page.js: the page sees nothing of it. It finds the video he watches, tells where it is and what it does, gives its pictures, and delays its sound.
 globalThis.alpineLive ??= (() => {
   const tell = o => globalThis.alpineToMac?.(typeof o === 'string' ? o : JSON.stringify(o));
-  const ids = new WeakMap(), hushed = new WeakSet(), away = new WeakSet(), sound = new WeakMap(), roots = new Set(), frames = new Map();
+  const ids = new WeakMap(), hushed = new WeakSet(), voiced = new WeakSet(), quiet = new WeakSet(), keyed = new WeakSet(), lit = new WeakSet(), away = new WeakSet(), sound = new WeakMap(), roots = new Set(), frames = new Map();
   const now = () => performance.now(), runs = v => !v.paused && !v.ended;
   let count = 0, eye = null, paused = null, job = null, ctx = null, lag = 250, cover = null, tapped = -1e9, told = '', toldFrames = '', timer = 0, over = [0, 0, 0], overAt = -1e9, last = null, watch = 0, lookSig = null;
 
@@ -33,6 +33,8 @@ globalThis.alpineLive ??= (() => {
     if (paused === v && (k === 'play' || k === 'emptied' || k === 'ended')) paused = null;
     if (k === 'play' && v === eye) cover = null;   // it begins: at once, under the player's buttons or not
     if (k === 'volumechange' && !v.muted) hushed.delete(v);
+    if (!v.muted && runs(v)) voiced.add(v), quiet.delete(v); else if (k === 'volumechange' && v.muted && voiced.has(v) && !hushed.has(v)) quiet.add(v);   // it was heard, and not we have silenced it: he did
+    if (k === 'encrypted' || k === 'waitingforkey') keyed.add(v); else if (k === 'emptied') keyed.delete(v), lit.delete(v);
     if (k !== 'pause' && k !== 'ended') choose(v, k === 'play');
     if (v === eye) { if (k === 'seeked') lastHead = null; see(); if (k === 'pause' || k === 'ended') rest(); }
   };
@@ -57,7 +59,7 @@ globalThis.alpineLive ??= (() => {
     if (sig() === lookSig) return;
     const all = [document]; let root;
     while ((root = all.pop())) {
-      if (!roots.has(root)) { roots.add(root); for (const k of ['play', 'playing', 'pause', 'ended', 'waiting', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'resize', 'ratechange', 'volumechange']) root.addEventListener(k, heard, true); }
+      if (!roots.has(root)) { roots.add(root); for (const k of ['play', 'playing', 'pause', 'ended', 'waiting', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'resize', 'ratechange', 'volumechange', 'encrypted', 'waitingforkey']) root.addEventListener(k, heard, true); }
       for (const e of root.querySelectorAll('*')) { if (e.shadowRoot) all.push(e.shadowRoot); if (e !== eye && (e.tagName === 'VIDEO' || e.tagName === 'AUDIO') && runs(e)) choose(e); }
     }
     lookSig = sig();
@@ -280,7 +282,7 @@ globalThis.alpineLive ??= (() => {
   const toggleCC = () => { spoken = !spoken; drawn = {}; syncSigns(); };
   const toggleFull = () => {
     if (document.fullscreenElement) { try { document.exitFullscreen?.(); } catch {} }
-    else full();
+    else full(true);
     syncSigns();
   };
   const syncSigns = () => {
@@ -393,15 +395,22 @@ globalThis.alpineLive ??= (() => {
 
   // ---- its pictures: w x h greys, at most `rate` in a second of the film ----
   const stop = () => { job = null; watch++; };
-  const take = (w, h, part, rate, side) => {
+  const take = (w, h, part, rate, side, far) => {   // far: the page may not read its pictures (its files are another site's); live.py gives photographs of it (photo)
     if (!eye) return;
     const cv = new OffscreenCanvas(w, h), x = cv.getContext('2d', { willReadFrequently: true, alpha: false }); x.imageSmoothingQuality = 'medium';
-    const j = job = { v: eye, w, h, part, rate, side: !!side, x, grey: new Uint8Array(w * h), last: NaN, was: NaN, gap: .04, dark: 0 };
+    const j = job = { v: eye, w, h, part, rate, side: !!side, far: !!far, x, grey: new Uint8Array(w * h), last: NaN, was: NaN, gap: .04, dark: 0 };
+    if (far) return;
     const next = (t, m) => { if (job !== j) return; j.v.requestVideoFrameCallback(next); shoot(j, m.mediaTime, m.expectedDisplayTime); };
     j.v.requestVideoFrameCallback(next);
     if (j.v.readyState >= 2) shoot(j, ...(last && Math.abs(last[0] - j.v.currentTime) < .3 ? last : [j.v.currentTime, now()]));   // the one that stands there: the next may take a while
   };
-  const shoot = (j, at, shown) => {
+  const photo = (jpeg, x, y, w, h, wall) => {   // what the page looked like at `wall` (ms since 1970); the film lies at x y w h in it
+    const j = job; if (!j?.far || j.busy || !runs(j.v)) return;
+    const at = Math.max(0, j.v.currentTime - (Date.now() - wall) / 1000 * j.v.playbackRate), shown = wall - (Date.now() - now());
+    j.busy = true;
+    createImageBitmap(new Blob([Uint8Array.fromBase64(jpeg)]), x, y, w, h).then(b => { if (job === j) shoot(j, at, shown, b); b.close(); }).catch(() => {}).finally(() => { j.busy = false; });
+  };
+  const shoot = (j, at, shown, shot) => {
     if (!j.v.isConnected || !j.v.videoWidth || !j.v.videoHeight) return;
     // One for each turn, the picture nearest to it (live.py counts the turns in the same way).
     const gap = at - j.was; j.was = at; if (gap > .005 && gap < 1) j.gap = gap < j.gap ? gap : j.gap * .9 + gap * .1;
@@ -414,15 +423,18 @@ globalThis.alpineLive ??= (() => {
     try {
       x.setTransform(1, 0, 0, 1, 0, 0);
       if (side) x.setTransform(0, 1, -1, 0, w, 0);
-      x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, ww, hh);
-      const t = words(j.v, at);
+      if (shot) x.drawImage(shot, 0, 0, ww, hh); else x.drawImage(j.v, part[0] * fw, part[1] * fh, part[2] * fw, part[3] * fh, 0, 0, ww, hh);
+      const t = shot && [...j.v.textTracks].some(t => t.mode === 'showing') ? '' : words(j.v, at);   // a photograph has the page's own captions in it
       write(x, ww, hh, below(j.v, t) ? '' : t, side);
       x.setTransform(1, 0, 0, 1, 0, 0);
     } catch { x.setTransform(1, 0, 0, 1, 0, 0); return; }
     let d; try { d = new Uint32Array(x.getImageData(0, 0, w, h).data.buffer); } catch { return refuse('foreign'); }
     let light = 0;
     for (let i = 0; i < d.length; i++) { const p = d[i]; light |= p; grey[i] = ((p & 255) * 77 + (p >> 8 & 255) * 150 + (p >> 16 & 255) * 29) >> 8; }
-    if (light & 0xf0f0f0 || !j.v.mediaKeys) j.dark = 0; else if (!(j.dark ||= now()) || now() - j.dark > 2000) return refuse('protected');   // a film may begin black; only one with keys can be protected
+    // Where a player has only made ready for keys, Chrome gives the page nothing but black, also of a film that is not protected: then it is photographed. One whose own data are encrypted is protected.
+    if (light & 0xf0f0f0) lit.add(j.v);
+    const locked = keyed.has(j.v);
+    if (lit.has(j.v) || !(locked || (j.v.mediaKeys && !j.far))) j.dark = 0; else if (!(j.dark ||= now()) || now() - j.dark > (locked ? 2000 : 500)) return refuse(locked ? 'protected' : 'foreign');
     tell('P ' + ids.get(j.v) + ' ' + Math.round(at * 1e6) + ' ' + Math.round(j.gap * 1e6) + ' ' + (Date.now() - now() + shown).toFixed(1) + ' ' + grey.toBase64());
   };
   const refuse = why => { stop(); tell({ no: why, id: ids.get(eye), src: (eye.currentSrc || eye.src).slice(0, 200) }); };
@@ -440,7 +452,9 @@ globalThis.alpineLive ??= (() => {
   const toggle = () => {   // his own pause or play: never our pause for a sheet (paused)
     const v = eye; if (!v) return;
     tapped = now();
-    if (runs(v)) { if (paused === v) paused = null; v.pause(); }
+    // A film that began by itself without its sound: the first tap gives the sound, the next one stops it. What he has silenced himself stays silent.
+    if (runs(v) && v.muted && !hushed.has(v) && !quiet.has(v) && v.webkitAudioDecodedByteCount > 0) { v.muted = false; v.volume ||= 1; }
+    else if (runs(v)) { if (paused === v) paused = null; v.pause(); }
     else if (v.isConnected !== false) { paused = null; const p = v.play(); p?.catch?.(() => {}); }
     if (ctrlShown) syncSigns();
     see();
@@ -451,8 +465,8 @@ globalThis.alpineLive ??= (() => {
     v.playbackRate = rate;
     see();
   };
-  const full = () => {
-    if (!eye || eye.videoHeight > eye.videoWidth) return false;
+  const full = upright => {   // upright: its own button; a film that is higher than wide fills the screen as he holds it, and Rotate has nothing to do with it
+    if (!eye || (eye.videoHeight > eye.videoWidth && (!upright || short()))) return false;
     if (tube) { const b = document.querySelector('.fullscreen-icon, .ytp-fullscreen-button, button[aria-label*="ull screen"], button[aria-label*="ullscreen"]'); if (b) { b.click(); return true; } }
     const p = player(eye);
     if (p?.requestFullscreen) p.requestFullscreen();
@@ -460,6 +474,6 @@ globalThis.alpineLive ??= (() => {
     return true;
   };
   scan(); setInterval(scan, 1000);
-  return { take, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play, full, jump, toggle, speed, controls,
+  return { take, photo, stop, words: (id, cues) => { said = { id, cues }; drawn = {}; }, late, drop, see: () => { told = toldFrames = ''; see(); }, pause, play, full, jump, toggle, speed, controls,
     follow: function (name) { frames.set(name, this); timer ||= setInterval(see, 100); see(); }, sound: () => sound.get(eye), ctx: () => ctx, eye: () => eye };
 })();

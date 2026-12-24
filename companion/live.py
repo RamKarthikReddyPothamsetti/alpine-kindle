@@ -66,6 +66,7 @@ class Film:
         self.key, self.gen, self.box, self.rate, self.fields, self.pace, self.done = key, gen, box, rate, fields, max(0.05, float(pace or 0)), done
         x, y, w, h, dot = box
         self.size, self.clock, self.cond = w * h // 8 // fields, Clock(), threading.Condition()
+        self.cut = None                                    # where it lies in a photograph of the page; None: the page reads its pictures itself
         self.next, self.shut, self.off, self.zero, self.last = None, False, False, None, 0   # shut: he jumps, what comes is neither here nor there; last: the time of the last field
         self.times = collections.deque()
         self.born, self.first, self.waits, self.stands = time.monotonic(), None, None, False   # waits: since when the player waits for the net; stands: the app's clock stands
@@ -179,7 +180,7 @@ def understand(line):
 class Live:
     """tell(box): what Web's own line says as `live X Y W H` (view dots; NONE: nothing moves). say(text): one plain sentence for him.
     The service calls open(page) with each new Chrome, here(True or False) when a Web app that can show this comes or goes; Chrome's thread calls event(m)."""
-    SETUP = SETUP
+    SETUP, page, cast = SETUP, None, None
     def __init__(self, folder, tell=lambda box: None, say=lambda text: None, log=print, info=None):
         self.counted = None
         self.sock, self.tell, self.say, self.log = os.path.join(folder, "live.sock"), tell, say, log
@@ -196,6 +197,7 @@ class Live:
     def clear(self):
         self.eyes, self.holds, self.up, self.worlds = {}, {}, {}, {}   # by (session, context): the video of each frame, the frames in it, what it lies in, and which frame it is
         self.eye, self.was, self.since, self.asked = None, None, 0, {}   # eye: the key of the one he watches; where it was, and since when; asked: when for 720p, and for the way out of a frame
+        self.cast = None                                   # [the tab, our second line to it] while a film is photographed (look_on)
         self.video, self.waits, self.words, self.worded = None, None, {}, None   # which one it is; if its pictures were boards, and how it is shown; since when it waits for the net
 
     # ---- connections ----
@@ -263,6 +265,12 @@ class Live:
         """True: it was ours. Runs on Chrome's thread: one odd message must not end it."""
         try:
             method, p, s = m.get("method"), m.get("params") or {}, m.get("sessionId")
+            if self.page and method == "Target.attachedToTarget" and p["targetInfo"]["targetId"] == getattr(self.page, "target", None): self.looks(p["sessionId"]); return True   # the tab has its own line already: this one is ours
+            if self.cast and s and s == self.cast[1]:
+                if method == "Page.screencastFrame":
+                    self.page.chrome.send("Page.screencastFrameAck", {"sessionId": p["sessionId"]}, s, then=lambda m: None)
+                    self.put(None, "photo", (p["data"], p["metadata"]["timestamp"] * 1000))
+                return True
             if method == "Runtime.executionContextCreated":
                 ctx = p.get("context") or {}
                 if ctx.get("name") == "alpine":
@@ -339,6 +347,10 @@ class Live:
             if self.eye and self.eye not in self.eyes: self.eye = None
             return
         if word == "world": self.worlds[parts[0]] = parts[1]; return
+        if word == "photo":
+            film = self.film
+            if film and film.cut: self.ask("photo(%s, %s, %.1f)" % (json.dumps(parts[0]), ", ".join(map(str, film.cut)), parts[1]), film.key)
+            return
         if word == "web":
             self.web = parts[0]
             if not self.web: self.hold(); self.box = NONE   # a replacement needs its own box even on the same page
@@ -370,10 +382,12 @@ class Live:
         if "frames" in o: self.holds[key] = o; return
         if "no" in o:
             e = self.eyes.get(key)
+            if e and key == self.eye and o["no"] == "foreign" and not e.get("far"): e["far"] = True; self.hold(); self.log("live: its pictures are another site's: photographs"); return
             if e and key == self.eye: e["no"] = True; self.say(SAY[o["no"]]); self.log("live: no pictures: %s" % o["no"]); self.ask("pause()", key)
             return
         old = self.eyes.get(key)
         if old and old.get("no") and old["id"] == o["id"] and o["s"] != "pause": o["no"] = True   # until he tries again
+        if old and old.get("far") and old["id"] == o["id"]: o["far"] = True
         self.eyes[key] = o
         if self.eye is None or self.eye not in self.eyes or (key != self.eye and o["s"] == "play" and (o["his"] or self.eyes[self.eye]["s"] in ("pause", "end"))):   # the newest one he touched; else the first
             if self.eye and self.eye in self.eyes: self.ask("drop()")
@@ -501,16 +515,38 @@ class Live:
         side = bool(getattr(self.page, "side", False))
         self.gen = (self.gen + 1) % 256
         self.film = Film(self.eye, self.gen, (X, Y, w, h, dot), rate, fields, pace, self.done); self.film.part = part; self.film.side = side
+        far = bool(e.get("far")); self.film.cut = self.cut(e) if far else None; self.look_on(far)
         self.app.forget()
         self.app.say(message(b"M", struct.pack("<BBBBHHHHHHI", self.gen, fields, dot, 0, X, Y, w, h, rate * 100, PAPER, min(2**31 - 1, round(e["ms"] / pace)))))
-        self.ask("take(%d, %d, %s, %r, %s)" % (w, h, json.dumps(part), rate / pace, "true" if side else "false"))
+        self.ask("take(%d, %d, %s, %r, %s%s)" % (w, h, json.dumps(part), rate / pace, "true" if side else "false", ", true" if far else ""))
         self.told = 0
+
+    # ---- a film whose pictures the page may not read: Chrome's own stream of what the page looks like, on a second line, so that the previews of the first (browser.py) stay as they are ----
+    def look_on(self, on):
+        c, cast = self.page.chrome if self.page else None, self.cast
+        if on == bool(cast) or not c: return
+        self.cast = [self.page.target, None] if on else None
+        try:
+            if on: c.send("Target.attachToTarget", {"targetId": self.page.target, "flatten": True}, None, then=lambda m: None)   # its answer: looks()
+            elif cast[1]: c.send("Target.detachFromTarget", {"sessionId": cast[1]}, None, then=lambda m: None)
+        except Exception as e: self.log("live: %s" % type(e).__name__)
+
+    def looks(self, line):   # in Chrome's thread
+        c = self.page.chrome
+        if not self.cast or self.cast[1]: c.send("Target.detachFromTarget", {"sessionId": line}, None, then=lambda m: None); return
+        self.cast[1] = line
+        for what, how in (("Page.enable", {}), ("Page.startScreencast", {"format": "jpeg", "quality": 80, "everyNthFrame": 1})): c.send(what, how, line, then=lambda m: None)
+
+    def cut(self, e):
+        """Where what is seen of the film lies in a picture of the page: x, y, w, h in its dots."""
+        a, v = self.seen(e, e.get("strip") or 0)[:2]; k = self.page.zoom * v[4]
+        return [round(n) for n in ((a[0] - v[0]) * k, (a[1] - v[1]) * k, (a[2] - a[0]) * k, (a[3] - a[1]) * k)]
 
     def hold(self):
         """No more pictures for now; the page and its sound go on."""
         film, self.film = self.film, None
         if film:
-            self.ask("stop()", film.key); film.stop()
+            self.ask("stop()", film.key); film.stop(); self.look_on(False)
             if self.app: self.app.forget()
 
     def end(self):
