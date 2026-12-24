@@ -52,6 +52,7 @@ static int steps(const char *degrees, int finishes_at_all) {
             if (memcmp(before, glass, sizeof glass) || panel_temp() != own) { printf("FAIL %s degrees, step %d: the picture or the temperature is not put back\n", degrees, step); return -1; }
             for (int i = 0; i < P * HH; i++) if (i % P < WW) {
                 if (mem[i] != (dark ? 255 - panel_it.shown[i] : panel_it.shown[i])) { printf("FAIL %s degrees, step %d: the display holds %d, not %d\n", degrees, step, mem[i], panel_it.shown[i]); return -1; }
+                if (panel_play.on && i % P >= panel_play.x && i % P < panel_play.x + panel_play.w && i / P >= panel_play.y && i / P < panel_play.y + panel_play.h) continue; /* what plays comes later */
                 if (lack[i] > 0) { printf("FAIL %s degrees%s, step %d: a dot at %d still lacks %d pushes\n", degrees, dark ? ", dark" : "", step, mem[i], lack[i]); return -1; }
                 lack[i] = 0;
             }
@@ -92,6 +93,34 @@ static int holes(void) {
     }
     return 0;
 }
+/* A page that has moved, and in it a picture that plays on: all around it is finished in time, nothing is sent into it, and it is finished when it stops. */
+static int plays(void) {
+    now = "32"; for (int k = 0; k < 60; k++) panel_temp();
+    unsigned seed = 3; all = 9 + 15;
+    for (int round = 0; round < 200; round++) {
+        fresh(), holed = 0;
+        for (int k = 0; k < P * HH; k++) if (k % P < WW && k % 3) glass[k] ^= 255;
+        double at = 1000, done = 0;
+        send(0, 0, WW, HH, 1), panel_sent(0, 0, WW, HH, 1, 0, at);
+        seed = seed * 1103515245u + 12345u;
+        int w = 3 + (seed >> 9) % (WW / 3), h = 3 + (seed >> 14) % (HH / 3), x = (seed >> 18) % (WW - w), y = (seed >> 23) % (HH - h), gap = 60 + round;
+        for (int n = 0; n < 30; n++) {
+            at += gap;
+            for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) glass[j * P + i] ^= 255;
+            send(x, y, w, h, 1), panel_sent(x, y, w, h, 1, 0, at);
+            if (panel_due(at + 1) > 0) continue;
+            if (done) { printf("FAIL plays, round %d: finished again while it plays\n", round); return -1; }
+            panel_finish(send), done = at;
+            for (int j = 0; j < HH; j++) for (int i = 0; i < WW; i++) if ((lack[j * P + i] > 0) != (i >= x && i < x + w && j >= y && j < y + h)) { printf("FAIL plays, round %d: dot %d %d lacks %d\n", round, i, j, lack[j * P + i]); return -1; }
+        }
+        if (!done || done > 1000 + PANEL_REST_MS + 4 * gap) { printf("FAIL plays, round %d: the page around it was finished at %.0f\n", round, done); return -1; }
+        if (panel_due(at + 1) <= 0 || panel_due(at + PANEL_REST_MS) > 0) { printf("FAIL plays, round %d: when it has stopped\n", round); return -1; }
+        panel_finish(send);
+        for (int k = 0; k < P * HH; k++) if (lack[k] > 0) { printf("FAIL plays, round %d: not finished afterwards\n", round); return -1; }
+        if (bad || idle || panel_due(at + 9999) < 1e8) { printf("FAIL plays, round %d: %d wrong ways, %d for nothing, due %.0f\n", round, bad, idle, panel_due(at + 9999)); return -1; }
+    }
+    return 0;
+}
 int main(void) {
     struct { const char *s; int told, a2, gc; } t[] = {{"32\n",26,145,469},{"28",26,145,469},{"26",24,145,469},{"25",23,168,563},{"23",21,168,563},{"20",18,204,670},{"10",8,357,1224},{"2",0,440,1566},{"0",0,440,1566},{"-5",0,440,1566},{"60",0x1000,204,670},{"junk",0x1000,204,670},{0,0x1000,204,670}};
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
@@ -122,7 +151,7 @@ int main(void) {
     panel_sent(0, 0, 0, 10, 1, 0, 3.0);
     panel_sent(0, 0, 10, -5, 1, 0, 3.0);
     if (panel_it.x1 > panel_it.x0) { puts("FAIL clip: outside box marked dirty"); return 1; }
-    for (dark = 0; dark < 2; dark++) if (holes()) return 1;
+    for (dark = 0; dark < 2; dark++) if (holes() || plays()) return 1;
     dark = panel_dark = 0;
     puts("panel: 13 temperatures, 4000 steps at each of 10, light and dark, 400 pages with boxes that are left alone, 0 failed"); return 0;
 }

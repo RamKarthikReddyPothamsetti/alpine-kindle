@@ -1113,7 +1113,7 @@ def finish():
 
     def plays(c):
         k = 0
-        while not stop.wait(0.1):
+        while not stop.wait(0.005):   # the stand-in's time runs about eight times as fast
             k += 1
             try:
                 c.frame(400, 400, 160, 80, box(160, 80, 0x3C if k % 2 else 0xC3), "pb")
@@ -1125,10 +1125,11 @@ def finish():
             threading.Thread(target=plays, args=(c,), daemon=True).start()
     r = Run("finish, beside a picture that plays", "wait 12000\ndump", FakeMac(answer))
     stop.set()
-    drawn = [l for l in r.out if l.startswith("refresh top=440")]
+    drawn = [l for l in r.out if l.startswith("refresh top=400")]
     done = [l for l in r.out if l.startswith("finish")]
-    check("finish: a picture that plays gets every push at once (DU)", len(drawn) >= 4 and all("wf=DU" in l for l in drawn[3:]), None, drawn[:6])
-    check("finish: it does not hold up the page beside it, and needs no finishing itself", len(done) == 2, 2, done)
+    check("finish: a picture that plays goes fast, as films do", len(drawn) >= 4 and all("wf=A2" in l for l in drawn), None, drawn[:6])
+    own = [l for l in done if "top=400 bottom=479 left=400 right=559" in l]
+    check("finish: it does not hold up the page around it, and is finished itself when it stops, not before", len(done) == 10 and done[-2:] == own, None, done)
     r.done()
 
 

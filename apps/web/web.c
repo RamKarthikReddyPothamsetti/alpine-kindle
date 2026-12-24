@@ -189,6 +189,7 @@ static void busy_rest(void) { if (playing()) view_busy = fmax(view_busy, now_ms(
 /* A film that stands still while the page moves (YouTube's, over the comments): its last picture stays on the screen after the lift, until it goes on. The page's
  * own picture is white there, and that was a white flash after each swipe. */
 static rect kept;
+static struct { int t, b; } vid_bars; /* how far the page's own bars reached over the view when the film's box came */
 static int film_stands(void);
 static int around_video(int x, int y, int w, int h, int wf);
 static void video_close(void) {
@@ -1574,7 +1575,7 @@ static void box_line(const char *s, int kind) {
         if (w && vid.w && (vid.x != x || vid.y != y || vid.w != w || vid.h != h)) vid_restore = vid, vid_restore_on = sh_dark;
         busy_rest(), live_box(0, 0, 0, 0);
         if (x != kept.x || y != kept.y || w != kept.w || h != kept.h) kept.w = 0;
-        vid = (rect){x, y, w, h}, vid_tones = 0, vid_moved = moved_n;
+        vid = (rect){x, y, w, h}, vid_tones = 0, vid_moved = moved_n, vid_bars.t = stand.t, vid_bars.b = stand.b;
         return;
     }
     if (!w || !h || drag.on || drag.left) return; /* the page stands elsewhere by now */
@@ -1593,6 +1594,9 @@ static void page_part(int x, int y, int w, int h, int wf) {
 static int around_video(int x, int y, int w, int h, int wf) {
     if (!playing() && !kept.w) return 0;
     rect v = playing() ? vid : kept;
+    /* A bar has slid over the film since: it is shown whole, at once (YouTube's stood there with its right half only until the film's next box came). */
+    if (stand.t > vid_bars.t && v.y < stand.t && v.y + v.h > stand.t) v.h -= stand.t - v.y, v.y = stand.t;
+    if (stand.b > vid_bars.b && v.y < link_h - stand.b && v.y + v.h > link_h - stand.b) v.h = link_h - stand.b - v.y;
     int l = x > v.x ? x : v.x, t = y > v.y ? y : v.y;
     int r = x + w < v.x + v.w ? x + w : v.x + v.w, b = y + h < v.y + v.h ? y + h : v.y + v.h;
     if (r <= l || b <= t) return 0;
