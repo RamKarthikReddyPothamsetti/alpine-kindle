@@ -23,7 +23,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
     ) > "$T/broken$N" 2>&1 &
 }
 broken "rows are shown while the app paints them" core/roll.c 's/^static int blocked(.*/static int blocked(const roll *r, int top) { (void)r, (void)top; return 0; }/' roll
-broken "a strip goes round the end of the ring" core/roll.c 's/else to = least(to, (from . WIRE_RING + 1) \* WIRE_RING);//' roll
+broken "a strip goes round the end of the ring" core/roll.c 's/else to = least(to, (from . all + 1) \* all);//' roll
 broken "the run-out leaps to where it should be by now" core/roll.c 's/coast_hold(&r->run, now, can), r->at = can;/{}/' roll
 broken "a finger that stops the paper is forgotten" core/roll.c 's/    return went;/    return 0;/' roll
 broken "it asks for rows that nobody has without end" core/roll.c 's/r->lo >= r->hi \&\& lo == r->hi \&\& from < to;/r->lo >= r->hi;/; s/r->lo = r->hi = from, r->dry_up = from > lo, r->dry_down = to < hi;/r->lo = r->hi = from < to ? from : lo, r->dry_up = from > lo \&\& from < to, r->dry_down = to < hi || from == to;/' roll

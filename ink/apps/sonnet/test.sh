@@ -19,6 +19,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
     [ $((N % 4)) != 0 ] || wait
 }
 python3 test/test_sonnet.py "$T/bin" > "$T/all" 2>&1
+sh ../turned/check.sh sonnet > "$T/turned" 2>&1
 broken "a new talk never gets its answer" sonnet.c 's/s->fresh = 0, s->follow = 0,/s->follow = 0,/' none
 broken "a question is not written down" keep.c 's/^int keep_asked(.*$/&\n    return 1;/' offline
 broken "he is taken to the end of an answer" sonnet.c 's/s->follow >= 0 ? s->follow : place/s->follow >= 0 ? 1 << 20 : place/' long
@@ -31,8 +32,8 @@ broken "what he typed is lost" sonnet.c 's/^static void draft_keep(sonnet \*s) {
 broken "back from the sheet's talk leads to the list" sonnet.c 's/s->from_outside = 1;/s->from_outside = 0;/' from_sheet
 broken "a swipe to the right is the next talk, too" sonnet.c 's/talk_beside(s, m->at.w < 0 ? 1 : -1)/talk_beside(s, 1)/' beside
 wait
-cat "$T/all" "$T"/broken*
-set -- $(tail -1 "$T/all")
+cat "$T/all" "$T/turned" "$T"/broken*
+set -- $(tail -1 "$T/all") $(tail -1 "$T/turned")
 B=$(cat "$T"/broken* | grep -vc '^noticed')
-echo "$(($1 + N)) checks, $(($3 + B)) failed"
-[ $(($3 + B)) = 0 ]
+echo "$(($1 + $5 + N)) checks, $(($3 + $7 + B)) failed"
+[ $(($3 + $7 + B)) = 0 ]

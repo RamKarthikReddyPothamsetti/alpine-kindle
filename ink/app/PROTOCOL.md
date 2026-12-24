@@ -2,7 +2,7 @@
 
 One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, `/run/ink/socket` or `$INK_SOCKET`) and **pages** in shared memory. `wire.h` holds the numbers; `app.c` does all of this for you, so read on only if you write your own.
 
-**The memory.** The app makes one file in /dev/shm (rows of 1088 bytes, one byte a dot, 0 black to 255 white), deletes its name at once and sends the open file along with HELLO. It holds page 0, page 1, then a ring of 3 x 1448 rows. A page is 1072 x 1448; a turned one is 1448 x 1072 with rows of 1456 bytes, at the same place. Only what is used costs memory. When both sides are gone, so is the file.
+**The memory.** The app makes one file in /dev/shm (rows of 1088 bytes, one byte a dot, 0 black to 255 white), deletes its name at once and sends the open file along with HELLO. It holds page 0, page 1, then a ring of 3 x 1448 rows. A page is 1072 x 1448; a turned one is 1448 x 1072 with rows of 1456 bytes, at the same place, and its ring has 3 x 1072 such rows (`wire_ring`). Only what is used costs memory. When both sides are gone, so is the file.
 
 **Messages.** All have one shape: `len, what` (16 bits each), eight numbers `id, kind, x, y, w, h, value, more` (32 bits), then text (UTF-8, ends with 0, 439 bytes at most). `len` counts everything. What is missing is 0, what is too much is ignored, and **a message with an unknown `what` is skipped**: so old apps and a new Ink stay friends, and the other way round. A number never changes its meaning. A length that is wrong ends the line.
 
@@ -11,13 +11,13 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | HELLO | id: version; kind: 0 new, 1 Ink was gone and I was hidden, 2 I was in front; value 1: give me every gesture; more: ms since he saw me; w, h: how he wanted the page, as in SHOW; text: my name (`$INK_APP`); with it: the memory |
 | FRAME | page `kind` is finished; the box is what differs from the frame before; id: a number of your own; value 1: it is a turned page |
 | READY | after SHOW: show what you have. What is new comes as FRAMEs after it. Say it at once, unless he will find another page than the one he left (app.c does this; `ink_leaves`, `same`) |
-| PAPER | a paper of `value` rows scrolls in this box (always as wide as the screen); kind 1: all rows are new; more: go to this row, -1 stay. Kind 0 with a row in `more` only scrolls there: the rows stay as they were |
+| PAPER | a paper of `value` rows scrolls in this box (always as wide as the page: w 1448 says that it is one of a turned page); kind 1: all rows are new; more: go to this row, -1 stay. Kind 0 with a row in `more` only scrolls there: the rows stay as they were |
 | STALE | rows y to y+h of the paper look different now |
 | FILLED | id: the strip Ink asked for with WANT is painted |
 | LOOK | this part (value 0: of the page, 1: of the paper) is kind 0 text, 1 picture, 2 film. Before the FRAME or FILLED it belongs to. Without it: text |
 | SAVED | answer to HIDE. value and text: how I find back; Ink keeps both and gives them back with SHOW. kind 1: he will find another page than this one, so do not show it when he comes back, but wait for mine |
 | OPEN, LEAVE | open the app named in text; go to the page before me. Only from the app in front |
-| KEYS | keyboard kind 0 none, 1 prose, 2 terminal, 3 address, 4 password; text: around the cursor, which stands after `value` bytes. The keyboard covers the page from row 846 on |
+| KEYS | keyboard kind 0 none, 1 prose, 2 terminal, 3 address, 4 password; text: around the cursor, which stands after `value` bytes. The keyboard covers the page from row 846 on, a turned one from row 528 on (`wire_keys_top`) |
 | PONG | answer to PING, with its id |
 | PRESSED | answer to TOUCH 14: the thing under his finger is this box (value 1: y in rows of the paper). id: that of the TOUCH |
 | COPY | he copied. With it: a file, one clip as `clip_write()` in text/ writes it. Ink keeps it, tells the other apps and gives the words to the computer. Only from the app in front |
@@ -38,8 +38,8 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 | SHOW | he sees you now. kind 0: again, 1: first time since your start (value, text: your place), 2: paint the picture for the sleep. more 1: the dark look, 0: the light one (it may come while he sees you: paint everything anew). w, h: the page he wants, 1072 x 1448, or 1448 x 1072 when he has turned it. Answer with FRAME or READY |
 | HIDE | he left, or the Kindle goes to sleep: it waits up to 3 seconds for the SAVED of the app in front. Save, answer SAVED, and paint nothing until SHOW. After a sleep SHOW comes, kind 0 |
 | SHOWN | frame `id` is taken: the other page is yours again |
-| WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344; never goes round its end |
-| MOVED | the paper rests; value: the first row he sees. kind 1, only for an app that said CAN 64: it is on its way; value: the first row he sees now; more: the one where it will come to rest, as far as Ink knows. Up to 7 times a second |
+| WANT | paint rows y to y+h of the paper into the ring, paper row r at ring row r % 4344, of a turned page r % 3216; never goes round its end. w: as in PAPER; one of the other shape was asked before the turn: do nothing |
+| MOVED | the paper rests; value: the first row he sees; w: as in PAPER. kind 1, only for an app that said CAN 64: it is on its way; value: the first row he sees now; more: the one where it will come to rest, as far as Ink knows. Up to 7 times a second |
 | TOUCH | kind 1 tap, 2 double, 3 hold, 4 back, 5 forward, 6 top edge, 7 to 9 drag, 10 to 12 pinch, 13 cancelled, 14 a finger rests (id: a number for PRESSED), 15 the paper stood at its top and he pulled it h dots further, and let go; x, y: now; w, h: way since the landing; value: paper row under the landing, -1 none; more: pinch x 1000 ; 16 a tap that asks for the keyboard (see below): value 1 open it, 0 close it. It comes instead of the tap 1 |
 | TYPED | the keyboard: kind, value, x, y, text = what, n, dx, dy, text of `key_out`. The keyboard of his computer comes the same way, with more names for kind 6 (app.h). Its Esc is Back, unless the app asked for it (`ink_own_esc`) |
 | QUIT | end within 2 seconds |
@@ -57,7 +57,8 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 
 **Scrolling is Ink's.** It moves the paper and asks for rows ahead of his finger. The page never sticks to the glass: an app that is just painting gets 60 ms, then a finger moves the paper all the same, and rows that are missing are empty until they come. A page that runs by itself waits for its rows, a second at most. The app never knows the finger; one whose rows come from far away (CAN 64) hears where the paper is going, so that it can fetch them in time.
 
-**Turned.** He turns the Kindle a quarter to the left, so the top of the page is the right edge of the upright glass. Ink turns the picture and the fingers: an app counts all places from the top left corner as he holds it. Ink remembers for each app whether he wants it turned, and says so in every SHOW. The app decides: it paints a turned page if it can be turned, and an upright one while it has a paper that scrolls or a keyboard. What FRAME says counts. So a page is always shown in the way it was painted.
+**Turned.** He turns the Kindle a quarter to the left, so the top of the page is the right edge of the upright glass. Ink turns the picture and the fingers: an app counts all places from the top left corner as he holds it. Ink remembers for each app whether he wants it turned, and says so in every SHOW. The app decides, by CAN 1. What FRAME says counts. So a page is always shown in the way it was painted.
+Every page can be turned, also one with a paper or an open keyboard. After a turn nothing in the ring is worth anything: the app says PAPER in the new shape, **then** FRAME. A PAPER of the other shape stops what moves; until its FRAME comes, 600 ms at most, he sees the old page. A FRAME whose shape is not that of the paper means: no paper any more. The keyboard stays open, and Ink lays the same keys over the new width.
 
 **Two fingers.** For an app that said CAN 2, Ink shows a pinch by itself: the dot that lay at x - w, y - h of TOUCH 10 to 12 lies at x, y now, and all is `more` / 1000 times as large around it. What the app paints meanwhile he does not see. After TOUCH 12 it paints the sharp page and says FRAME (or PAPER), always, also when the page is as it was; until then, 3 seconds at most, the blocky one stays.
 
@@ -66,7 +67,7 @@ One app = one program. It has **a line** to Ink (a Unix socket, SOCK_SEQPACKET, 
 **Taps and the keyboard.** Opening and closing the keyboard by a tap is one rule, and it is Ink's, so that every app does the same. An app says CAN 32 (app.h: `tap_keys`) and Ink decides for each tap:
 - the keyboard is open, and the tap lands in the free box, at least 24 dots above the keys (a missed key must not close it): TOUCH 16 with value 0, instead of TOUCH 1. The app closes the keyboard (`ink_keys` with none).
 - the keyboard is closed, `more` is 1, and the tap lands in the lowest 160 rows: TOUCH 16 with value 1. The app opens it.
-- every other tap is TOUCH 1, as before. So is a tap that lands on a thing (the app answered PRESSED: a button, a row, a menu), one beside a sheet or the cards, and any tap on a turned page.
+- every other tap is TOUCH 1, as before. So is a tap that lands on a thing (the app answered PRESSED: a button, a row, a menu), and one beside a sheet or the cards. On a turned page all is the same.
 The app alone knows what "free" is, and says it with the box (an empty box: nothing closes the keyboard). A tap that does something in the page is not free: a tap into words moves the cursor, so the words of a note are not in the box and the header is; the text of a terminal does nothing, so it is. While something waits for his answer (a menu, a question, a name he types), the box is empty and `more` 0, so that the tap is the answer. A page that places the cursor itself with a tap (Notes) does not say `more`: its tap in the lowest rows already opens the keyboard, with the cursor in the right place. The app says it again whenever it changes; app.c asks `tap_keys` after everything that happens and sends only what changed.
 
 **What an app never says:** a display mode, a refresh, a flash. It says what a part *is*. It says which thing lies under his finger; Ink turns that dark while he presses, everywhere in the same way.

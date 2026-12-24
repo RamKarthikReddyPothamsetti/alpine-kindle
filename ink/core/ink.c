@@ -62,7 +62,7 @@ static void again(ink *k) { if (!k->due) k->due = ink_now(k) + SHOW_MS; } /* the
 
 static void present(ink *k, double now) {
     app *a = front(k);
-    int from, to, whole = a && a->page >= 0 && !a->fresh && (!apps_scrolls(a) || roll_ready(&a->paper));
+    int from, to, whole = a && a->page >= 0 && !a->fresh && (!a->paper.window.h || (apps_scrolls(a) && roll_ready(&a->paper))); /* a paper that does not fit the page: he has turned it, and the page for it comes */
     if (!k->due && k->went && !k->cards && whole && (!apps_scrolls(a) || a->paper.seen)) { /* it was slower than he should wait, and is there now */
         ink_log(k, "is whole after ms:", a->name, (long)(now - k->went));
         a->whole = 1, k->went = 0;
@@ -88,18 +88,18 @@ static void rolls(ink *k, double now) {
     const int how = r->hand || now - k->glass.moved < GLASS_REST_A2 ? VIEW_MOVES : VIEW_RESTS;
     if (step == ROLL_MOVED) view_show(k, r->window, how);
     if (step == ROLL_ROWS) {
-        box b = {0, top + from - r->top, WIRE_W, to - from};
+        box b = {0, top + from - r->top, r->window.w, to - from};
         b = ink_answered(k, b);
         view_show(k, b, how);
     }
-    if ((id = roll_ask(r, &from, &to))) apps_ask(k, k->front, (wire){.what = WIRE_WANT, .id = id, .at = {0, from, WIRE_W, to - from}});
+    if ((id = roll_ask(r, &from, &to))) apps_ask(k, k->front, (wire){.what = WIRE_WANT, .id = id, .at = {0, from, r->window.w, to - from}});
     if (!roll_rests(r)) {
         const int end = roll_end(r);
-        if (a->can & WIRE_FAR && r->seen && end != a->goal && (step == ROLL_MOVED || r->run.on)) a->goal = end, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .kind = 1, .value = r->top, .more = end});
+        if (a->can & WIRE_FAR && r->seen && end != a->goal && (step == ROLL_MOVED || r->run.on)) a->goal = end, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .kind = 1, .at = r->window, .value = r->top, .more = end});
         return;
     }
     r->hand = 0;
-    if (r->seen && (a->told != r->top || a->goal >= 0)) a->told = r->top, a->goal = -1, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .value = a->told});
+    if (r->seen && (a->told != r->top || a->goal >= 0)) a->told = r->top, a->goal = -1, apps_say(k, k->front, (wire){.what = WIRE_MOVED, .at = r->window, .value = a->told});
 }
 
 /* ---- a press, a sheet ---- */
@@ -273,11 +273,11 @@ static int too_early(const ink *k) {
     return k->due || after < (same ? REPEAT_MS : GUARD_MS);
 }
 /* What a tap does to the keyboard (CAN WIRE_KEYS_TAP): -1 nothing, it is the app's own tap; 1 open it; 0 close it. Never when it lands on a thing (the app answered PRESSED),
- * beside a sheet, on a turned page, or less than 24 dots above the keys (a missed key). */
+ * beside a sheet, or less than 24 dots above the keys (a missed key). */
 static int keys_wish(const ink *k, const app *a, const gesture *g) {
-    if (!(a->can & WIRE_KEYS_TAP) || k->sheet || k->cards || a->turned || !box_empty(k->press.at)) return -1;
-    if (!a->typed.kind) return a->keys_opens && g->y0 >= WIRE_H - WIRE_KEYS_ZONE ? 1 : -1;
-    return g->y0 < WIRE_KEYS_TOP - WIRE_KEYS_NEAR && box_has(a->keys_free, g->x0, g->y0) ? 0 : -1;
+    if (!(a->can & WIRE_KEYS_TAP) || k->sheet || k->cards || !box_empty(k->press.at)) return -1;
+    if (!a->typed.kind) return a->keys_opens && g->y0 >= wire_page(a->turned).h - WIRE_KEYS_ZONE ? 1 : -1;
+    return g->y0 < wire_keys_top(a->turned) - WIRE_KEYS_NEAR && box_has(a->keys_free, g->x0, g->y0) ? 0 : -1;
 }
 static int stands_free(const app *a) { return apps_scrolls(a) && box_empty(a->cover); } /* its paper may move: nothing lies over it */
 int ink_rolls(const app *a, int x, int y) { return stands_free(a) && a->paper.rows > a->paper.window.h && box_has(a->paper.window, x, y); }

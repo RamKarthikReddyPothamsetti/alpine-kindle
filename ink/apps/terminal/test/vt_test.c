@@ -12,7 +12,7 @@ static void heard(const char *b, size_t n, void *me) { one *o = me; if (o->n + (
 static one *begin(int rows) {
     one *o = calloc(1, sizeof *o);
     o->v = malloc(sizeof *o->v), memset(o->v, 0xEE, sizeof *o->v); /* what nobody wrote must not be taken for empty */
-    ok(vt_open(&o->t, o->v, rows, heard, o), "a screen opens");
+    ok(vt_open(&o->t, o->v, rows, 80, heard, o), "a screen opens");
     return o;
 }
 static void end(one *o) { vt_close(&o->t), free(o->v), free(o); }
@@ -73,15 +73,48 @@ static void back_lines(void) {
     ok(o->v->hist == 4980 && o->v->first == 2980, "2,000 lines are kept before the screen");
     ok(is(o, 2980, "line 2980") && is(o, 4979, "line 4979") && is(o, 4980, "line 4980") && is(o, 4999, "line 4999"), "and they are the right ones");
     ok(is(o, 2980 - SPARE, "line 2580"), "older ones can still be read for a while");
-    vt_rows(&o->t, 38), vt_publish(&o->t);
+    vt_size(&o->t, 38, 80, -1, 0), vt_publish(&o->t);
     ok(o->v->hist == 4962 && o->v->rows == 38 && is(o, 4962, "line 4962") && is(o, 4999, "line 4999") && o->v->cur_row == 37, "a larger screen takes lines back");
-    vt_rows(&o->t, 21), vt_publish(&o->t);
+    vt_size(&o->t, 21, 80, -1, 0), vt_publish(&o->t);
     ok(o->v->hist == 4979 && is(o, 4979, "line 4979") && is(o, 4999, "line 4999") && o->v->cur_row == 20, "a smaller one gives them away again");
     feed(o, "\033[H\033[2J\033[3J"), vt_publish(&o->t), ok(o->v->first == o->v->hist && o->v->cleared == 1, "\"clear\" takes the old lines, too");
     end(o);
-    o = begin(38), feed(o, "one\r\ntwo\r\n$ "), vt_rows(&o->t, 21), vt_publish(&o->t);
+    o = begin(38), feed(o, "one\r\ntwo\r\n$ "), vt_size(&o->t, 21, 80, -1, 0), vt_publish(&o->t);
     ok(!o->v->hist && is(o, 0, "one") && o->v->cur_row == 2, "nearly empty: nothing leaves the screen when it gets smaller");
     end(o);
+}
+static char *letters_of(one *o, int64_t a, int64_t b) { /* lines a to b as one text, joined where they go on */
+    char *s = malloc((size_t)(b - a) * (COLS + 1) + 1), *e = s;
+    for (int64_t n = a; n < b; n++) {
+        char *keep = e;
+        for (int i = 0; i < o->v->cols; i++) { uint32_t c = row_of(o, n)[i].c & CELL_LETTER; *e++ = c > 126 ? '?' : c ? (char)c : ' '; if (c) keep = e; }
+        if (!(row_of(o, n)[0].c & CELL_ON)) e = keep, *e++ = '\n';
+    }
+    return *e = 0, s;
+}
+/* The page is turned: lines that were too long are broken anew, those that were only full are not joined, and everything comes back as it was. */
+static void turned(void) {
+    one *o = begin(38);
+    char s[400], full[81];
+    memset(full, '=', 80), full[80] = 0;
+    for (int i = 0; i < 300; i++) snprintf(s, sizeof s, "line %d %.*s end\r\n", i, i % 4 * 45, "of words that take more than a single line of the page, whichever way he holds it, and even some more than that, so that three are needed"), feed(o, s);
+    feed(o, full), feed(o, "\r\nafter the rule\r\n$ "), vt_publish(&o->t);
+    char *was = letters_of(o, o->v->first, o->v->hist + 38), *now;
+    int64_t first = o->v->first, hist = o->v->hist, look = first + 200;
+    cell there[4];
+    memcpy(there, row_of(o, look) + 3, sizeof there);
+    vt_size(&o->t, 27, 109, look, 3), vt_publish(&o->t), now = letters_of(o, o->v->first, o->v->hist + 27);
+    ok(o->v->cols == 109 && o->v->rows == 27 && !strncmp(was, now, strlen(was) - 60) && strstr(now, "after the rule\n$\n"), "turned, the text is the same, also a full line and what follows it"), free(now);
+    ok(o->v->hist + 27 < hist + 38, "and takes fewer lines"), ok(!memcmp(there, row_of(o, o->v->at_line) + o->v->at_col, sizeof there), "it is known where the letter he looked at stands now");
+    ok(is(o, o->v->hist + o->v->cur_row, "$") && o->v->cur_col == 2, "the cursor stands where it was");
+    vt_size(&o->t, 38, 80, o->v->at_line, o->v->at_col), vt_publish(&o->t), now = letters_of(o, o->v->first, o->v->hist + 38);
+    ok(!strcmp(was, now) && o->v->hist == hist && o->v->at_line == look && o->v->at_col == 3, "turned back, everything is as it was"), free(now);
+    vt_size(&o->t, 21, 80, -1, 0), vt_size(&o->t, 11, 109, -1, 0), vt_size(&o->t, 27, 109, -1, 0), vt_size(&o->t, 38, 80, -1, 0), vt_publish(&o->t), now = letters_of(o, o->v->first, o->v->hist + 38);
+    ok(!strcmp(was, now), "also with the keyboard in between"), free(now), free(was);
+    feed(o, "\033[H\033[2J$ "), vt_size(&o->t, 27, 109, -1, 0), vt_publish(&o->t), ok(is(o, o->v->hist, "$"), "a cleared screen stays clear"), end(o);
+    o = begin(38);
+    for (int i = 0; i < 2500; i++) snprintf(s, sizeof s, "%d %s\r\n", i, full), feed(o, s); /* two lines each: more than is kept */
+    vt_size(&o->t, 27, 109, -1, 0), vt_size(&o->t, 38, 80, o->t.first, 0), vt_publish(&o->t), ok(o->v->hist - o->v->first <= BACK && o->v->at_line >= o->v->first && has(o, "2499 ="), "never more lines than there is room for"), end(o);
 }
 static void recordings(const char *dir) {
     size_t n;
@@ -94,7 +127,7 @@ static void recordings(const char *dir) {
     ok(keyword >= 4 && found >= 3, "its colours, and what it found");
     o->n = 0, vt_paste(&o->t, 1), vt_text(&o->t, "x"), vt_paste(&o->t, 0), ok(!strcmp(o->said, "\033[200~x\033[201~"), "it asked to be told what is pasted");
     o->n = 0, vt_wheel(&o->t, 2, 5, 5), ok(!strcmp(o->said, "\033OB\033OB"), "without the mouse, scrolling is arrow keys, as it wants them");
-    vt_rows(&o->t, 21), vt_publish(&o->t), ok(o->v->alt && o->v->rows == 21, "it may get smaller");
+    vt_size(&o->t, 21, 80, -1, 0), vt_publish(&o->t), ok(o->v->alt && o->v->rows == 21, "it may get smaller");
     feed(o, "\033[?1049l"), vt_publish(&o->t), ok(!o->v->alt && is(o, 0, "before"), "and after it, all is as before");
     end(o), free(b);
     b = file(dir, "less.rec", &n), o = begin(38), vt_feed(&o->t, b, n), vt_publish(&o->t);
@@ -103,7 +136,7 @@ static void recordings(const char *dir) {
     ok(has(o, "Processes:") && has(o, "PID") && has(o, "sleep"), "top");
     size_t half = n / 2; /* the same with a new size in the middle of the output */
     one *q = begin(38);
-    vt_feed(&q->t, b, half), vt_rows(&q->t, 21), vt_feed(&q->t, b + half, n - half), vt_rows(&q->t, 38), vt_publish(&q->t), ok(q->v->rows == 38 && q->v->cur_row < 38, "and its size may change in the middle of a code");
+    vt_feed(&q->t, b, half), vt_size(&q->t, 21, 80, -1, 0), vt_feed(&q->t, b + half, n - half), vt_size(&q->t, 38, 80, -1, 0), vt_publish(&q->t), ok(q->v->rows == 38 && q->v->cur_row < 38, "and its size may change in the middle of a code");
     end(q), end(o), free(b);
 }
 static void keys(void) {
@@ -129,7 +162,7 @@ static void nonsense(void) { /* anything, in any size: it only has to survive (t
     for (int i = 0; i < 60000; i++) {
         r = r * 1103515245 + 12345;
         unsigned d = r >> 8;
-        if (d % 97 == 0) vt_rows(&o->t, 2 + (int)(d / 97 % (ROWS_MOST - 1)));
+        if (d % 97 == 0) vt_size(&o->t, 2 + (int)(d / 97 % (ROWS_MOST - 1)), d % 3 ? o->t.cols : 2 + (int)(d / 7 % (COLS - 1)), o->t.first + (int)(d % 50), (int)(d % 9));
         else if (d % 5) feed(o, bit[d / 5 % (sizeof bit / sizeof *bit)]);
         else { char c[3] = {(char)(d / 5 % 95 + 32), (char)(d >> 15), 0}; feed(o, c); }
         if (d % 41 == 0) vt_publish(&o->t), good &= o->v->hist >= o->v->first && o->v->hist - o->v->first <= BACK && o->v->cur_row < o->v->rows && o->v->rows <= ROWS_MOST, o->n = 0;
@@ -138,7 +171,7 @@ static void nonsense(void) { /* anything, in any size: it only has to survive (t
     end(o);
 }
 int main(int argc, char **argv) {
-    letters_and_colours(), back_lines(), recordings(argc > 1 ? argv[1] : "test/streams"), keys(), nonsense();
+    letters_and_colours(), back_lines(), turned(), recordings(argc > 1 ? argv[1] : "test/streams"), keys(), nonsense();
     printf("%d checks, %d failed\n", checks, failed);
     return failed > 0;
 }

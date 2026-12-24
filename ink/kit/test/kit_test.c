@@ -72,11 +72,17 @@ static void boxes(void) {
             STAYS(kit_switch(&p, 500, 500, "Wi-Fi", s), kit_switch_box(500, 500, "Wi-Fi"));
         }
         for (int y = 0; y < 1400; y += 280) {
-            kit_menu m = {{34, y, 1004, 120}, scene_tools, 3, 0, 40 + y / 2};
+            kit_menu m = {{34, y, 1004, 120}, scene_tools, 3, 0, 40 + y / 2, 0};
             kit_ask a = {.thing = {200 + y / 3, y, 300, 90}};
             STAYS(kit_menu_draw(&p, &m), kit_menu_changed(&p, &m)), STAYS(kit_ask_draw(&p, &a), kit_ask_changed(&p, &a));
             box b = kit_menu_box(&p, &m), over = box_cut(b, m.thing);
             CHECK(box_empty(over)), CHECK(within(b, all(&p)));
+        }
+        for (int y = 1000; y < 1856; y += 60) { /* five tools on a turned page that has scrolled: always where he sees them, and with nothing drawn through them */
+            static const char *const five[5] = {"Open", "Rename", "Move", "Share", "Delete"};
+            paper turned = {0, 1448, 1856, 1448, {0, 0, 0, 0}};
+            kit_menu m = {.thing = {34, y, 1380, 166}, .tool = five, .n = 5, .top = 1000};
+            CHECK(within(kit_menu_box(&turned, &m), (box){0, 1000, 1448, 856}));
         }
         box w = nowhere;
         for (int i = 0; i < 4; i++) STAYS(w = kit_words(&p, "Copied", i & 1 ? 1072 : 0, i & 2 ? 1448 : 0), w);

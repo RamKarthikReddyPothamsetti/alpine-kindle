@@ -54,7 +54,7 @@ broken "what is not available looks like the rest" parts.c 's/k.pale = state == 
 broken "the store grows over its own letters" type.c 's/^    while (it.many .*none begins before.*$//'
 broken "a letter is drawn beyond the clip" type.c 's/y < Y + l->h \&\& y < c.y + c.h/y < Y + l->h/'
 broken "text ends elsewhere than it is measured" type.c 's/        x += by, t = next/        x += p ? 0 : by, t = next/'
-broken "a menu lies over its thing" parts.c 's/int y = below ? thing.y + thing.h + KIT.menu_away/int y = below ? thing.y + thing.h - 20/'
+broken "a menu lies over its thing" parts.c 's/ y = below ? thing.y + thing.h + KIT.menu_away/ y = below ? thing.y + thing.h - 20/'
 broken "a finger hits what is not available" parts.c 's/if (n < 0 || (n \&\& h->state\[n - 1\] == KIT_NOT)) return -1;/if (n < 0) return -1;/'
 broken "a line has no smooth edge" pen.c "s/kit_nearer(row + i, 1 + /kit_nearer(row + i, 3 + 0 * /"
 broken "a line has other dots further down on a page" pen.c "s/^    whole(k, to), to->x += (int)x, to->y += (int)y;/    x = y = 0, whole(k, to);/"

@@ -22,7 +22,7 @@ static int between(const web *w, box *free) {
         if (l->kind == 1 && end >= low && y < low) low = y;
     }
     if (w->bar && top < BAR_H) top = BAR_H;
-    if (w->keys && low > WIRE_KEYS_TOP) low = WIRE_KEYS_TOP;
+    if (w->keys && low > wire_keys_top(w->a->turned)) low = wire_keys_top(w->a->turned);
     for (int i = 0; i < w->s.layers; i++) { const layer *l = &w->s.layer[i]; int y = layer_y(w, l); only &= !layer_here(l) || y >= low || y + l->h <= top; }
     *free = (box){0, top, page_glass(w).w, low - top > 64 ? low - top : 64};
     return only;
@@ -161,7 +161,7 @@ void page_reveal(web *w) {
     w->lift = 0;
     const box b = glass_of(w, c), whole = glass_of(w, f->box), free = page_window(w);
     int low = b.y + b.h, end = whole.h <= SMALL && whole.y + whole.h > low ? whole.y + whole.h : low; /* a small field is seen whole */
-    if (c.where) w->lift = within(end + BELOW - WIRE_KEYS_TOP, 0, WIRE_H);
+    if (c.where) w->lift = within(end + BELOW - wire_keys_top(w->a->turned), 0, WIRE_H);
     else if (b.y - ABOVE < free.y) y += b.y - ABOVE - free.y;
     else if (low + BELOW > free.y + free.h) y += low + ROOM - free.y - free.h;
     if (w->lift == was && y == w->y) return;

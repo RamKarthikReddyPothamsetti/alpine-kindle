@@ -18,8 +18,9 @@ broken() { # what is broken, the file, the sed command, the test that must notic
     ) > "$T/broken$N" 2>&1 &
 }
 python3 test/test_notes.py "$T/bin" > "$T/all" 2>&1 &
+sh ../turned/check.sh notes > "$T/turned" 2>&1 &
 broken "it saves only when he pauses" notes.c 's/if (!n->unsaved || !n->save_at || n->save_at > at) n->save_at = at;/n->save_at = at;/' kill
-broken "a tap on the empty header leaves the keys open" notes.c 's/\*free = (box){0, 0, WIRE_W, TOP}/*free = (box){0, 0, 0, 0}/' typing
+broken "a tap on the empty header leaves the keys open" notes.c 's/\*free = (box){0, 0, ink_all(a).w, TOP}/*free = (box){0, 0, 0, 0}/' typing
 broken "the row the cursor left is not painted" notes.c 's/from = from < n->cur_from ? from : n->cur_from, to = to > n->cur_to ? to : n->cur_to, //' typing
 broken "deleted for good" files.c 's/gone += !rename(from, to);/gone += !unlink(from);/' list
 broken "no copy when the drive is full" files.c 's/if (note_keep(/if (1 || note_keep(/' disk
@@ -32,8 +33,8 @@ broken "he leaves although nothing is safe" notes.c 's/    return kept;/    retu
 broken "somebody else changed it: not looked at" notes.c 's/(time == n->disk_time \&\& size == n->disk_size)) return;/1) return;/' other
 broken "the note is sent without what he has not seen" outside.c 's/text_read(t, 0, t->len, b, t->len + 1) + 1/text_read(t, 0, to, b, t->len + 1) + 1/' send
 wait
-cat "$T/all" "$T"/broken*
-set -- $(tail -1 "$T/all")
+cat "$T/all" "$T/turned" "$T"/broken*
+set -- $(tail -1 "$T/all") $(tail -1 "$T/turned")
 B=$(cat "$T"/broken* | grep -vc '^noticed')
-echo "$(($1 + N)) checks, $(($3 + B)) failed"
-[ $(($3 + B)) = 0 ]
+echo "$(($1 + $5 + N)) checks, $(($3 + $7 + B)) failed"
+[ $(($3 + $7 + B)) = 0 ]

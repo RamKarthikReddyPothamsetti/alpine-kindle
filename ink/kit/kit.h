@@ -79,7 +79,7 @@ enum { KIT_FREE, KIT_ON, KIT_NOT };                            /* state; not: no
 typedef struct {
     int edge, top, header, row_one, row_hand, row_two;         /* left and right edge; rows left free at the top; heights. header: with top, so the page begins there */
     int name_px, second_px, time_px, title, label;             /* sizes of type; heights of capitals by hand */
-    int picture_x, words_x, right_x;                           /* in a row: middle of its picture, words beside one, where the right side ends */
+    int picture_x, words_x, right;                             /* in a row: middle of its picture, words beside one, how far from the right edge its right side ends */
     int button, gap, miss;                                     /* height of a button in the header, room between two, by how much a finger may miss */
     int menu_w, menu_row, menu_pad, menu_away;
     int symbol, symbol_step;                                   /* the squares of the control panel */
@@ -87,7 +87,7 @@ typedef struct {
 } kit_measures;
 extern const kit_measures KIT;
 
-typedef struct { const char *title; const kit_pic *who; int who_x; const char *tool[3]; int state[3]; } kit_head;
+typedef struct { const char *title; const kit_pic *who; int who_x; const char *tool[3]; int state[3]; int w; } kit_head; /* w: how wide the page is, for the tools at its right; 0: an upright one. kit_header() takes that of its paper */
 void kit_header(paper *, const kit_head *);
 int  kit_header_hit(const kit_head *, int x, int y, box *dark); /* 0 back, 1 to 3 a tool */
 box  kit_header_box(const kit_head *, int part);
@@ -117,13 +117,13 @@ void kit_sheet(paper *, box);                                  /* frame and grou
 void kit_shadow(paper *, box);                                 /* a small shadow below a sheet that lies over the page: draw it first */
 box  kit_shadow_box(box);                                      /* the sheet with its shadow */
 
-typedef struct { box thing; const char *const *tool; int n, w, where; } kit_menu; /* for this thing; w 0: the usual width; where: the x its tip points at, 0: the middle */
+typedef struct { box thing; const char *const *tool; int n, w, where, top; } kit_menu; /* for this thing; w 0: the usual width; where: the x its tip points at, 0: the middle; top: the first row that he sees of a paper that scrolls */
 box  kit_menu_box(const paper *, const kit_menu *);
 void kit_menu_draw(paper *, const kit_menu *);
 int  kit_menu_hit(const paper *, const kit_menu *, int x, int y, box *dark);
 box  kit_menu_changed(const paper *, const kit_menu *);        /* everything it drew on, thing and tip included */
 
-typedef struct { box thing; const char *question, *yes, *no; } kit_ask; /* 0: "Are you sure?", "Remove", "Cancel" */
+typedef struct { box thing; const char *question, *yes, *no; int top; } kit_ask; /* top: as above. 0: "Are you sure?", "Remove", "Cancel" */
 void kit_ask_draw(paper *, const kit_ask *);
 int  kit_ask_hit(const paper *, const kit_ask *, int x, int y, box *dark); /* 1 yes, 0 no */
 box  kit_ask_changed(const paper *, const kit_ask *);

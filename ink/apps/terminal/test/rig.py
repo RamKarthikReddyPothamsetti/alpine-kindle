@@ -62,16 +62,16 @@ class Term(ink.Sim):
             except OSError: pass
         err = self.err(); shutil.rmtree(self.dir, ignore_errors=True); return code, err
 
-LINES, ROOM = 2600 , 64
+CELLS = 109 * 8 # the bytes of a line: shells.h
 class Keeper:
     """The keeper alone: what the app says, and what it reads."""
     HELLO, NEW, CLOSE, ROWS, TEXT, KEY, PASTE, WHEEL, NAME, LOOKED = range(1, 11)
     def __init__(self, bin):
         self.dir = tempfile.mkdtemp(prefix='shells'); self.home = self.dir + '/h'; os.mkdir(self.home); open(self.home + '/.profile', 'w').write("PS1='\\w # '\n"); self.path = self.dir + '/s'; self.memory = None
         self.log = open(self.dir + '/err', 'w'); self.code = subprocess.run([bin + '/shells', self.path], env=dict(os.environ, INK_SHELL_HOME=self.home), stdout=subprocess.DEVNULL, stderr=self.log, timeout=20).returncode
-    def join(self, rows=21): self.s = socket.socket(socket.AF_UNIX); self.s.connect(self.path); self.s.settimeout(8); self.buf = b''; self.say(self.HELLO, value=rows)
-    def say(self, what, id=0, value=0, text='', x=0, y=0, fd=None):
-        t = text.encode() + b'\0' if text else b''; m = struct.pack('<HHiiiiiiii', 36 + len(t), what, id, 0, x, y, 0, 0, value, 0) + t
+    def join(self, rows=21, cols=80): self.s = socket.socket(socket.AF_UNIX); self.s.connect(self.path); self.s.settimeout(8); self.buf = b''; self.say(self.HELLO, value=rows, more=cols)
+    def say(self, what, id=0, value=0, text='', x=0, y=0, fd=None, more=0):
+        t = text.encode() + b'\0' if text else b''; m = struct.pack('<HHiiiiiiii', 36 + len(t), what, id, 0, x, y, 0, 0, value, more) + t
         if fd is None: self.s.sendall(m)
         else: socket.send_fds(self.s, [m], [fd])
     def hear(self): # 64 with the memory, or 65
@@ -84,10 +84,10 @@ class Keeper:
     def shells(self):
         m = self.memory; many, *order = struct.unpack('<7i', m[:28]); size = (len(m) - 32) // 6; out = []
         for i in order[:many]:
-            b = 32 + i * size; f = struct.unpack('<9i', m[b:b + 36]); first, hist = struct.unpack('<qq', m[b + 40:b + 56]); name = m[b + 56:b + 120].split(b'\0')[0].decode()
-            lines = (size - 120) // (80 * 8)
-            def line(n, b=b, lines=lines): a = array.array('I', m[b + 120 + n % lines * 640:b + 120 + n % lines * 640 + 640]); return ''.join(chr(c & 0x1FFFFF or 32) for c in a[::2]).rstrip()
-            out.append(dict(id=f[0], rows=f[1], alt=f[5], mouse=f[6], runs=f[8], first=first, hist=hist, name=name, line=line, text='\n'.join(line(hist + r) for r in range(f[1]))))
+            b = 32 + i * size; f = struct.unpack('<10i', m[b:b + 40]); first, hist = struct.unpack('<qq', m[b + 40:b + 56]); name = m[b + 56:b + 120].split(b'\0')[0].decode()
+            lines = (size - 132) // CELLS
+            def line(n, b=b, lines=lines): o = b + 132 + n % lines * CELLS; a = array.array('I', m[o:o + CELLS]); return ''.join(chr(c & 0x1FFFFF or 32) for c in a[::2]).rstrip()
+            out.append(dict(id=f[0], rows=f[1], cols=f[9], alt=f[5], mouse=f[6], runs=f[8], first=first, hist=hist, name=name, line=line, text='\n'.join(line(hist + r) for r in range(f[1]))))
         return out
     def until(self, good, seconds=12):
         """Looks on, as the app does, until it is so."""

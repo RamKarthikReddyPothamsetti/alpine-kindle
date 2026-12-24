@@ -63,7 +63,7 @@ static int line(lines *l, char *t, int room) {
 }
 static void stamp_of(const struct stat *st, long at[4]) { at[0] = 1 + (long)st->st_size, at[1] = (long)st->st_mtime, at[2] = (long)st->st_ino, at[3] = (long)st->st_ctime; }
 /* Reads the file into what we have: a line that is gone is a word he took out, a number he changed counts, what came since we wrote is added. */
-static int merge(word_store *s, word_hand *h, const char *file) {
+static int merge(word_store *s, word_hand hand[2], const char *file) {
     static const char *const space = " \t\r";
     lines l = {.fd = open(file, O_RDONLY | O_CLOEXEC)};
     struct stat st;
@@ -76,7 +76,8 @@ static int merge(word_store *s, word_hand *h, const char *file) {
         char *rest = 0, *w = strtok_r(t, space, &rest), *v = w ? strtok_r(0, space, &rest) : 0;
         if (!w || *w == '#') continue;
         if (*w == '@') {
-            int c = w[1] ? words_code(w[1]) : -1;
+            word_hand *h = &hand[w[1] == '@']; /* "@@a": on a turned page. A keyboard from before this passes over it */
+            int c = h == hand ? words_code(w[1]) : words_code(w[2]);
             char *a = strtok_r(0, space, &rest), *b = strtok_r(0, space, &rest);
             if (c < 0 || c > 25 || !v || !a || !b || again) continue; /* only at the start: afterwards ours is the newer one */
             float x = strtof(v, 0), y = strtof(a, 0);
@@ -96,7 +97,7 @@ static int merge(word_store *s, word_hand *h, const char *file) {
     stamp_of(&st, s->stamp);
     return 1;
 }
-int words_load(word_store *s, word_hand *h, const char *file) { memset(s->stamp, 0, sizeof s->stamp); return merge(s, h, file); }
+int words_load(word_store *s, word_hand hand[2], const char *file) { memset(s->stamp, 0, sizeof s->stamp); return merge(s, hand, file); }
 
 typedef struct { int fd, n, bad; char b[4096]; } sink;
 static void flush(sink *o) {
@@ -118,19 +119,19 @@ static void put_words(const word_store *s, sink *o, int listed) {
         below = top;
     }
 }
-int words_save(word_store *s, word_hand *h, const char *file) {
+int words_save(word_store *s, word_hand hand[2], const char *file) {
     struct stat st;
     long now[4];
     char tmp[512], dir[512], t[64];
     if (snprintf(tmp, sizeof tmp, "%s.new", file) >= (int)sizeof tmp) return 0;
-    if (!stat(file, &st)) { stamp_of(&st, now); if (memcmp(now, s->stamp, sizeof now)) merge(s, h, file); }
+    if (!stat(file, &st)) { stamp_of(&st, now); if (memcmp(now, s->stamp, sizeof now)) merge(s, hand, file); }
     else if (errno == ENOENT && s->stamp[0]) { for (int i = 0; i < s->mines; i++) if (s->mine[i].saved) s->mine[i--] = s->mine[--s->mines]; } /* he threw the file away: forget it all */
     sink o = {.fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)};
     if (o.fd < 0) return 0;
     put(&o, "# Learned by the keyboard: a word and how often you used it. Take a line out and the word is forgotten;\n# write a word in and it is known. First your own words, then those of the word list you use most.\n");
     put_words(s, &o, 0), put(&o, "#\n"), put_words(s, &o, 1);
-    put(&o, "# Where your finger lands beside the middle of a key: dots to the right, dots down, how often seen.\n");
-    for (int c = 0; c < 26; c++) if (h->seen[c]) snprintf(t, sizeof t, "@%c %.1f %.1f %d\n", 'a' + c, (double)h->dx[c], (double)h->dy[c], h->seen[c]), put(&o, t);
+    put(&o, "# Where your finger lands beside the middle of a key: dots to the right, dots down, how often seen. @@ is a turned page.\n");
+    for (const word_hand *h = hand; h < hand + 2; h++) for (int c = 0; c < 26; c++) if (h->seen[c]) snprintf(t, sizeof t, "%s%c %.1f %.1f %d\n", h == hand ? "@" : "@@", 'a' + c, (double)h->dx[c], (double)h->dy[c], h->seen[c]), put(&o, t);
     flush(&o);
     if (fsync(o.fd)) o.bad = 1;
     if (close(o.fd)) o.bad = 1;

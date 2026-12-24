@@ -22,7 +22,7 @@ static box answer_box(const ink *k) { box b = frame(k); return (box){b.x + 8, AN
 static kit_field field(const ink *k, char *room) {
     const sonnet *s = &k->sonnet;
     text_read(&s->line, 0, s->line.len, room, SONNET_LINE + 1);
-    return (kit_field){.at = {LEFT, FIELD_Y, WIDE, FIELD_H}, .text = room, .hint = "Ask something else", .cursor = s->keys ? s->line.cur : -1, .state = k->turned ? KIT_NOT : KIT_FREE}; /* there is no keyboard on a turned page */
+    return (kit_field){.at = {LEFT, FIELD_Y, WIDE, FIELD_H}, .text = room, .hint = "Ask something else", .cursor = s->keys ? s->line.cur : -1, .state = KIT_FREE};
 }
 static int here(const ink *k) { return k->share.up && k->share.line.here; }
 static int tools(const ink *k, const char *const **name) {

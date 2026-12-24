@@ -22,7 +22,7 @@ int main(void) {
     s.w.net[0] = 0, s.w.battery = -1, s.w.storage_free = 900;
     rows_of(&s, P_SETTINGS, &r);
     check(same(r.row[0].right, "Not connected") && same(r.row[1].right, "? %") && same(r.row[2].right, "900 MB free"), "no network, no battery reading, under a gigabyte");
-    check(buttons(P_SETTINGS, &r, 0, b, label, does) == 2 && same(label[0], "Restart") && same(label[1], "Power off") && does[0] == INK_RESTART && does[1] == INK_OFF, "Restart and Power off stand under the rows");
+    check(buttons(P_SETTINGS, &r, 0, WIRE_W, b, label, does) == 2 && same(label[0], "Restart") && same(label[1], "Power off") && does[0] == INK_RESTART && does[1] == INK_OFF, "Restart and Power off stand under the rows");
     check(b[0].y > row_y(&r, 3) && b[0].x + b[0].w <= b[1].x && b[1].x + b[1].w <= WIRE_W - KIT.edge, "side by side, inside the edges");
     world_read(&s.w);
     fact f[ABOUT];
@@ -36,8 +36,8 @@ int main(void) {
     n = about_of(&s.w, f);
     check(same(IS("Running for"), "3 h 5 min") && !*IS("Charge cycles") && !*IS("Alpine Linux") && !*IS("Signal") && same(IS("Connected to"), "Nothing"), "what is not known has no line");
     int low = about_y(f, n);
-    check(low > 0 && buttons(P_KINDLE, &r, low, b, label, does) == 2 && same(label[0], "Open the original Kindle screen once") && same(label[1], "Open Inkwell") && does[0] == INK_STOCK && does[1] == INK_INKWELL && b[0].y > low && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle, below the last line");
-    check(buttons(P_BATTERY, &r, 0, b, label, does) == 0, "the Battery page has no buttons");
+    check(low > 0 && buttons(P_KINDLE, &r, low, WIRE_W, b, label, does) == 2 && same(label[0], "Open the original Kindle screen once") && same(label[1], "Open Inkwell") && does[0] == INK_STOCK && does[1] == INK_INKWELL && b[0].y > low && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle, below the last line");
+    check(buttons(P_BATTERY, &r, 0, WIRE_W, b, label, does) == 0, "the Battery page has no buttons");
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

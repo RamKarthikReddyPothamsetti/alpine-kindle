@@ -2,6 +2,7 @@
  * All drawing is the kit's. What needs the outside lies in world.h. Restart, Power off, the original Kindle screen and Inkwell are for Ink to do: it asks him
  * first. An Ink that is only on trial cannot (no_power): then they are pale and never hit. */
 #include "app.h"
+#include "shape.h"
 #include "world.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,17 +93,17 @@ static void about_draw(paper *p, const fact *f, int n, int from) {
     }
 }
 static int row_y(const rows *r, int i) { int y = r->y0; for (int k = 0; k < i; k++) y += kit_row_height(&r->row[k]); return y; }
-/* The two buttons of a page: where they are, what they say, what Ink shall do. */
-static int buttons(enum page page, const rows *r, int low, box b[2], const char *label[2], int does[2]) {
+/* The two buttons of a page: where they are, what they say, what Ink shall do. wide: how wide the page is. */
+static int buttons(enum page page, const rows *r, int low, int wide, box b[2], const char *label[2], int does[2]) {
     if (page == P_SETTINGS) {
-        int y = row_y(r, r->n) + 50, w = (WIRE_W - 2 * KIT.edge - GAP) / 2;
+        int y = row_y(r, r->n) + 50, w = (wide - 2 * KIT.edge - GAP) / 2;
         b[0] = (box){KIT.edge, y, w, BUTTON_H}, b[1] = (box){KIT.edge + w + GAP, y, w, BUTTON_H};
         label[0] = "Restart", label[1] = "Power off", does[0] = INK_RESTART, does[1] = INK_OFF;
         return 2;
     }
     if (page == P_KINDLE) {
         int y = low + 60; /* on the paper, below the last line */
-        b[0] = (box){KIT.edge, y, WIRE_W - 2 * KIT.edge, BUTTON_H}, b[1] = (box){KIT.edge, y + BUTTON_H + GAP, WIRE_W - 2 * KIT.edge, BUTTON_H};
+        b[0] = (box){KIT.edge, y, wide - 2 * KIT.edge, BUTTON_H}, b[1] = (box){KIT.edge, y + BUTTON_H + GAP, wide - 2 * KIT.edge, BUTTON_H};
         label[0] = "Open the original Kindle screen once", label[1] = "Open Inkwell", does[0] = INK_STOCK, does[1] = INK_INKWELL;
         return 2;
     }
@@ -110,26 +111,31 @@ static int buttons(enum page page, const rows *r, int low, box b[2], const char 
 }
 
 /* ---- the battery page ---- */
-enum { SWITCHES = 3, SWITCH_Y = 880, SWITCH_STEP = 150 };      /* the middles of the three switches */
+enum { SWITCHES = 3, SWITCH_STEP = 150 };
+enum { GX = 140, GY = 700, GH = 240 };                         /* the corner of the two axes, and how high the graph is */
+/* How long the graph is, and where the first of the switches stands (y: its middle): below the graph, or beside it on a turned page, which is not high enough for both. */
+typedef struct { int graph, x, y; } places;
+static places places_of(box all) { return all.w > all.h ? (places){all.w / 2 - GX - 64, all.w / 2, 290} : (places){all.w - GX - 64, KIT.edge, 880}; }
 static const int SETS[SWITCHES] = {WIRE_SAVER, WIRE_SAVER_AT_TEN, WIRE_LIMIT};
 static const char *const SWITCH_NAME[SWITCHES] = {"Battery saver", "On at 10 %", "Stop charging at 80 %"};
-static int switch_y(int i) { return SWITCH_Y + i * SWITCH_STEP; }
+static int switch_y(box all, int i) { return places_of(all).y + i * SWITCH_STEP; }
 static int switch_state(const world *w, int i) { return i == 2 && !w->can_limit ? KIT_NOT : (i == 0 ? w->saver : i == 1 ? w->at_ten : w->limit) ? KIT_ON : KIT_FREE; }
 static const char *switch_words(const world *w, int i) {
     if (i == 0) return "Dim light, a still Home, and sleep after 5 minutes.";
     if (i == 1) return "Turns the saver on by itself at 10 %.";
     return w->can_limit ? "Stops at 80 % and starts again below 75 %." : "This Kindle can't stop charging.";
 }
-static box switch_row(int i) { return (box){KIT.edge, switch_y(i) - 50, WIRE_W - 2 * KIT.edge, 100 + 44}; }
-static int switch_at(const settings *s, int x, int y) { /* which one, -1 none; the pale one is never hit */
+static box switch_row(box all, int i) { int x = places_of(all).x; return (box){x, switch_y(all, i) - 50, all.w - KIT.edge - x, 100 + 44}; }
+static int switch_at(const settings *s, box all, int x, int y) { /* which one, -1 none; the pale one is never hit */
     box b[SWITCHES];
-    for (int i = 0; i < SWITCHES; i++) b[i] = switch_row(i);
+    for (int i = 0; i < SWITCHES; i++) b[i] = switch_row(all, i);
     int i = kit_nearest(b, SWITCHES, x, y);
     return i >= 0 && switch_state(&s->w, i) != KIT_NOT ? i : -1;
 }
-enum { GX = 140, GY = 700, GW = 868, GH = 240 }; /* the corner of the two axes, and their length */
-static void battery_draw(paper *p, const settings *s) {
+static void battery_draw(paper *p, const settings *s, box all) {
     const world *w = &s->w;
+    const places at = places_of(all);
+    const int GW = at.graph;
     char t[32];
     percent_text(t, sizeof t, w->battery);
     kit_bare(p, (box){KIT.edge, 228, (int)kit_hand_width(t, 100) + 24, 130});
@@ -146,8 +152,8 @@ static void battery_draw(paper *p, const settings *s) {
     words(p, 28, GX, GY + 20, "24 hours ago", 0);
     words(p, 28, GX + GW, GY + 20, "now", 1);
     for (int i = 0; i < SWITCHES; i++) {
-        kit_switch(p, KIT.edge, switch_y(i), SWITCH_NAME[i], switch_state(w, i));
-        words(p, 28, KIT.edge + 4, switch_y(i) + 44, switch_words(w, i), 0);
+        kit_switch(p, at.x, switch_y(all, i), SWITCH_NAME[i], switch_state(w, i));
+        words(p, 28, at.x + 4, switch_y(all, i) + 44, switch_words(w, i), 0);
     }
     if (w->n < 2) {
         const char *m = "The graph fills in over the next few hours.";
@@ -179,8 +185,8 @@ static void draw(ink_app *a, paper *p, box part) {
     rows_of(s, s->page, &r);
     kit_header(p, &(kit_head){.title = TITLE[s->page]});
     for (int i = 0; i < r.n; i++) kit_row_draw(p, row_y(&r, i), 0, &r.row[i]);
-    if (s->page == P_BATTERY) battery_draw(p, s);
-    for (int i = 0, n = s->page == P_KINDLE ? 0 : buttons(s->page, &r, 0, b, label, does); i < n; i++) kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
+    if (s->page == P_BATTERY) battery_draw(p, s, ink_all(a));
+    for (int i = 0, n = s->page == P_KINDLE ? 0 : buttons(s->page, &r, 0, ink_all(a).w, b, label, does); i < n; i++) kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
 }
 static void strip(ink_app *a, paper *p, int from, int to) {
     const settings *s = a->me;
@@ -189,14 +195,14 @@ static void strip(ink_app *a, paper *p, int from, int to) {
     const char *label[2];
     (void)to;
     about_draw(p, s->about, s->lines, from);
-    for (int i = 0, n = buttons(P_KINDLE, 0, low, b, label, does); i < n; i++) b[i].y -= from, kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
+    for (int i = 0, n = buttons(P_KINDLE, 0, low, ink_all(a).w, b, label, does); i < n; i++) b[i].y -= from, kit_button(p, b[i], label[i], a->no_power ? KIT_NOT : KIT_FREE);
 }
 static int button_at(const ink_app *a, const rows *r, int x, int y, box *dark) { /* what Ink shall do; 0: no button there */
     const settings *s = a->me;
     box b[2];
     const char *label[2];
     int does[2];
-    for (int i = 0, n = a->no_power ? 0 : buttons(s->page, r, about_y(s->about, s->lines), b, label, does); i < n; i++) if (kit_hit(b[i], x, y) == 0) { *dark = b[i]; return does[i]; }
+    for (int i = 0, n = a->no_power ? 0 : buttons(s->page, r, about_y(s->about, s->lines), ink_all(a).w, b, label, does); i < n; i++) if (kit_hit(b[i], x, y) == 0) { *dark = b[i]; return does[i]; }
     return 0;
 }
 static void page_new(ink_app *a, int place) {
@@ -215,6 +221,7 @@ static void go(ink_app *a, enum page page) {
 static void show(ink_app *a, const char *place, int kind) {
     settings *s = a->me;
     int page;
+    ink_can_turn(a, 1);
     world_read(&s->w); /* the numbers are as of now */
     if (kind == WIRE_NEW && sscanf(place, "%d", &page) == 1 && page >= 0 && page < PAGES) s->page = (enum page)page;
     page_new(a, a->place); /* Ink keeps the place on the paper */
@@ -226,12 +233,13 @@ static box thing(ink_app *a, int x, int y, int row) {
     box dark = {0, 0, 0, 0};
     rows r;
     if (row >= 0) return button_at(a, 0, x, row, &dark) ? dark : (box){0, 0, 0, 0};
-    paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
-    kit_head head = {.title = TITLE[s->page]};
+    const box all = ink_all(a);
+    paper p = page_paper(a, all.h);
+    kit_head head = {.title = TITLE[s->page], .w = all.w};
     if (kit_header_hit(&head, x, y, &dark) >= 0) return dark;
     rows_of(s, s->page, &r);
     for (int i = 0; i < r.n; i++) if (s->page == P_SETTINGS && kit_row_hit(&p, row_y(&r, i), &r.row[i], x, y, &dark) >= 0) return dark;
-    if (s->page == P_BATTERY && (i = switch_at(s, x, y)) >= 0) return kit_switch_box(KIT.edge, switch_y(i), SWITCH_NAME[i]);
+    if (s->page == P_BATTERY && (i = switch_at(s, all, x, y)) >= 0) return kit_switch_box(places_of(all).x, switch_y(all, i), SWITCH_NAME[i]);
     return button_at(a, &r, x, y, &dark) ? dark : (box){0, 0, 0, 0};
 }
 static int back(ink_app *a) {
@@ -245,11 +253,12 @@ static void tapped(ink_app *a, int x, int y, int row) {
     box dark;
     rows r;
     if (row >= 0) { int does = button_at(a, 0, x, row, &dark); if (does) ink_system(a, does); return; }
-    paper p = {0, WIRE_W, WIRE_H, WIRE_STRIDE, ink_all(a)};
-    kit_head head = {.title = TITLE[s->page]};
+    const box all = ink_all(a);
+    paper p = page_paper(a, all.h);
+    kit_head head = {.title = TITLE[s->page], .w = all.w};
     if (kit_header_hit(&head, x, y, &dark) == 0) { if (!back(a)) ink_leave(a); return; }
     rows_of(s, s->page, &r);
-    int does = button_at(a, &r, x, y, &dark), on = s->page == P_BATTERY ? switch_at(s, x, y) : -1;
+    int does = button_at(a, &r, x, y, &dark), on = s->page == P_BATTERY ? switch_at(s, all, x, y) : -1;
     if (does) { ink_system(a, does); return; }
     if (on >= 0) { /* Ink does it; what is shown follows at once, and is read again the next time he comes */
         int *value = on == 0 ? &s->w.saver : on == 1 ? &s->w.at_ten : &s->w.limit;

@@ -32,6 +32,9 @@ try: gone = old.recv(4096); gone = old.recv(4096) if gone else gone
 except OSError: gone = b''
 ok(gone == b'', 'the first one hears that it is over'); old.close()
 
+# the page is turned: the program hears its new size, and the lines are broken anew
+k.say(k.TEXT, one, text='clear; echo %s\n' % ('long ' * 19)); ok(k.until(lambda s: s[0]['text'].count('long') == 38), 'a long line'); k.say(k.ROWS, value=27, more=109); k.say(k.TEXT, one, text='stty size > ../size\n'); ok(soon(lambda: read(k.home + '/size') == '27 109\n') and k.until(lambda s: s[0]['cols'] == 109 and ('long ' * 19).strip() in s[0]['text']), 'turned: 27 rows of 109, and the long line in one: %r %r' % (read(k.home + '/size'), k.shells()[0]['text'])); k.say(k.ROWS, value=38, more=80); ok(k.until(lambda s: s[0]['cols'] == 80), 'and back')
+
 # much text while nobody looks: it goes on, and says nothing
 k.say(k.TEXT, one, text='clear; i=0; while [ $i -lt 30000 ]; do echo row $i; i=$((i+1)); done; echo ready > ../ready\n'); ok(soon(lambda: 'ready' in read(k.home + '/ready'), 60), 'a program does not wait for the app'); ok(k.until(lambda s: 'row 29999' in s[0]['text']), 'and the end is there'); s = k.shells()[0]
 ok(s['hist'] - s['first'] == 2000 and s['line'](s['first']) .startswith('row ') and int(s['line'](s['first'] + 1)[4:]) == int(s['line'](s['first'])[4:]) + 1, '2,000 lines before the screen')
@@ -54,7 +57,7 @@ k.say(k.CLOSE, two); ok(k.until(lambda s: len(s) == 5 and two not in [x['id'] fo
 ok(soon(lambda: not alive(p)), 'and that one ends, too')
 for x in k.shells()[1:]: k.say(k.CLOSE, x['id'])
 ok(k.until(lambda s: len(s) == 1), 'one is left'); ok(soon(lambda: fds(pid) == idle), 'nothing stays open: %d files, %d at the start' % (fds(pid), idle)); below = lambda: [l.split() for l in subprocess.run(['ps', '-axo', 'pid=,ppid=,stat='], capture_output=True, text=True).stdout.splitlines() if l.split()[1] == str(pid)]; ok(soon(lambda: len(below()) == 1), 'nor any program: %s' % below())
-k.s.sendall(b'\x24\0\x63\0' + bytes(32)); k.say(k.KEY, one, text='Hyper+q'); k.say(k.TEXT, 999, text='rm'); k.say(k.ROWS, value=4000); k.say(k.WHEEL, one, value=99999); k.say(k.TEXT, one, text='echo $((40+2))\n'); ok(k.until(lambda s: '\n42' in s[0]['text'] and s[0]['rows'] == 38), 'nonsense does nothing')
+k.s.sendall(b'\x24\0\x63\0' + bytes(32)); k.say(k.KEY, one, text='Hyper+q'); k.say(k.TEXT, 999, text='rm'); k.say(k.ROWS, value=4000, more=80); k.say(k.ROWS, value=30, more=4000); k.say(k.WHEEL, one, value=99999); k.say(k.TEXT, one, text='echo $((40+2))\n'); ok(k.until(lambda s: '\n42' in s[0]['text'] and s[0]['rows'] == 38), 'nonsense does nothing')
 t = subprocess.run(['ps', '-o', 'time=', '-p', str(pid)], capture_output=True, text=True).stdout; time.sleep(1.5); ok(t == subprocess.run(['ps', '-o', 'time=', '-p', str(pid)], capture_output=True, text=True).stdout, 'at rest it does nothing')
 shell = int(read(k.home + '/pid')); k.s.sendall(b'\x01\0\x01\0'); ok(soon(lambda: alive(pid) and alive(shell)), 'an app that talks nonsense is let go, and the shells live'); k.join(); ok(k.until(lambda s: len(s) == 1), 'the next one is welcome')
 k.say(k.TEXT, one, text='exit\n'); ok(soon(lambda: not alive(pid)), 'with the last shell it ends'); ok(not os.path.exists(k.path), 'and takes its door along')

@@ -15,7 +15,7 @@ static void app_rows(const ink *k, const app *a, int y0, int y1, paper *screen) 
     const roll *r = &a->paper;
     long stride = screen->stride, page = (long)a->page * WIRE_PAGE;
     uint8_t *out = screen->px + y0 * stride;
-    int top = apps_scrolls(a) ? r->window.y : y1, end = top + r->window.h;
+    int top = apps_scrolls(a) ? r->window.y : y1, end = top + r->window.h, ring = wire_ring(a->turned);
     if (a->page < 0) { memset(out, kit_now()->board, (size_t)((y1 - y0) * stride)); return; }
     for (int y = y0, n; y < y1; y += n, out += n * stride) {
         if (y < top || y >= end) {
@@ -23,8 +23,8 @@ static void app_rows(const ink *k, const app *a, int y0, int y1, paper *screen) 
             dots_from(a->memory, page + y * stride, out, (size_t)(n * stride));
             continue;
         }
-        int row = r->top + y - top, in_ring = row % WIRE_RING, last = (y1 < end ? y1 : end) - y, has = roll_has(r, row);
-        for (n = 1; n < last && in_ring + n < WIRE_RING && roll_has(r, row + n) == has; n++) {}
+        int row = r->top + y - top, in_ring = row % ring, last = (y1 < end ? y1 : end) - y, has = roll_has(r, row);
+        for (n = 1; n < last && in_ring + n < ring && roll_has(r, row + n) == has; n++) {}
         if (has) dots_from(a->memory, 2L * WIRE_PAGE + in_ring * stride, out, (size_t)(n * stride));
         else if (row < r->lo || row >= r->hi) memset(out, kit_now()->board, (size_t)(n * stride));
         else n = 1;
@@ -92,11 +92,11 @@ static int look_at(const ink *k, int y) {
     if (k->cards) return LOOK_PICTURE;
     if (k->zoom.is && (y = zoom_row(k, y)) < 0) return LOOK_TEXT;
     if (k->front < 0 || (k->sheet && y >= k->sheet_at.y && y < k->sheet_at.y + k->sheet_at.h)) return LOOK_TEXT;
-    if (y >= WIRE_KEYS_TOP && typing_there(k)) return LOOK_TEXT;
+    if (y >= wire_keys_top(k->turned) && typing_there(k)) return LOOK_TEXT;
     const app *a = &k->apps[k->front];
     const roll *r = &a->paper;
     if (!apps_scrolls(a) || y < r->window.y || y >= r->window.y + r->window.h) return a->look[y / BAND];
-    return a->paper_look[(r->top + y - r->window.y) % WIRE_RING / BAND];
+    return a->paper_look[(r->top + y - r->window.y) % wire_ring(a->turned) / BAND];
 }
 /* Rows y0 .. y1 of the screen, whole. */
 static void together(ink *k, int y0, int y1) {
@@ -107,10 +107,8 @@ static void together(ink *k, int y0, int y1) {
     else if (k->front >= 0) app_rows(k, &k->apps[k->front], y0, y1, &p);
     else kit_ground(&p, p.clip, 0);
     if (k->front >= 0 && k->apps[k->front].page < 0) look_starts(&p, k->apps[k->front].name);
-    if (typing_there(k) && y1 > WIRE_KEYS_TOP) {
-        int from = y0 > WIRE_KEYS_TOP ? y0 : WIRE_KEYS_TOP;
-        memcpy(k->screen + (long)from * WIRE_STRIDE, k->typing.page + (long)from * WIRE_STRIDE, (size_t)(y1 - from) * WIRE_STRIDE);
-    }
+    const int keys = wire_keys_top(k->turned), from = y0 > keys ? y0 : keys;
+    if (typing_there(k) && y1 > from) memcpy(k->screen + (long)from * p.stride, k->typing.page + (long)from * p.stride, (size_t)(y1 - from) * (size_t)p.stride);
     if (k->sheet) {
         paper s = p;
         s.px += view_aside(k), s.w = WIRE_W, s.clip = box_cut(p.clip, k->sheet_at); /* the sheet counts from its own left edge */
@@ -169,7 +167,7 @@ double view_stands(const ink *k, box b) {
 }
 void view_show(ink *k, box b, int how) {
     if (k->cards || k->turned != lies(k)) b = WHOLE;
-    if (k->turned != lies(k)) k->turned = !k->turned, k->cards_page = 0; /* the pages of cards were those of the other shape */
+    if (k->turned != lies(k)) k->turned = !k->turned, k->cards_page = 0, typing_lies(k); /* the pages of cards were those of the other shape */
     b = box_cut(b, wire_page(k->turned));
     if (box_empty(b)) return;
     const box begins = film_begins(k), in = box_cut(b, begins);

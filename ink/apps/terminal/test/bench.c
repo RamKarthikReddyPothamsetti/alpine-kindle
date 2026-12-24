@@ -9,14 +9,15 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 static void quiet(const char *b, size_t n, void *me) { (void)b, (void)n, (void)me; }
 int main(int argc, char **argv) {
     static ink_app a;
-    static terminal t = {.a = &a, .rows = ROWS_ALL, .id = 1, .many = 1};
+    enum { ROWS_ALL = 38 };
+    static terminal t = {.a = &a, .rows = ROWS_ALL, .cols = 80, .id = 1, .many = 1};
     static uint8_t dots[WIRE_PAGE];
     static vt_shell vt;
     enum { MB = 1 << 20 };
     char *b = malloc(MB);
     if (argc < 2 || kit_open(argv[1])) return 1;
     a.me = &t, t.share = calloc(1, sizeof *t.share), t.share->many = 1, t.share->s[0].id = 1;
-    if (!vt_open(&vt, &t.share->s[0], ROWS_ALL, quiet, 0)) return 1;
+    if (!vt_open(&vt, &t.share->s[0], ROWS_ALL, 80, quiet, 0)) return 1;
     for (int i = 0; i < MB; i++) b[i] = i % 72 == 71 ? '\n' : (char)(33 + i * 7 % 94);
     double from = now();
     vt_feed(&vt, b, MB), printf("1 MB of text understood: %.0f ms\n", now() - from);

@@ -184,13 +184,14 @@ static void look(search *f, const uint8_t *w, int len, int p) {
     keep(&f->fix, t, len, c - p), keep(&f->row, t, len, (b < c ? b : c) - p);
 }
 static void prepare(search *f, const word_hand *h, const word_tap *t, int n) {
+    const float sx = SD_X * h->wide, sy = SD_Y * h->high; /* wider keys, wider misses: else a turned page would correct less than an upright one */
     f->n = n;
     for (int i = 0; i < n; i++) {
         int c = t[i].c;
         float x = t[i].x, y = t[i].y;
         if (!t[i].at && c < 26) x = h->x[c] + h->dx[c], y = h->y[c] + h->dy[c];
         for (int k = 0; k < 26; k++) {
-            float dx = (x - h->x[k] - h->dx[k]) / SD_X, dy = (y - h->y[k] - h->dy[k]) / SD_Y, d = 16 * (dx * dx + dy * dy);
+            float dx = (x - h->x[k] - h->dx[k]) / sx, dy = (y - h->y[k] - h->dy[k]) / sy, d = 16 * (dx * dx + dy * dy);
             f->cost[i][k] = c == 26 || d > COST_MOST ? COST_MOST : (uint16_t)d;
         }
         f->cost[i][26] = c == 26 ? 0 : COST_MOST;
@@ -205,7 +206,7 @@ static void two_words(const word_store *s, search *f, const word_hand *h, const 
     for (int k = 1; k < n; k++) for (int as = 0; as < 2 && k + as < n; as++) {
         int cost = COST_NO_SPACE;
         if (as) {
-            float d = t[k].at ? (h->low + SPACE_AT - t[k].y) / SD_Y : 9;
+            float d = t[k].at ? (h->low + SPACE_AT * h->high - t[k].y) / (SD_Y * h->high) : 9;
             if (d > 3 || w[k] == 26) continue;
             cost = (int)(16 * d * d);
         }

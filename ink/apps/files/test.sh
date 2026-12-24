@@ -24,6 +24,7 @@ Z=../../../tools/zig-aarch64-macos-0.17.1/zig # the program of the Kindle must a
 if [ -x "$Z" ]; then ZIG_GLOBAL_CACHE_DIR="$T/zc" ZIG_LOCAL_CACHE_DIR="$T/zc" "$Z" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 -static $F -o "$T/kindle-files" *.c $PUFF ../../text/text.c ../../app/app.c ../../app/wire.c $KIT -lm || { echo "1 checks, 1 failed"; exit 1; }; fi
 "$T/rules" > "$T/1" 2>&1 &
 python3 test/test_files.py "$T/bin" > "$T/2" 2>&1 &
+sh ../turned/check.sh files > "$T/3" 2>&1 &
 N=0
 broken_rules() { # what is broken, the file, the sed command
     N=$((N + 1))
@@ -59,7 +60,7 @@ broken_rules "folders do not come first" fsys.c 's/return x->kind == KIND_FOLDER
 broken_rules "a name with a slash is good" fsys.c 's/strchr("\/\\\\:\*?\\"<>|", \*c)/strchr("\\\\:*?\\"<>|", *c)/'
 broken_rules "a full drive keeps him from deleting" fsys.c 's/else if (strlen(names\[i\]) < FS_ID \&\&/else if (0 \&\&/'
 broken_rules "an interlaced picture is guessed" picture.c 's/!w || !h || interlaced ||/!w || !h ||/'
-broken_app "delete without asking" files.c 's/else if (act == ACT_DELETE) ask_open(n, ASK_DELETE, row_thing(row), row);/else if (act == ACT_DELETE) delete_do(n, row);/' delete
+broken_app "delete without asking" files.c 's/else if (act == ACT_DELETE) ask_open(n, ASK_DELETE, row_thing(n, row), row);/else if (act == ACT_DELETE) delete_do(n, row);/' delete
 broken_app "undo brings nothing back" files.c 's/fs_trash_back(&n->fs, ids, n->undone_n, &elsewhere)/(elsewhere = 0)/' delete
 broken_app "emptying the trash without asking" files.c 's/else ask_open(n, ASK_EMPTY, header_thing(n, 3), -1);/else empty_trash(n);/' delete
 broken_app "back from a folder forgets the row" files.c 's/place = i > 0 ? (i - 1) \* KIT.row_two : 0;/place = 0;/' place
@@ -72,9 +73,9 @@ broken_app "a picture is not fitted" picture.c 's/wide ? (int)((long long)h \* o
 broken_app "only what fits on the page is sent" files.c 's/.text_n = (int)got/.text_n = got < READ_MOST ? (int)got : READ_MOST/' send
 wait
 cat "$T"/broken*
-cat "$T/1" "$T/2" | grep -v '^[0-9]* checks, ' | head -30
+cat "$T/1" "$T/2" "$T/3" | grep -v '^[0-9]* checks, ' | head -30
 C=0; M=0
-for f in "$T/1" "$T/2"; do l=$(grep '^[0-9]* checks, ' "$f" | tail -1); [ -n "$l" ] || { C=$((C + 1)); M=$((M + 1)); continue; }; C=$((C + ${l%% *})); M=$((M + $(echo "$l" | sed 's/.*, \([0-9]*\) failed/\1/'))); done
+for f in "$T/1" "$T/2" "$T/3"; do l=$(grep '^[0-9]* checks, ' "$f" | tail -1); [ -n "$l" ] || { C=$((C + 1)); M=$((M + 1)); continue; }; C=$((C + ${l%% *})); M=$((M + $(echo "$l" | sed 's/.*, \([0-9]*\) failed/\1/'))); done
 M=$((M + $(cat "$T"/broken* | grep -c '^FAILED')))
 C=$((C + N))
 echo "$C checks, $M failed"

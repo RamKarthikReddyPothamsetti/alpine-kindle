@@ -20,7 +20,7 @@ static void slide(field *f, double *now, const word_hand *h, const char *word, d
     for (int i = 0; i < n; i++) { int a = i ? i - 1 : i, b = i < n - 1 ? i + 1 : i; field_raw(f, *now, 0, 1, (int)((x[a] + x[i] + x[b]) / 3), (int)((y[a] + y[i] + y[b]) / 3)), *now += 12; }
     field_raw(f, *now, 0, 0, (int)x[n - 1], (int)y[n - 1]), *now += 150;
 }
-static void forget(keys *k) { k->use.by = k->words.mines = k->words.dirty = 0, layout_hand(&k->hand); }
+static void forget(keys *k) { k->use.by = k->words.mines = k->words.dirty = 0, layout_hand(&k->hand, 0); }
 static int turns(const char *w) { for (; w[1]; w++) if (w[0] != w[1]) return 1; return 0; }
 int main(int c, char **v) {
     static keys k; static field fi; static word_hand start;
@@ -31,7 +31,7 @@ int main(int c, char **v) {
     double scatter = atof(v[7]), now = 1000;
     FILE *f = fopen(v[2], "r");
     if (!f) return 2;
-    layout_hand(&start), seed = (unsigned)atoi(v[9]);
+    layout_hand(&start, 0), seed = (unsigned)atoi(v[9]);
     for (int r = 0; r < rounds; r++, rewind(f)) for (int number = 0; fgets(line, sizeof line, f); number++) {
         if (half && number % 2 != half - 1) continue;
         char *rest = 0;

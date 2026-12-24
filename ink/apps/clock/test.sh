@@ -14,6 +14,7 @@ Z=../../../tools/zig-aarch64-macos-0.17.1/zig # the real one is Linux only: it m
 if [ -x "$Z" ]; then ZIG_GLOBAL_CACHE_DIR="$T/zc" ZIG_LOCAL_CACHE_DIR="$T/zc" "$Z" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -O2 $F -c clock.c -o "$T/kindle.o" || { echo "1 checks, 1 failed"; exit 1; }; fi
 "$T/rules" > "$T/1" 2>&1 &
 python3 test/test_clock.py "$T/bin" out > "$T/2" 2>&1 &
+sh ../turned/check.sh clock > "$T/3" 2>&1 &
 N=0
 broken() { # what is broken, the file, the sed command, which test must notice (1 rules, 2 the whole)
     N=$((N + 1))
@@ -44,12 +45,12 @@ broken "a late ring does not say so" clock.c 's/LATE_S = 120/LATE_S = 999999/' 2
 broken "a deleted alarm is still due" clock.c 's/alarms_set_from(c, i), keep(c);/keep(c);/' 2
 broken "he comes back and sees the old time first" clock.c 's/, .same = same//; s/.same = same, //' 2
 broken "the switch does not tell Ink" clock.c 's/case A_TOGGLE: al->on = !al->on, alarm_set(c, h.arg); break;/case A_TOGGLE: al->on = !al->on; break;/' 2
-broken "there are more alarms than room" clock.c 's/if (c->s.n < ALARMS) h\[n++\] = (hit){{0, row_y(c->s.n)/if (1) h[n++] = (hit){{0, row_y(c->s.n)/' 2
+broken "there are more alarms than room" clock.c 's/if (c->s.n < ALARMS) h\[n++\] = (hit){row_of/if (1) h[n++] = (hit){row_of/' 2
 wait
 cat "$T"/broken*
-cat "$T/1" "$T/2" | grep -v '^[0-9]* checks, ' | head -20
+cat "$T/1" "$T/2" "$T/3" | grep -v '^[0-9]* checks, ' | head -20
 C=0; M=0
-for f in "$T/1" "$T/2"; do l=$(grep '^[0-9]* checks, ' "$f" | tail -1); [ -n "$l" ] || { C=$((C + 1)); M=$((M + 1)); continue; }; C=$((C + ${l%% *})); M=$((M + $(echo "$l" | sed 's/.*, \([0-9]*\) failed/\1/'))); done
+for f in "$T/1" "$T/2" "$T/3"; do l=$(grep '^[0-9]* checks, ' "$f" | tail -1); [ -n "$l" ] || { C=$((C + 1)); M=$((M + 1)); continue; }; C=$((C + ${l%% *})); M=$((M + $(echo "$l" | sed 's/.*, \([0-9]*\) failed/\1/'))); done
 M=$((M + $(cat "$T"/broken* | grep -c '^FAILED')))
 echo "$C checks, $M failed"
 [ "$M" = 0 ]

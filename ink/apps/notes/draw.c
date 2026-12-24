@@ -13,7 +13,7 @@ int letter_wide(void *me, uint32_t c) { return me ? text_letter(KIT_BOLD, TITLE_
 
 /* ---- where things are ---- */
 
-box notes_window(const notes *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, WIRE_W, (n->page == NOTE && n->keys ? WIRE_KEYS_TOP : WIRE_H) - y}; }
+box notes_window(const notes *n) { int y = TOP + (n->line[0] ? LINE_H : 0); box free = ink_free(n->a); return (box){0, y, free.w, free.h - y}; }
 int body_top(const notes *n) { return PAD + text_rows(&n->title) * TITLE_ROW + TITLE_GAP; }
 int notes_rows(const notes *n) {
     int h = notes_window(n).h, rows = n->page == NOTE ? body_top(n) + text_rows(&n->body) * TEXT_ROW + TAIL : LIST_PAD + n->many * KIT.row_two;
@@ -21,41 +21,41 @@ int notes_rows(const notes *n) {
 }
 box cursor_box(notes *n) {
     int x, y;
-    text_spot(n->on, n->on->cur, &x, &y);
-    return n->on == &n->title ? (box){LEFT + x + 2, PAD + y + 5, 5, TITLE_ROW - 14} : (box){LEFT + x + 2, body_top(n) + y + 4, 4, TEXT_ROW - 6};
+    text_spot(n->on, n->on->cur, &x, &y), x += text_left(n->a);
+    return n->on == &n->title ? (box){x + 2, PAD + y + 5, 5, TITLE_ROW - 14} : (box){x + 2, body_top(n) + y + 4, 4, TEXT_ROW - 6};
 }
 box signs_box(void) { return (box){UNDO_X - 40, SIGN_Y - 40, REDO_X - UNDO_X + 80, 80}; }
 static box sign_box(int redo) { return (box){(redo ? REDO_X : UNDO_X) - 40, SIGN_Y - 40, 80, 80}; }
-box row_box(const notes *n, int i) { (void)n; return (box){0, LIST_PAD + i * KIT.row_two, WIRE_W, KIT.row_two}; }
-static box row_tool(int i, int delete) { return (box){delete ? 826 : 622, LIST_PAD + i * KIT.row_two + 44, 190, 90}; }
+box row_box(const notes *n, int i) { return (box){0, LIST_PAD + i * KIT.row_two, ink_all(n->a).w, KIT.row_two}; }
+static box row_tool(const notes *n, int i, int delete) { return (box){ink_all(n->a).w - (delete ? 246 : 450), LIST_PAD + i * KIT.row_two + 44, 190, 90}; }
 
 static kit_head head(const notes *n, char title[40]) {
-    if (n->page == NOTE) return (kit_head){.title = "Note", .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, KIT_FREE, KIT_FREE}};
-    if (!n->choosing) return (kit_head){.title = "Notes", .who = &who, .who_x = WHO_X, .tool = {0, 0, "+ New note"}};
+    const int w = ink_all(n->a).w;
+    if (n->page == NOTE) return (kit_head){.title = "Note", .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, KIT_FREE, KIT_FREE}, .w = w};
+    if (!n->choosing) return (kit_head){.title = "Notes", .who = &who, .who_x = WHO_X, .tool = {0, 0, "+ New note"}, .w = w};
     snprintf(title, 40, "%d selected", n->count);
-    return (kit_head){.title = title, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, n->count ? KIT_FREE : KIT_NOT, n->count ? KIT_FREE : KIT_NOT}};
+    return (kit_head){.title = title, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, n->count ? KIT_FREE : KIT_NOT, n->count ? KIT_FREE : KIT_NOT}, .w = w};
 }
 box tool_box(const notes *n, int tool) { char t[40]; kit_head h = head(n, t); return kit_header_box(&h, tool); }
 
-box ask_box(const notes *n) { paper page = {0, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, 0, 0}}; return kit_ask_changed(&page, &(kit_ask){.thing = n->ask_at}); }
+box ask_box(const notes *n) { paper page = page_paper(n->a, ink_all(n->a).h); return kit_ask_changed(&page, &(kit_ask){.thing = n->ask_at}); }
 
 static int item_wide(int item) { return (int)kit_hand_width(item_name[item], MENU_SIZE) + 2 * MENU_PAD; }
 /* One line of words beside what is marked: below it, above it without room, and only if there is none at all over its beginning. */
 void menu_place(notes *n, int rests) {
     text *t = n->on;
-    int y0 = t == &n->title ? PAD : body_top(n), h = t->row_h, a = text_row_of(t, t->mark_a), b = text_row_of(t, t->mark_b > t->mark_a ? t->mark_b - 1 : t->mark_b), x0, x1, w = 20, top = n->a->place;
+    int y0 = t == &n->title ? PAD : body_top(n), h = t->row_h, a = text_row_of(t, t->mark_a), b = text_row_of(t, t->mark_b > t->mark_a ? t->mark_b - 1 : t->mark_b), x0, x1, w = 20, top = n->a->place, left = text_left(n->a);
     int need = KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away;
     n->menu_h = top + notes_window(n).h;
     int last = y0 + (b + 1) * h, first = y0 + a * h, at = b;
     if (last + need + 12 > n->menu_h && first - need < top) at = (rests - y0) / h, at = at < a ? a : at > b ? b : at, first = y0 + at * h, last = first + h; /* more is marked than he sees */
     else if (last + need + 12 > n->menu_h) at = a;
-    if (!text_row_mark(t, at, &x0, &x1)) { box c = cursor_box(n); x0 = c.x - LEFT, x1 = x0 + 4; }
+    if (!text_row_mark(t, at, &x0, &x1)) { box c = cursor_box(n); x0 = c.x - left, x1 = x0 + 4; }
     for (int i = 0; i < n->menu_n; i++) w += item_wide(n->menu[i]);
-    n->menu_at = (kit_menu){.thing = {LEFT + x0, first, x1 - x0, last - first}, .n = 1, .w = w, .where = LEFT + (x0 + x1) / 2};
+    n->menu_at = (kit_menu){.thing = {left + x0, first, x1 - x0, last - first}, .n = 1, .w = w, .where = left + (x0 + x1) / 2};
 }
-static paper menu_paper(const notes *n) { return (paper){0, WIRE_W, n->menu_h, WIRE_STRIDE, {0, 0, 0, 0}}; } /* for measuring */
 static int menu_hit(const notes *n, int x, int row, box *dark) {
-    paper p = menu_paper(n);
+    paper p = page_paper(n->a, n->menu_h);
     box b = kit_menu_box(&p, &n->menu_at);
     if (!box_has(b, x, row)) return -1;
     for (int i = 0, l = b.x + 10, w; i < n->menu_n; i++, l += w) {
@@ -69,7 +69,7 @@ static int menu_hit(const notes *n, int x, int row, box *dark) {
 
 int notes_hit(notes *n, int x, int y, int row, box *dark, int *which) {
     char title[40];
-    paper page = {0, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, 0, 0}};
+    paper page = page_paper(n->a, ink_all(n->a).h);
     *dark = (box){0, 0, 0, 0}, *which = -1;
     if (n->asks) return (int[]){HIT_NONE, HIT_NO, HIT_YES}[1 + kit_ask_hit(&page, &(kit_ask){.thing = n->ask_at}, x, y, dark)];
     if (row < 0) {
@@ -87,8 +87,8 @@ int notes_hit(notes *n, int x, int y, int row, box *dark, int *which) {
     if (i >= n->many) return HIT_NONE;
     *which = i;
     if (i == n->swiped) {
-        int tool = kit_nearest((box[]){row_tool(i, 0), row_tool(i, 1)}, 2, x, row);
-        if (tool >= 0) { *dark = row_tool(i, tool); return HIT_SHARE + tool; }
+        int tool = kit_nearest((box[]){row_tool(n, i, 0), row_tool(n, i, 1)}, 2, x, row);
+        if (tool >= 0) { *dark = row_tool(n, i, tool); return HIT_SHARE + tool; }
     }
     *dark = row_box(n, i);
     return HIT_ROW;
@@ -125,28 +125,28 @@ static void list_rows(const notes *n, paper *p, int from, int to) {
     static const uint8_t nothing[2];
     static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
     time_t now = time(0);
-    if (!n->many) kit_empty(p, (box){0, -from, WIRE_W, 600}, "No notes yet. Tap + New note to write one.", WHO_X);
+    if (!n->many) kit_empty(p, (box){0, -from, p->w, 600}, "No notes yet. Tap + New note to write one.", WHO_X);
     for (int i = (from - LIST_PAD) / KIT.row_two; i < n->many && row_box(n, i).y < to; i++) {
         const note_item *t = &n->item[i];
         char when[40], title[180], line[180];
         int y = row_box(n, i).y - from, tools = i == n->swiped;
         when_words(when, sizeof when, (time_t)t->time, now);
         kit_row r = {.name = t->title[0] ? t->title : "Untitled", .second = t->line, .right = when, .last = i == n->many - 1, .pic = n->choosing ? &no_pic : 0};
-        if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, TOOLS_X - 74, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, TOOLS_X - 74, line, sizeof line), r.name = title, r.second = line, r.right = 0;
+        if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, p->w - TOOLS_W - 74, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, p->w - TOOLS_W - 74, line, sizeof line), r.name = title, r.second = line, r.right = 0;
         kit_row_draw(p, y, from, &r);
         if (n->choosing) choose_mark(p, y + 86, n->chosen[i]);
-        for (int k = 0; tools && k < 2; k++) { box b = row_tool(i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
+        for (int k = 0; tools && k < 2; k++) { box b = row_tool(n, i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
     }
 }
 
 /* ---- a note ---- */
 
-static void ruled(paper *p, int y) { box c = box_cut(p->clip, (box){0, 0, p->w, p->h}); if (y >= c.y && y < c.y + c.h) for (int x = LEFT; x < LEFT + WIDE; x += 6) kit_fill(p, (box){x, y, 1, 1}, kit_now()->text); }
-static void text_rows_draw(text *t, paper *p, int y0, int from, int to) {
+static void ruled(paper *p, int x0, int wide, int y) { box c = box_cut(p->clip, (box){0, 0, p->w, p->h}); if (y >= c.y && y < c.y + c.h) for (int x = x0; x < x0 + wide; x += 6) kit_fill(p, (box){x, y, 1, 1}, kit_now()->text); }
+static void text_rows_draw(text *t, paper *p, int left, int y0, int from, int to) {
     for (int r = from > y0 ? (from - y0) / t->row_h : 0; r < text_rows(t) && y0 + r * t->row_h < to; r++) {
         int a, b, x0, x1, y = y0 + r * t->row_h - from;
-        if (text_row_mark(t, r, &x0, &x1)) kit_mark(p, (box){LEFT + x0, y + 1, x1 - x0, t->row_h - 3});
-        text_row(t, r, &a, &b), text_line(p, t, a, b, LEFT, y + (t->me ? 4 : 0), t->me ? KIT_BOLD : KIT_PLAIN, t->me ? TITLE_PX : TEXT_PX, kit_now()->text);
+        if (text_row_mark(t, r, &x0, &x1)) kit_mark(p, (box){left + x0, y + 1, x1 - x0, t->row_h - 3});
+        text_row(t, r, &a, &b), text_line(p, t, a, b, left, y + (t->me ? 4 : 0), t->me ? KIT_BOLD : KIT_PLAIN, t->me ? TITLE_PX : TEXT_PX, kit_now()->text);
     }
 }
 static void menu_draw(const notes *n, paper *p, int from) {
@@ -156,8 +156,8 @@ static void menu_draw(const notes *n, paper *p, int from) {
         kit_menu m = n->menu_at;
         box b = kit_menu_box(&q, &m), whole = q.clip;
         m.tool = (const char *const[]){""};
-        if (b.y > m.thing.y) q.clip = box_cut(whole, (box){0, m.thing.y + m.thing.h, WIRE_W, WIRE_H}); /* without the ring: what is marked shows that already */
-        else q.clip = box_cut(whole, (box){0, b.y - 20, WIRE_W, m.thing.y - b.y + 20});
+        if (b.y > m.thing.y) q.clip = box_cut(whole, (box){0, m.thing.y + m.thing.h, p->w, b.y + b.h + 20 - m.thing.y - m.thing.h}); /* without the ring: what is marked shows that already */
+        else q.clip = box_cut(whole, (box){0, b.y - 20, p->w, m.thing.y - b.y + 20});
         kit_menu_draw(&q, &m), q.clip = whole;
         kit_pen k = kit_take(&q, 650);
         for (int i = 0, x = b.x + 10; i < n->menu_n; i++) {
@@ -170,14 +170,14 @@ static void menu_draw(const notes *n, paper *p, int from) {
     if (n->word[0]) kit_words(&q, n->word, n->word_at.x + n->word_at.w / 2, n->word_at.y + n->word_at.h / 2);
 }
 static void note_rows(notes *n, paper *p, int from, int to) {
-    int y0 = body_top(n), up = kit_above(KIT_PLAIN, TEXT_PX);
+    int y0 = body_top(n), up = kit_above(KIT_PLAIN, TEXT_PX), left = text_left(n->a);
     kit_bare(p, (box){0, 0, p->w, p->h});
     if (from < y0) {
-        text_rows_draw(&n->title, p, PAD, from, to);
-        if (!n->title.len) kit_text(p, KIT_BOLD, TITLE_PX, LEFT, PAD + 4 - from, "Title", kit_now()->hint);
+        text_rows_draw(&n->title, p, left, PAD, from, to);
+        if (!n->title.len) kit_text(p, KIT_BOLD, TITLE_PX, left, PAD + 4 - from, "Title", kit_now()->hint);
     }
-    text_rows_draw(&n->body, p, y0, from, to);
-    for (int r = from > y0 ? (from - y0) / TEXT_ROW : 0; y0 + r * TEXT_ROW < to; r++) ruled(p, y0 + r * TEXT_ROW + up + 14 - from);
+    text_rows_draw(&n->body, p, left, y0, from, to);
+    for (int r = from > y0 ? (from - y0) / TEXT_ROW : 0; y0 + r * TEXT_ROW < to; r++) ruled(p, left, n->body.width, y0 + r * TEXT_ROW + up + 14 - from);
     if (!n->body.frozen && n->on->mark_a == n->on->mark_b) { box c = cursor_box(n); c.y -= from, kit_fill(p, c, kit_now()->text); }
     menu_draw(n, p, from);
 }
@@ -197,6 +197,6 @@ void notes_draw(ink_app *a, paper *p, box part) {
         if (!few) kit_header(p, &h);
         if (n->page == NOTE) signs(n, p);
     }
-    if (n->line[0] && part.y < w.y && part.y + part.h > TOP) kit_bare(p, (box){0, TOP, WIRE_W, LINE_H}), kit_text(p, KIT_BOLD, 30, LEFT, TOP + 10, n->line, kit_now()->text);
+    if (n->line[0] && part.y < w.y && part.y + part.h > TOP) kit_bare(p, (box){0, TOP, p->w, LINE_H}), kit_text(p, KIT_BOLD, 30, KIT.edge, TOP + 10, n->line, kit_now()->text);
     if (n->asks) kit_ask_draw(p, &(kit_ask){.thing = n->ask_at});
 }

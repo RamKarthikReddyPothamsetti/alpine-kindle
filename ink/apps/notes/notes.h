@@ -3,16 +3,16 @@
  *   files.c  the trash, and a note that found no room on the drive  outside.c  copy, paste and share with the rest of the system */
 #ifndef NOTES_H
 #define NOTES_H
-#include "app.h"
+#include "shape.h"
 #include "../../text/note.h"
 
 enum { MOST = 2000,                                 /* notes in the list; of more the oldest are missing */
        TOP = 216,                                   /* the paper begins under the feet of the person on the header's line, on a line of the squares */
        LINE_H = 58,                                 /* a line that tells him something, between the header and the paper */
-       LIST_PAD = -2, PAD = 4, LEFT = 56, WIDE = 960,              /* v1.0: the first row at 214, a note at 220, its words from 56 to 1016 */
+       LIST_PAD = -2, PAD = 4,                      /* v1.0: the first row at 214, a note at 220 */
        TEXT_PX = 40, TEXT_ROW = 54, TITLE_PX = 54, TITLE_ROW = 70, TITLE_GAP = 14,
        TAIL = 3 * TEXT_ROW,                         /* free rows under the text, so that he never writes on the very last one */
-       TOOLS_X = 600,                               /* a swiped row: its tools begin here */
+       TOOLS_W = 472,                               /* a swiped row: so much at its right is for its tools */
        SAVE_MS = 2000, AGAIN_MS = 10000, WORD_MS = 1500, LINE_MS = 8000 };
 enum { LIST, NOTE };
 enum { COPY, CUT, PASTE, ASK, SHARE, ALL, ITEMS };       /* the menu of marked words */
@@ -37,6 +37,7 @@ typedef struct {
     int unsaved;                                    /* 1: something in it is not on the drive */
     run runs[RUNS]; int runs_all, runs_done;        /* undo goes over both texts in the order he wrote */
     int could;                                      /* what the two signs show: 1 undo, 2 redo */
+    top_words top;                                  /* what he reads, for a turn */
     int rows, title_rows, cur_from, cur_to, cur_x, cur_has;         /* as they were drawn: rows of the paper, of the title, and where the cursor stands on the paper */
     int slot; unsigned kept_edits; char kept[NOTE_NAME]; /* the copy of a note that found no room (files.c); slot -1: none */
     long long disk_time, disk_size;

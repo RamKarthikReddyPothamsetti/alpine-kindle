@@ -58,6 +58,58 @@ static void test_places(void) {
     num(layout_at(&k.map, &k.hand, 500, KEYS_END + KEY_GAP), -1, "the free strip is no key"), num(layout_at(&k.map, &k.hand, 500, KEYS_END + 9) >= 0, 1, "the last gap is still the space bar's");
     at(100, 0, 1, 500, KEYS_END + 40), at(80, 0, 0, 500, KEYS_END + 40), same(f.said, "", "a tap in the free strip types nothing");
 }
+/* On a turned page: the same keys, wide and low; what he types, slides and holds means the same, and where he lands is learned for itself. */
+static void test_turned(void) {
+    again(0), fresh(KEYS_PROSE, "");
+    float g = k.hand.dx['g' - 'a'];
+    for (int i = 0; i < 30; i++) { box b = key_of('g'); at(150, 0, 1, b.x + b.w / 2 - 30, b.y + b.h / 2), at(80, 0, 0, b.x + b.w / 2 - 30, b.y + b.h / 2); press_box(key_of('o'), 80), press(' '); }
+    ok(k.hand.dx['g' - 'a'] < g - 5, "learned upright", "");
+    static key_map up; up = k.map;
+    keys_turn(&k, 1), g = k.hands[0].dx['g' - 'a']; /* the turn ended the last word, and that was learned, too */
+    box all = keys_box(&k), s = key_of(' ');
+    num(keys_top(&k), 528, "528 rows stay free"), num(all.w, 1448, "as wide as the page"), num(s.y + s.h + KEY_GAP, 1072 - 120, "120 dots are free under the last gap"), num(k.map.n, up.n, "the same keys");
+    for (int page = 0; page < 3; page++) for (int i = (layout_keys(&k.map, page, 0, "return"), 0); i < k.map.n; i++) {
+        box b = k.map.k[i].b;
+        if (b.x < 0 || b.x + b.w > 1448 || b.y < 528 || b.y + b.h > s.y + s.h || (i >= k.map.quick && b.h < 66)) ok(0, "a key lies on the page, 66 high or more", k.map.k[i].label);
+        for (int j = 0; j < i; j++) if (!box_empty(box_cut(b, k.map.k[j].b))) ok(0, "keys do not overlap", k.map.k[i].label);
+    }
+    layout_keys(&k.map, 0, 0, "return"), num(k.hand.dx['g' - 'a'], -8, "how he lands is another thing on a turned page");
+    for (const char *c = "qwertyuiopasdfghjklzxcvbnm"; *c; c++) {
+        box b = key_of(*c);
+        int row = (b.y - TURNED_Y) / TURNED_STEP, high = layout_at(&k.map, &k.hand, b.x + b.w / 2, b.y + 12), low = layout_at(&k.map, &k.hand, b.x + b.w / 2, b.y + b.h / 2 + (row == 0 ? 36 : row == 1 ? 28 : 20));
+        ok(high >= 0 && low >= 0 && k.map.k[high].code == *c && k.map.k[low].code == *c, "a low thumb and a high one mean the key", (char[]){*c, 0});
+    }
+    /* touch.c counts the glass; in the core typing.c turns its fingers. Here the fingers go straight to the keys. */
+    key_out o[8];
+    double t = f.now + 1000;
+#define TURNED_AT(ms, down, X, Y) (t += (ms), field_do(&f, o, keys_time(&k, t - .001, o)), field_do(&f, o, keys_touch(&k, (touch_raw){t, 0, down, (int)(X), (int)(Y)}, o)))
+    fresh(KEYS_PROSE, "");
+    for (const char *c = "teh cat "; *c; c++) { box b = key_of(*c); TURNED_AT(120, 1, b.x + b.w / 2, b.y + b.h / 2 + 8); TURNED_AT(80, 0, b.x + b.w / 2, b.y + b.h / 2 + 8); }
+    same(f.s, "the cat ", "typed, and corrected");
+    static const char *const slid[] = {"water", "hello", "through", "keyboard", "morning", "people"};
+    for (int i = 0; i < 6; i++) {
+        fresh(KEYS_PROSE, "");
+        const char *w = slid[i];
+        float x = k.hand.x[*w - 'a'], y = k.hand.y[*w - 'a'];
+        TURNED_AT(400, 1, x, y);
+        for (w++; *w; w++) for (int n = 1; n <= 10; n++) { float u = k.hand.x[w[-1] - 'a'], v = k.hand.y[w[-1] - 'a']; x = u + (k.hand.x[*w - 'a'] - u) * (float)n / 10, y = v + (k.hand.y[*w - 'a'] - v) * (float)n / 10; TURNED_AT(12, 1, x, y); }
+        TURNED_AT(12, 0, x, y);
+        ok(!strncasecmp(f.s, slid[i], strlen(slid[i])), "a slid word", f.s);
+    }
+    fresh(KEYS_PROSE, "abc"); TURNED_AT(400, 1, 700, 906); for (int i = 1; i <= 6; i++) TURNED_AT(20, 1, 700 - 12 * i, 906); TURNED_AT(60, 1, 628, 906); TURNED_AT(20, 0, 628, 906);
+    ok(strstr(f.said, "[move -") != 0, "the space bar moves the cursor", f.said);
+    fresh(KEYS_PROSE, ""); box q = key_of('q'); TURNED_AT(400, 1, q.x + 60, q.y + 40); TURNED_AT(600, 0, q.x + 60, q.y + 40); same(f.s, "1", "a held letter gives its digit");
+    static uint8_t px[1456 * 1072];
+    paper p = {px, 1448, 1072, 1456, {0, 0, 1448, 1072}};
+    memset(px, 77, sizeof px), keys_again(&k), all = keys_draw(&k, &p);
+    int above = 0, below = 0;
+    for (int y = 0; y < 1072; y++) for (int x = 0; x < 1448; x++) if (y < 528) above += px[y * 1456 + x] != 77; else below += px[y * 1456 + x] == 77;
+    num(above + below, 0, "it draws all of its place, and nothing else"), num(all.y + all.h, 1072, "down to the edge");
+    for (int i = 0; i < 30; i++) { box b = key_of('g'); TURNED_AT(150, 1, b.x + b.w / 2 + 40, b.y + b.h / 2); TURNED_AT(80, 0, b.x + b.w / 2 + 40, b.y + b.h / 2); b = key_of('o'); TURNED_AT(150, 1, b.x + b.w / 2, b.y + b.h / 2); TURNED_AT(80, 0, b.x + b.w / 2, b.y + b.h / 2); TURNED_AT(150, 1, 700, 906); TURNED_AT(80, 0, 700, 906); }
+    float side = k.hand.dx['g' - 'a'];
+    ok(side > 0, "learned on the turned page", ""), f.now = t, keys_turn(&k, 0), side = k.hands[1].dx['g' - 'a'], num(k.hand.dx['g' - 'a'], g, "which changes nothing upright"), ok(!memcmp(&up.k[up.quick].b, &k.map.k[k.map.quick].b, sizeof(box)), "the keys lie as before", "");
+    k.words.dirty = 1, again(1), ok(fabsf(k.hand.dx['g' - 'a'] - g) < .1f && fabsf(k.hands[1].dx['g' - 'a'] - side) < .1f, "both are in the file", ""), again(0);
+}
 static void test_plain(void) {
     fresh(KEYS_PROSE, ""), type("cat"), same(f.s, "cat", "letters");
     press(' '), same(f.s, "cat ", "space");
@@ -332,7 +384,7 @@ int main(int c, char **v) {
     if (c < 2) return 2;
     dir = v[1], snprintf(file, sizeof file, "%s/learned.txt", dir), f.now = 1000, again(0);
     ok(k.words.many > 80000, "the word list is there", "");
-    test_places(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
+    test_places(), test_turned(), test_plain(), test_thumbs(), test_correct(), test_learn(), test_kinds(), test_held(), test_space(), test_slide(), test_pairs(), test_late(), test_look(), test_wild();
     keys_close(&k);
     static keys none; num(keys_open(&none, "/nowhere"), 0, "without a list"), k = none, dir = "/nowhere";
     fresh(KEYS_PROSE, ""), type("teh "), same(f.s, "teh ", "it still types"), keys_close(&k);

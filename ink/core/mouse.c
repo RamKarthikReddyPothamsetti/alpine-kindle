@@ -68,7 +68,7 @@ static void wheel(ink *k, int points, double now) {
     int x, y, drags = 0, dots;
     tip(k, m->x, m->y, &x, &y);
     if (k->sheet) paper = k->sheet->rolls && box_has(k->sheet_at, x - view_aside(k), y) ? k->sheet->rolls(k->sheet->me) : 0;
-    else if (a && !k->cards && !(typing_there(k) && y >= WIRE_KEYS_TOP)) {
+    else if (a && !k->cards && !(typing_there(k) && y >= wire_keys_top(k->turned))) {
         if (ink_rolls(a, x, y)) paper = &a->paper;
         else drags = !(a->can & WIRE_PEN);
     }

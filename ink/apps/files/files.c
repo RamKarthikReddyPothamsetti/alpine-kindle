@@ -30,8 +30,8 @@ static void paper_new(files *n, int place) { /* all of it, in its window */
     ink_paper(n->a, files_window(n), rows, place > most ? most : place < 0 ? 0 : place);
 }
 static void page_new(files *n, int place) { paper_new(n, place), ink_change(n->a, ink_all(n->a)); }
-static void row_new(files *n, int i) { if (i >= 0) { box b = row_box(i); ink_rows(n->a, b.y, b.y + b.h); } }
-static void header_new(files *n) { ink_change(n->a, (box){0, 0, WIRE_W, TOP}); }
+static void row_new(files *n, int i) { if (i >= 0) { box b = row_box(n, i); ink_rows(n->a, b.y, b.y + b.h); } }
+static void header_new(files *n) { ink_change(n->a, (box){0, 0, ink_all(n->a).w, TOP}); }
 
 /* One alarm for all that waits: the line that goes by itself, and the look at the folder. Only while he sees the app. */
 static void alarm_set(files *n) {
@@ -48,7 +48,7 @@ static void line_set(files *n, const char *says, double ms, int undo) {
 static void line_say(files *n, const char *says, double ms, int undo) {
     int moves = !says[0] != !n->line[0];
     line_set(n, says, ms, undo);
-    if (moves) page_new(n, INK_STAY); else ink_change(n->a, line_box());
+    if (moves) page_new(n, INK_STAY); else ink_change(n->a, line_box(n));
     alarm_set(n);
 }
 
@@ -63,11 +63,11 @@ static void over_away(files *n) {
 }
 static void over_show(files *n, int over, box thing, int row) {
     over_away(n);
-    n->over = over, n->over_thing = n->menu.thing = thing, n->over_row = row, n->over_h = n->a->place + files_window(n).h;
+    n->over = over, n->over_thing = n->menu.thing = thing, n->over_row = row, n->menu.top = n->a->place, n->over_h = n->a->place + files_window(n).h;
     box b = over_changed(n);
     ink_rows(n->a, b.y, b.y + b.h);
 }
-static box row_thing(int i) { box b = row_box(i); return (box){34, b.y + 5, WIRE_W - 68, b.h - 18}; }
+static box row_thing(const files *n, int i) { box b = row_box(n, i); return (box){34, b.y + 5, b.w - 68, b.h - 18}; }
 static box header_thing(const files *n, int tool) { box b = tool_box(n, tool); return (box){b.x, n->a->place - 100, b.w, 78}; } /* above the paper: only its tip shows, under the button */
 static void ask_open(files *n, int ask, box thing, int row) { n->ask = ask, over_show(n, OVER_ASK, thing, row); }
 
@@ -218,14 +218,16 @@ static void move_here(files *n) {
 /* ---- opening ---- */
 
 static void hand_over(files *n, const char *app, const char *path) { if (!ink_open_file(n->a, app, path)) tell(n, "That can't be opened right now."); }
-static void rows_of_text(files *n, int length) { /* where each row of the text begins and ends: at a line end, or at a space, or where no more letters fit */
+static void rows_of_text(files *n) { /* where each row of the text begins and ends: at a line end, or at a space, or where no more letters fit */
+    int length = n->body_n, wide = text_wide(n->a);
     n->body_rows = 0;
+    for (int i = 0; i < length; i++) if (!n->body[i]) n->body[i] = '\n'; /* where lines ended the last time, on a page of the other shape */
     for (int at = 0, end; at < length && n->body_rows < READ_LINES; at = end + 1) {
         char *nl = memchr(n->body + at, '\n', (size_t)(length - at));
         end = nl ? (int)(nl - n->body) : length, n->body[end] = 0;
         int off = at;
         do {
-            int rest = end - off, fit = kit_count(KIT_PLAIN, READ_PX, n->body + off, WIDE), cut = fit;
+            int rest = end - off, fit = kit_count(KIT_PLAIN, READ_PX, n->body + off, wide), cut = fit;
             if (fit < rest) {
                 while (cut > 0 && n->body[off + cut] != ' ') cut--;
                 if (cut <= 0) cut = fit > 0 ? fit : 1; /* no space: where it stops fitting, but always one letter */
@@ -236,6 +238,17 @@ static void rows_of_text(files *n, int length) { /* where each row of the text b
             off += cut + (off + cut < end && n->body[off + cut] == ' ');
         } while (off < end);
     }
+}
+/* He turned the page: the text breaks elsewhere, and what stood at the top stands there again. While he does not scroll it is the same byte at every turn, so nothing creeps. */
+static void text_turned(files *n) {
+    int row = (n->a->place - READ_ROW) / READ_ROW, last = n->body_rows - 1;
+    if (n->a->place != n->top_place) {
+        if (n->a->place < READ_ROW || last < 0) n->top = -1, n->top_off = n->a->place;
+        else row = row < last ? row : last, n->top = n->row_at[row], n->top_off = n->a->place - READ_ROW - row * READ_ROW;
+    }
+    rows_of_text(n);
+    for (row = 0; row + 1 < n->body_rows && n->row_at[row + 1] <= n->top; row++) {}
+    page_new(n, n->top < 0 ? n->top_off : READ_ROW + row * READ_ROW + n->top_off), n->top_place = n->a->place;
 }
 static void show_text(files *n, const char *name) {
     char path[FS_PATH];
@@ -249,7 +262,7 @@ static void show_text(files *n, const char *name) {
     for (int i = 0; i < got; i++) { if (n->body[i] == '\t') for (int k = 0; k < 4; k++) n->scratch[tabs++] = ' '; else n->scratch[tabs++] = n->body[i]; }
     int length = text_clean(n->body, (int)sizeof n->body - 1, n->scratch, tabs, 1);
     if (length < 0) { tell(n, "This file can't be shown."); return; }
-    n->body_cut = st.st_size > READ_MOST, rows_of_text(n, length);
+    n->body_cut = st.st_size > READ_MOST, n->body_n = length, n->top_place = -1, rows_of_text(n);
     n->list_place = n->a->place, n->page = READ, snprintf(n->name, sizeof n->name, "%s", name);
     line_set(n, n->body_cut ? "Only the first part of this file is shown." : "", 0, 0);
     page_new(n, 0);
@@ -289,7 +302,7 @@ static void menu_open(files *n, int i) {
     if (!k) return;
     for (int j = 0; j < k; j++) n->menu_act[j] = acts[j], n->menu_words[j] = ACT_NAME[acts[j]];
     n->menu = (kit_menu){.tool = n->menu_words, .n = k};
-    over_show(n, OVER_MENU, row_thing(i), i);
+    over_show(n, OVER_MENU, row_thing(n, i), i);
 }
 static void rename_start(files *n, int i);
 static void do_act(files *n, int act, int row) {
@@ -298,7 +311,7 @@ static void do_act(files *n, int act, int row) {
     else if (act == ACT_RENAME) rename_start(n, row);
     else if (act == ACT_MOVE) move_start(n, row);
     else if (act == ACT_SHARE) share_do(n, row);
-    else if (act == ACT_DELETE) ask_open(n, ASK_DELETE, row_thing(row), row);
+    else if (act == ACT_DELETE) ask_open(n, ASK_DELETE, row_thing(n, row), row);
 }
 
 /* ---- a new name ---- */
@@ -308,7 +321,7 @@ static void keys_tell(files *n) {
     text_near(&n->edit, before, after, sizeof before);
     ink_keys(n->a, INK_ADDRESS, before, after); /* not the one for prose: it would correct a name */
 }
-static void typed_new(files *n) { text_read(&n->edit, 0, n->edit.len, n->typed, sizeof n->typed), ink_change(n->a, field_box()), keys_tell(n); }
+static void typed_new(files *n) { text_read(&n->edit, 0, n->edit.len, n->typed, sizeof n->typed), ink_change(n->a, field_box(n)), keys_tell(n); }
 static void rename_start(files *n, int i) {
     snprintf(n->name, sizeof n->name, "%s", n->item[i].name), text_set(&n->edit, n->name, (int)strlen(n->name));
     n->list_place = n->a->place, n->page = RENAME, n->keys = 1, line_set(n, "", 0, 0);
@@ -395,7 +408,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     case HIT_UNDO: undo_do(n); break;
     case HIT_FIELD: text_unmark(&n->edit), text_place(&n->edit, which), typed_new(n); break;
     case HIT_ROW_SHARE: share_do(n, which); break;
-    case HIT_ROW_DELETE: ask_open(n, ASK_DELETE, row_thing(which), which); break;
+    case HIT_ROW_DELETE: ask_open(n, ASK_DELETE, row_thing(n, which), which); break;
     case HIT_ROW:
         if (n->page == TRASH || (n->choosing && !trash_row(n, which))) choose(n, which);
         else if (trash_row(n, which)) n->list_place = a->place, line_set(n, "", 0, 0), trash_show(n, 0);
@@ -448,13 +461,16 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
 }
 static void show(ink_app *a, const char *place, int kind) {
     files *n = a->me;
-    n->watch_at = now_ms() + WATCH_MS;
+    ink_can_turn(a, 1);
+    int other = n->turned != a->turned;
+    n->turned = a->turned, n->watch_at = now_ms() + WATCH_MS;
     if (kind == WIRE_NEW) {
         if (!strncmp(place, "list ", 5) && fs_inside(&n->fs, place + 5) && fs_stamp(place + 5) >= 0) snprintf(n->dir, sizeof n->dir, "%s", place + 5);
         if (!strcmp(place, "trash")) { trash_show(n, a->place); return; }
         list_show(n, a->place);
         return;
     }
+    if (other) { n->over = OVER_NONE; if (n->page == READ) text_turned(n); else page_new(n, INK_STAY); }
     if (n->page == RENAME) { n->keys = 1, keys_tell(n); return; } /* the keyboard is gone while he was away */
     if ((n->page == LIST || n->page == TRASH) && !n->over && !n->choosing && n->swiped < 0) {
         if (n->page == LIST) list_show(n, INK_STAY); else trash_show(n, INK_STAY);

@@ -14,7 +14,7 @@ static const kit_row scene_rows[] = {
     {.name = "Bread", .second = "500 g flour, 350 g water", .right = "15:32", .last = 1},
 };
 static const char *const scene_tools[] = {"Send to Mac", "Rename", "Delete"};
-static const kit_menu scene_menu = {{34, 962, 1004, 184}, scene_tools, 3, 0, 760};
+static const kit_menu scene_menu = {{34, 962, 1004, 184}, scene_tools, 3, 0, 760, 0};
 static const kit_ask scene_ask = {.thing = {56, 1500, 460, 96}};
 static const kit_panel scene_panel = {"9:41", "Tue 22 Dec", "Attic 5G", 80, 0, 9, {KIT_ON, 0, KIT_NOT}, 2, 1}, scene_panel_2 = {"21:05", "Tue 22 Dec", 0, 30, 1, 0, {0, KIT_ON}, 3, 0};
 static const kit_field scene_fields[] = {

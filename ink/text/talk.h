@@ -9,6 +9,7 @@ enum { TALK_SAYS, TALK_HEAD,        /* an answer; a heading in it */
        TALK_NOTE };                 /* what the system says: why there is no answer, what it waits for */
 typedef struct { text t; struct { int from, look; } run[TALK_RUNS]; int runs, all, answer; } talk; /* from: the byte where it begins; it ends with the next one. answer: runs up to here are older than the last answer */
 int  talk_open(talk *, int most);                                    /* 0: no memory */
+void talk_shape(talk *, int wide);                                    /* the page is as wide as this now; talk_open() takes TALK_WIDE */
 void talk_close(talk *);
 void talk_clear(talk *);
 int  talk_add(talk *, int look, const char *, int n);                /* the next thing that is said. 0: no room, it is cut or missing */

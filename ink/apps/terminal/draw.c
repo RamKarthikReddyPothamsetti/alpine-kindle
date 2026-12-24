@@ -38,13 +38,13 @@ static int drawn(paper *p, uint32_t c, box b, uint8_t ink) {
 }
 enum { STYLE = CELL_BOLD | CELL_UNDER | CELL_STRIKE | CELL_INVERSE | CELL_PALE | CELL_FILL };
 /* A line, with everything between mark_a and mark_b marked. Plain letters that look alike are drawn together. */
-static void line_draw(paper *p, int y, const cell *l, int mark_a, int mark_b) {
+static void line_draw(paper *p, int y, const cell *l, int cols, int mark_a, int mark_b) {
     const kit_look *k = kit_now();
     char s[4 * COLS + 1];
-    for (int i = 0, n; i < COLS; i += n) {
+    for (int i = 0, n; i < cols; i += n) {
         uint32_t style = l[i].c & STYLE, c = l[i].c & CELL_LETTER;
         int marked = i >= mark_a && i < mark_b, alone = c > 126 || l[i].more, wide = 1 + !!(l[i].c & CELL_WIDE);
-        for (n = 1; i + n < COLS; n++) {
+        for (n = 1; i + n < cols; n++) {
             const cell *q = &l[i + n];
             uint32_t d = q->c & CELL_LETTER;
             if ((q->c & STYLE) != style || (i + n >= mark_a && i + n < mark_b) != marked || (alone ? !(q->c & CELL_TAIL) : d > 126 || q->more || (q->c & CELL_TAIL))) break;
@@ -79,11 +79,12 @@ static void line_draw(paper *p, int y, const cell *l, int mark_a, int mark_b) {
 
 /* ---- the header, and what lies over the page ---- */
 
-box window_box(const terminal *t) { return (box){0, TOP, WIRE_W, t->rows * LINE_H}; }
-static const box back_box = {16, 6, 120, 96}, new_box = {960, 6, 100, 96};
-enum { NAME_X = 152, NAME_END = 700, DOTS_X = 830 };
-box name_box(void) { return (box){NAME_X - 14, 12, DOTS_X + 118 - NAME_X, 84}; }
-static kit_field field_of(const terminal *t) { return (kit_field){.at = {NAME_X - 14, 12, 780, 82}, .text = t->field.b ? t->work : "", .hint = "Name", .cursor = t->field.cur}; }
+box window_box(const terminal *t) { return (box){0, TOP, ink_all(t->a).w, t->rows * LINE_H}; }
+static const box back_box = {16, 6, 120, 96};
+enum { NAME_X = 152, NAME_ENDS = 372, DOTS = 242 }; /* the last two: so far from the right edge */
+static box new_box(const terminal *t) { return (box){ink_all(t->a).w - 112, 6, 100, 96}; }
+box name_box(const terminal *t) { return (box){NAME_X - 14, 12, ink_all(t->a).w - DOTS + 118 - NAME_X, 84}; }
+static kit_field field_of(const terminal *t) { return (kit_field){.at = {NAME_X - 14, 12, ink_all(t->a).w - 292, 82}, .text = t->field.b ? t->work : "", .hint = "Name", .cursor = t->field.cur}; }
 static void header(terminal *t, paper *p) {
     char name[SHELL_NAME + 8];
     kit_pen k = kit_take(p, 90);
@@ -92,9 +93,9 @@ static void header(terminal *t, paper *p) {
     kit_lines(&k, KIT_P({x + 38, y - 33}, {x, y}, {x + 40, y + 32}), 7, 1.3f, 1), kit_line(&k, KIT_P({x + 2, y}, {x + 74, y - 3}), 7, 1.3f, 1);
     k = kit_take(p, 95), kit_lines(&k, KIT_P({0, HEAD_LINE}, {400, HEAD_LINE - 2}, {(float)p->w, HEAD_LINE}), KIT.pen_carry, 1.3f, 1);
     if (t->naming) { text_read(&t->field, 0, t->field.len, t->work, t->work_room); kit_field f = field_of(t); kit_field_draw(p, &f); return; }
-    kit_hand_fit(t->name[0] ? t->name : "Terminal", 42, NAME_END - NAME_X, name, sizeof name), kit_hand(p, name, NAME_X, 75, 42, KIT_LEFT);
-    kit_dots(p, DOTS_X, 54, t->many, t->at);
-    if (t->many < SHELLS) k = kit_take(p, 97), kit_sign(&k, SIGN_PLUS, new_box.x + 50, 54);
+    kit_hand_fit(t->name[0] ? t->name : "Terminal", 42, p->w - NAME_ENDS - NAME_X, name, sizeof name), kit_hand(p, name, NAME_X, 75, 42, KIT_LEFT);
+    kit_dots(p, p->w - DOTS, 54, t->many, t->at);
+    if (t->many < SHELLS) k = kit_take(p, 97), kit_sign(&k, SIGN_PLUS, new_box(t).x + 50, 54);
 }
 static const char *const says[DOS] = {"Copy", "Ask", "Share", "Paste", "Rename", "Close"};
 static kit_menu menu_of(const terminal *t, const char *tool[DOS]) {
@@ -102,7 +103,7 @@ static kit_menu menu_of(const terminal *t, const char *tool[DOS]) {
     return (kit_menu){.thing = t->thing, .tool = tool, .n = t->menu_n, .w = 330, .where = t->thing.y < TOP ? NAME_X + 40 : 0};
 }
 static kit_ask ask_of(const terminal *t) { return (kit_ask){.thing = t->thing, .question = "End what is running?", .yes = "Close"}; }
-static paper glass(const terminal *t) { return (paper){0, WIRE_W, t->keys ? WIRE_KEYS_TOP : WIRE_H, WIRE_STRIDE, {0, 0, WIRE_W, WIRE_H}}; }
+static paper glass(const terminal *t) { paper p = page_paper(t->a, ink_free(t->a).h); return p.clip = ink_all(t->a), p; }
 box over_box(const terminal *t) {
     const char *tool[DOS];
     paper g = glass(t);
@@ -118,7 +119,7 @@ static void over(terminal *t, paper *p) {
     else if (t->menu_n) {
         kit_menu m = menu_of(t, tool);
         box all = q.clip, b = kit_menu_box(&q, &m), thing = t->thing;
-        if (thing.y >= TOP) q.clip = box_cut(all, b.y > thing.y ? (box){0, thing.y + thing.h, WIRE_W, WIRE_H} : (box){0, 0, WIRE_W, thing.y}); /* no ring around marked words: the grey shows what is meant */
+        if (thing.y >= TOP) q.clip = box_cut(all, b.y > thing.y ? (box){0, thing.y + thing.h, q.w, q.h} : (box){0, 0, q.w, thing.y}); /* no ring around marked words: the grey shows what is meant */
         kit_menu_draw(&q, &m), q.clip = all;
     }
 }
@@ -135,9 +136,9 @@ void terminal_strip(ink_app *a, paper *p, int from, int to) {
     terminal *t = a->me;
     kit_bare(p, p->clip);
     for (int r = from / LINE_H; r * LINE_H < to; r++) {
-        int64_t n = t->base + r, start = n * COLS;
+        int64_t n = t->base + r, start = n * t->cols;
         if (n >= line_end(t)) break;
-        line_draw(p, r * LINE_H - from, line_at(t, n), t->mark_a > start ? (int)(t->mark_a - start < COLS ? t->mark_a - start : COLS) : 0, t->mark_b > start ? (int)(t->mark_b - start < COLS ? t->mark_b - start : COLS) : 0);
+        line_draw(p, r * LINE_H - from, line_at(t, n), t->cols, t->mark_a > start ? (int)(t->mark_a - start < t->cols ? t->mark_a - start : t->cols) : 0, t->mark_b > start ? (int)(t->mark_b - start < t->cols ? t->mark_b - start : t->cols) : 0);
     }
     if (t->word_until) kit_words(p, "Copied", t->thing.x + t->thing.w / 2, t->thing.y + t->thing.h / 2 - TOP + a->place - from);
     if (!t->film) return;
@@ -151,9 +152,9 @@ void terminal_draw(ink_app *a, paper *p, box part) {
     terminal *t = a->me;
     box w = window_box(t);
     int end = w.y + w.h;
-    kit_bare(p, box_cut(part, (box){0, end, WIRE_W, WIRE_H - end})); /* in between is the paper */
+    kit_bare(p, box_cut(part, (box){0, end, p->w, p->h - end})); /* in between is the paper */
     if (part.y < TOP) header(t, p);
-    if (!t->share || t->sock < 0) kit_empty(p, (box){0, 260, WIRE_W, 600}, "Nothing is running here. Tap to start a new terminal.", 0);
+    if (!t->share || t->sock < 0) kit_empty(p, (box){0, 260, p->w, 600}, "Nothing is running here. Tap to start a new terminal.", 0);
     over(t, p);
 }
 int terminal_hit(terminal *t, int x, int y, box *dark, int *which) {
@@ -164,7 +165,7 @@ int terminal_hit(terminal *t, int x, int y, box *dark, int *which) {
     if (t->asks) { kit_ask q = ask_of(t); n = kit_ask_hit(&g, &q, x, y, dark); return n == 1 ? HIT_YES : HIT_NO; }
     if (t->menu_n) { kit_menu m = menu_of(t, tool); return (*which = kit_menu_hit(&g, &m, x, y, dark)) < 0 ? HIT_NONE : HIT_MENU; }
     if (box_has(back_box, x, y)) { *dark = back_box; return HIT_BACK; }
-    if (t->many < SHELLS && !t->naming && box_has(new_box, x, y)) { *dark = new_box; return HIT_NEW; }
-    if (y < TOP) return x < new_box.x ? HIT_NAME : HIT_NONE;
+    if (t->many < SHELLS && !t->naming && box_has(new_box(t), x, y)) { *dark = new_box(t); return HIT_NEW; }
+    if (y < TOP) return x < new_box(t).x ? HIT_NAME : HIT_NONE;
     return HIT_PAGE;
 }

@@ -37,7 +37,7 @@ typedef struct {                       /* fingers.c */
 } key_finger;
 typedef struct keys {
     word_store words;
-    word_hand hand;
+    word_hand hands[2], hand;           /* where he lands on an upright page and on a turned one; hand: the one in use. Its own place in `hands` is old until it is saved or turned */
     char file[256];
     key_finger f;
     key_map map, drawn;
@@ -65,6 +65,7 @@ int    keys_touch(keys *, touch_raw, key_out out[8]);
 int    keys_time(keys *, double now, key_out out[8]);
 double keys_next(const keys *);                  /* when keys_time wants to be called; 1e18: never */
 int    keys_top(const keys *);
+void   keys_turn(keys *, int turned);            /* the page lies this way now: the same keys in their other places. All places, also those of the fingers, are counted as he holds the Kindle */
 box    keys_box(const keys *);                   /* for touch_rules.keys */
 void   keys_hide(keys *);
 int    keys_save(keys *);                        /* writes what was learned now; 0: it could not */

@@ -8,7 +8,7 @@
 const kit_measures KIT = {
     .edge = 56, .top = 40, .header = 220, .row_one = 112, .row_hand = 150, .row_two = 184,
     .name_px = 40, .second_px = 31, .time_px = 28, .title = 59, .label = 34,
-    .picture_x = 104, .words_x = 180, .right_x = 1012,
+    .picture_x = 104, .words_x = 180, .right = 60,
     .button = 78, .gap = 24, .miss = 12,
     .menu_w = 480, .menu_row = 92, .menu_pad = 10, .menu_away = 34,
     .symbol = 100, .symbol_step = 122,
@@ -68,9 +68,10 @@ void kit_switch(paper *p, int x, int y, const char *name, int state) {
 }
 
 /* ---- header ---- */
+enum { UPRIGHT = 1072 }; /* a page that never turns need not say how wide it is */
 box kit_header_box(const kit_head *h, int part) {
     if (!part) return (box){16, KIT.top + 28, 130, 110};
-    int right = 1016;
+    int right = (h->w ? h->w : UPRIGHT) - 56;
     for (int i = 2; i >= 0; i--) {
         if (!h->tool[i]) continue;
         int w = (int)ceilf(kit_hand_width(h->tool[i], KIT.label)) + 56;
@@ -79,7 +80,9 @@ box kit_header_box(const kit_head *h, int part) {
     }
     return (box){0, 0, 0, 0};
 }
-void kit_header(paper *whole, const kit_head *h) {
+void kit_header(paper *whole, const kit_head *told) {
+    kit_head on = *told, *h = &on; /* what is painted is as wide as its paper */
+    on.w = whole->w;
     char fit[200];
     paper q = *whole, *p = &q;
     int t = KIT.top, room = p->w - 60;
@@ -106,7 +109,7 @@ int kit_header_hit(const kit_head *h, int x, int y, box *dark) {
 
 /* ---- rows ---- */
 int kit_row_height(const kit_row *r) { return r->second ? KIT.row_two : r->by_hand ? KIT.row_hand : KIT.row_one; }
-static int right_end(const kit_row *r) { return r->more ? KIT.right_x - 42 : KIT.right_x; }
+static int right_end(const paper *p, const kit_row *r) { return p->w - KIT.right - (r->more ? 42 : 0); }
 static int right_wide(const kit_row *r) { return r->right && *r->right ? kit_width(KIT_PLAIN, KIT.time_px, r->right) : 0; }
 void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
     const kit_look *look = kit_now();
@@ -116,7 +119,7 @@ void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
     q.clip = box_cut(kit_clip(whole), all);
     if (box_empty(q.clip)) return;
     char fit[300];
-    int x = r->sign || r->pic ? KIT.words_x : KIT.edge + 4, rw = right_wide(r), end = right_end(r), room = end - x - (rw ? rw + 30 : 0), not = r->state == KIT_NOT;
+    int x = r->sign || r->pic ? KIT.words_x : KIT.edge + 4, rw = right_wide(r), end = right_end(p, r), room = end - x - (rw ? rw + 30 : 0), not = r->state == KIT_NOT;
     uint8_t ink = not ? look->hint : look->text;
     kit_ground(p, all, from);
     kit_pen k = kit_take(p, seed_of(r->name));
@@ -127,7 +130,7 @@ void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
     else kit_fit(KIT_BOLD, KIT.name_px, r->name, room, fit, sizeof fit), words(p, KIT_BOLD, KIT.name_px, x, y + (r->second ? 68 : 69), fit, ink);
     if (rw) words(p, KIT_PLAIN, KIT.time_px, end - rw, y + (r->second ? 66 : r->by_hand ? 87 : 67), r->right, ink);
     if (r->second) kit_fit(KIT_PLAIN, KIT.second_px, r->second, end - x, fit, sizeof fit), words(p, KIT_PLAIN, KIT.second_px, x, y + 124, fit, ink);
-    if (r->more) k.seed = 40, kit_sign(&k, SIGN_MORE, KIT.right_x - 12, y + h / 2.f);
+    if (r->more) k.seed = 40, kit_sign(&k, SIGN_MORE, p->w - KIT.right - 12, y + h / 2.f);
     if (!r->last) k = kit_take(p, seed_of(r->name) + 77), kit_line(&k, KIT_P({(float)KIT.edge, y + h - 6.f}, {p->w / 2.f, y + h - 4.f}, {(float)p->w - KIT.edge, y + h - 7.f}), KIT.pen_part, 1.3f, 1);
     if (r->marked) {
         float X = 34, Y = y + 5, W = p->w - 68, H = h - 18;
@@ -140,7 +143,7 @@ int kit_row_hit(const paper *p, int y, const kit_row *r, int x, int at_y, box *d
     tell(dark, all);
     if ((r->sign || r->pic) && x < KIT.words_x - 20) return 1;
     int rw = right_wide(r);
-    return (rw || r->more) && x >= right_end(r) - rw - 24 ? 2 : 0;
+    return (rw || r->more) && x >= right_end(p, r) - rw - 24 ? 2 : 0;
 }
 
 /* ---- slider ---- */
@@ -187,13 +190,13 @@ void kit_shadow(paper *p, box b) { /* so that he sees where the sheet ends. What
         for (int x = b.x + in > c.x ? b.x + in : c.x; x < b.x + b.w - in && x < c.x + c.w; x++) kit_nearer(kit_at(p, y) + x, i < NEAR ? dark : 1, 1);
     }
 }
-/* His rule: the tools for one thing open right beside that thing: below it, above it without room, never over it. */
-static box beside(const paper *p, box thing, int rows, int w, int where) {
+/* His rule: the tools for one thing open right beside that thing: below it, above it without room. Only where neither has room (many tools on a turned page) they lie at the end of the page. */
+static box beside(const paper *p, box thing, int rows, int w, int where, int top) {
     int h = rows * KIT.menu_row + 2 * KIT.menu_pad, below = thing.y + thing.h + KIT.menu_away + h + 12 <= p->h, x = where - w / 2;
     if (x + w > p->w - 24) x = p->w - 24 - w;
     if (x < 24) x = 24;
-    int y = below ? thing.y + thing.h + KIT.menu_away : thing.y - KIT.menu_away - h;
-    return (box){x, y < 8 ? 8 : y, w, h};
+    int above = thing.y - KIT.menu_away - h, y = below ? thing.y + thing.h + KIT.menu_away : above >= top + 8 ? above : p->h - h - 12;
+    return (box){x, y < top + 8 ? top + 8 : y, w, h};
 }
 /* The thing gets a ring, the box a tip that points at it. */
 static void bubble(paper *p, box b, box thing, int where) {
@@ -201,11 +204,12 @@ static void bubble(paper *p, box b, box thing, int where) {
     kit_pen k = kit_take(p, 630);
     kit_shape(&k, KIT_P({X + 4, Y + 6}, {X + W - 4, Y + 4}, {X + W - 6, Y + H - 6}, {X + 6, Y + H - 5}), KIT.pen_button, -1);
     kit_bare(p, grown(b, 12)), k.seed = 640;
-    if (b.y >= thing.y + thing.h) kit_shape(&k, KIT_P({x, y + 2}, {t - e, y}, {(float)where, Y + H + 2}, {t + e, y + 1}, {x + w, y}, {x + w - 2, y + h}, {x + 2, y + h - 1}), KIT.pen_sheet, 0);
+    if (!box_empty(box_cut(b, thing))) kit_shape(&k, KIT_P({x, y + 2}, {x + w, y}, {x + w - 2, y + h}, {x + 2, y + h - 1}), KIT.pen_sheet, 0); /* it lies on the thing: the ring alone says whose it is */
+    else if (b.y >= thing.y + thing.h) kit_shape(&k, KIT_P({x, y + 2}, {t - e, y}, {(float)where, Y + H + 2}, {t + e, y + 1}, {x + w, y}, {x + w - 2, y + h}, {x + 2, y + h - 1}), KIT.pen_sheet, 0);
     else kit_shape(&k, KIT_P({x, y + 2}, {x + w, y}, {x + w - 2, y + h}, {t + e, y + h}, {(float)where, Y - 2}, {t - e, y + h - 1}, {x + 2, y + h - 1}), KIT.pen_sheet, 0);
 }
 static int points_at(int where, box thing) { return where ? where : thing.x + thing.w / 2; }
-box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, m->n, m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing)); }
+box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, m->n, m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing), m->top); }
 static box changed(const paper *p, box b, box thing) { return box_cut(grown(box_join(b, thing), 14), (box){0, 0, p->w, p->h}); }
 box kit_menu_changed(const paper *p, const kit_menu *m) { return changed(p, kit_menu_box(p, m), m->thing); }
 void kit_menu_draw(paper *p, const kit_menu *m) {
@@ -226,7 +230,7 @@ int kit_menu_hit(const paper *p, const kit_menu *m, int x, int y, box *dark) {
     tell(dark, (box){b.x + 8, b.y + KIT.menu_pad + i * KIT.menu_row + 5, b.w - 16, KIT.menu_row - 7});
     return i;
 }
-static box ask_box(const paper *p, const kit_ask *a) { return beside(p, a->thing, 2, KIT.menu_w, points_at(0, a->thing)); }
+static box ask_box(const paper *p, const kit_ask *a) { return beside(p, a->thing, 2, KIT.menu_w, points_at(0, a->thing), a->top); }
 static void ask_buttons(box b, box two[2]) { int w = (b.w - 68) / 2; two[0] = (box){b.x + 26, b.y + 96, w, 82}, two[1] = (box){b.x + 42 + w, b.y + 96, w, 82}; }
 box kit_ask_changed(const paper *p, const kit_ask *a) { return changed(p, ask_box(p, a), a->thing); }
 void kit_ask_draw(paper *p, const kit_ask *a) {

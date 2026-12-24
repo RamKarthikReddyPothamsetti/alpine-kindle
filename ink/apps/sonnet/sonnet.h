@@ -4,13 +4,14 @@
  * How a talk looks is text/talk.c, as in the sheet "Ask". The computer answers: Ink passes on what we say (ASK and ASKED, app/PROTOCOL.md). */
 #ifndef SONNET_H
 #define SONNET_H
-#include "app.h"
+#include "shape.h"
 #include "../../line/line.h"
 #include "../../text/talk.h"
 #include "keep.h"
 
 enum { TOP = 216, LINE_H = 58,                 /* the paper begins under the feet of the person on the header's line; a line that tells him something, or the name of the talk */
-       LEFT = 56, WIDE = 960, PAD = 24,        /* PAD: over the first row of a talk, for the bubble that reaches out of it */
+       TALK_LESS = 8,                          /* a talk is so much narrower than the line he types in (v1.0) */
+       PAD = 24,                               /* PAD: over the first row of a talk, for the bubble that reaches out of it */
        TYPE_H = 84, TYPE_ROOM = 104,           /* the line to type in, and the room it takes with what is around it */
        ANSWER = 1 << 18,                       /* bytes of an answer that is being written */
        QUOTE = 240,                            /* bytes of a passage that are shown; the computer has all of it */
@@ -30,6 +31,7 @@ typedef struct {
     talk said; int rows, stale;                /* the same with what waits and what is being written, as a text; its paper; it has to be made again, but he is choosing words in it */
     uint64_t live; char *now; int now_n, tail; /* the answer that is being written; tail: it is the last thing in `said` */
     uint64_t answering;                        /* the first question without an answer */
+    top_words top;                             /* what he reads, for a turn */
     int follow, went;                          /* the page goes along until this place, its last question, is at the top; -1: he has scrolled himself. went: where we put it */
     double due;                                /* what has come is shown then */
 
@@ -48,9 +50,9 @@ typedef struct {
 /* draw.c */
 box  window_box(const sonnet *);
 box  type_box(const sonnet *);
-box  says_box(void);
+box  says_box(const sonnet *);
 box  over_box(const sonnet *);                 /* the menu, the question or the word, with all it covers; empty: none */
-box  row_box(int i);                           /* in rows of the paper */
+box  row_box(const sonnet *, int i);                           /* in rows of the paper */
 int  paper_rows(const sonnet *);
 kit_field type_field(const sonnet *);
 int  sonnet_hit(sonnet *, int x, int y, int row, box *dark, int *which); /* HIT_...; which: the row, or the line of the menu */

@@ -6,6 +6,7 @@
 #ifndef BOOKS_H
 #define BOOKS_H
 #include "app.h"
+#include "shape.h"
 #include "../../text/text.h"
 #include "dict.h"
 #include "engine.h"
@@ -16,6 +17,7 @@ enum { FILES_MOST = 3000, WORDS_MOST = 4000, LETTERS_MOST = 1 << 16, PICTURES_MO
        TOP = 216,                                   /* under the header, on a line of the squares */
        LINE_H = 58,                                 /* a line that tells him something, between the header and the rows */
        GAP = 44,                                    /* between two pages of a PDF that lie below each other */
+       AGAIN_WORDS = 6,                             /* so many words find a place again */
        PIECES = 64,                                 /* lines of a passage that are marked one by one */
        PASSAGE_MOST = 16384, NOTE_MOST = 1000,
        SAVE_MS = 2000, AGAIN_MS = 10000, WORD_MS = 1500, SLOW_MS = 400, LINE_MS = 8000, LOST_MS = 30000, TURN_MS = 1500 };
@@ -35,16 +37,17 @@ typedef struct {                                    /* one page, ready to be sho
     int links; area link[LINKS_MOST];
 } sheet;
 typedef struct { int known; float w, h; area a, gap; float foot; } printed; /* of each page: its size, and what is printed on it. a empty: nothing. gap: the white between two columns; empty: there are none. foot: where reading ends below them */
-enum { JOB_NONE, JOB_OPEN, JOB_BOX, JOB_DRAW, JOB_WORDS, JOB_SIZES, JOB_LINK, JOB_FIND, JOB_CHAPTERS, JOB_TEXT };
+enum { JOB_NONE, JOB_OPEN, JOB_BOX, JOB_DRAW, JOB_WORDS, JOB_SIZES, JOB_LINK, JOB_FIND, JOB_CHAPTERS, JOB_TEXT, JOB_PLACE };
 enum { ASK_SIZES = 1, ASK_CHAPTERS = 2, ASK_FIND = 4, ASK_LINK = 8, ASK_TEXT = 16 }; /* what is still to be asked, when nothing is missing that he sees */
 /* A page is shown whole, or in parts: the screens of its columns, or, when it scrolls, its pieces of one screen each. */
 enum { LAST_PART = -1, KEPT_PART = -2 };            /* KEPT_PART: where he was, as `share` says. Both become a number when the page is known */
 typedef struct {
-    int open, flows, pages, w, h;                   /* open: 1 being opened, 2 it is. w, h: the screen as he holds it */
+    int open, flows, pages, w, h;                   /* open: 1 being opened, 2 it is. w, h: the screen as he holds it; a page that scrolls comes in pieces of this height */
     int page, part, way;                            /* what he wants to see; where he goes: 1 on, -1 back */
     int shape, view;                                /* one more when a better cut is known; one more when he looks at pages in another way */
     area zoom;                                      /* he looks at just this of the page; empty: no */
     int *slot, laid, top, from, to, want_lo, want_hi;/* scrolling: the row where each page begins, and the end; laid: just made, he has not seen it yet; top: the first row he sees; from, to: the rows Ink wanted last; want: rows it got without their dots */
+    int kept_top, placing, again_off; double deep; char again[160]; /* he turned the paper, see place_keep(). kept_top: the row since which he has not moved; deep: how far down its page that is; again: the first words he sees, again_off dots below the top. placing: 1 MuPDF looks for them, 2 their page is known */
     int edge;                                       /* white above and below a page that flows; the paper leaves it out */
     int todo, link, link_note;                      /* ASK_...; which link of the shown page */
     printed *box; int sample;                       /* sample: how many pages were looked at for the common cut */
@@ -72,6 +75,7 @@ typedef struct {
     ink_app *a;
     char docs[200], own[200], before[200], trash[200];
     int where, over;
+    int shelf_turned, rows_turned;                  /* the shelf keeps its own way to lie, as each file does. rows_turned: how the page lay when the rows of a list were last said */
     char line[120]; double line_until;              /* on the shelf: what went wrong */
 
     shelf_file file[FILES_MOST]; int files;
@@ -81,7 +85,7 @@ typedef struct {
     engine e; int watched; open_book b; kept k; const char *kind;/* slides, pages or text */
     contents contents; search find; const char *sought; double sought_at; /* sought: these words of the page he comes to turn grey, once they are here */
     int list, list_place;                           /* he came from this list, so Back leads there again; else 0 */
-    struct { int page; double part; } home, was[8]; int wases; /* home: where he was before he opened a list. was: before he followed links */
+    double home; struct { int page; double part; } was[8]; int wases; /* home: where he was before he opened a list, 0 to 1 of the book. was: before he followed links */
     double since; int since_page;                   /* he looks at this page since then; 0: he does not */
     int stale;                                      /* the marks on the paper look different now */
     int unsaved;                                    /* 1: his place; 2: marks, too */

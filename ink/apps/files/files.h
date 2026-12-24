@@ -6,14 +6,15 @@
 #ifndef FILES_H
 #define FILES_H
 #include "app.h"
+#include "shape.h"
 #include "fsys.h"
 #include "picture.h"
 #include "../../text/text.h"
 
 enum { TOP = 216,                                   /* the paper begins under the feet of the person on the header's line (as in Notes) */
        LINE_H = 76,                                 /* a line that tells him something, between the header and the paper */
-       LIST_PAD = -2, EDGE = 56, WIDE = 960,
-       TOOLS_X = 600,                               /* a swiped row: its tools begin here */
+       LIST_PAD = -2, EDGE = 56,
+       TOOLS_W = 472,                               /* a swiped row: so much at its right belongs to its tools */
        READ_PX = 34, READ_ROW = 46, READ_MOST = 128 << 10, READ_LINES = 20000, /* the most of a text that is read, and of its rows */
        MOVE_MOST = 512,                             /* things that can be moved at once */
        LINE_MS = 8000, WATCH_MS = 2000 };
@@ -46,8 +47,10 @@ typedef struct {
     int over, over_row, ask; box over_thing; int over_h; kit_menu menu; const char *menu_words[ACTS]; int menu_act[ACTS]; /* over_row: the thing it belongs to, -1: all that are chosen. over_h: the last row he saw when it opened */
     double watch_at;
 
-    char scratch[READ_MOST * 4 + 1], body[READ_MOST * 4 + 4]; int body_rows, body_cut; /* the text he reads (tabs made into spaces); how many rows it has; 1: only its beginning is there */
+    char scratch[READ_MOST * 4 + 1], body[READ_MOST * 4 + 4]; int body_n, body_rows, body_cut; /* the text he reads (tabs made into spaces); how many rows it has; 1: only its beginning is there */
     int row_at[READ_LINES], row_len[READ_LINES];                                     /* where each row begins, and how long it is */
+    int top, top_off, top_place;                    /* the text at the top of what he reads, a byte of `body` (-1: above it), and so many dots further down; true while the paper stands at top_place */
+    int turned;                                     /* how the page was when it was last made */
     picture pic;
 
     char name[FS_NAME], typed[2 * FS_NAME]; text edit; int keys; /* the thing he reads or renames; RENAME: what he has made of its name */
@@ -62,10 +65,10 @@ void files_strip(ink_app *, paper *, int from, int to);
 int  files_hit(files *, int x, int y, int row, box *dark, int *which); /* HIT_...; which: the row of the list, or the item of the menu */
 box  files_window(const files *);                   /* where the paper lies */
 int  files_rows(const files *);                     /* how long it is */
-box  row_box(int i);                                /* of the list, on the paper */
+box  row_box(const files *, int i);                 /* of the list, on the paper */
 box  tool_box(const files *, int tool);             /* in the header, 1 to 3 */
-box  line_box(void);
-box  field_box(void);
+box  line_box(const files *);
+box  field_box(const files *);
 box  over_changed(const files *);                   /* what a menu or question lies on */
 int  rows_of_list(const files *);                   /* things in the list, with the Trash row at the end of the first page */
 int  trash_row(const files *, int i);               /* 1: row i is the Trash */

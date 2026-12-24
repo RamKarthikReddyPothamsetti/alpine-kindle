@@ -31,11 +31,14 @@ static int memory_open(ink_app *a) {
 }
 static paper page_paper(ink_app *a, int page) { box all = ink_all(a); return (paper){a->memory + (long)page * WIRE_PAGE, all.w, all.h, wire_stride(a->turned), all}; }
 
-/* The one place that decides whether the page lies sideways. Nothing of a page in the other shape can be used again. */
+/* The one place that decides whether the page lies sideways. Nothing of a page in the other shape can be used again, nor its paper: Ink forgets that with the next FRAME, or
+ * takes the new one for it. */
 static void shape(ink_app *a) {
-    int turned = a->can && a->wish && !a->window.h && !a->keys;
+    const box none = {0, 0, 0, 0};
+    int turned = a->can && a->wish;
     if (turned == a->turned) return;
-    a->turned = turned, a->dirty = ink_all(a), a->behind = (box){0, 0, 0, 0};
+    a->turned = turned, a->dirty = ink_all(a), a->behind = a->window = none, a->rows = 0;
+    if (!box_empty(a->cover)) a->cover = none, a->cover_new = 1;
 }
 static void say_pinch(ink_app *a) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_ZOOM, .value = !box_empty(a->pinch), .at = a->pinch}); }
 /* What lies over the paper has the paper around it, so the rows there are painted into the page, too. */
@@ -55,7 +58,7 @@ static void say_keys_tap(ink_app *a) { say(a, &(wire){.what = WIRE_CAN, .kind = 
 static void keys_tap(ink_app *a) {
     box free = {0, 0, 0, 0};
     int opens = a->on->tap_keys ? a->on->tap_keys(a, &free) : 0, told = !box_empty(free) || opens;
-    free = box_cut(free, (box){0, 0, WIRE_W, WIRE_KEYS_TOP});
+    free = box_cut(free, (box){0, 0, ink_all(a).w, wire_keys_top(a->turned)});
     if (told == a->keys_told && opens == a->keys_opens && !memcmp(&free, &a->keys_free, sizeof free)) return;
     a->keys_free = free, a->keys_opens = opens, a->keys_told = told, say_keys_tap(a);
 }
@@ -84,15 +87,15 @@ static void paint(ink_app *a) {
     say(a, &(wire){.what = WIRE_FRAME, .id = a->frame, .kind = a->shown, .value = a->turned, .at = b});
 }
 static void strip(ink_app *a, const wire *m) {
-    int from = m->at.y, to = from + m->at.h;
-    if (from < 0 || to <= from || from % WIRE_RING + to - from > WIRE_RING || !a->on->strip) return;
-    paper p = {a->memory + 2L * WIRE_PAGE + (long)(from % WIRE_RING) * WIRE_STRIDE, WIRE_W, to - from, WIRE_STRIDE, {0, 0, WIRE_W, to - from}};
+    int from = m->at.y, to = from + m->at.h, ring = wire_ring(a->turned), wide = ink_all(a).w, stride = wire_stride(a->turned);
+    if (from < 0 || to <= from || from % ring + to - from > ring || !a->on->strip || wire_lies(m->at) != a->turned) return; /* the last: it was asked before the page was turned */
+    paper p = {a->memory + 2L * WIRE_PAGE + (long)(from % ring) * stride, wide, to - from, stride, {0, 0, wide, to - from}};
     kit_ground(&p, p.clip, from);
     if (a->other_look) say(a, &(wire){.what = WIRE_LOOK, .value = 1, .at = m->at});
     a->strip_from = from, a->part = 0;
     a->on->strip(a, &p, from, to);
     a->strip_from = -1;
-    if (a->part) { say(a, &(wire){.what = WIRE_LATER, .id = m->id, .at = {0, a->part_from, WIRE_W, a->part_to - a->part_from}}); return; }
+    if (a->part) { say(a, &(wire){.what = WIRE_LATER, .id = m->id, .at = {0, a->part_from, wide, a->part_to - a->part_from}}); return; }
     say(a, &(wire){.what = WIRE_FILLED, .id = m->id, .at = m->at});
 }
 
@@ -148,6 +151,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
     case WIRE_WANT: strip(a, m); break;
     case WIRE_MOVED:
         if (m->kind) { if (on->moves) on->moves(a, m->value, m->more); break; }
+        if (wire_lies(m->at) != a->turned) break; /* a row of the paper before the turn */
         a->place = m->value, ink_change(a, a->cover); if (on->moved) on->moved(a, a->place); break;
     case WIRE_TYPED:
         if (m->kind == TYPED_KEY && !strcmp(m->text, "Esc") && !a->own_esc) goes_back(a);
@@ -194,7 +198,7 @@ static int join(ink_app *a) {
     if (!box_empty(a->cover)) say_over(a);
     if (!a->frame) return 0;
     if (a->window.h) say_paper(a, 1, a->place); /* a new Ink: it finds the page as it was, and asks for the paper once more */
-    say(a, &(wire){.what = WIRE_FRAME, .id = a->waiting = ++a->frame, .kind = a->shown, .value = a->painted, .at = wire_page(a->painted)});
+    if (a->painted == a->turned) say(a, &(wire){.what = WIRE_FRAME, .id = a->waiting = ++a->frame, .kind = a->shown, .value = a->painted, .at = wire_page(a->painted)}); /* else it has just been turned, and the new page comes at once */
     if (!box_empty(a->film)) ink_film(a, a->film_id, a->film, a->fields);
     return 0;
 }
@@ -241,7 +245,7 @@ void ink_turn_to(ink_app *a, int turned) { a->wish = !!turned, say_can(a, 1 + a-
 void ink_can_pinch(ink_app *a, box part) { a->pinch = box_cut(part, ink_all(a)), say_pinch(a); }
 void ink_change(ink_app *a, box part) { a->dirty = box_join(a->dirty, box_cut(part, ink_all(a))); }
 void ink_paper(ink_app *a, box window, int rows, int place) {
-    a->window = box_cut(window, wire_page(0)), a->rows = rows, shape(a);
+    a->window = box_cut((box){0, window.y, WIRE_H, window.h}, ink_all(a)), a->rows = rows;
     if (place != INK_STAY) a->place = place;
     say_paper(a, 1, place), ink_change(a, a->cover); /* to stay is Ink's business: his finger may have moved it meanwhile */
 }
@@ -257,7 +261,7 @@ void ink_over(ink_app *a, box b) {
     a->cover = box_cut(b, ink_all(a)), a->cover_new = 1;
     ink_change(a, old), ink_change(a, a->cover);
 }
-void ink_rows(ink_app *a, int from, int to) { say(a, &(wire){.what = WIRE_STALE, .at = {0, from, WIRE_W, to - from}}), ink_change(a, a->cover); }
+void ink_rows(ink_app *a, int from, int to) { say(a, &(wire){.what = WIRE_STALE, .at = {0, from, ink_all(a).w, to - from}}), ink_change(a, a->cover); }
 void ink_part(ink_app *a, int from, int to) { if (!a->under) a->part = 1, a->part_from = from, a->part_to = to > from ? to : from; }
 void ink_pressed(ink_app *a, box b, int in_rows) { if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = a->down, .value = in_rows, .at = b}); }
 void ink_pen(ink_app *a, int on) { a->pen = !!on, say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_PEN, .value = a->pen}); }
@@ -269,7 +273,7 @@ void ink_look(ink_app *a, int look, box part) {
     say(a, &(wire){.what = WIRE_LOOK, .kind = look, .value = a->strip_from >= 0, .at = part});
 }
 void ink_keys(ink_app *a, int kind, const char *before, const char *after) {
-    a->keys = kind, shape(a);
+    a->keys = kind;
     wire m = {.what = WIRE_KEYS, .kind = kind};
     int b = (int)strlen(before), most = (WIRE_TEXT - 1) / 2; /* what is nearest to the cursor */
     if (b > most) for (before += b - most, b = most; b && (*before & 0xC0) == 0x80; before++) b--;

@@ -124,8 +124,8 @@ static void learn_hand(keys *k) {
         const word_tap *t = &k->use.tap[i];
         if (!t->at || t->twin || t->c > 25) continue;
         float x = t->x - h->x[t->c] - h->dx[t->c], y = t->y - h->y[t->c] - h->dy[t->c], step = 1.f / (float)(START + (h->seen[t->c] < SURE_AFTER ? h->seen[t->c] : SURE_AFTER));
-        if (fabsf(x) > 50 || fabsf(y) > 45) continue; /* another key was hit: a slip, not his way */
-        h->dx[t->c] = fmaxf(-30, fminf(30, h->dx[t->c] + step * x)), h->dy[t->c] = fmaxf(-20, fminf(40, h->dy[t->c] + step * y)); /* it can never wander onto the next key */
+        if (fabsf(x) > 50 * h->wide || fabsf(y) > 45 * h->high) continue; /* another key was hit: a slip, not his way */
+        h->dx[t->c] = fmaxf(-30 * h->wide, fminf(30 * h->wide, h->dx[t->c] + step * x)), h->dy[t->c] = fmaxf(-20 * h->high, fminf(40 * h->high, h->dy[t->c] + step * y)); /* it can never wander onto the next key */
         if (h->seen[t->c] < 9999) h->seen[t->c]++;
     }
 }
@@ -353,11 +353,18 @@ int keys_time(keys *k, double now, key_out out[8]) {
     return k->outs;
 }
 double keys_next(const keys *k) { return k->f.slot >= 0 ? fingers_next(k) : k->is_late ? fmin(k->save, k->said_at + LATE + 1) : k->save; }
-int keys_top(const keys *k) { (void)k; return QUICK_Y; }
-box keys_box(const keys *k) { (void)k; return (box){0, QUICK_Y, PAGE_W, KEYS_END - QUICK_Y}; }
+int keys_top(const keys *k) { return layout_board(k->map.turned)->quick; }
+box keys_box(const keys *k) { const key_board *b = layout_board(k->map.turned); return (box){0, b->quick, b->w, b->end - b->quick}; }
+void keys_turn(keys *k, int turned) {
+    if (k->map.turned == turned) return;
+    go_on(k), fingers_drop(k), k->taps = 0; /* where he typed the word is a place on the other keys */
+    k->hands[k->map.turned] = k->hand, k->map.turned = turned, k->hand = k->hands[turned];
+    suggest(k), show_keys(k), keys_again(k);
+}
 int keys_save(keys *k) {
     if (!k->words.dirty) { k->save = 1e18; return 1; }
-    int ok = words_save(&k->words, &k->hand, k->file);
+    k->hands[k->map.turned] = k->hand;
+    int ok = words_save(&k->words, k->hands, k->file);
     k->save = ok ? 1e18 : k->now + SAVE_AGAIN;
     return ok;
 }
@@ -369,7 +376,7 @@ int keys_open(keys *k, const char *dir) {
     snprintf(list, sizeof list, "%s/words.txt", dir), snprintf(k->file, sizeof k->file, "%s/learned.txt", dir);
     int ok = words_open(&k->words, list);
     snprintf(list, sizeof list, "%s/pairs.bin", dir), pairs_open(&k->words, list);
-    layout_hand(&k->hand), words_load(&k->words, &k->hand, k->file);
+    layout_hand(&k->hands[0], 0), layout_hand(&k->hands[1], 1), words_load(&k->words, k->hands, k->file), k->hand = k->hands[0];
     k->save = 1e18, k->now = k->said_at = -1e18, k->kind = KEYS_PROSE;
     wipe(k), fingers_drop(k), show_row(k), show_keys(k), keys_again(k);
     return ok;

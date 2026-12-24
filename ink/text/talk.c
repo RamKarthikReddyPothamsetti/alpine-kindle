@@ -1,14 +1,15 @@
 #include "talk.h"
 #include <string.h>
-enum { EDGE_R = 975, PAD = 34, OVER = 13, UNDER = 17, TIP = 28 }; /* the bubble: v1.0 */
+enum { OUT = 23, PAD = 34, OVER = 13, UNDER = 17, TIP = 28 }; /* the bubble: v1.0. OUT: so far it reaches out of the text at the right */
 
 static int wide(void *me, uint32_t letter) { (void)me; return text_letter(KIT_PLAIN, TALK_PX, letter); } /* one width for all, also for what is bold: so rows are found and laid the same way */
 int talk_open(talk *k, int most) {
     k->runs = k->all = k->answer = 0;
     if (!text_open(&k->t, most, TEXT_SECRET)) return 0; /* nothing here can be undone */
-    text_shape(&k->t, TALK_WIDE, TALK_ROW, wide, 0);
+    talk_shape(k, TALK_WIDE);
     return 1;
 }
+void talk_shape(talk *k, int w) { text_shape(&k->t, w, TALK_ROW, wide, 0); }
 void talk_close(talk *k) { text_close(&k->t); }
 void talk_clear(talk *k) { k->runs = k->all = k->answer = 0, text_set(&k->t, "", 0); }
 int talk_rows(const talk *k) { return text_rows(&k->t); }
@@ -42,7 +43,7 @@ int talk_answer(talk *k, const char *s, int n) {
 /* ---- the look ---- */
 
 static int run_of(const talk *k, int at) { int a = 0, b = k->runs; while (b - a > 1) { int m = (a + b) / 2; if (k->run[m].from <= at) a = m; else b = m; } return a; }
-static int row_wide(const talk *k, int row) { int a, b, w; text_row(&k->t, row, &a, &b), w = text_line(0, &k->t, a, b, 0, 0, KIT_PLAIN, TALK_PX, 0); return w < TALK_WIDE ? w : TALK_WIDE; }
+static int row_wide(const talk *k, int row) { int a, b, w; text_row(&k->t, row, &a, &b), w = text_line(0, &k->t, a, b, 0, 0, KIT_PLAIN, TALK_PX, 0); return w < k->t.width ? w : k->t.width; }
 /* The bubble a row is in: its rows, and how wide its widest one is. 0: none. */
 static int bubble(const talk *k, int row, int *first, int *last, int *w) {
     int a, b, r;
@@ -52,10 +53,10 @@ static int bubble(const talk *k, int row, int *first, int *last, int *w) {
     int from = r && k->run[r].look == TALK_ASKED && k->run[r - 1].look == TALK_QUOTE ? r - 1 : r, to = k->run[r].look == TALK_QUOTE && r + 1 < k->runs && k->run[r + 1].look == TALK_ASKED ? r + 1 : r;
     int end = to + 1 < k->runs ? k->run[to + 1].from - 2 : k->t.len;
     *first = text_row_of(&k->t, k->run[from].from), *last = text_row_of(&k->t, end), *w = 0;
-    for (int i = *first; i <= *last && *w < TALK_WIDE; i++) { int v = row_wide(k, i); if (v > *w) *w = v; }
+    for (int i = *first; i <= *last && *w < k->t.width; i++) { int v = row_wide(k, i); if (v > *w) *w = v; }
     return row <= *last;
 }
-int talk_aside(const talk *k, int row) { int a, b, w; return row >= 0 && row < talk_rows(k) && bubble(k, row, &a, &b, &w) ? EDGE_R - PAD - w : 0; }
+int talk_aside(const talk *k, int row) { int a, b, w; return row >= 0 && row < talk_rows(k) && bubble(k, row, &a, &b, &w) ? k->t.width + OUT - PAD - w : 0; }
 static void bubble_draw(paper *p, float x, float y, float w, float h) {
     kit_pen pen = kit_take(p, 640 + (unsigned)w % 50);
     kit_shape(&pen, KIT_P({x, y + 2}, {x + w - 3, y}, {x + w, y + h - 4}, {x + w - 18, y + h - 3}, {x + w - 4, y + h + TIP}, {x + w - 58, y + h - 1}, {x + 2, y + h}), KIT.pen_hold, 0);
@@ -67,7 +68,7 @@ void talk_draw(talk *k, paper *p, int x, int top, int from, int to) {
         int a, b, first, last, w;
         if (i <= done || !bubble(k, i, &a, &b, &w)) continue;
         first = a, last = done = b;
-        bubble_draw(p, x + EDGE_R - 2 * PAD - w, top + first * TALK_ROW - OVER, w + 2 * PAD, (last - first + 1) * TALK_ROW + OVER + UNDER - 12);
+        bubble_draw(p, x + k->t.width + OUT - 2 * PAD - w, top + first * TALK_ROW - OVER, w + 2 * PAD, (last - first + 1) * TALK_ROW + OVER + UNDER - 12);
     }
     for (int i = r < 0 ? 0 : r; i < all && i * TALK_ROW < to; i++) {
         int a, b, x0, x1, y = top + i * TALK_ROW, left = x + talk_aside(k, i);

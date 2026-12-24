@@ -15,6 +15,7 @@ int line_say(line *l, int c, int t, const void *d, int n) { (void)l, (void)c, (v
 void apps_say(ink *k, int i, wire m) { (void)k, (void)i, (void)m; }
 void apps_give(ink *k, int i, wire m, int fd) { (void)k, (void)i, (void)m, (void)fd; }
 int typing_there(const ink *k) { (void)k; return 0; }
+void typing_lies(ink *k) { (void)k; }
 void share_draw(const ink *k, paper *p) { (void)k, (void)p; } /* no keyboard here */
 double ink_now(ink *k) { (void)k; return now(); }
 void ink_finger(ink *k, const touch_raw *r, double t) { (void)k, (void)r, (void)t; }
@@ -57,6 +58,12 @@ int main(int argc, char **argv) {
     TIME("a row of a turned page", 100, turn_page(k.work, k.on_glass, (box){0, 400, WIRE_H, 96}));
     a->turned = 1;
     TIME("a turned page put together and turned", 50, view_show(&k, WHOLE, 0));
+    const roll before = a->paper;
+    memset(&a->paper, 0, sizeof a->paper), roll_paper(&a->paper, (box){0, 0, WIRE_H, WIRE_W}, 48000, 0, 1);
+    while ((id = roll_ask(&a->paper, &from, &to))) roll_filled(&a->paper, id);
+    roll_step(&a->paper, 0, &from, &to), s = 0;
+    TIME("a turned paper one step further, all of the page", 50, a->paper.top = s += 20; view_show(&k, a->paper.window, 1));
+    a->paper = before;
     a->turned = 0, k.turned = 0, k.zoom.at = (box){0, 0, WIRE_W, WIRE_H}, k.zoom.x0 = k.zoom.x = 500, k.zoom.y0 = k.zoom.y = 700, k.zoom.is = ZOOM_MOVES;
     k.zoom.scale = .5; TIME("a pinched page, half as large", 50, view_show(&k, WHOLE, 1));
     k.zoom.scale = 1.1; TIME("a pinched page, a little larger", 50, view_show(&k, WHOLE, 1));

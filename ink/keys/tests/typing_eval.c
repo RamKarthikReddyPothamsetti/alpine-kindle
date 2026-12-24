@@ -25,7 +25,7 @@ int main(int c, char **v) {
     while (n < 60000 && fscanf(f, "%63s %lf", w, &count) == 2) if (count > 0 && strlen(w) > 1 && strlen(w) < 16 && !strchr(w, '\'')) snprintf(list[n], 32, "%.31s", w), upto[n++] = all += pow(count, .72);
     fclose(f), snprintf(path, sizeof path, "%s/unknown.txt", v[1]);
     if ((f = fopen(path, "r"))) { while (m < 5000 && fscanf(f, "%63s", w) == 1) if (strlen(w) > 3) snprintf(strange[m++], 32, "%.31s", w); fclose(f); }
-    layout_hand(&start);
+    layout_hand(&start, 0);
     int good = 0, plain = 0, hurt = 0, row = 0, known = 0, odd_kept = 0, odd_plain = 0;
     static field fi;
     for (int i = 0; i < want; i++) {
@@ -34,7 +34,7 @@ int main(int c, char **v) {
         char typed[80], t[64], exact[64] = "", out[80];
         int l = slip(word, slips, t);
         if (l < 1) continue;
-        k.use.by = k.words.mines = k.words.dirty = 0, layout_hand(&k.hand);
+        k.use.by = k.words.mines = k.words.dirty = 0, layout_hand(&k.hand, 0);
         snprintf(typed, sizeof typed, "%s ", last), field_new(&fi, &k, KEYS_PROSE, typed);
         if (d) fprintf(d, "%s %d %d", word, un, l);
         for (int j = 0; j < l; j++) {

@@ -22,9 +22,9 @@ def ok(good, what):
         failed += 1
         print('FAILED:', what, flush=True)
 
-APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves', 'half', 'clip']
+APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves', 'half', 'clip', 'wide']
 REAL = [a for a in ('home', 'notes', 'books', 'web', 'sonnet', 'files', 'settings', 'clock', 'terminal', 'sketch', 'wifi', 'video') if os.path.exists(BIN + '/' + a)] # those of apps.txt
-ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves', 'half']
+ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves', 'half', 'wide']
 
 def processes():
     out = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='] if MAC else ['ps', '-o', 'pid,ppid,args'], capture_output=True, text=True).stdout
@@ -384,7 +384,7 @@ def test_turn_page():
     h.tap(1200, 800); time.sleep(.3); q = s.dump(); s.file('turned-word', q); ok(sum(LOOK(q, x, y) == 0 for y in range(760, 840) for x in range(1050, 1340)) > 150, "Ink's word lies beside his finger"); time.sleep(2.7); ok(s.dump() == p, 'and goes')
     h.swipe(724, 1064, 724, 620, 60, rest=.45); s.until(lambda t: t['cards'] and not t['due'], 'the open apps'); q = s.dump(); s.file('turned-cards', q); ok(LOOK(q, 41 + 700 * 428 // 1448, 339 + 350 * 317 // 1072) == 170, 'a turned page has a wide card'); ok(q[H * 500 + 510:H * 500 + 930] != q[H * 180 + 510:H * 180 + 930], 'the other one a high card beside it')
     h.tap(700, 500); s.shown('plain1', 'a tap opens that'); ok(not s.state()['turned'], 'which is upright'); s.cards('and the other way'); s.file('cards', s.dump()); s.tap(772, 350); s.shown('turner'); time.sleep(.3); ok(s.state()['turned'] and s.dump() == p, 'the turned one is as he left it')
-    h.tap(200, 900); s.until(lambda t: not t['turned'], 'it opens the keyboard: upright'); time.sleep(.5); q = s.dump(); ok(row_dark(q, 1266, 860, 1040) and q[:846 * W] == up[:846 * W], 'with the keys under it'); s.tap(200, 700); s.until(lambda t: t['turned'], 'it closes it: turned again'); time.sleep(.5); ok(s.dump() == p, 'as before'); h.tap(900, 620); time.sleep(.2)
+    h.tap(200, 900); time.sleep(.6); q = s.dump(); s.file('turned-keys', q); ok(s.state()['turned'] and sum(q[906 * H + 1040:906 * H + 1420]) < 380 * 128 and q[:528 * H] == p[:528 * H], 'it opens the keyboard: the page stays turned, with the keys under it'); h.tap(200, 510); time.sleep(.6); ok(s.dump() == p, 'it closes it: as before'); h.tap(900, 620); time.sleep(.2)
     h.swipe(724, 1064, 724, 620, 60); s.at_home('Home, from the lower edge as he holds it'); ok(not s.state()['turned'], 'Home is upright'); got = open(s.dir + '/places/turner').read(); ok(got == '0 turned\n1 900 620', 'the taps were where he meant: %r' % got)
     s.end()
 def test_turn_kept():
@@ -392,6 +392,63 @@ def test_turn_kept():
     s.say('memory 1000'); s.until(lambda t: t['open'] == ['turner*'], 'memory is short: it is ended'); s.say('memory 900000'); s.cards(); s.tap(280, 350); s.shown('turner'); time.sleep(.4); ok(s.state()['turned'] and s.dump() == p, 'started again: still turned')
     h.swipe(5, 500, 420, 500); s.at_home('Back, from the left edge as he holds it'); s.before(); s.shown('turner'); time.sleep(.3); s.p.kill(); s.p.wait(); n = Sim(again=True, folder=s.dir); n.shown('turner', 'after a crash of Ink'); time.sleep(.5); ok(n.state()['turned'] and n.dump() == p, 'still turned')
     n.swipe(W - 30, 1300, W - 400, 1300); n.until(lambda t: t['sheet'] and not t['due'], 'the panel'); time.sleep(.3); n.tap(W - 330, 357 + 188); n.until(lambda t: not t['turned'] and not t['due'] and not t['sheet'], 'Rotate again: upright'); time.sleep(.4); ok(n.dump() == up, 'as in the beginning'); n.end()
+
+class Wide: # the app "wide": which line stands where
+    TOP, LINE, KEYS = 120, 96, {'qwertyuiop': (24, 660), 'asdfghjkl': (94, 742), 'zxcvbnm': (228, 824)}
+    def __init__(self, s): self.s, self.h = s, Side(s)
+    def whole(self, p, turned, top, end, what): # every 7th row is that of the paper which belongs there, over the whole width
+        w = H if turned else W; bad = []
+        for y in range(self.TOP, end, 7):
+            line = (top + y - self.TOP) // self.LINE; row = p[y * w:y * w + w]; is_ = sum((row[120 + 40 * b] < 128) << b for b in range(12))
+            if is_ != line or row[w - 34] != 85 + line % 2 * 85: bad.append((y, line, is_, row[w - 34]))
+        ok(not bad and p[10 * w + w - 30] == 0, '%s: %d rows are wrong, such as %s' % (what, len(bad), bad[:3]))
+    def rests(self, what): self.s.until(lambda t: t['rests'] and not t['due'] and t['whole'], what); time.sleep(.3); return self.s.state()
+    def key(self, c): return next((x + 141 * r.index(c) + 65, y) for r, (x, y) in self.KEYS.items() if c in r) if c != ' ' else (700, 906)
+    def write(self, text):
+        for c in text: x, y = self.key(c); self.s.say('down %d %d' % (W - 1 - y, x)); time.sleep(.05); self.s.say('up'); time.sleep(.09)
+
+def test_turn_paper():
+    """A paper that scrolls on a turned page: the finger, the run after it, the ring many times round, the thing under his finger, turning while it moves."""
+    s = Sim(plain=('panel',)); w = Wide(s); h = w.h; s.at_home(); s.open('wide'); s.shown('wide'); time.sleep(.4); s.swipe(500, 1200, 500, 500, 100); top = w.rests('scrolled')['top']; ok(top > 700, 'it runs'); w.whole(s.dump(), 0, top, H, 'upright')
+    rotate(s, 'the panel over a paper'); s.until(lambda t: t['turned'] and not t['due'] and not t['sheet'], 'Rotate turns it'); st = w.rests('it stands'); p = s.dump(); s.file('turned-paper', p); ok(st['top'] == top, 'the same row'); w.whole(p, 1, top, W, 'turned'); time.sleep(1.2); ok(s.on_glass(turned(p)), 'the glass has it')
+    s.say('down %d %d' % (W - 1 - 700, 700)); time.sleep(.12); q = s.dump(); y = 700 - (700 - w.TOP + top) % 96; ok([i for i in range(W) if q[i * H:i * H + H] != p[i * H:i * H + H]] == list(range(y, y + 96)) and q[(y + 9) * H + 600] == p[(y + 9) * H + 600] ^ 255, 'the thing under his finger turns dark, where it is'); s.say('up'); time.sleep(.4); line = (top + 700 - w.TOP) // 96
+    s.say('down %d %d' % (W - 1 - 900, 700)); time.sleep(.06)
+    for y in range(880, 480, -20): s.say('move %d %d' % (W - 1 - y, 700)); time.sleep(.02)
+    time.sleep(.4); st = s.state(); ok(330 < st['top'] - top <= 400, 'the paper follows his finger, from where it surely moved: %d' % (st['top'] - top)); w.whole(s.dump(), 1, st['top'], W, 'under his finger'); s.say('up'); st = w.rests('and stays'); far = st['top']
+    for i in range(9): # more than twice round the ring; what he sees on the way is always whole
+        h.swipe(700, 1000, 700, 300, 90); time.sleep(.25)
+        if i % 3 == 2: a = s.state()['top']; p = s.dump(); b = s.state()['top']; a == b and w.whole(p, 1, a, W, 'on the way')
+    st = w.rests('far down'); ok(st['top'] > far + 2 * 3216, 'far down: %d' % st['top']); w.whole(s.dump(), 1, st['top'], W, 'round the ring'); h.swipe(700, 300, 700, 900, 90); st = w.rests('back up'); w.whole(s.dump(), 1, st['top'], W, 'and back'); q = s.dump(); time.sleep(1.2); ok(s.on_glass(turned(q)), 'on the glass, too')
+    for how in ('turned', 'upright', 'turned'): # in the middle of a run, without him: the new page stands, whole
+        now = s.state()['turned']; (h if now else s).swipe(500, 900, 500, 300, 60); time.sleep(.2); st = s.state(); ok(not st['rests'], 'it runs'); s.say('text turn'); s.until(lambda t: t['turned'] != now and not t['due'], 'turned while it runs'); st = w.rests('then it stands'); w.whole(s.dump(), st['turned'], st['top'], W if st['turned'] else H, 'after a turn in the middle of a run')
+    now = s.state()['turned']; s.say('down 500 700'); time.sleep(.05)
+    for i in range(8): s.say('move %d %d' % (500 + 25 * i, 700 + 25 * i)); time.sleep(.02)
+    s.say('text turn'); s.until(lambda t: t['turned'] != now and not t['due'], 'turned under his finger'); s.say('move 600 600'); time.sleep(.05); s.say('move 500 500'); s.say('up'); st = w.rests('the finger that began before means nothing now'); w.whole(s.dump(), st['turned'], st['top'], W if st['turned'] else H, 'whole again')
+    if not st['turned']: s.say('text turn'); s.until(lambda t: t['turned'] and not t['due'], 'turned'); w.rests('at rest')
+    p = s.dump(); time.sleep(.3); h.swipe(724, 1064, 724, 620, 60, rest=.45); s.until(lambda t: t['cards'] and not t['due'], 'the open apps'); s.file('turned-paper-card', s.dump()); h.tap(250, 500); s.shown('wide'); time.sleep(.4); ok(s.state()['turned'] and s.dump() == p, 'and back: as he left it')
+    h.swipe(724, 1064, 724, 620, 60); s.at_home(); time.sleep(.2); ok(open(s.dir + '/places/wide').read().split()[2] == str(line), 'he tapped the line he saw: %d' % line); s.end()
+
+def test_turn_typing():
+    """The keyboard on a turned page: typed, slid, the space bar as a cursor, held; opened and closed by a tap; and turned while it is open."""
+    s = Sim(plain=('panel',), words=True); w = Wide(s); h = w.h; s.at_home(); s.open('wide'); s.shown('wide'); time.sleep(.4); rotate(s, 'the panel'); s.until(lambda t: t['turned'] and not t['due'] and not t['sheet'], 'turned'); w.rests('at rest'); a = s.dump()
+    h.tap(500, 1000); time.sleep(.6); p = s.dump(); s.file('turned-typing', p); w.whole(p, 1, 0, 528, 'a tap in the lowest rows opens the keyboard: 528 rows are free'); ok(p[528 * H:] != a[528 * H:] and sum(p[906 * H + 1040:906 * H + 1420]) < 380 * 128, 'and below them are the keys, the black one at the right'); time.sleep(1); ok(s.on_glass(turned(p)), 'on the glass as well')
+    said = lambda: open(s.dir + '/places/wide').read().split('\n', 1)[1].split(' ', 1)[1]
+    def place(): h.swipe(724, 1064, 724, 620, 60); s.at_home(); time.sleep(.2); t = said(); s.before(); s.shown('wide'); time.sleep(.4); return t
+    x, y = w.key('h'); s.say('down %d %d' % (W - 1 - y, x)); time.sleep(.12); q = s.dump(); ok(q[(y - 25) * H + x - 45] == p[(y - 25) * H + x - 45] ^ 255, 'the key under his finger turns dark'); s.say('up'); time.sleep(.1); w.write('ello world'); time.sleep(.4); got = place(); ok(got.lower() == 'hello world', 'typed: %r' % got)
+    w.write(' '); path = [w.key(c) for c in 'water']; s.say('down %d %d' % (W - 1 - path[0][1], path[0][0])) # one slide over the letters
+    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+        for i in range(1, 13): s.say('move %d %d' % (W - 1 - (y0 + (y1 - y0) * i // 12), x0 + (x1 - x0) * i // 12)); time.sleep(.012)
+    time.sleep(.03); s.say('up'); time.sleep(.4); got = place(); ok(got.lower() == 'hello world water ', 'slid: %r' % got)
+    h.swipe(700, 906, 800, 906, 200, rest=.1); time.sleep(.3); got = place(); ok(got.endswith('>') and '<' not in got, 'the space bar moves the cursor to the right: %r' % got); x, y = w.key('q'); s.say('down %d %d' % (W - 1 - y, x)); time.sleep(.65); s.say('up'); time.sleep(.3); got = place(); ok(got.endswith('1'), 'a held letter gives its sign: %r' % got)
+    h.swipe(700, 500, 700, 200, 90); st = w.rests('the paper above the keys scrolls'); ok(st['top'] > 200, 'by %d' % st['top']); w.whole(s.dump(), 1, st['top'], 528, 'above the keys'); top = st['top']
+    s.say('text turn'); s.until(lambda t: not t['turned'] and not t['due'], 'turned upright with the keyboard open'); w.rests('at rest'); p = s.dump(); ok(row_dark(p, 1266, 860, 1040), 'the keys lie as on every upright page'); w.whole(p, 0, top, 846, 'and the paper above them'); s.tap(22 + 46, 942 + 42); time.sleep(.3); s.say('text turn'); s.until(lambda t: t['turned'] and not t['due'], 'and back'); w.rests('at rest'); w.write('w'); time.sleep(.3); got = place(); ok(got[-2:].lower() == 'qw', 'he types on in both: %r' % got)
+    h.tap(700, 60); w.rests('a tap in the free part closes it'); st = s.state(); w.whole(s.dump(), 1, st['top'], W, 'the paper has the whole page again'); s.end()
+
+def test_turn_ask():
+    """Ink's own sheet on a turned page: he can type into it."""
+    s = Sim(plain=('panel',), words=True); w = Wide(s); h = w.h; s.at_home(); s.open('turner'); s.shown('turner'); time.sleep(.4); rotate(s, 'the panel'); s.until(lambda t: t['turned'] and not t['due'] and not t['sheet'], 'turned'); time.sleep(.4); p = s.dump()
+    h.tap(1400, 50); s.until(lambda t: t['sheet'] and not t['due'], 'the sheet "Ask"'); time.sleep(.4); a = s.dump(); h.tap(700, 400); time.sleep(.6); b = s.dump(); s.file('turned-ask-keys', b); ok(b[528 * H:] != a[528 * H:] and sum(b[906 * H + 1040:906 * H + 1420]) < 380 * 128 and b[:350 * H] == a[:350 * H], 'a tap on its line brings the keys, and the sheet ends above them')
+    w.write('why'); time.sleep(.4); q = s.dump(); s.file('turned-ask-typed', q); ok([y for y in range(528) if q[y * H:y * H + H] != b[y * H:y * H + H]] != [], 'he types into the sheet'); h.tap(100, 300); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside it closes it'); time.sleep(.4); ok(s.dump() == p, 'the page is as before, without the keys'); s.end()
 
 def test_over():
     """A thing that lies over the paper, and going to a place without painting everything again."""

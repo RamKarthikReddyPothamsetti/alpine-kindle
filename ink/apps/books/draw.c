@@ -5,7 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { WHO_X = 944, MENU_H = 376, LETTERS_TOP = 150, LETTERS_ROW = 110, CARD_PX = 30, CARD_LINE = 42, CARD_TEXT = 212 };
+enum { WHO_RIGHT = 128, MENU_H = 376, LETTERS_TOP = 150, LETTERS_ROW = 110, CARD_PX = 30, CARD_LINE = 42, CARD_TEXT = 212 };
+static int page_w(const books *n) { return ink_all(n->a).w; }
 static const float darker[] = {1, 1.4f, 1.8f};
 static paper page_size(const books *n) { box all = ink_all(n->a); return (paper){0, all.w, all.h, wire_stride(n->a->turned), {0, 0, 0, 0}}; } /* for measuring */
 
@@ -31,9 +32,9 @@ static int lines(paper *p, int px, box at, int row, const char *text, int from) 
 
 /* ---- where things are ---- */
 
-box rows_window(const books *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, WIRE_W, WIRE_H - y}; }
+box rows_window(const books *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, page_w(n), ink_all(n->a).h - y}; }
 int row_high(const books *n) { return n->where == CHAPTERS ? KIT.row_one : KIT.row_two; }
-box row_on_page(const books *n, int i) { return (box){34, i * KIT.row_two + 5 + rows_window(n).y - n->a->place, WIRE_W - 68, KIT.row_two - 18}; }
+box row_on_page(const books *n, int i) { return (box){34, i * KIT.row_two + 5 + rows_window(n).y - n->a->place, page_w(n) - 68, KIT.row_two - 18}; }
 box ask_box(const books *n) { paper p = page_size(n); return kit_ask_changed(&p, &(kit_ask){.thing = n->thing}); }
 box menu_box(const books *n) { paper p = page_size(n); return kit_menu_changed(&p, &n->menu); }
 static box top_box(const books *n, int hit) { /* the tools of the menu at the top */
@@ -77,18 +78,21 @@ static box card_text(const books *n) { box c = card_box(n); return (box){c.x + 3
 static box card_button(const books *n, int hit) { box c = card_box(n); return hit == HIT_TYPE || hit == HIT_GO ? (box){c.x + 28, c.y + 112, 230, 80} : hit == HIT_MORE ? (box){c.x + 278, c.y + 112, 190, 80} : (box){c.x + c.w - 110, c.y + 16, 90, 84}; }
 static const char *card_says(const books *n) { return n->over == OVER_NOTE ? n->passage : n->entries ? n->entry[n->entry_now].text : n->d.books ? "This word isn't in your dictionary." : "There is no dictionary yet. Put a StarDict dictionary into the folder \"dictionaries\" in your documents."; }
 int card_next(books *n) { return lines(0, CARD_PX, card_text(n), CARD_LINE, card_says(n), n->entry_from); }
-static box passage_box(void) { return (box){KIT.edge, TOP + 20, WIRE_W - 2 * KIT.edge, 5 * 50}; }
+/* What is typed stands above the keyboard, and as much of the passage above it as there is room for: five lines, or three on a turned page. */
+static int note_y(const books *n) { int low = ink_free(n->a).h - 128; return low < 520 ? low : 520; }
+static box passage_box(const books *n) { return (box){KIT.edge, TOP + 20, text_wide(n->a), (note_y(n) - 14 - TOP - 20) / 50 * 50}; }
 static kit_field field(const books *n, char out[NOTE_MOST + 1]) {
     text_read(&n->typed, 0, n->typed.len, out, NOTE_MOST + 1);
-    return (kit_field){.at = {KIT.edge, n->typing == FOR_NOTE ? 520 : TOP + 40, WIRE_W - 2 * KIT.edge, 100}, .text = out, .hint = n->typing == FOR_NOTE ? "Your note" : n->typing == FOR_FIND ? "What to find in this file" : "A word to look up", .cursor = n->typed.cur};
+    return (kit_field){.at = {KIT.edge, n->typing == FOR_NOTE ? note_y(n) : TOP + 40, page_w(n) - 2 * KIT.edge, 100}, .text = out, .hint = n->typing == FOR_NOTE ? "Your note" : n->typing == FOR_FIND ? "What to find in this file" : "A word to look up", .cursor = n->typed.cur};
 }
-static kit_head head(const books *n) {
+static kit_head head_words(const books *n) {
     if (n->where == MARKS) return (kit_head){.title = "Marks", .tool = {0, 0, "Share all"}, .state = {0, 0, n->k.marks ? KIT_FREE : KIT_NOT}};
     if (n->where == CHAPTERS) return (kit_head){.title = "Chapters"};
     if (n->where == FOUND) return (kit_head){.title = "Find", .tool = {0, 0, "New word"}};
     if (n->where == TYPE) return (kit_head){.title = n->typing == FOR_NOTE ? "Note" : n->typing == FOR_FIND ? "Find" : "Dictionary", .tool = {0, 0, n->typing == FOR_NOTE ? "Save" : n->typing == FOR_FIND ? "Find" : "Look up"}};
-    return (kit_head){.title = "Books", .who = &who, .who_x = WHO_X};
+    return (kit_head){.title = "Books", .who = &who, .who_x = page_w(n) - WHO_RIGHT};
 }
+static kit_head head(const books *n) { kit_head h = head_words(n); h.w = page_w(n); return h; }
 
 static int hit_box(box b, int x, int y, int hit, box *dark) { if (kit_hit(b, x, y)) return HIT_NONE; *dark = b; return hit; }
 static int reading_hit(books *n, int x, int y, box *dark, int *which) {
@@ -130,7 +134,7 @@ int books_hit(books *n, int x, int y, int row, box *dark, int *which) {
     if (row >= 0) {
         int i = row / row_high(n);
         if (i >= rows_many(n)) return HIT_NONE;
-        return *which = i, *dark = (box){0, i * row_high(n), WIRE_W, row_high(n)}, HIT_ROW;
+        return *which = i, *dark = (box){0, i * row_high(n), p.w, row_high(n)}, HIT_ROW;
     }
     kit_head h = head(n);
     int part = y < TOP ? kit_header_hit(&h, x, y, dark) : -1;
@@ -158,14 +162,14 @@ static void cover(paper *p, int y, const char *title) { /* a book keeps its cove
     if (kind % 3 == 2) kit_oval(&k, 106, Y + 60, 12, 12, 3.4f, -1);
 }
 static void progress(paper *p, int y, long from, int page, int pages) {
-    float x0 = 690, x1 = 1004, Y = y, at = x0 + (x1 - x0) * (page + 1) / pages;
+    float x1 = p->w - 68.f, x0 = x1 - 314, Y = y, at = x0 + (x1 - x0) * (page + 1) / pages;
     kit_pen k = kit_take(p, 900 + (unsigned)(from + y) % 97);
-    kit_bare(p, (box){680, y - 12, 334, 24});
+    kit_bare(p, (box){p->w - 392, y - 12, 334, 24});
     kit_line(&k, KIT_P({x0, Y}, {(x0 + x1) / 2, Y + 1}, {x1, Y - 1}), KIT.pen_part, 1.3f, 1);
     kit_line(&k, KIT_P({x0, Y}, {(x0 + at) / 2, Y + 1.5f}, {at, Y}), 9, 1.3f, 1);
 }
 static void shelf_rows(const books *n, paper *p, int from, int to) {
-    if (!n->files) kit_empty(p, (box){0, -from, WIRE_W, 600}, "No books yet. Send a PDF or an EPUB from your computer.", WHO_X);
+    if (!n->files) kit_empty(p, (box){0, -from, p->w, 600}, "No books yet. Send a PDF or an EPUB from your computer.", p->w - WHO_RIGHT);
     for (int i = from / KIT.row_two; i < n->files && i * KIT.row_two < to; i++) {
         const shelf_file *f = &n->file[i];
         char kind[8] = "", title[210];
@@ -175,11 +179,11 @@ static void shelf_rows(const books *n, paper *p, int from, int to) {
         kit_row_draw(p, y, from, &(kit_row){.name = title, .second = kind, .pic = &no_pic, .last = i == n->files - 1});
         cover(p, y + 6, f->title);
         if (f->pages > 0) progress(p, y + 114, from, f->page, f->pages);
-        else kit_hand(p, "new", 1004, y + 124, 32, KIT_RIGHT);
+        else kit_hand(p, "new", p->w - 68, y + 124, 32, KIT_RIGHT);
     }
 }
 static void mark_rows(const books *n, paper *p, int from, int to) {
-    if (!n->k.marks) kit_empty(p, (box){0, -from, WIRE_W, 600}, "Nothing marked yet. Hold a word and slide on to highlight.", 0);
+    if (!n->k.marks) kit_empty(p, (box){0, -from, p->w, 600}, "Nothing marked yet. Hold a word and slide on to highlight.", 0);
     for (int i = from / KIT.row_two; i < n->k.marks && i * KIT.row_two < to; i++) {
         const kept_mark *m = &n->k.mark[i];
         const char *text = n->k.room + m->text, *note = n->k.room + m->note;
@@ -207,7 +211,7 @@ static void chapter_rows(const books *n, paper *p, int from, int to) {
 }
 static void found_rows(const books *n, paper *p, int from, int to) {
     const search *s = &n->find;
-    const box b = {0, -from, WIRE_W, 600};
+    const box b = {0, -from, p->w, 600};
     if (!s->hits && s->next >= 0) kit_waits(p, b, "Searching ...");
     else if (!s->hits) kit_empty(p, b, s->letters ? "Nothing found." : "This file has no text that can be searched.", 0);
     for (int i = from / KIT.row_two; i < s->hits && i * KIT.row_two < to; i++) {
@@ -386,11 +390,11 @@ void books_draw(ink_app *a, paper *p, box part) {
     } else {
         kit_head h = head(n);
         if (part.y < TOP) kit_header(p, &h);
-        if (n->line[0]) kit_bare(p, (box){0, TOP, WIRE_W, LINE_H}), kit_text(p, KIT_BOLD, 30, KIT.edge, TOP + 10, n->line, kit_now()->text);
+        if (n->line[0]) kit_bare(p, (box){0, TOP, p->w, LINE_H}), kit_text(p, KIT_BOLD, 30, KIT.edge, TOP + 10, n->line, kit_now()->text);
         if (n->where == TYPE) {
             char t[NOTE_MOST + 1];
             kit_field f = field(n, t);
-            if (n->typing == FOR_NOTE) kit_bare(p, passage_box()), lines(p, 34, passage_box(), 50, n->passage, 0);
+            if (n->typing == FOR_NOTE) kit_bare(p, passage_box(n)), lines(p, 34, passage_box(n), 50, n->passage, 0);
             kit_field_draw(p, &f);
         }
         if (n->row_menu && !n->asks) kit_menu_draw(p, &n->menu);

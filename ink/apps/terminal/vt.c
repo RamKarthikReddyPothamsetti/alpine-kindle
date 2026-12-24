@@ -56,44 +56,112 @@ static int property(VTermProp p, VTermValue *v, void *me) {
     t->news = 1;
     return 1;
 }
+static int goes_on(vt_shell *t, int row) { return row < t->rows && vterm_state_get_lineinfo(vterm_obtain_state(t->vt), row)->continuation; } /* does this row go on what stands above it? */
 static int line_out(int cols, const VTermScreenCell *s, void *me) { /* the top line leaves the screen */
     vt_shell *t = me;
     cell *to = t->v->line[t->hist++ % LINES];
     for (int i = 0; i < COLS; i++) to[i] = i < cols ? cell_of(t, &s[i]) : (cell){0, 0};
+    if (t->sizes ? t->on[t->pushed++] : goes_on(t, 0)) to[0].c |= CELL_ON; /* usually the next line stands in row 0 already */
     if (t->hist - t->first > BACK) t->first = t->hist - BACK;
     return 1;
 }
 static int line_back(int cols, VTermScreenCell *s, void *me) {
     vt_shell *t = me;
-    if (t->hist == t->first) return 0;
+    if (t->hist == t->first || (t->sizes && !t->room)) return 0;
+    t->room--, t->popped++;
     const cell *from = t->v->line[--t->hist % LINES];
     for (int i = 0; i < cols; i++) cell_back(i < COLS ? &from[i] : &(cell){0, 0}, &s[i]);
     return 1;
 }
 static int lines_gone(void *me) { vt_shell *t = me; t->first = t->hist, t->cleared++, t->news = 1; return 1; }
 
-int vt_open(vt_shell *t, shell_view *v, int rows, vt_answer *answer, void *me) {
+int vt_open(vt_shell *t, shell_view *v, int rows, int cols, vt_answer *answer, void *me) {
     static const VTermScreenCallbacks on = {.damage = damage, .movecursor = cursor, .settermprop = property, .sb_pushline = line_out, .sb_popline = line_back, .sb_clear = lines_gone};
     memset(t, 0, sizeof *t);
-    if (!(t->vt = vterm_new(rows, COLS))) return 0;
-    t->v = v, t->cur_on = 1, t->answer = answer, t->me = me, t->screen = vterm_obtain_screen(t->vt);
+    if (!(t->vt = vterm_new(rows, cols))) return 0;
+    t->v = v, t->rows = rows, t->cols = cols, t->cur_on = 1, t->answer = answer, t->me = me, t->screen = vterm_obtain_screen(t->vt);
     vterm_set_utf8(t->vt, 1), vterm_output_set_callback(t->vt, answer, me);
     vterm_screen_set_callbacks(t->screen, &on, t), vterm_screen_enable_altscreen(t->screen, 1), vterm_screen_set_damage_merge(t->screen, VTERM_DAMAGE_SCREEN), vterm_screen_reset(t->screen, 1);
     return 1;
 }
 void vt_close(vt_shell *t) { if (t->vt) vterm_free(t->vt); t->vt = 0; }
 void vt_feed(vt_shell *t, const char *b, size_t n) { vterm_input_write(t->vt, b, n), vterm_screen_flush_damage(t->screen); }
-void vt_rows(vt_shell *t, int rows) { vterm_set_size(t->vt, rows, COLS), vterm_screen_flush_damage(t->screen), t->news = 1; }
+
+/* ---- another size. libvterm forgets with each one which lines go on, and breaks none anew; what its own way to do so meets and does not expect ends the program, and all shells
+ * with it. So the lines go out into our memory, are broken anew there, and come back ---- */
+
+static void size_step(vt_shell *t, int rows, int cols, int room) { /* room: so many lines may come back */
+    VTermState *state = vterm_obtain_state(t->vt);
+    int own = !t->alt; /* only of the screen that shows we can know which rows go on */
+    for (int r = 0; r <= ROWS_MOST; r++) t->on[r] = (char)(own && goes_on(t, r + 1));
+    int first = own && goes_on(t, 0);
+    t->sizes = 1, t->pushed = t->popped = 0, t->room = room;
+    vterm_set_size(t->vt, rows, cols), t->sizes = 0, t->rows = rows, t->cols = cols;
+    for (int r = 0; r < rows; r++) { /* row r was row r + pushed - popped, or comes out of our memory */
+        int was = r + t->pushed - t->popped;
+        int64_t before = t->hist + r - 1; /* the line above it */
+        int on = !own ? 0 : was > 0 ? was <= ROWS_MOST && t->on[was - 1] : was == 0 && !t->popped ? first : before >= t->first && t->v->line[before % LINES][0].c & CELL_ON;
+        ((VTermLineInfo *)vterm_state_get_lineinfo(state, r))->continuation = on != 0; /* libvterm lets us look only, but nobody else tells it */
+    }
+}
+static int used(const cell *l, int cols) { while (cols && !(l[cols - 1].c & ~(uint32_t)CELL_ON)) cols--; return cols; }
+/* All lines before the screen, from `was` letters to `now`. Gives how many there are of those from line `fresh` on. */
+static int wrap(vt_shell *t, int was, int now, int64_t fresh) {
+    cell (*to)[COLS] = calloc(BACK, sizeof *to);
+    int64_t n = 0, n_fresh = -1, at = -1;
+    int at_col = 0;
+    if (!to) return (int)(t->hist - fresh); /* no memory: they stay as they are */
+    for (int64_t l = t->first, end; l < t->hist; l = end) {
+        for (end = l + 1; end < t->hist && t->v->line[(end - 1) % LINES][0].c & CELL_ON; end++) {}
+        int all = (int)(end - 1 - l) * was + used(t->v->line[(end - 1) % LINES], was), i = 0;
+        if (n_fresh < 0 && end > fresh) n_fresh = n;
+        do {
+            cell *row = to[n % BACK];
+            memset(row, 0, sizeof *to);
+            if (t->at_line >= l && t->at_line < end && (t->at_line - l) * was + t->at_col >= i) at = n, at_col = (int)(t->at_line - l) * was + t->at_col - i;
+            for (int k = 0; k < now && i < all; k++, i++) {
+                cell c = t->v->line[(l + i / was) % LINES][i % was];
+                if (i % was == 0) c.c &= ~(uint32_t)CELL_ON;
+                if (k == now - 1 && c.c & CELL_WIDE) break; /* it needs two places */
+                row[k] = c;
+            }
+            if (i < all) row[0].c |= CELL_ON;
+            n++;
+        } while (i < all);
+    }
+    int64_t from = n > BACK ? n - BACK : 0;
+    for (int64_t i = from; i < n; i++) memcpy(t->v->line[(t->first + i) % LINES], to[i % BACK], sizeof *to);
+    if (t->at_line >= t->hist) at = n + t->at_line - t->hist, at_col = t->at_col; /* it is on the screen: that moves with the lines before it */
+    t->at_line = t->at_line < 0 ? -1 : t->first + (at < from ? from : at), t->at_col = at_col < now ? at_col : now - 1;
+    t->hist = t->first + n, t->first += from;
+    free(to);
+    return n_fresh < 0 ? 0 : (int)(n - n_fresh);
+}
+void vt_size(vt_shell *t, int rows, int cols, int64_t line, int col) {
+    int was = t->cols, more = rows > t->rows ? rows - t->rows : 0;
+    int64_t fresh = t->hist;
+    t->at_line = line, t->at_col = col;
+    if (cols == was) size_step(t, rows, cols, rows);
+    else { /* all but the row of the cursor goes out; as much as stood on the screen comes back */
+        size_step(t, 1, was, 0);
+        int back = wrap(t, was, cols, fresh);
+        size_step(t, 1, cols, 0), size_step(t, rows, cols, back + more);
+    }
+    vterm_screen_flush_damage(t->screen), t->news = 1;
+}
 
 void vt_publish(vt_shell *t) {
     shell_view *v = t->v;
     VTermPos p, at;
-    int cols;
     VTermScreenCell s;
-    vterm_get_size(t->vt, &v->rows, &cols), vterm_state_get_cursorpos(vterm_obtain_state(t->vt), &at);
-    for (p.row = 0; p.row < v->rows; p.row++) for (p.col = 0; p.col < COLS; p.col++) vterm_screen_get_cell(t->screen, p, &s), v->line[(t->hist + p.row) % LINES][p.col] = cell_of(t, &s);
+    v->rows = t->rows, v->cols = t->cols, v->at_line = t->at_line, v->at_col = t->at_col, vterm_state_get_cursorpos(vterm_obtain_state(t->vt), &at);
+    for (p.row = 0; p.row < v->rows; p.row++) {
+        cell *to = v->line[(t->hist + p.row) % LINES];
+        for (p.col = 0; p.col < COLS; p.col++) to[p.col] = p.col < t->cols && vterm_screen_get_cell(t->screen, p, &s) ? cell_of(t, &s) : (cell){0, 0};
+        if (goes_on(t, p.row + 1)) to[0].c |= CELL_ON;
+    }
     v->first = t->first, v->hist = t->hist, v->alt = t->alt, v->mouse = t->mouse, v->cleared = t->cleared;
-    v->cur_row = at.row, v->cur_col = at.col < COLS ? at.col : COLS - 1, v->cur_on = t->cur_on, t->news = 0;
+    v->cur_row = at.row, v->cur_col = at.col < t->cols ? at.col : t->cols - 1, v->cur_on = t->cur_on, t->news = 0;
 }
 
 /* ---- what he types ---- */

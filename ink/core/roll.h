@@ -1,7 +1,7 @@
 /* roll.h: a paper that scrolls. Ink moves it; the app only fills the ring (wire.h) with the rows Ink asks for. Numbers only: no clock, no dots, no socket.
  *
  *            0 ........ lo ===== top [ what he sees ] ======= hi ........ rows
- *                       the rows that are in the ring: 3 screens at most
+ *                       the rows that are in the ring: 3 screens at most (wire_ring)
  *
  * One question to the app at a time, the most urgent one first: what he should see now, rows that changed, what comes next the way he goes, a little
  * behind him. So a slow app never works on rows nobody needs any more.
@@ -35,7 +35,7 @@ typedef struct roll {
     double carry, landed;      /* the speed a landing finger stopped, and when */
 } roll;
 
-void   roll_paper(roll *, box window, int rows, int place, int all_new); /* place -1: stay where it is, also while it runs */
+void   roll_paper(roll *, box window, int rows, int place, int all_new); /* place -1: stay where it is, also while it runs; but on a page that has been turned it stands */
 void   roll_stale(roll *, int from, int to);
 int    roll_ask(roll *, int *from, int *to);                /* the next strip to ask for: its number, or 0 */
 int    roll_filled(roll *, int id);                         /* 1: the strip that was asked for */

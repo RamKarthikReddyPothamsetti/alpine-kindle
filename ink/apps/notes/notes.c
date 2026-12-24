@@ -44,7 +44,7 @@ static void line_say(notes *n, const char *says, double until) {
     n->line_until = says[0] ? until : 0;
     if (!other) return;
     snprintf(n->line, sizeof n->line, "%s", says);
-    if (moves) page_new(n, INK_STAY); else ink_change(n->a, (box){0, TOP, WIRE_W, LINE_H});
+    if (moves) page_new(n, INK_STAY); else ink_change(n->a, (box){0, TOP, ink_all(n->a).w, LINE_H});
 }
 static void word_away(notes *n) { if (n->word[0]) n->word[0] = 0, n->word_until = 0, ink_rows(n->a, n->word_at.y - 4, n->word_at.y + n->word_at.h + 4); }
 static void word_say(notes *n, const char *says, box where) { /* beside what he did; it goes by itself */
@@ -72,7 +72,7 @@ static void list_show(notes *n, int place) {
     list_read(n), page_new(n, place), alarm_set(n);
 }
 static void choose_end(notes *n) { n->choosing = n->count = 0, memset(n->chosen, 0, sizeof n->chosen), page_new(n, INK_STAY); }
-static void choose(notes *n, int i) { n->chosen[i] ^= 1, n->count += n->chosen[i] ? 1 : -1, row_new(n, i), ink_change(n->a, (box){0, 0, WIRE_W, TOP}); }
+static void choose(notes *n, int i) { n->chosen[i] ^= 1, n->count += n->chosen[i] ? 1 : -1, row_new(n, i), ink_change(n->a, (box){0, 0, ink_all(n->a).w, TOP}); }
 
 /* ---- saving ---- */
 
@@ -163,9 +163,9 @@ static void keys_set(notes *n, int on) {
     if (on) keys_tell(n); else ink_keys(n->a, INK_NO_KEYS, "", "");
 }
 /* Where the page has to stand so that he sees the cursor. Down there three rows stay free under it, so he can write on for a while without the page moving. */
-static int in_view(notes *n) {
+static int in_view(notes *n, int top) {
     box c = cursor_box(n);
-    int h = notes_window(n).h, top = n->a->place;
+    int h = notes_window(n).h;
     if (c.y - 5 >= top && c.y + c.h + 14 <= top + h) return top;
     return c.y - 5 < top ? c.y - 5 - TEXT_ROW : c.y + c.h + TAIL - h;
 }
@@ -185,13 +185,13 @@ static void settle(notes *n, int follow) { /* follow: the page goes where the cu
     if (moved) from = from < n->cur_from ? from : n->cur_from, to = to > n->cur_to ? to : n->cur_to, from = from < c.y ? from : c.y, to = to > c.y + c.h ? to : c.y + c.h;
     n->cur_from = c.y, n->cur_to = c.y + c.h, n->cur_x = c.x, n->cur_has = has, n->title_rows = text_rows(&n->title);
     if (can != n->could) n->could = can, ink_change(n->a, signs_box());
-    int rows = notes_rows(n), place = follow ? in_view(n) : was;
+    int rows = notes_rows(n), place = follow ? in_view(n, was) : was;
     if (rows != n->rows) n->rows = rows, ink_grow(n->a, rows);
     if (place != was) ink_go(n->a, place);
     if (to > rows) to = rows;
     if (from < to) ink_rows(n->a, from, to);
 }
-static box menu_all(const notes *n) { paper p = {0, WIRE_W, n->menu_h, WIRE_STRIDE, {0, 0, 0, 0}}; return kit_menu_changed(&p, &n->menu_at); }
+static box menu_all(const notes *n) { paper p = page_paper(n->a, n->menu_h); return kit_menu_changed(&p, &n->menu_at); }
 static void menu_away(notes *n) {
     if (!n->menu_n) return;
     box b = menu_all(n);
@@ -349,9 +349,9 @@ static void into_words(notes *n, int x, int row) {
     text *t = title ? &n->title : &n->body;
     menu_away(n), word_away(n);
     if (t->frozen) { text_unmark(n->on), settle(n, 0); return; }
-    cursor_to(n, t, text_at(t, x - LEFT, row - (title ? PAD : y0)));
+    cursor_to(n, t, text_at(t, x - text_left(n->a), row - (title ? PAD : y0)));
     if (n->keys) settle(n, 1), keys_tell(n);
-    else old_news(n), keys_set(n, 1), page_new(n, in_view(n));
+    else old_news(n), keys_set(n, 1), page_new(n, in_view(n, n->a->place));
 }
 static int back(ink_app *a) { /* one thing at a time, the last one first */
     notes *n = a->me;
@@ -379,7 +379,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
         turns_back(n, hit == HIT_REDO);
         break;
     case HIT_ROW: if (n->choosing) choose(n, which); else note_open(n, n->item[which].file); break;
-    case HIT_DELETE: { box b = row_box(n, which); ask(n, (box){34, b.y + 5 + notes_window(n).y - a->place, WIRE_W - 68, b.h - 18}, which); break; }
+    case HIT_DELETE: { box b = row_box(n, which); ask(n, (box){34, b.y + 5 + notes_window(n).y - a->place, b.w - 68, b.h - 18}, which); break; }
     case HIT_MENU: do_item(n, n->menu[which]); break;
     case HIT_WORDS: into_words(n, x, row); break;
     default: break;
@@ -388,7 +388,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
 /* The header is free ground, too: every other tap on a note is for the words. */
 static int tap_keys(ink_app *a, box *free) {
     notes *n = a->me;
-    if (n->page == NOTE && !n->asks && !n->menu_n && !n->holds) *free = (box){0, 0, WIRE_W, TOP};
+    if (n->page == NOTE && !n->asks && !n->menu_n && !n->holds) *free = (box){0, 0, ink_all(a).w, TOP};
     return 0;
 }
 static void keys_asked(ink_app *a, int open) { notes *n = a->me; if (!open && n->keys) keys_set(n, 0), page_new(n, INK_STAY); }
@@ -403,7 +403,7 @@ static void held(ink_app *a, int x, int y, int row) {
     } else if (hit == HIT_WORDS) {
         int y0 = body_top(n), title = row < y0 - TITLE_GAP / 2;
         menu_away(n), word_away(n), text_unmark(n->on), n->on = title ? &n->title : &n->body, n->holds = 1;
-        x -= LEFT, row -= title ? PAD : y0;
+        x -= text_left(a), row -= title ? PAD : y0;
         if (!text_hold(n->on, x, row) && !n->on->frozen) text_place(n->on, text_at(n->on, x, row));
         settle(n, 0);
     }
@@ -425,7 +425,7 @@ static void other(ink_app *a, const wire *m) {
         return;
     }
     if (!n->holds || m->kind == WIRE_FORWARD) return;
-    if (n->on->hold && m->kind != WIRE_CANCEL && text_slide(n->on, m->at.x - LEFT, row - (n->on == &n->title ? PAD : body_top(n)))) settle(n, 0);
+    if (n->on->hold && m->kind != WIRE_CANCEL && text_slide(n->on, m->at.x - text_left(n->a), row - (n->on == &n->title ? PAD : body_top(n)))) settle(n, 0);
     if (!ends) return;
     n->holds = 0, text_lift(n->on), menu_open(n, row); /* without a word under the finger: only to paste there */
 }
@@ -440,8 +440,23 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     else snprintf(place, WIRE_TEXT, "list"); /* also for a new one without a word in it */
 }
 static int inside(int v, int most) { return v < 0 ? 0 : v > most ? most : v; }
+static void wrap(notes *n) { text_shape(&n->title, text_wide(n->a), TITLE_ROW, letter_wide, n), text_shape(&n->body, text_wide(n->a), TEXT_ROW, letter_wide, 0); }
+/* He has turned the page: the same words stand at its top, or the cursor is in view while he types. A question lay beside a thing that is elsewhere now, so it is gone. */
+static void turned(notes *n) {
+    int menu = n->menu_n;
+    if (n->page == NOTE) words_take(&n->top, &n->body, body_top(n), n->a->place);
+    wrap(n), old_news(n);
+    n->asks = n->holds = n->menu_n = 0, n->swiped = -1, n->word[0] = 0, n->word_until = 0;
+    if (n->page != NOTE) return; /* the list is shown anew anyway */
+    int place = words_place(&n->top, &n->body, body_top(n));
+    page_new(n, n->keys ? in_view(n, place) : place), n->top.place = n->a->place;
+    if (menu) menu_open(n, n->a->place + notes_window(n).h / 2);
+    alarm_set(n);
+}
 static void show(ink_app *a, const char *place, int kind) {
     notes *n = a->me;
+    ink_can_turn(a, 1);
+    if (n->body.width != text_wide(a)) turned(n);
     if (kind != WIRE_NEW) { /* he is back, or it is dark now; and somebody else may have been at the notes */
         long long time = n->disk_time, size = n->disk_size;
         if (n->asks) return;
@@ -487,7 +502,7 @@ int notes_start(notes *n, ink_app *a) { /* 0: no memory */
     snprintf(n->state, sizeof n->state, "%s", from_env("INK_NOTES_OWN", "/root/chalk/notes-own"));
     n->work_room = TEXT_MOST + 2 * CLIP_SIDE + 4096;
     if (!text_open(&n->title, NOTE_TITLE * 4, TEXT_ONE_LINE) || !text_open(&n->body, TEXT_MOST, 0) || !clip_open(&n->clip, TEXT_MOST) || !(n->work = malloc((size_t)n->work_room))) return 0;
-    text_shape(&n->title, WIDE, TITLE_ROW, letter_wide, n), text_shape(&n->body, WIDE, TEXT_ROW, letter_wide, 0);
+    wrap(n);
     return 1;
 }
 const ink_calls notes_calls = {.show = show, .draw = notes_draw, .strip = notes_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .tap_keys = tap_keys, .keys_asked = keys_asked, .typed = typed, .other = other, .hide = hide, .quit = quit, .timer = timer, .clip = clip_in, .send = send_page};

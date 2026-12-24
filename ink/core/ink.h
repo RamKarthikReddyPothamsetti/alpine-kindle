@@ -167,7 +167,7 @@ void apps_reap(ink *);
 void apps_look(ink *, double now);                /* patience, memory */
 double apps_next(ink *);
 
-static inline int apps_scrolls(const app *a) { return a->paper.window.h && !a->turned; } /* a paper scrolls in its page */
+static inline int apps_scrolls(const app *a) { return a->paper.window.h && wire_lies(a->paper.window) == a->turned; } /* a paper scrolls in its page. After a turn the new paper comes before the page it belongs to */
 int  apps_turns(const app *);                     /* KIT_NOT, KIT_FREE, KIT_ON: Rotate for this app */
 
 /* zoom.c */

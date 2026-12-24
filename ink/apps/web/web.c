@@ -94,7 +94,7 @@ static void menu_make(web *w, box thing, const int *doing, int n) {
 void menu_open(web *w) {
     static const int words[] = {DO_COPY, DO_ASK, DO_SHARE}, a_link[] = {DO_OPEN, DO_COPY_LINK}, paste[] = {DO_PASTE};
     if (w->sel.is == SEL_NONE || !w->sel.lifted || !w->quoted) return;
-    const box all = ink_all(w->a), shown = {0, w->bar ? BAR_H : 0, all.w, w->keys ? WIRE_KEYS_TOP : all.h};
+    const box all = ink_all(w->a), shown = {0, w->bar ? BAR_H : 0, all.w, w->keys ? wire_keys_top(w->a->turned) : all.h};
     box thing = {0, 0, 0, 0};
     for (int i = 0; i < w->sel.n; i++) thing = box_join(thing, box_cut(glass_of(w, w->sel.box[i]), shown));
     if (box_empty(thing)) {

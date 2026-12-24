@@ -74,7 +74,8 @@ static box part(keys *k, paper *p, int from, int n, int old, int olds, box all) 
 }
 box keys_draw(keys *k, paper *p) {
     if (k->drawn_line != kit_now()->line) k->whole = 1;
-    box row = {0, QUICK_Y, PAGE_W, QUICK_H}, rest = {0, QUICK_Y + QUICK_H, PAGE_W, PAGE_H - QUICK_Y - QUICK_H};
+    const key_board *all = layout_board(k->map.turned);
+    box row = {0, all->quick, all->w, QUICK_H}, rest = {0, row.y + QUICK_H, all->w, all->h - row.y - QUICK_H};
     box a = part(k, p, 0, k->map.quick, 0, k->drawn.quick, row);
     box b = part(k, p, k->map.quick, k->map.n - k->map.quick, k->drawn.quick, k->drawn.n - k->drawn.quick, rest);
     k->drawn = k->map, k->drawn_pressed = k->pressed, k->drawn_line = kit_now()->line, k->whole = 0;

@@ -31,12 +31,12 @@ static void page_new(sonnet *s, int place) {
 static void says_away(sonnet *s) {
     if (!s->says[0]) return;
     s->says[0] = s->undo[0] = 0, s->says_until = 0;
-    if (s->page == LIST) page_new(s, s->a->place); else ink_change(s->a, says_box());
+    if (s->page == LIST) page_new(s, s->a->place); else ink_change(s->a, says_box(s));
 }
 static void say(sonnet *s, const char *t, const char *undo) { /* undo: the talk that Undo brings back, or "" */
     int came = s->page == LIST && !s->says[0];
     snprintf(s->says, sizeof s->says, "%s", t), snprintf(s->undo, sizeof s->undo, "%s", undo), s->says_until = now_ms() + LINE_MS, alarm_set(s);
-    if (came) page_new(s, s->a->place); else ink_change(s->a, says_box());
+    if (came) page_new(s, s->a->place); else ink_change(s->a, says_box(s));
 }
 
 /* ---- a talk as a text: what the computer said, then what waits, and the answer that is being written behind its question ---- */
@@ -107,7 +107,7 @@ static void refresh(sonnet *s) { /* the talk is another one now, but he stays wh
     if (s->page != TALK) return;
     if (s->holds || s->menu_n) { s->stale = 1; return; } /* what he chooses must not run away */
     said_make(s), paper_new(s, s->a->place);
-    if (!was != !s->answering) ink_change(s->a, (box){0, 0, WIRE_W, TOP});
+    if (!was != !s->answering) ink_change(s->a, (box){0, 0, ink_all(s->a).w, TOP});
 }
 static void grows(sonnet *s) { /* a bit more of the answer */
     s->due = 0;
@@ -218,7 +218,7 @@ static void talk_beside(sonnet *s, int way) { /* the next one in the list, or th
 static void rename_begins(sonnet *s, int row) {
     const talk_item *t = &s->k.item[row];
     s->list_place = s->a->place, memcpy(s->id, t->id, ID), s->page = RENAME, s->keys = 1, s->says[0] = s->undo[0] = 0, s->says_until = 0;
-    text_set(&s->line, t->title, (int)strlen(t->title)), typed_new(s), page_new(s, 0), keys_tell(s);
+    text_set(&s->line, t->title, (int)strlen(t->title)), typed_new(s), keys_tell(s), page_new(s, 0);
 }
 static void rename_ends(sonnet *s, int save) {
     char t[ASK_MOST + 1], id[ID];
@@ -364,25 +364,25 @@ static void tapped(ink_app *a, int x, int y, int row) {
 static box thing(ink_app *a, int x, int y, int row) { box dark; int which; sonnet_hit(a->me, x, y, row, &dark, &which); return dark; }
 static void menu_open(sonnet *s, box thing, int row, const int *what, int n) { s->thing = thing, s->row = row, memcpy(s->menu, what, (size_t)n * sizeof *what), s->menu_n = n, ink_over(s->a, over_box(s)); }
 /* A place on the paper, as the text counts it: the rows of a bubble stand further to the right. */
-static void spot(const sonnet *s, int *x, int *row) { *row -= PAD, *x -= LEFT + talk_aside(&s->said, *row / TALK_ROW); }
+static void spot(const sonnet *s, int *x, int *row) { *row -= PAD, *x -= text_left(s->a) + talk_aside(&s->said, *row / TALK_ROW); }
 static void held(ink_app *a, int x, int y, int row) {
     sonnet *s = a->me;
     box dark, w = window_box(s);
     int which, hit = sonnet_hit(s, x, y, row, &dark, &which), a_, b_, c_;
     if (s->menu_n || s->holds) return;
     word_away(s);
-    if (hit == HIT_ROW) { menu_open(s, box_cut((box){34, dark.y + w.y - a->place + 3, WIRE_W - 68, dark.h - 6}, w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
+    if (hit == HIT_ROW) { menu_open(s, box_cut((box){34, dark.y + w.y - a->place + 3, dark.w - 68, dark.h - 6}, w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
     if (hit != HIT_PAPER || !s->said.t.len) return;
     text_news(&s->said.t, &a_, &b_, &c_), spot(s, &x, &row); /* what is old news is on the paper already */
     if (row >= 0 && text_hold(&s->said.t, x, row)) s->holds = 1, marks_new(s);
 }
+enum { MENU_NEEDS = 3 * 92 + 2 * 10 + 34 + 12 }; /* rows beside a thing, for a menu of three lines (KIT.menu_...) */
 static box marked_box(const sonnet *s) { /* on the page, as far as he sees it */
     const text *t = &s->said.t;
-    box w = window_box(s), g = ink_all(s->a);
-    int a = text_row_of(t, t->mark_a), b = text_row_of(t, t->mark_b - 1), x0, x1, need = 3 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 12, y = w.y + PAD - s->a->place;
-    box r = box_cut((box){LEFT, y + a * TALK_ROW, WIDE, (b - a + 1) * TALK_ROW}, w);
-    if (s->keys) g.h = WIRE_KEYS_TOP;
-    if (r.y + r.h + need > g.h && r.y - need < 0) r = box_cut((box){LEFT, y + b * TALK_ROW, WIDE, TALK_ROW}, w), a = b; /* more is chosen than leaves room beside it: at its end */
+    box w = window_box(s), g = ink_free(s->a);
+    int a = text_row_of(t, t->mark_a), b = text_row_of(t, t->mark_b - 1), x0, x1, need = MENU_NEEDS, left = text_left(s->a), wide = text_wide(s->a), y = w.y + PAD - s->a->place;
+    box r = box_cut((box){left, y + a * TALK_ROW, wide, (b - a + 1) * TALK_ROW}, w);
+    if (r.y + r.h + need > g.h && r.y - need < 0) r = box_cut((box){left, y + b * TALK_ROW, wide, TALK_ROW}, w), a = b; /* more is chosen than leaves room beside it: at its end */
     if (a == b && text_row_mark((text *)t, a, &x0, &x1)) r.x += talk_aside(&s->said, a) + x0, r.w = x1 - x0;
     return r;
 }
@@ -394,6 +394,7 @@ static void other(ink_app *a, const wire *m) {
         if (m->kind != WIRE_CANCEL && m->kind != WIRE_FORWARD && text_slide(&s->said.t, x, row)) marks_new(s);
         if (!ends) return;
         s->holds = 0, text_lift(&s->said.t);
+        if (s->said.t.mark_a < s->said.t.mark_b && s->keys && ink_free(a).h < 2 * MENU_NEEDS) keys_set(s, 0); /* above the keys of a turned page there is no room for words and their menu */
         if (s->said.t.mark_a < s->said.t.mark_b) menu_open(s, marked_box(s), -1, (const int[]){DO_COPY, DO_ASK, DO_SHARE}, 3);
         return;
     }
@@ -423,7 +424,7 @@ static void talk_came(sonnet *s, const char *b, int n) {
     int waits = 0;
     for (int i = 0; i < s->k.asks; i++) waits |= !strcmp(s->k.ask[i].talk, id);
     if (same && !there && !waits && keep_find(&s->k, id) < 0) { list_open(s), say(s, "That talk isn't on your computer any more.", ""); return; }
-    if (same && there && !as_before) memcpy(s->doc, b, (size_t)n), s->doc_n = n, s->fresh = 0, refresh(s), ink_change(s->a, says_box());
+    if (same && there && !as_before) memcpy(s->doc, b, (size_t)n), s->doc_n = n, s->fresh = 0, refresh(s), ink_change(s->a, says_box(s));
     if (there && !strcmp(id, s->share)) share_talk(s, id);
 }
 static void piece(sonnet *s, uint64_t number, int at, const char *t) {
@@ -440,7 +441,7 @@ static void numbered(sonnet *s, uint64_t number) { /* Ink has the question on it
     if (!s->sent[0]) return;
     if (number) {
         keep_asked(&s->k, number, s->sent_id, s->sent, time(0));
-        if (here) text_set(&s->line, "", 0), typed_new(s), draft_keep(s), s->fresh = 0, s->follow = 0, refresh(s), ink_change(s->a, says_box());
+        if (here) text_set(&s->line, "", 0), typed_new(s), draft_keep(s), s->fresh = 0, s->follow = 0, refresh(s), ink_change(s->a, says_box(s));
         if (here && s->keys) keys_tell(s);
     } else say(s, "This couldn't be sent. Please try again.", "");
     s->sent[0] = 0;
@@ -463,14 +464,14 @@ static void talked(ink_app *a, int type, const char *t, int n) {
         s->computer = type > 0;
         if (s->computer) connected(s); else s->expects = 0;
         if (was == s->computer) return;
-        if (s->page == LIST) page_new(s, a->place); else refresh(s), ink_change(a, (box){0, 0, WIRE_W, TOP});
+        if (s->page == LIST) page_new(s, a->place); else refresh(s), ink_change(a, (box){0, 0, ink_all(s->a).w, TOP});
     } else if (n >= DOC) return;
     else if (type == SAY_TALKS) {
         if (s->expects) s->expects--;
         if (!s->expects) keep_granted(&s->k);
         if (s->menu_n && s->row >= 0) menu_away(s); /* its row may be somewhere else now */
         keep_list(&s->k, t, n);
-        if (s->page == LIST) paper_new(s, a->place); else ink_change(a, says_box());
+        if (s->page == LIST) paper_new(s, a->place); else ink_change(a, says_box(s));
     } else if (type == SAY_TALK) talk_came(s, t, n);
 }
 static int take(int fd, char *to, int room) { int n = 0; for (ssize_t r; fd >= 0 && n < room && (r = pread(fd, to + n, (size_t)(room - n), n)) > 0;) n += (int)r; return n; }
@@ -485,10 +486,23 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     if (s->page == TALK && (!s->fresh || s->line.len || s->k.asks)) snprintf(place, WIRE_TEXT, "talk %d %d %d %s", s->list_place, s->keys, s->from_outside, s->id);
     else snprintf(place, WIRE_TEXT, "list");
 }
+static int wide_now(const sonnet *s) { return text_wide(s->a) - TALK_LESS; }
+/* He has turned the page: the same words stand at its top, or the last question, while the page goes along with its answer. */
+static void turned(sonnet *s) {
+    int place = s->a->place, at = 0, end;
+    menu_away(s), word_away(s);
+    if (s->page == TALK) words_take(&s->top, &s->said.t, PAD, place);
+    if (s->follow >= 0) text_row(&s->said.t, s->follow / TALK_ROW, &at, &end);
+    talk_shape(&s->said, wide_now(s));
+    if (s->follow >= 0) s->follow = row_of(s, at) - PAD;
+    page_new(s, s->page == TALK ? words_place(&s->top, &s->said.t, PAD) : place), s->top.place = s->a->place;
+}
 static void show(ink_app *a, const char *place, int kind) {
     sonnet *s = a->me;
     char id[ID + 2];
     int list, keys, outside, here = a->place;
+    ink_can_turn(a, 1);
+    if (s->said.t.width != wide_now(s)) turned(s);
     if (ink_file_given(a, id, sizeof id) && keep_id(id)) talk_opens(s, id, 0), s->from_outside = 1; /* begun in the sheet "Ask" */
     else if (kind == WIRE_NEW && sscanf(place, "talk %d %d %d %64s", &list, &keys, &outside, id) == 4 && keep_id(id)) {
         s->keys = keys == 1, talk_opens(s, id, 0), s->fresh = !s->doc_n && !s->k.asks && keep_find(&s->k, id) < 0, s->from_outside = outside == 1, s->list_place = list;

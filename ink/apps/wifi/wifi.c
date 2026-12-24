@@ -19,7 +19,9 @@ static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &
 static const char *from_env(const char *name, const char *otherwise) { const char *v = getenv(name); return v && *v ? v : otherwise; }
 static void say(wifi *n, const char *words) { snprintf(n->msg, sizeof n->msg, "%s", words), n->msg_until = words[0] ? now_ms() + MSG_MS : 0; }
 static void all_new(wifi *n) { ink_change(n->a, ink_all(n->a)); }
-static void block_new(wifi *n) { ink_change(n->a, (box){0, 0, WIRE_W, WINDOW_Y}); }
+static void band_new(wifi *n, int y, int h) { ink_change(n->a, (box){0, y, ink_all(n->a).w, h}); }
+static void block_new(wifi *n) { band_new(n, 0, WINDOW_Y); }
+static void form_new(wifi *n) { band_new(n, wifi_field(n, 0).y - 50, 800); }
 
 /* ---- what wpa_supplicant says ---- */
 static void read_status(wifi *n) {
@@ -123,7 +125,7 @@ static void typed_new(wifi *n) {
     int s = n->slot[n->focus];
     text_read(&n->edit[s], 0, n->edit[s].len, n->typed[s], sizeof n->typed[s]);
     n->form_msg[0] = 0;
-    ink_change(n->a, (box){0, wifi_field(0).y - 50, WIRE_W, 800}), keys_tell(n);
+    form_new(n), keys_tell(n);
 }
 static void open_form(wifi *n, int kind, const char *prefill) {
     static const char *const hint[2] = {"User name", "Password"};
@@ -156,7 +158,7 @@ static void join_start(wifi *n, const join_target *t, const char *name) {
 static void join_ended(wifi *n, int result) {
     if (result == JOIN_FAILED) say(n, join_words(n->j.why, n->joining, (char[200]){0})), n->j.phase = JOIN_IDLE;
     else n->online = -1, say(n, "");
-    refresh(n), block_new(n), ink_change(n->a, (box){0, 0, WIRE_W, 220}); /* the header's tools change */
+    refresh(n), block_new(n), band_new(n, 0, 220); /* the header's tools change */
 }
 static const seen *net_of_row(const wifi *n, int i) { return &n->net[n->row[i].net]; }
 static void row_tapped(wifi *n, int i) {
@@ -166,10 +168,10 @@ static void row_tapped(wifi *n, int i) {
     ssid_show(&s->name, name);
     n->target = (join_target){.name = s->name, .secure = s->secure, .eap = s->eap, .level = s->level, .patience = n->patience};
     snprintf(n->target_name, sizeof n->target_name, "%s", name);
-    if (saved_id(n, &s->name) >= 0 || !s->secure) { join_start(n, &n->target, name); ink_change(n->a, (box){0, 0, WIRE_W, 220}); return; }
+    if (saved_id(n, &s->name) >= 0 || !s->secure) { join_start(n, &n->target, name); band_new(n, 0, 220); return; }
     open_form(n, F_PASSWORD, 0);
 }
-static void form_error(wifi *n, const char *words) { snprintf(n->form_msg, sizeof n->form_msg, "%s", words), ink_change(n->a, (box){0, wifi_field(0).y - 50, WIRE_W, 800}); }
+static void form_error(wifi *n, const char *words) { snprintf(n->form_msg, sizeof n->form_msg, "%s", words), form_new(n); }
 static void campus_changed(wifi *n, int saved) { say(n, saved ? "" : "The settings could not be saved."), set_page(n, P_CAMPUS); }
 /* The Join (or Save) of a form. A wrong entry stays on the page and says what is wrong. */
 static void submit(wifi *n) {
@@ -285,7 +287,7 @@ static int go_back(wifi *n) { /* one thing at a time, the last one first. 0: the
     if (n->over) { box b = wifi_over(n); n->over = 0, ink_rows(n->a, b.y, b.y + b.h); return 1; }
     if (n->page == P_FORM) { texts_clear(n), set_page(n, n->from_page); return 1; }
     if (n->page == P_CAMPUS) { say(n, ""), set_page(n, P_LIST); return 1; }
-    if (n->j.phase == JOIN_WORKING) { join_cancel(&n->j, n->off), say(n, ""), refresh(n), block_new(n), ink_change(n->a, (box){0, 0, WIRE_W, 220}); return 1; }
+    if (n->j.phase == JOIN_WORKING) { join_cancel(&n->j, n->off), say(n, ""), refresh(n), block_new(n), band_new(n, 0, 220); return 1; }
     return 0;
 }
 static int back(ink_app *a) { return go_back(a->me); }
@@ -361,6 +363,16 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *s
 static void show(ink_app *a, const char *place, int kind) {
     wifi *n = a->me;
     (void)place, (void)kind;
+    ink_can_turn(a, 1);
+    int only_turned = n->here && n->turned != a->turned;
+    n->here = 1, n->turned = a->turned;
+    if (only_turned) { /* he is where he was: what he typed, and a join that goes on, stay */
+        int most = wifi_rows(n) - wifi_window(n).h;
+        n->over = 0;
+        if (n->page == P_LIST) ink_paper(a, wifi_window(n), wifi_rows(n), a->place < most ? a->place : most);
+        all_new(n);
+        return;
+    }
     n->page = P_LIST, n->over = 0, n->sig = 0, n->online = -1, n->msg[0] = 0, n->status_at = 0, n->j.phase = JOIN_IDLE;
     n->up = wpa_open(&n->w, n->socket, n->dir) == 0, n->off = access(n->off_flag, F_OK) == 0;
     n->scan_at = now_ms(), n->read_at = 0;
@@ -371,6 +383,7 @@ static void show(ink_app *a, const char *place, int kind) {
 static void hide(ink_app *a, char place[WIRE_TEXT]) { /* what he typed is not kept; a join that is not finished is taken back, and he stays where he was */
     wifi *n = a->me;
     (void)place;
+    n->here = 0;
     if (n->page != P_LIST || n->over) ink_leaves(a); /* he comes back to the list, and nobody sees a password */
     join_cancel(&n->j, n->off), probe_end(n), texts_clear(n), wpa_close(&n->w), n->up = 0, n->page = P_LIST, ink_timer(a, -1);
 }
@@ -378,7 +391,7 @@ static void quit(ink_app *a) { char p[WIRE_TEXT]; hide(a, p); }
 
 static void send_page(ink_app *a, int id) { /* the picture alone; a password that he has made visible is black in it */
     const wifi *n = a->me;
-    ink_send(a, id, &(ink_seen){.secret = n->page == P_FORM && n->show && n->slot[n->nf - 1] ? wifi_field(n->nf - 1) : (box){0, 0, 0, 0}});
+    ink_send(a, id, &(ink_seen){.secret = n->page == P_FORM && n->show && n->slot[n->nf - 1] ? wifi_field(n, n->nf - 1) : (box){0, 0, 0, 0}});
 }
 const ink_calls wifi_calls = {.show = show, .draw = wifi_draw, .strip = wifi_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .hide = hide, .quit = quit, .timer = tick, .send = send_page};
 void wifi_start(wifi *n, ink_app *a) {

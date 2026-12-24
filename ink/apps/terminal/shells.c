@@ -45,7 +45,7 @@ typedef struct {
     struct { pid_t group; double at; } gone[GONE]; /* closed, but perhaps not ended yet */
     shell_share *share; int memory;
     int door, app; wire_in in;
-    int looked, news, ids, rows;        /* looked: the app has read everything; news: there is something new for it */
+    int looked, news, ids, rows, cols;  /* looked: the app has read everything; news: there is something new for it */
     double names_at, alone_at;
     char bytes[1024], home[PATH_MAX], program[256];
     sigset_t before;                    /* the signals as they were: for the shells, and while it waits */
@@ -66,7 +66,7 @@ static void write_on(shell *s) {
     while (s->from < s->to && (n = write(s->master, s->out + s->from, (size_t)(s->to - s->from))) > 0) s->from += (int)n;
     if (s->from == s->to) s->from = s->to = 0;
 }
-static void size_tell(const shell *s, int rows) { struct winsize w = {.ws_row = (unsigned short)rows, .ws_col = COLS}; ioctl(s->master, TIOCSWINSZ, &w); }
+static void size_tell(const keeper *k, const shell *s) { struct winsize w = {.ws_row = (unsigned short)k->rows, .ws_col = (unsigned short)k->cols}; ioctl(s->master, TIOCSWINSZ, &w); }
 
 /* The shell of today's Terminal, with its surroundings; a clean start, so nothing of ours is handed down. */
 static void become_shell(keeper *k) {
@@ -84,10 +84,10 @@ static void shell_new(keeper *k) {
     while (i < SHELLS && k->s[i].pid) i++;
     if (i == SHELLS) return;
     shell *s = &k->s[i];
-    struct winsize w = {.ws_row = (unsigned short)k->rows, .ws_col = COLS};
+    struct winsize w = {.ws_row = (unsigned short)k->rows, .ws_col = (unsigned short)k->cols};
     s->v = &k->share->s[i];
     memset(s->v, 0, offsetof(shell_view, line)), s->from = s->to = 0, s->own[0] = 0;
-    if (!vt_open(&s->vt, s->v, k->rows, put, s)) return;
+    if (!vt_open(&s->vt, s->v, k->rows, k->cols, put, s)) return;
     if ((s->pid = forkpty(&s->master, 0, 0, &w)) == 0) become_shell(k);
     if (s->pid < 0) { s->pid = 0, vt_close(&s->vt); return; }
     fcntl(s->master, F_SETFD, FD_CLOEXEC), fcntl(s->master, F_SETFL, O_NONBLOCK);
@@ -142,18 +142,21 @@ static void paste(shell *s, int fd) { /* line ends as the enter key sends them, 
 /* ---- the app ---- */
 
 static void app_gone(keeper *k) { if (k->app >= 0) close(k->app); k->app = -1, k->looked = 0, k->in.n = 0, k->alone_at = now() + ALONE_MS; }
-static void rows_new(keeper *k, int rows) {
-    if (rows < 2 || rows > ROWS_MOST || rows == k->rows) return;
-    k->rows = rows;
-    for (int i = 0; i < SHELLS; i++) if (k->s[i].pid) vt_rows(&k->s[i].vt, rows), size_tell(&k->s[i], rows);
+static void size_new(keeper *k, const wire *m) {
+    int rows = m->value, cols = m->more, col = 0;
+    long long line = -1;
+    if (rows < 2 || rows > ROWS_MOST || cols < 2 || cols > COLS || (rows == k->rows && cols == k->cols)) return;
+    if (sscanf(m->text, "%lld %d", &line, &col) != 2 || line < 0 || col < 0 || col >= COLS) line = -1, col = 0;
+    k->rows = rows, k->cols = cols;
+    for (int i = 0; i < SHELLS; i++) if (k->s[i].pid) vt_size(&k->s[i].vt, rows, cols, k->s[i].v->id == m->id ? line : -1, col), size_tell(k, &k->s[i]);
 }
 static void hear(keeper *k, const wire *m, int fd) {
     shell *s = 0;
     for (int i = 0; i < SHELLS; i++) if (k->s[i].pid && k->s[i].v->id == m->id) s = &k->s[i];
     switch (m->what) {
-    case SAY_HELLO: rows_new(k, m->value), wire_send(k->app, &(wire){.what = SAY_HERE}, k->memory), k->news = k->looked = 1; return;
+    case SAY_HELLO: size_new(k, m), wire_send(k->app, &(wire){.what = SAY_HERE}, k->memory), k->news = k->looked = 1; return;
     case SAY_NEW: shell_new(k), k->news = 1; return;
-    case SAY_ROWS: rows_new(k, m->value), k->news = 1; return;
+    case SAY_ROWS: size_new(k, m), k->news = 1; return;
     case SAY_LOOKED: k->looked = 1; return;
     default: break;
     }
@@ -255,7 +258,7 @@ int main(int argc, char **argv) {
     snprintf(k.program, sizeof k.program, "%s", getenv("INK_SHELL") ? getenv("INK_SHELL") : "/bin/sh");
     sigaction(SIGCHLD, &a, 0), signal(SIGPIPE, SIG_IGN);
     sigemptyset(&child), sigaddset(&child, SIGCHLD), sigprocmask(SIG_BLOCK, &child, &k.before), sigdelset(&k.before, SIGCHLD);
-    k.app = -1, k.rows = 24, k.alone_at = now() + ALONE_MS;
+    k.app = -1, k.rows = 24, k.cols = 80, k.alone_at = now() + ALONE_MS;
     if (memory_new(&k)) while (!over(&k)) turn(&k);
     unlink(argv[1]);
     return 0;

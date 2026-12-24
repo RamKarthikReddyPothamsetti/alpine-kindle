@@ -155,7 +155,7 @@ void line_draw(paper *p, const char *s, const int *from, int px, int x, int alig
 static int short_note(const web *w) { return kit_hand_width(w->note, KIT.label) < WIRE_W - 200; }
 box note_box(const web *w) {
     const box all = ink_all(w->a);
-    int low = (w->keys ? WIRE_KEYS_TOP : all.h) - 20, from[NOTE_LINES + 1];
+    int low = (w->keys ? wire_keys_top(w->a->turned) : all.h) - 20, from[NOTE_LINES + 1];
     if (short_note(w)) { int n = (int)kit_hand_width(w->note, KIT.label) + 90; return (box){(all.w - n) / 2, low - 84, n, 88}; }
     int h = lines_of(w->note, NOTE_PX, NOTE_W - 72, from, NOTE_LINES) * NOTE_H + 56;
     return (box){(all.w - NOTE_W) / 2, low - h, NOTE_W, h};

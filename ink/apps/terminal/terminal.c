@@ -3,6 +3,7 @@
 #include "wire.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,15 @@ static void alarm_set(terminal *t) {
 }
 
 /* ---- the paper ---- */
+
+/* How many letters and lines he sees. Below the last line stays as much free as beside the letters. */
+static int cols_now(const terminal *t) { int n = (ink_all(t->a).w - 2 * LEFT) / CELL_W; return n < COLS ? n : COLS; }
+static int rows_now(const terminal *t) { int n = (ink_free(t->a).h - TOP - LEFT) / LINE_H; return n < ROWS_MOST ? n : ROWS_MOST; }
+static void size_say(terminal *t, int what) { /* and the first letter he sees, while he reads further up: in the new width it stands somewhere else */
+    wire m = {.what = (uint16_t)what, .id = t->id, .value = rows_now(t), .more = t->told = cols_now(t)};
+    if (t->seen && !t->follow) snprintf(m.text, sizeof m.text, "%lld %d", (long long)t->base + t->a->place / LINE_H, t->a->place == t->look_place ? t->look_col : 0);
+    say(t, &m, -1);
+}
 
 static int place_of(const terminal *t, int64_t line) { return (int)(line - t->base) * LINE_H; }
 static int length(const terminal *t) { return place_of(t, line_end(t)); }
@@ -51,7 +61,7 @@ static void shell_pick(terminal *t) { /* which one he sees: the new one he asked
     if (t->wants && s->many > t->many) at = s->many - 1, t->wants = 0;
     if (at < 0) at = t->at < s->many ? t->at : s->many - 1;
     t->id = s->s[s->order[at]].id;
-    if (at != t->at || s->many != t->many) t->at = at, t->many = s->many, ink_change(t->a, (box){0, 0, WIRE_W, TOP});
+    if (at != t->at || s->many != t->many) t->at = at, t->many = s->many, ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
 }
 static void update(terminal *t) {
     double now = now_ms();
@@ -65,11 +75,12 @@ static void update(terminal *t) {
     }
     shell_pick(t);
     const shell_view *v = shell_now(t);
+    if (v->cols != cols_now(t)) { say(t, &(wire){.what = SAY_LOOKED}, -1); return; } /* the keeper has not heard of the new width yet */
     int64_t base = v->alt ? v->hist : v->first, hist = v->hist, from = INT64_MAX, to = 0;
     int rows = v->rows > ROWS_MOST ? ROWS_MOST : v->rows, soon = now - t->painted < 4 * FRAME_MS, news = 0;
-    int all = t->seen != t->id || v->alt != t->alt || rows != t->rows || v->cleared != t->cleared || hist < t->hist || base - t->base > SPARE || (v->alt && hist != t->hist);
-    if (t->seen != t->id) t->follow = 1, t->name[0] = 0, ink_change(t->a, (box){0, 0, WIRE_W, TOP});
-    if (strcmp(v->name, t->name)) memcpy(t->name, v->name, sizeof t->name), ink_change(t->a, (box){0, 0, WIRE_W, TOP});
+    int wider = t->seen == t->id && v->cols != t->cols, all = t->seen != t->id || wider || v->alt != t->alt || rows != t->rows || v->cleared != t->cleared || hist < t->hist || base - t->base > SPARE || (v->alt && hist != t->hist);
+    if (t->seen != t->id) t->follow = 1, t->name[0] = 0, ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
+    if (strcmp(v->name, t->name)) memcpy(t->name, v->name, sizeof t->name), ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
     for (int r = 0; r < rows; r++) memcpy(fresh[r], v->line[(hist + r) % LINES], sizeof fresh[r]);
     if (v->cur_on && v->cur_row < rows) fresh[v->cur_row][v->cur_col].c ^= CELL_INVERSE; /* the cursor */
     for (int r = 0; !all && r < t->rows; r++) { /* also those that left the screen meanwhile: they may have changed before */
@@ -80,13 +91,14 @@ static void update(terminal *t) {
     }
     int64_t top = t->base * LINE_H + t->a->place, moved = hist - t->hist;
     t->film = soon && (all ? t->seen == t->id : news + moved >= MANY);
-    t->seen = t->id, t->alt = v->alt, t->rows = rows, t->cleared = v->cleared, t->hist = hist, memcpy(t->line, fresh, (size_t)rows * sizeof *fresh);
+    t->seen = t->id, t->alt = v->alt, t->rows = rows, t->cols = v->cols, t->cleared = v->cleared, t->hist = hist, memcpy(t->line, fresh, (size_t)rows * sizeof *fresh);
     if (all) {
         int64_t most = (hist - base) * LINE_H;
-        t->base = base, top -= base * LINE_H, t->finger = 0, t->film_from = t->film_to = 0;
+        t->base = base, top = (wider && v->at_line >= 0 ? v->at_line * LINE_H + top % LINE_H : top) - base * LINE_H, t->finger = 0, t->film_from = t->film_to = 0;
         if (t->follow || v->alt || top > most) t->follow = 1, top = most;
         t->went = top < 0 ? 0 : (int)top, ink_paper(t->a, window_box(t), length(t), t->went);
-        ink_change(t->a, (box){0, TOP, WIRE_W, WIRE_H - TOP});
+        if (wider) t->look_place = t->went, t->look_col = v->at_col;
+        ink_change(t->a, (box){0, TOP, ink_all(t->a).w, ink_all(t->a).h - TOP});
     } else {
         lines_new(t, from, to);
         if (moved && t->follow && !t->finger) to_newest(t); else if (moved) ink_grow(t->a, length(t));
@@ -112,7 +124,7 @@ static void keeper_join(terminal *t) {
     t->in.n = t->seen = t->many = 0;
     if (t->sock < 0) return;
     ink_watch(t->a, t->sock, 1);
-    say(t, &(wire){.what = SAY_HELLO, .value = t->keys ? ROWS_KEYS : ROWS_ALL}, -1);
+    size_say(t, SAY_HELLO);
 }
 static void keeper_gone(terminal *t) {
     int ended = t->share && !t->share->many, again = t->wants;
@@ -146,14 +158,14 @@ static void keys_tell(terminal *t) {
     if (t->naming) text_near(&t->field, before, after, sizeof before);
     ink_keys(t->a, t->naming ? INK_PROSE : t->keys ? INK_TERMINAL : INK_NO_KEYS, before, after);
 }
-static void keys_set(terminal *t, int on) { if (t->keys != on) t->keys = on, keys_tell(t), say(t, &(wire){.what = SAY_ROWS, .value = on ? ROWS_KEYS : ROWS_ALL}, -1); }
-static void name_begins(terminal *t) { t->naming = 1, text_set(&t->field, t->name, (int)strlen(t->name)), keys_tell(t), ink_change(t->a, (box){0, 0, WIRE_W, TOP}); }
+static void keys_set(terminal *t, int on) { if (t->keys != on) t->keys = on, keys_tell(t), size_say(t, SAY_ROWS); }
+static void name_begins(terminal *t) { t->naming = 1, text_set(&t->field, t->name, (int)strlen(t->name)), keys_tell(t), ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP}); }
 static void name_ends(terminal *t, int keep) {
     char name[SHELL_NAME];
     if (!t->naming) return;
     text_read(&t->field, 0, t->field.len, name, sizeof name);
     if (keep && strcmp(name, t->name)) say_text(t, SAY_NAME, 0, name);
-    t->naming = 0, keys_tell(t), ink_change(t->a, (box){0, 0, WIRE_W, TOP});
+    t->naming = 0, keys_tell(t), ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
 }
 static void name_typed(terminal *t, int what, int n, int dx, const char *s) {
     text *f = &t->field;
@@ -163,7 +175,7 @@ static void name_typed(terminal *t, int what, int n, int dx, const char *s) {
     if (what == TYPED_REPLACE) text_swap(f, 0, n, s, (int)strlen(s));
     if (what == TYPED_MOVE) text_step(f, dx, 0);
     if (what == TYPED_KEY) text_key(f, 0, s);
-    keys_tell(t), ink_change(t->a, (box){0, 0, WIRE_W, TOP});
+    keys_tell(t), ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
 }
 static const char *shell_key(const char *name) { /* what the Mac's own terminals make of Cmd: the ends of the line, and the line away */
     static const char *const key[][2] = {{"Cmd+Left", "Ctrl+a"}, {"Cmd+Right", "Ctrl+e"}, {"Cmd+Backspace", "Ctrl+u"}, {"Cmd+k", "Ctrl+l"}};
@@ -188,35 +200,35 @@ static void typed(ink_app *a, int what, int n, int dx, int dy, const char *s) {
 
 /* ---- marking. A word is everything between two blanks, so a path or an address is one; a line that is full to its end goes on in the next ---- */
 
-static int filled(const terminal *t, int64_t at) { return at >= t->base * COLS && at < line_end(t) * COLS && (line_at(t, at / COLS)[at % COLS].c & (CELL_LETTER | CELL_TAIL)); }
+static int filled(const terminal *t, int64_t at) { return at >= t->base * t->cols && at < line_end(t) * t->cols && (line_at(t, at / t->cols)[at % t->cols].c & (CELL_LETTER | CELL_TAIL)); }
 static int64_t spot(const terminal *t, int x, int y) { /* x, y: on the glass */
     int row = y - TOP + t->a->place, col = (x - LEFT) / CELL_W;
     int64_t line = t->base + (row < 0 ? 0 : row / LINE_H);
     if (line >= line_end(t)) line = line_end(t) - 1;
-    return line * COLS + (col < 0 ? 0 : col >= COLS ? COLS - 1 : col);
+    return line * t->cols + (col < 0 ? 0 : col >= t->cols ? t->cols - 1 : col);
 }
 static void word_around(const terminal *t, int64_t at, int64_t *a, int64_t *b) { for (*a = *b = at; filled(t, *a - 1) && filled(t, at);) --*a; while (filled(t, *b)) ++*b; }
 static void mark(terminal *t, int64_t a, int64_t b) {
     int64_t from = a < t->mark_a || t->mark_a == t->mark_b ? a : t->mark_a, to = b > t->mark_b ? b : t->mark_b;
     if (a == t->mark_a && b == t->mark_b) return;
     if (a == b) from = t->mark_a;
-    t->mark_a = a, t->mark_b = b, lines_new(t, from / COLS, (to + COLS - 1) / COLS);
+    t->mark_a = a, t->mark_b = b, lines_new(t, from / t->cols, (to + t->cols - 1) / t->cols);
 }
 static void unmark(terminal *t) { mark(t, 0, 0), t->mark_a = t->mark_b = 0; }
 static box marked_box(const terminal *t) {
-    int64_t a = t->mark_a / COLS, b = (t->mark_b - 1) / COLS;
+    int64_t a = t->mark_a / t->cols, b = (t->mark_b - 1) / t->cols;
     int one = a == b, y = TOP + place_of(t, a) - t->a->place;
-    box r = {one ? LEFT + (int)(t->mark_a % COLS) * CELL_W : LEFT, y, (one ? (int)(t->mark_b - t->mark_a) : COLS) * CELL_W, (int)(b - a + 1) * LINE_H};
+    box r = {one ? LEFT + (int)(t->mark_a % t->cols) * CELL_W : LEFT, y, (one ? (int)(t->mark_b - t->mark_a) : t->cols) * CELL_W, (int)(b - a + 1) * LINE_H};
     return box_cut(r, window_box(t));
 }
 static int cells_text(const terminal *t, int64_t at, int64_t to, char *out) { /* without the blanks at the end of lines. Its size is no question: a screen at most */
     char *o = out;
     for (int64_t end; at < to; at = end) {
-        const cell *l = line_at(t, at / COLS);
-        end = (at / COLS + 1) * COLS;
+        const cell *l = line_at(t, at / t->cols);
+        end = (at / t->cols + 1) * t->cols;
         if (end > to) end = to;
         char *last = o;
-        for (int c = (int)(at % COLS); at < end; at++, c++) {
+        for (int c = (int)(at % t->cols); at < end; at++, c++) {
             if (l[c].c & CELL_TAIL) continue;
             uint32_t letter = l[c].c & CELL_LETTER;
             o = letter_put(o, letter ? letter : ' ');
@@ -224,7 +236,7 @@ static int cells_text(const terminal *t, int64_t at, int64_t to, char *out) { /*
             if (letter) last = o;
         }
         o = last;
-        if (end < to && !(l[COLS - 1].c & (CELL_LETTER | CELL_TAIL))) *o++ = '\n';
+        if (end < to && !(l[t->cols - 1].c & (CELL_LETTER | CELL_TAIL))) *o++ = '\n';
     }
     *o = 0;
     return (int)(o - out);
@@ -232,7 +244,7 @@ static int cells_text(const terminal *t, int64_t at, int64_t to, char *out) { /*
 
 enum { AROUND = 20 }; /* lines */
 static int marked_clip(terminal *t) { /* the marked words, and some lines before and after them */
-    int64_t from = t->mark_a - AROUND * COLS, to = t->mark_b + AROUND * COLS, first = t->base * COLS, last = line_end(t) * COLS;
+    int64_t from = t->mark_a - AROUND * t->cols, to = t->mark_b + AROUND * t->cols, first = t->base * t->cols, last = line_end(t) * t->cols;
     char *before = t->work, *text = before + cells_text(t, from > first ? from : first, t->mark_a, before) + 1, *after = text + cells_text(t, t->mark_a, t->mark_b, text) + 1;
     int after_n = cells_text(t, t->mark_b, to < last ? to : last, after);
     return after - text > 1 && clip_set(&t->clip, "Terminal", t->name, "", time(0), text, (int)(after - text) - 1, before, (int)(text - before) - 1, after, after_n);
@@ -241,10 +253,10 @@ static int marked_clip(terminal *t) { /* the marked words, and some lines before
 static void send_page(ink_app *a, int id) { /* what is on the screen, and all that was said before */
     terminal *t = a->me;
     if (!shell_now(t) || !t->seen) { ink_send(a, id, &(ink_seen){0}); return; }
-    int64_t first = t->base * COLS, last = line_end(t) * COLS, from = (t->base + a->place / LINE_H) * COLS, to = from + (int64_t)(window_box(t).h / LINE_H) * COLS;
+    int64_t first = t->base * t->cols, last = line_end(t) * t->cols, from = (t->base + a->place / LINE_H) * t->cols, to = from + (int64_t)(window_box(t).h / LINE_H) * t->cols;
     if (to > last) to = last;
     enum { LETTER = 8, ROOM = COLS * LETTER + 1 }; /* bytes of a letter with its accent; of a line */
-    char *b = malloc((size_t)((last - first + to - from) / COLS) * ROOM + 2), *seen = b;
+    char *b = malloc((size_t)((last - first + to - from) / t->cols) * ROOM + 2), *seen = b;
     int all_n = b ? cells_text(t, first, last, b) : 0, seen_n = b ? cells_text(t, from, to, seen = b + all_n + 1) : 0;
     ink_send(a, id, &(ink_seen){.title = t->name[0] ? t->name : "Terminal", .seen = seen, .seen_n = seen_n, .text = b, .text_n = all_n});
     free(b);
@@ -317,7 +329,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
 static int tap_keys(ink_app *a, box *free) {
     terminal *t = a->me;
     int plain = t->sock >= 0 && !holds_still(t) && !t->naming;
-    if (plain) *free = (box){0, TOP, WIRE_W, WIRE_KEYS_TOP - TOP};
+    if (plain) *free = ink_free(a), free->y = TOP, free->h -= TOP;
     return plain && !t->keys;
 }
 static void keys_asked(ink_app *a, int open) { terminal *t = a->me; keys_set(t, open), t->follow = 1, finger_gone(t), alarm_set(t); } /* as `tapped` ends */
@@ -326,7 +338,7 @@ static void held(ink_app *a, int x, int y, int row) {
     box dark;
     int which, hit = terminal_hit(t, x, y, &dark, &which);
     if (holds_still(t) || t->naming || !shell_now(t)) return;
-    if (hit == HIT_NAME) menu_open(t, name_box(), (const int[]){DO_RENAME, DO_CLOSE}, 2);
+    if (hit == HIT_NAME) menu_open(t, name_box(t), (const int[]){DO_RENAME, DO_CLOSE}, 2);
     if (hit != HIT_PAGE || row < 0) return;
     if (t->word_until) word_away(t);
     t->holds = 1, word_around(t, spot(t, x, y), &t->word_a, &t->word_b), mark(t, t->word_a, t->word_b);
@@ -349,7 +361,7 @@ static void other(ink_app *a, const wire *m) {
     if (m->kind == WIRE_DRAG_BEGIN) t->wheel = 0;
     if (t->alt && !holds_still(t) && (m->kind == WIRE_DRAG || m->kind == WIRE_DRAG_END) && m->at.y - h >= TOP && abs(h) > abs(w)) { /* a program of the whole screen scrolls itself */
         int lines = -h / LINE_H, more = lines - t->wheel;
-        if (more) t->wheel = lines, say(t, &(wire){.what = SAY_WHEEL, .id = t->id, .value = more, .at = {spot(t, m->at.x - w, 0) % COLS, (m->at.y - h - TOP) / LINE_H, 0, 0}}, -1);
+        if (more) t->wheel = lines, say(t, &(wire){.what = SAY_WHEEL, .id = t->id, .value = more, .at = {spot(t, m->at.x - w, 0) % t->cols, (m->at.y - h - TOP) / LINE_H, 0, 0}}, -1);
     }
     if (m->kind == WIRE_DRAG_END && !t->wheel && abs(w) >= 150 && abs(w) > 2 * abs(h)) shell_go(t, w < 0 ? 1 : -1);
     if (ends) finger_gone(t), alarm_set(t);
@@ -373,9 +385,21 @@ static int back(ink_app *a) {
 
 /* ---- coming and going ---- */
 
+/* He has turned the page: other lines, and the shell hears of it. What was marked or asked is gone, its place is another one now. */
+static void turned(terminal *t) {
+    name_ends(t, 1), t->menu_n = t->asks = t->holds = 0, t->mark_a = t->mark_b = 0, t->finger = t->word_until = 0;
+    size_say(t, SAY_ROWS);
+    const shell_view *v;
+    for (double now = now_ms(), end = now + TURN_MS; (v = shell_now(t)) && v->cols != cols_now(t) && now < end; now = now_ms()) {
+        struct pollfd p = {t->sock, POLLIN, 0};
+        if (poll(&p, 1, (int)(end - now) + 1) > 0) readable(t->a, t->sock), update(t);
+    }
+}
 static void show(ink_app *a, const char *place, int kind) {
     terminal *t = a->me;
+    ink_can_turn(a, 1);
     if (kind == WIRE_NEW) sscanf(place, "shell %d %d", &t->id, &t->keys), keys_tell(t);
+    if (t->sock >= 0 && t->told != cols_now(t)) turned(t);
     ink_own_esc(a, 1), keeper_join(t), update(t), alarm_set(t); /* Esc is for the shell */
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
@@ -400,13 +424,13 @@ static void clip(ink_app *a, int fd) {
 }
 static int no_width(void *me, uint32_t c) { (void)me, (void)c; return 1; } /* the field shows itself (kit) */
 
-/* The socket lies beside Ink's, the keeper's program beside ours. */
+/* The socket lies beside Ink's, the keeper's program beside ours. The number: a new one whenever shell_share changes, because the keeper of before an update lives on. */
 static void beside(char *out, size_t room, const char *path, const char *name) { const char *end = strrchr(path, '/'); snprintf(out, room, "%.*s%s", end ? (int)(end - path + 1) : 0, path, name); }
 int main(int argc, char **argv) {
     static ink_app a;
     static terminal t = {.a = &a, .sock = -1, .keys = 1, .follow = 1};
     (void)argc;
-    beside(t.socket, sizeof t.socket, getenv("INK_SOCKET") ? getenv("INK_SOCKET") : WIRE_SOCKET, "shells.socket"), beside(t.keeper, sizeof t.keeper, argv[0], "shells");
+    beside(t.socket, sizeof t.socket, getenv("INK_SOCKET") ? getenv("INK_SOCKET") : WIRE_SOCKET, "shells-2.socket"), beside(t.keeper, sizeof t.keeper, argv[0], "shells");
     t.work_room = TEXT_MOST + 2 * CLIP_SIDE + 4096;
     if (!text_open(&t.field, SHELL_NAME - 1, TEXT_ONE_LINE) || !clip_open(&t.clip, TEXT_MOST) || !(t.work = malloc((size_t)t.work_room))) return 1;
     text_shape(&t.field, 0, 1, no_width, 0);

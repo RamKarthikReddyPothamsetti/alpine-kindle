@@ -19,6 +19,7 @@ run() { # bin folder, out folder, group, result file
 for g in pages join odd send; do run "$T/bin" out "$g" "$T/g-$g" & done
 wait
 for g in fail forget campus settings; do run "$T/bin" out "$g" "$T/g-$g" & done
+sh ../turned/check.sh wifi > "$T/g-turned" 2>&1 &
 sh login/test.sh > "$T/g-login" 2>&1 & # the login service (Python), with its own tests and broken copies
 wait
 N=0

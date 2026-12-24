@@ -21,6 +21,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
     ) > "$T/broken$N" 2>&1 &
 }
 python3 test/test_books.py "$T/bin" > "$T/all" 2>&1 &
+sh ../turned/check.sh books > "$T/turned" 2>&1 &
 broken "every page is cut by itself" page.c 's/if (c->w > 0 \&\& same_size(p, c->w, c->h)) {/if (0) {/' cut
 broken "a highlight is kept only in memory" books.c 's/if (what \& 2) save(n); else if/if/' marks
 broken "a deleted book is gone for good" books.c 's/int gone = trash_put(.*;/int gone = !remove(path);/' delete
@@ -37,8 +38,8 @@ broken "Back does not know where a link was" books.c 's/else if (n->where == REA
 broken "of a long chapter only the beginning is sent" sends.c 's/n->sends.next = next;/n->sends.next = n->sends.to;/' test_send
 broken "sections in a chapter are taken for chapters" sends.c 's/while (j < c->chapters \&\& .*) j++;/;/' test_send
 wait
-cat "$T/dictionary" "$T/all" "$T"/broken*
-set -- $(tail -1 "$T/all")
+cat "$T/dictionary" "$T/all" "$T/turned" "$T"/broken*
+set -- $(tail -1 "$T/all") $(tail -1 "$T/turned")
 B=$(cat "$T/dictionary" "$T"/broken* | grep -c '^FAILED')
-echo "$(($1 + N + 1)) checks, $(($3 + B)) failed"
-[ $(($3 + B)) = 0 ]
+echo "$(($1 + $5 + N + 1)) checks, $(($3 + $7 + B)) failed"
+[ $(($3 + $7 + B)) = 0 ]

@@ -19,7 +19,7 @@ typedef struct { /* leave out what you do not need */
     void (*show)(ink_app *, const char *place, int kind);    /* the first call: set up the page. Later: he is back. place: what `hide` said last time; "" when there is none */
     int  (*same)(ink_app *);                                 /* he is back: may he see the page as he left it at once, before `show` changes it? 0: no, it would tell him something wrong (an old time). Without this function: yes, unless `hide` said ink_leaves() */
     void (*draw)(ink_app *, paper *, box part);              /* paint this part of the page that stands still; how large the page is stands in the paper (w, h). The squared paper is there already; a page without squares fills it (kit_fill). Nothing outside it can be hit */
-    void (*strip)(ink_app *, paper *, int from, int to);     /* paint rows from .. to of the paper that scrolls; row `from` is y 0 here */
+    void (*strip)(ink_app *, paper *, int from, int to);     /* paint rows from .. to of the paper that scrolls; row `from` is y 0 here, and p->w is the width of the page */
     box  (*thing)(ink_app *, int x, int y, int row);         /* his finger rests here: the button or row under it, which Ink then turns dark. As `draw` counts it, or, when row >= 0, with y in rows of the paper. Nothing there: an empty box. Not known yet: an empty box now, and ink_pressed() when it is */
     void (*tapped)(ink_app *, int x, int y, int row);        /* row: of the paper that scrolls, -1 when he tapped beside it */
     void (*held)(ink_app *, int x, int y, int row);
@@ -45,7 +45,7 @@ typedef struct { /* leave out what you do not need */
 
 struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, under. The rest is app.c's */
     void *me;
-    int visible, place, turned;    /* place: the first row he sees of the paper; turned: the page lies sideways now */
+    int visible, place, turned;    /* place: the first row he sees of the paper; turned: the page lies sideways now. ink_all() and ink_free() tell how large it is */
     box pinch;                     /* ink_can_pinch() */
     int no_power;                  /* this Ink cannot do what ink_system() asks for: draw it pale. It is known before the first `show` */
     const ink_calls *on;
@@ -69,13 +69,15 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     double alarm, seen;            /* 0: none; when he saw the app last */
 };
 int  ink_run(ink_app *, const ink_calls *, void *me);        /* the whole life of the app; give the result to exit */
-static inline box ink_all(const ink_app *a) { return wire_page(a->turned); } /* the whole page as it is now */
-void ink_can_turn(ink_app *, int can);                       /* from now on he may turn this page with Rotate in the Control Panel: it is 1448 x 1072 then, and `show` is called when he does. Say it first in `show`. While a paper scrolls or the keyboard is open, the page is upright all the same */
-void ink_turn_to(ink_app *, int turned);                     /* turned or upright without him: for a file that remembers it. Otherwise Ink keeps it for the whole app */
+/* How large the page is NOW: 1072 x 1448, or 1448 x 1072 when he has turned it. Reckon every place from these two; the numbers WIRE_W, WIRE_H and WIRE_KEYS_TOP are those of an upright page only. */
+static inline box ink_all(const ink_app *a) { return wire_page(a->turned); }                 /* the whole page */
+static inline box ink_free(const ink_app *a) { box b = ink_all(a); if (a->keys) b.h = wire_keys_top(a->turned); return b; } /* what the keyboard leaves free of it: all of it while none is open (ink_keys() comes first), else 846 rows, or 528 of a turned page */
+void ink_can_turn(ink_app *, int can);                       /* from now on he may turn this page with Rotate in the Control Panel, also while a paper scrolls or the keyboard is open. When he does, `show` is called (WIRE_AGAIN) and a->turned is the other one. The page is painted anew by itself, but the paper and what lay over it (ink_paper, ink_over) are forgotten: say them again in the new shape, and what else has a place (ink_can_pinch, ink_can_double, ink_film). The keyboard stays open. Say this first in `show`, before anything is reckoned: it may change a->turned at once, and `show` is not called for that */
+void ink_turn_to(ink_app *, int turned);                     /* turned or upright without him: for a file that remembers it. Otherwise Ink keeps it for the whole app. a->turned changes at once, and `show` is not called: the same is forgotten as above */
 void ink_can_pinch(ink_app *, box part);                     /* two fingers here (an empty box: nowhere) make this part of the page larger or smaller, and he sees it at once: Ink shows the dots it has. `other` gets the numbers: what lay at x - w, y - h lies at x, y now, `more` / 1000 times as large. Paint after WIRE_PINCH_END only, and then always, also when nothing came of it: the next page takes the place of the blocky one. It must be there within 3 s. Say it again when the page has another shape */
 void ink_leaves(ink_app *);                                  /* in `hide`: when he comes back he will find another page than the one he sees now. Otherwise Ink shows him the page as he left it at once, and then what `show` changes */
 void ink_change(ink_app *, box part);                        /* this part looks different now: `draw` is called for it soon */
-void ink_paper(ink_app *, box window, int rows, int place);  /* a paper of so many rows scrolls in this window (as wide as the screen). All of it is new. place: INK_STAY, or go there */
+void ink_paper(ink_app *, box window, int rows, int place);  /* a paper of so many rows scrolls in this window (always as wide as the page). All of it is new. place: INK_STAY, or go there. After a turn INK_STAY is the same row: right for a list; where lines break anew, name the row at which the same words stand now */
 void ink_go(ink_app *, int place);                           /* scroll there. The rows are as they were */
 void ink_over(ink_app *, box);                               /* `draw` paints a small thing in this box of the page (a question, a menu, a footnote) and it lies over the paper; around it, inside the box, the paper shows. The paper stands still meanwhile; a tap in the box has row -1. An empty box: it is gone */
 void ink_grow(ink_app *, int rows);                          /* it is longer or shorter at its end; the rest is as it was */
@@ -86,7 +88,7 @@ void ink_pen(ink_app *, int on);                             /* the page is draw
 void ink_own_edge(ink_app *, int own);                       /* a tap at the top edge is an ordinary tap for this app, and does not go to the top of the paper */
 void ink_own_esc(ink_app *, int own);                        /* `typed` hears Esc of the computer's keyboard, too (the right button of its mouse says that as well). Else it is Back, as the swipe */
 void ink_look(ink_app *, int look, box part);                /* in `draw` or `strip`, in their own coordinates: this part is no text */
-void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change. It covers the page from row WIRE_KEYS_TOP on: a paper that scrolls ends there meanwhile (ink_paper) */
+void ink_keys(ink_app *, int kind, const char *before, const char *after); /* the keyboard, and the text around the cursor; again after every change. It covers the page below ink_free(): a paper that scrolls ends there meanwhile (ink_paper) */
 int  ink_copy(ink_app *, const void *clip, int n);           /* a clip, as clip_write() of text/ writes it: every app and the computer may paste it now. 0: it did not work */
 int  ink_share(ink_app *, const void *clip, int n, int more);/* the same, as a note into the folder on the computer. more: so many follow at once. Ink itself says beside his finger what became of it */
 void ink_share_file(ink_app *, const char *path, const char *name, int more); /* a file as it is, under this name */

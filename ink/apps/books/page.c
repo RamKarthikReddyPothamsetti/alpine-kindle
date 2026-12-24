@@ -12,7 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { SAMPLES = 12, BLOCK = 16, PARTS = 40, OVERLAP = 60, PIECE = WIRE_H, STRIP_MS = 100 }; /* OVERLAP: rows that two screens of a column have in common. STRIP_MS: so long the paper waits for a page */
+enum { SAMPLES = 12, BLOCK = 16, PARTS = 40, OVERLAP = 60, STRIP_MS = 100 }; /* OVERLAP: rows that two screens of a column have in common. STRIP_MS: so long the paper waits for a page */
 
 int book_memory(books *n) {
     for (int i = 0; i < SHEETS_KEPT; i++) {
@@ -167,7 +167,7 @@ static int parts_of(const books *n, int page, area out[PARTS]) { /* out in point
 }
 int book_parts(const books *n, int page) {
     area a[PARTS];
-    return book_scrolls(n) ? (rows_of(n, page) + PIECE - 1) / PIECE : n->b.flows || n->b.box[page].known ? parts_of(n, page, a) : 1;
+    return book_scrolls(n) ? (rows_of(n, page) + n->b.h - 1) / n->b.h : n->b.flows || n->b.box[page].known ? parts_of(n, page, a) : 1;
 }
 double book_part(const books *n) {
     const open_book *b = &n->b;
@@ -199,15 +199,16 @@ sheet *book_sheet(books *n, int page, int part) {
 }
 sheet *book_at(books *n, int row) {
     if (!n->b.slot || row < 0 || row >= n->b.slot[n->b.pages]) return 0;
-    int page = page_of_row(n, row), part = (row - n->b.slot[page]) / PIECE;
+    int page = page_of_row(n, row), part = (row - n->b.slot[page]) / n->b.h;
     return part < book_parts(n, page) ? book_sheet(n, page, part) : 0;
 }
 static int distance(const books *n, const sheet *s) { /* from what he sees. What lies ahead of him is nearer */
     const open_book *b = &n->b;
+    if (book_scrolls(n) && s->at.y < b->to && s->at.y + s->at.h > b->from) return 0;
     int d = book_scrolls(n) ? (s->at.y + s->at.h / 2 - (b->from + b->to) / 2) / 64 : 64 * (s->page - b->page) + s->part - b->part;
     return d * b->way >= 0 ? abs(d) : 4 * abs(d);
 }
-static sheet *sheet_free(books *n) { /* the one that is furthest from where he is */
+static sheet *sheet_free(books *n, const sheet *new) { /* the one that is furthest from where he is; 0: all are as near as the new one. Without that two that do not both fit would push each other out for ever */
     open_book *b = &n->b;
     sheet *best = 0;
     int far = -1;
@@ -216,6 +217,7 @@ static sheet *sheet_free(books *n) { /* the one that is furthest from where he i
         int d = s->page < 0 || !here(b, s, s->page, s->part) ? 1 << 30 : distance(n, s);
         if (s != b->shown && d > far) best = s, far = d;
     }
+    if (new && far <= distance(n, new)) return 0;
     best->page = -1, best->drawn = best->bad = best->read = best->words = best->pictures = best->links = 0, best->rich = (box){0, 0, 0, 0};
     return best;
 }
@@ -235,7 +237,34 @@ static void lay(const books *n, sheet *s, int page, int part) {
     s->at = (box){(b->w - pw) / 2, top + (high - ph) / 2, pw, ph};
     if (book_scrolls(n) && b->flows) s->at.y -= b->edge;
     s->x = s->at.x - (int)lroundf(a.x0 * s->s), s->y = s->at.y - (int)lroundf(a.y0 * s->s);
-    if (book_scrolls(n)) { int from = b->slot[page] + s->part * PIECE, end = b->slot[page] + rows_of(n, page); s->at = box_cut(s->at, (box){0, from, b->w, (from + PIECE < end ? from + PIECE : end) - from}); }
+    if (book_scrolls(n)) { int from = b->slot[page] + s->part * b->h, end = b->slot[page] + rows_of(n, page); s->at = box_cut(s->at, (box){0, from, b->w, (from + b->h < end ? from + b->h : end) - from}); }
+}
+static void top_to(open_book *b, int row) { int last = b->slot[b->pages] - b->h; row = row > last ? last : row, b->top = b->from = row < 0 ? 0 : row, b->to = b->top + b->h; } /* where he will see the paper first */
+/* He turns a paper: what stands at its top stays there. A page of a PDF only gets larger or smaller, so the same part of it does. A text breaks anew, and MuPDF looks for the first
+ * words he saw. As long as he does not scroll these stay the same, so turning to and fro leads back to the same row. */
+static void place_keep(books *n) {
+    open_book *b = &n->b;
+    if (!b->slot || b->laid || b->top == b->kept_top) return;
+    int page = page_of_row(n, b->top);
+    b->kept_top = b->top, b->deep = (double)(b->top - b->slot[page]) / rows_of(n, page), b->again[0] = 0;
+    for (int i = page; b->flows && i < b->pages && i < page + 2 && !b->again[0]; i++) {
+        const sheet *s = book_sheet(n, i, 0);
+        for (int k = 0; s && s->read && k < s->words && !b->again[0]; k++) {
+            int y = book_box(s, s->word[k].a).y;
+            if (y >= b->top) b->again_off = y - b->top, run_text(s, (run){k, k + AGAIN_WORDS - 1}, b->again, sizeof b->again);
+        }
+    }
+}
+static void place_found(books *n) { /* the hit nearest to where these words should be */
+    open_book *b = &n->b;
+    char at[260], line[1200];
+    int best = -1;
+    snprintf(at, sizeof at, "%s/find.txt", n->e.dir);
+    FILE *f = fopen(at, "re");
+    while (f && fgets(line, sizeof line, f)) if (best < 0 || abs(atoi(line) - b->page) < abs(best - b->page)) best = atoi(line);
+    if (f) fclose(f);
+    b->placing = best >= 0 && best < b->pages ? 2 : 0;
+    if (b->placing) b->page = best, top_to(b, b->slot[best]);
 }
 /* Scrolling: every page gets the height of the common cut at the full width, so nothing moves later. A page with a figure in the margin is laid into its place a little smaller. */
 static void slots_make(books *n) {
@@ -247,11 +276,10 @@ static void slots_make(books *n) {
     for (int i = 0; i < b->pages; i++) {
         const printed *p = &b->box[i];
         float h = b->flows ? b->h - 2 * b->edge : c->w > 0 && same_size(p, c->w, c->h) ? b->w * (c->side[0].y1 - c->side[0].y0) / (c->side[0].x1 - c->side[0].x0) : b->w * p->h / p->w;
-        slot[i + 1] = slot[i] + (int)fmaxf(8, fminf(h, 20 * WIRE_H)) + (b->flows ? 0 : GAP);
+        slot[i + 1] = slot[i] + (int)fmaxf(8, fminf(h, 20.f * WIRE_H * b->w / WIRE_W)) + (b->flows ? 0 : GAP);
     }
     b->laid = 1, b->want_lo = b->want_hi = 0;
-    int last = slot[b->pages] - WIRE_H, top = slot[b->page] + (int)(n->k.h.share * b->pages > b->page ? (n->k.h.share * b->pages - b->page) * (slot[b->page + 1] - slot[b->page]) : 0);
-    b->top = top > last ? last : top, b->top = b->top < 0 ? 0 : b->top, b->from = b->top, b->to = b->top + WIRE_H;
+    top_to(b, slot[b->page] + (int)(n->k.h.share * b->pages > b->page ? (n->k.h.share * b->pages - b->page) * (slot[b->page + 1] - slot[b->page]) : 0));
 }
 box book_box(const sheet *s, area a) {
     int x0 = (int)floorf(a.x0 * s->s) + s->x, y0 = (int)floorf(a.y0 * s->s) + s->y;
@@ -311,7 +339,7 @@ static int words_copied(books *n, sheet *s) { /* another part of the same page h
 
 /* ---- questions and answers ---- */
 
-static void screen_shape(books *n) { open_book *b = &n->b; b->w = n->k.h.look.turned && !book_scrolls(n) ? WIRE_H : WIRE_W, b->h = WIRE_W + WIRE_H - b->w; } /* a paper that scrolls is always upright */
+static void screen_shape(books *n) { open_book *b = &n->b; box all = wire_page(n->k.h.look.turned); b->w = all.w, b->h = all.h; }
 
 static void watch(books *n) { if (n->watched == n->e.from) return; if (n->watched >= 0) ink_watch(n->a, n->watched, 0); if ((n->watched = n->e.from) >= 0) ink_watch(n->a, n->watched, 1); }
 static void job(books *n, int what, int page, sheet *s, const char *question) {
@@ -353,7 +381,9 @@ static int want_dots(books *n, int page, int part) { /* 1: asked, because they a
     if (!b->flows && !b->box[page].known) return snprintf(q, sizeof q, "box\t%d", page), job(n, JOB_BOX, page, 0, q), 1;
     if (part < 0) part = book_parts(n, page) - 1;
     if (book_sheet(n, page, part)) return 0;
-    sheet *s = sheet_free(n);
+    sheet new = {.page = page}, *s;
+    lay(n, &new, page, part);
+    if (!(s = sheet_free(n, &new))) return 0;
     lay(n, s, page, part);
     if (box_empty(s->at)) return s->page = page, s->drawn = s->read = 1, s->shape = b->shape, 0; /* the page is smaller than its place */
     snprintf(q, sizeof q, "draw\t%d\t%.5f\t%d\t%d\t%d\t%d", page, (double)s->s, s->at.x - s->x, s->at.y - s->y, s->at.w, s->at.h);
@@ -371,14 +401,14 @@ static int marked_page(const books *n, int page) { /* its words are needed to sh
 }
 static int want_rows(books *n) { /* first what Ink wants, then two screens on, half a screen back; and the words when all dots are there */
     const open_book *b = &n->b;
-    int from[] = {b->from, b->way > 0 ? b->to : b->from - 2 * WIRE_H, b->way > 0 ? b->from - WIRE_H / 2 : b->to}, to[] = {b->to, b->way > 0 ? b->to + 2 * WIRE_H : b->from, b->way > 0 ? b->from : b->to + WIRE_H / 2};
+    int from[] = {b->from, b->way > 0 ? b->to : b->from - 2 * b->h, b->way > 0 ? b->from - b->h / 2 : b->to}, to[] = {b->to, b->way > 0 ? b->to + 2 * b->h : b->from, b->way > 0 ? b->from : b->to + b->h / 2};
     for (int words = 0; words < 2; words++) for (int i = 0; i < 3; i++) {
         if (words && b->shown && want_words(n, b->shown)) return 1; /* he holds a word there */
         for (int row = from[i] < 0 ? 0 : from[i], end = to[i] < b->slot[b->pages] ? to[i] : b->slot[b->pages]; row < end;) {
-            int page = page_of_row(n, row), part = (row - b->slot[page]) / PIECE, parts = book_parts(n, page);
+            int page = page_of_row(n, row), part = (row - b->slot[page]) / b->h, parts = book_parts(n, page);
             if (part < parts && !words && want_dots(n, page, part)) return 1;
             if (part < parts && (words || marked_page(n, page)) && want_words(n, book_sheet(n, page, part))) return 1;
-            row = part + 1 < parts ? b->slot[page] + (part + 1) * PIECE : b->slot[page + 1];
+            row = part + 1 < parts ? b->slot[page] + (part + 1) * b->h : b->slot[page + 1];
         }
     }
     return 0;
@@ -394,9 +424,11 @@ static int want_lists(books *n) {
 }
 static void next(books *n) {
     open_book *b = &n->b;
-    char q[60];
+    char q[60], at[250];
     int page, part;
     if (b->open != 2 || b->job) return;
+    if (b->placing == 1 && b->slot) { snprintf(at, sizeof at, "find\t%d\t%s", b->page > 4 ? b->page - 4 : 0, b->again), job(n, JOB_PLACE, b->page, 0, at); return; }
+    if (b->placing == 2 && want(n, b->page, 0)) return;
     int samples = !b->flows && !(n->k.h.cut.w > 0);
     if (!book_scrolls(n)) { part_settle(n); if (want(n, b->page, b->part)) return; }
     else if (n->kind && !samples && !b->slot && b->todo & ASK_SIZES) { job(n, JOB_SIZES, -1, 0, "sizes"); return; }
@@ -417,7 +449,7 @@ static void next(books *n) {
 }
 static void bad_page(books *n, int page, sheet *s) { /* it is shown as such; the others are not harmed */
     if (book_scrolls(n) && !n->b.slot) return;
-    if (!s) s = sheet_free(n), lay(n, s, page, page == n->b.page && n->b.part > 0 && !book_scrolls(n) ? n->b.part : 0);
+    if (!s) s = sheet_free(n, 0), lay(n, s, page, page == n->b.page && n->b.part > 0 && !book_scrolls(n) ? n->b.part : 0);
     s->page = page, s->drawn = s->bad = s->read = 1, s->shape = n->b.shape;
     if (!book_scrolls(n)) s->at = (box){0, 0, 0, 0};
 }
@@ -522,7 +554,7 @@ static void answered(books *n, char *line) {
         FILE *f;
         int w, h, there = good && sscanf(line, "ok %f %f", &p->w, &p->h) == 2 && p->w > 0 && p->h > 0;
         if (there && in_page(n->e.dir, "box.pgm", &w, &h, &f)) { if ((size_t)w * (size_t)h <= sizeof small && fread(small, 1, (size_t)w * (size_t)h, f) == (size_t)w * (size_t)h) p->a = print_find(small, w, h, p->w, p->h), p->gap = nothing(p->a) ? p->a : gap_find(small, w, h, p->a, p->w / w, &p->foot); fclose(f); }
-        if (!there) p->w = WIRE_W, p->h = WIRE_H; /* it will not be drawn either */
+        if (!there) p->w = b->w, p->h = b->h; /* it will not be drawn either */
         p->known = 1;
     }
     if (what == JOB_DRAW && b->job_shape == b->shape) {
@@ -537,13 +569,14 @@ static void answered(books *n, char *line) {
     }
     if (what == JOB_SIZES) { b->todo &= ~ASK_SIZES; if (good && sizes_read(n)) slots_make(n); else n->k.h.look.scroll = 0, b->view++; } /* then page by page */
     if (what == JOB_TEXT) sends_come(n, line);
+    if (what == JOB_PLACE) place_found(n);
     if (what == JOB_CHAPTERS || what == JOB_FIND || what == JOB_LINK) list_come(n, what, line, good);
     if (b->open == 2 && !n->kind && (b->flows || b->box[b->page].known)) looks(n);
 }
 static void gone(books *n) { /* MuPDF broke, or was stopped because it took too long. Once more; then the page is given up, not the book */
     open_book *b = &n->b;
     int what = b->job, page = b->job_page;
-    b->job = JOB_NONE;
+    b->job = JOB_NONE, b->placing = 0;
     if (what == JOB_TEXT) { sends_end(n), ask_open(n); return; }
     b->fails = b->fail_page == page ? b->fails + 1 : 1, b->fail_page = page;
     if (what == JOB_OPEN && b->fails > 1) { b->open = 0, book_fails(n, "This file can't be opened. It may be damaged."); return; }
@@ -552,15 +585,22 @@ static void gone(books *n) { /* MuPDF broke, or was stopped because it took too 
     if (what == JOB_WORDS && b->job_sheet) for (int i = 0; i < SHEETS_KEPT; i++) if (b->sheet[i].page == page) b->sheet[i].read = 1;
     if (what == JOB_SIZES) n->k.h.look.scroll = 0;
     if (what > JOB_SIZES) b->todo &= ~(ASK_LINK | ASK_FIND | ASK_CHAPTERS), list_there(n, what);
-    if (what == JOB_BOX || what == JOB_DRAW) b->box[page].known = 1, b->box[page].w = b->box[page].w > 0 ? b->box[page].w : WIRE_W, b->box[page].h = b->box[page].h > 0 ? b->box[page].h : WIRE_H, bad_page(n, page, what == JOB_DRAW ? b->job_sheet : 0);
+    if (what == JOB_BOX || what == JOB_DRAW) b->box[page].known = 1, b->box[page].w = b->box[page].w > 0 ? b->box[page].w : b->w, b->box[page].h = b->box[page].h > 0 ? b->box[page].h : b->h, bad_page(n, page, what == JOB_DRAW ? b->job_sheet : 0);
 }
 static void shows(books *n) { /* the page he wants is there: from now on he sees it */
     open_book *b = &n->b;
     if (b->open != 2 || !n->kind) return;
     if (book_scrolls(n)) {
-        if (!b->slot || !b->laid) return;
+        if (!b->slot || !b->laid || b->placing == 1) return;
+        if (b->placing) {
+            run r;
+            const sheet *at = book_sheet(n, b->page, 0);
+            if (!at || !at->read) return;
+            if (passage_find(at, b->again, (b->page + .5) / b->pages, b->pages, &r)) top_to(b, run_box(at, r).y - b->again_off);
+            b->placing = 0, b->kept_top = b->top, b->page = page_of_row(n, b->top);
+        }
         int page = page_of_row(n, b->top);
-        sheet *s = book_sheet(n, page, (b->top - b->slot[page]) / PIECE < book_parts(n, page) ? (b->top - b->slot[page]) / PIECE : 0);
+        sheet *s = book_sheet(n, page, (b->top - b->slot[page]) / b->h < book_parts(n, page) ? (b->top - b->slot[page]) / b->h : 0);
         if (s) b->shown = s, book_there(n), b->laid = 0;
         return;
     }
@@ -588,7 +628,7 @@ void book_close(books *n) {
     if (n->e.asked) engine_stop(&n->e), watch(n);
     free(b->box), free(b->slot);
     for (int i = 0; i < SHEETS_KEPT; i++) b->sheet[i].page = -1;
-    b->open = b->pages = b->job = b->sample = b->fails = 0, b->box = 0, b->slot = 0, b->shown = 0, b->zoom = (area){0, 0, 0, 0}, b->part = b->laid = b->todo = b->top = b->from = b->to = 0, n->contents.chapters = n->contents.used = n->find.hits = n->find.used = 0, b->fail_page = -2, n->kind = 0;
+    b->open = b->pages = b->job = b->sample = b->fails = 0, b->box = 0, b->slot = 0, b->shown = 0, b->zoom = (area){0, 0, 0, 0}, b->part = b->laid = b->todo = b->top = b->from = b->to = 0, n->contents.chapters = n->contents.used = n->find.hits = n->find.used = b->placing = 0, b->kept_top = -1, b->fail_page = -2, n->kind = 0;
 }
 void book_open(books *n, const char *path) {
     struct stat s;
@@ -611,12 +651,16 @@ void book_go(books *n, int page, int part) {
 void book_view(books *n) {
     open_book *b = &n->b;
     int was = b->w;
+    place_keep(n);
     screen_shape(n), b->zoom = (area){0, 0, 0, 0}, b->view++, b->part = 0, b->laid = 0;
     if (was != b->w || book_scrolls(n)) b->shown = 0;
     if (!book_scrolls(n)) free(b->slot), b->slot = 0;
+    if (was == b->w || !b->slot) b->kept_top = -1; /* other letters: he comes to the same share of the book */
+    b->placing = b->kept_top >= 0 && b->flows && b->again[0];
     if (b->flows) { sends_end(n); /* its pages are others now */ if (b->job) engine_stop(&n->e); b->job = JOB_NONE; if (b->open == 2) ask_open(n), watch(n); return; }
     b->todo |= ASK_SIZES;
     if (book_scrolls(n) && b->slot) slots_make(n);
+    if (b->slot && b->kept_top >= 0) top_to(b, b->slot[b->page] + (int)lround(b->deep * rows_of(n, b->page))), b->kept_top = b->top;
     next(n), watch(n);
 }
 
@@ -657,9 +701,9 @@ void book_drag(books *n, int dx, int dy) { const sheet *s = n->b.shown; if (s &&
 static int rows_missing(books *n, int from, int to) {
     const open_book *b = &n->b;
     for (int row = from; row < to && row < b->slot[b->pages];) {
-        int page = page_of_row(n, row), part = (row - b->slot[page]) / PIECE, parts = book_parts(n, page);
+        int page = page_of_row(n, row), part = (row - b->slot[page]) / b->h, parts = book_parts(n, page);
         if (part < parts && !book_sheet(n, page, part)) return 1;
-        row = part + 1 < parts ? b->slot[page] + (part + 1) * PIECE : b->slot[page + 1];
+        row = part + 1 < parts ? b->slot[page] + (part + 1) * b->h : b->slot[page + 1];
     }
     return 0;
 }

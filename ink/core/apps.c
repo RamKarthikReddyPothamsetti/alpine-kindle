@@ -107,7 +107,7 @@ void apps_ask(ink *k, int i, wire m) {
     if (!k->apps[i].asked) k->apps[i].asked = ink_now(k);
     apps_say(k, i, m);
 }
-int apps_turns(const app *a) { return !(a->can & WIRE_TURN) || a->paper.window.h || a->typed.kind ? KIT_NOT : a->wish ? KIT_ON : KIT_FREE; }
+int apps_turns(const app *a) { return !(a->can & WIRE_TURN) ? KIT_NOT : a->wish ? KIT_ON : KIT_FREE; }
 void apps_settle(ink *k, int i) {
     if (i < 0 || is_home(k, i) || k->apps[i].state == LEAVING || (k->many && k->order[0] == i)) return;
     out_of_order(k, i);
@@ -258,6 +258,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         if (memcmp(&a->cover, &a->cover_next, sizeof a->cover)) b = box_join(b, box_join(a->cover, a->cover_next));
         if (front && a->turned != (m->value == 1)) zoom_off(k); /* what he pinched had the other shape */
         a->page = m->kind, a->turned = m->value == 1, a->cover = a->cover_next, a->fresh = 0;
+        if (a->paper.window.h && !apps_scrolls(a)) roll_paper(&a->paper, (box){0, 0, 0, 0}, 0, -1, 1); /* it was one of the page before he turned it */
         apps_say(k, i, (wire){.what = WIRE_SHOWN, .id = m->id}); /* from now on Ink reads only this page */
         if (!front) break;
         if (first) k->due = now + FIRST_MS;
@@ -267,10 +268,11 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_READY: a->fresh = 0; break;
     case WIRE_PAPER:
-        b = box_cut((box){0, b.y, WIRE_W, b.h}, (box){0, 0, WIRE_W, WIRE_H});
+        b = box_cut((box){0, b.y, WIRE_H, b.h}, wire_page(wire_lies(b)));
         roll_paper(&a->paper, b, within(m->value, 0, 1 << 28), m->more, m->kind);
         a->told = m->more >= 0 ? m->more : a->told;
         if (front && m->kind && a->page >= 0 && !k->due) k->due = now + FIRST_MS; /* header and rows come up together */
+        if (front && a->page >= 0 && b.h && !apps_scrolls(a)) k->due = now + NAME_MS; /* the page in this shape is on its way, and the one he sees has lost its rows */
         break;
     case WIRE_STALE: roll_stale(&a->paper, b.y, b.y + b.h); break;
     case WIRE_FILLED: roll_filled(&a->paper, m->id); break;
@@ -278,7 +280,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
     case WIRE_LOOK:
         if (m->kind < LOOK_TEXT || m->kind > LOOK_FILM || !b.h || b.h > WIRE_RING) break;
         for (int y = b.y; y < b.y + b.h; y++)
-            if (m->value) a->paper_look[y % WIRE_RING / BAND] = (uint8_t)m->kind;
+            if (m->value) a->paper_look[y % wire_ring(wire_lies(a->paper.window)) / BAND] = (uint8_t)m->kind;
             else if (y < WIRE_H) a->look[y / BAND] = (uint8_t)m->kind;
         break;
     case WIRE_OVER:

@@ -1,5 +1,5 @@
 /* Apps that misbehave. What they do is their name in apps.txt: crash, hang, flood, nonsense, slow, home, two, short;
- * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves, half, clip. "dumb" never says what he looks at. */
+ * and those that use one thing Ink offers: typist, turner, over, late, pinch, scribe, shows, comes, leaves, half, clip, wide. "dumb" never says what he looks at. */
 #include "app.h"
 #include "../../line/line.h"
 #include <signal.h>
@@ -24,6 +24,17 @@ static void turner_draw(const ink_app *a, paper *p) {
     snprintf(text, sizeof text, "%d x %d %s", p->w, p->h, a->turned ? "turned" : "upright");
     kit_text(p, 0, 48, 56, 36, text, 0), kit_fill(p, (box){0, 0, 40, 20}, 0), kit_fill(p, (box){p->w - 60, p->h - 90, 60, 90}, 85), kit_fill(p, BUTTON, 170);
 }
+/* "wide": a paper of 500 lines and a keyboard on a page that may lie sideways. Each line says its number in twelve squares, black or white, and a grey at its right end. A tap in the header
+ * opens the keyboard or closes it; the word "turn" turns the page without him. Its place: the line he tapped last, then what he typed. */
+static int wide_line = -1, wide_turned;
+static void wide_lay(ink_app *a) { box free = ink_free(a); wide_turned = a->turned, ink_paper(a, (box){0, HEAD, free.w, free.h - HEAD}, 500 * LINE, INK_STAY); }
+static void wide_keys(ink_app *a, int on) { keys_open = on, ink_keys(a, on ? INK_PROSE : INK_NO_KEYS, typist, ""), wide_lay(a); }
+static void wide_strip(paper *p, int from, int to) {
+    for (int i = from / LINE; i * LINE < to; i++) {
+        for (int bit = 0; bit < 12; bit++) kit_fill(p, (box){100 + bit * 40, i * LINE - from, 40, LINE}, i >> bit & 1 ? 0 : 255);
+        kit_fill(p, (box){p->w - 40, i * LINE - from, 40, LINE}, (uint8_t)(85 + i % 2 * 85));
+    }
+}
 /* "pinch": a page of squares, 60 dots large and each in a grey of its own, that two fingers make larger or smaller below its header. The sharp page comes 0.6 s after the
  * fingers have gone, in black and white. Its place: how often it was told of a pinch at least once, the last numbers. */
 static int told[6];
@@ -39,6 +50,7 @@ static char pasted[300];
 static void draw(ink_app *a, paper *p, box part) {
     if (is(a, "turner")) { turner_draw(a, p); return; }
     if (is(a, "pinch")) { pinch_draw(p); return; }
+    if (is(a, "wide")) { kit_text(p, 0, 48, 56, 36, typist, 0), kit_fill(p, (box){p->w - 60, 0, 60, 20}, 0); return; }
     if (is(a, "over") && !box_empty(a->cover)) kit_fill(p, (box){250, 90, 400, 200}, 85);
     int *n = a->me;
     char text[64];
@@ -58,6 +70,7 @@ static void strip(ink_app *a, paper *p, int from, int to) {
     if (is(a, "crash") && ++strips > 8) abort();
     if (is(a, "slow")) pause_ms(300);
     painted += to - from;
+    if (is(a, "wide")) { wide_strip(p, from, to); return; }
     for (int i = from / LINE; i * LINE < to; i++) {
         char text[40];
         snprintf(text, sizeof text, "row %d", i);
@@ -74,6 +87,7 @@ static void show(ink_app *a, const char *place, int kind) {
     if (is(a, "two")) ink_timer(a, 5);
     if (is(a, "clip")) ink_timer(a, 700);
     if (is(a, "turner") && kind == WIRE_NEW) ink_can_turn(a, 1);
+    if (is(a, "wide")) { ink_can_turn(a, 1); if (kind == WIRE_NEW || a->turned != wide_turned) wide_lay(a); }
     if (is(a, "typist") && kind == WIRE_NEW) asks(a, 1);
     if (is(a, "sonnet")) ink_file_given(a, typist, sizeof typist); /* keeps the talk it was opened with */
     if (is(a, "pinch") && kind == WIRE_NEW) ink_can_turn(a, 1);
@@ -83,6 +97,7 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     if (is(a, "late")) pause_ms(2200);
     if (is(a, "leaves")) ink_leaves(a);
     if (is(a, "turner")) snprintf(place, WIRE_TEXT, "%d %d %d", *(int *)a->me, at_x, at_y);
+    else if (is(a, "wide")) snprintf(place, WIRE_TEXT, "%d %s", wide_line, typist);
     else if (is(a, "pinch")) snprintf(place, WIRE_TEXT, "%d %d %d %d %d", told[1], told[2], told[3], told[4], told[5]);
     else if (is(a, "over")) snprintf(place, WIRE_TEXT, "%d %d", painted, over_row);
     else if (is(a, "plain")) snprintf(place, WIRE_TEXT, "%d %d", *(int *)a->me, arrivals);
@@ -90,7 +105,9 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
     else if (is(a, "typist") || is(a, "sonnet")) snprintf(place, WIRE_TEXT, "%s", typist); else snprintf(place, WIRE_TEXT, "%d", *(int *)a->me);
 }
 static void arrived(ink_app *a, const char *folder) { (void)a; arrivals += !strcmp(folder, "files"); }
-static box thing(ink_app *a, int x, int y, int row) { (void)row; return is(a, "turner") && box_has(BUTTON, x, y) ? BUTTON : (box){0, 0, 0, 0}; }
+static box thing(ink_app *a, int x, int y, int row) { if (is(a, "wide")) return row < 0 || x < 600 ? (box){0, 0, 0, 0} : (box){600, row / LINE * LINE, 200, LINE}; return is(a, "turner") && box_has(BUTTON, x, y) ? BUTTON : (box){0, 0, 0, 0}; }
+static int tap_keys(ink_app *a, box *free) { if (is(a, "wide") && keys_open) *free = (box){0, 0, ink_all(a).w, HEAD}; return is(a, "wide") && !keys_open; }
+static void keys_asked(ink_app *a, int open) { wide_keys(a, open); }
 static void clip(ink_app *a, int fd) {
     char b[600];
     ssize_t n = read(fd, b, sizeof b - 1);
@@ -131,7 +148,7 @@ static void timer(ink_app *a) {
     ++*(int *)a->me, ink_change(a, ink_all(a)), ink_timer(a, 5);
 }
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe", "comes", "leaves", "half"};
+    static const char *const icon[] = {"list", "slow", "crash", "hang", "flood", "nonsense", "old", "badplace", "short", "two", "plain1", "plain2", "plain3", "plain4", "plain5", "typist", "turner", "over", "late", "pinch", "scribe", "comes", "leaves", "half", "wide"};
     if (is(a, "home")) { if (y > 900) ink_open_app(a, icon[(y - 900) / 100 * 5 + x / 215]); return; }
     if (is(a, "turner")) {
         at_x = x, at_y = y, *(int *)a->me += box_has(BUTTON, x, y);
@@ -140,6 +157,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
         else if (y < 100 && x > 1300) { static const char b[] = "kind clip\napp Turner\ntitle\nfrom\ntime 1766400000\ntext 5\nbefore 0\nafter 0\n\nferry\n\n\n"; ink_ask(a, b, sizeof b - 1); }
         return;
     }
+    if (is(a, "wide")) { if (row < 0) wide_keys(a, !keys_open); else wide_line = row / LINE; return; }
     if (is(a, "over")) {
         if (!box_empty(a->cover)) { over_row = row; if (row >= 0) ink_over(a, (box){0, 0, 0, 0}); }
         else if (row >= 0) ink_over(a, OVER);
@@ -185,12 +203,14 @@ static void tapped(ink_app *a, int x, int y, int row) {
 static void asks(ink_app *a, int on) { ink_keys(a, on ? INK_PROSE : INK_NO_KEYS, typist, ""); }
 static void typed(ink_app *a, int what, int n, int dx, int dy, const char *text) {
     if (is(a, "scribe")) { size_t have = strlen(typist); snprintf(typist + have, sizeof typist - have, "%d %d %d %d %s;", what, n, dx, dy, text), ink_change(a, ink_all(a)); return; } /* writes down what it hears */
-    if (!is(a, "typist")) { *(int *)a->me += (int)strlen(text), ink_change(a, ink_all(a)); return; }
+    if (is(a, "wide") && !strcmp(text, "turn")) { ink_turn_to(a, !a->turned), wide_lay(a); return; }
+    if (!is(a, "typist") && !is(a, "wide")) { *(int *)a->me += (int)strlen(text), ink_change(a, ink_all(a)); return; }
     size_t have = strlen(typist);
     if (what == 2 || what == 3) have = have > (size_t)n ? have - (size_t)n : 0, typist[have] = 0;
     if (!what) snprintf(typist, sizeof typist, "%s", text); /* from the test itself */
     if (what == 1 || what == 3) snprintf(typist + have, sizeof typist - have, "%s", text);
-    asks(a, 1), ink_change(a, (box){0, 0, WIRE_W, HEAD});
+    if (is(a, "wide") && what == 5 && have < sizeof typist - 1) typist[have] = dx < 0 ? '<' : '>', typist[have + 1] = 0; /* the space bar as a cursor: that it came, and which way */
+    asks(a, 1), ink_change(a, (box){0, 0, WIRE_H, HEAD});
 }
 
 /* "half": has a half on the computer, on the channel of the pages, and says back what it heard: so many bytes, and a sum in which each has its place. */
@@ -207,7 +227,7 @@ int main(void) {
     static int n;
     const char *name = getenv("INK_APP");
     if (name && !strcmp(name, "mute")) for (;;) pause_ms(1000); /* never even connects */
-    static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed, .clip = clip, .thing = thing, .arrived = arrived};
+    static const ink_calls all = {.show = show, .draw = draw, .strip = strip, .tapped = tapped, .hide = hide, .timer = timer, .typed = typed, .clip = clip, .thing = thing, .arrived = arrived, .tap_keys = tap_keys, .keys_asked = keys_asked};
     static ink_calls more;
     more = all, more.other = other;
     if (name && !strcmp(name, "shows")) more.other = 0, more.send = sends;

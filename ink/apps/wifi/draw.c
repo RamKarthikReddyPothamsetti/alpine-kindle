@@ -3,7 +3,12 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { SWITCH_Y = 290, CAMPUS_ROWS_Y = 420, CAMPUS_BUTTON_Y = 900, SHOW_GAP = 70 };
+enum { SWITCH_Y = 290, CAMPUS_ROWS_Y = 420, SHOW_GAP = 70, COLUMNS = 24 };
+static int page_w(const wifi *n) { return ink_all(n->a).w; }
+static int wide(const wifi *n) { return page_w(n) - 2 * EDGE; }
+/* A turned page is wide, but low: what else stands below each other stands side by side there. */
+static int side_by_side(const wifi *n) { box all = ink_all(n->a); return all.w > all.h; }
+static box column(const wifi *n, int i, int of, int y, int h) { int w = (wide(n) - (of - 1) * COLUMNS) / of; return (box){EDGE + i * (w + COLUMNS), y, w, h}; }
 
 /* ---- the words of the top block ---- */
 static const seen *seen_named(const wifi *n, const ssid *s) { for (int i = 0; i < n->n_net; i++) if (ssid_same(&n->net[i].name, s)) return &n->net[i]; return 0; }
@@ -27,11 +32,11 @@ void wifi_lines(const wifi *n, char first[200], char second[200]) {
 /* ---- the list ---- */
 static int row_h(const wifi_row *r) { return r->kind == ROW_NET ? KIT.row_one : HEAD_H; }
 int wifi_row_y(const wifi *n, int i) { int y = 0; for (int k = 0; k < i; k++) y += row_h(&n->row[k]); return y; }
-box wifi_window(const wifi *n) { (void)n; return (box){0, WINDOW_Y, WIRE_W, WIRE_H - WINDOW_Y}; }
+box wifi_window(const wifi *n) { box all = ink_all(n->a); return (box){0, WINDOW_Y, all.w, all.h - WINDOW_Y}; }
 int wifi_rows(const wifi *n) { int h = wifi_window(n).h, r = wifi_row_y(n, n->n_row); return r > h ? r : h; }
-static box row_thing(const wifi *n, int i) { return (box){34, wifi_row_y(n, i) + 5, WIRE_W - 68, row_h(&n->row[i]) - 18}; }
+static box row_thing(const wifi *n, int i) { return (box){34, wifi_row_y(n, i) + 5, page_w(n) - 68, row_h(&n->row[i]) - 18}; }
 box wifi_over(const wifi *n) {
-    paper p = {0, WIRE_W, n->over_h, WIRE_STRIDE, {0, 0, 0, 0}};
+    paper p = page_paper(n->a, n->over_h);
     return n->over ? kit_ask_changed(&p, &(kit_ask){.thing = row_thing(n, n->over_row)}) : (box){0, 0, 0, 0};
 }
 static void net_row(const wifi *n, int i, kit_row *r, char name[100]) {
@@ -43,7 +48,7 @@ void wifi_strip(ink_app *a, paper *p, int from, int to) {
     wifi *n = a->me;
     char name[100];
     if (!n->n_row) {
-        const box b = {0, -from, WIRE_W, 600};
+        const box b = {0, -from, p->w, 600};
         if (n->off || !n->up) {} /* the line above says so */
         else if (n->scan_at && n->read_at) kit_waits(p, b, "Looking for networks ...");
         else kit_empty(p, b, "No networks found.", 0);
@@ -63,7 +68,7 @@ void wifi_strip(ink_app *a, paper *p, int from, int to) {
 }
 
 /* ---- the header ---- */
-static kit_head head(const wifi *n, char title[120]) {
+static kit_head head_words(const wifi *n, char title[120]) {
     if (n->page == P_LIST) return n->j.phase == JOIN_WORKING ? (kit_head){.title = "Wi-Fi", .tool = {"Cancel"}} : (kit_head){.title = "Wi-Fi", .tool = {"Hidden", "Campus"}, .state = {n->off ? KIT_NOT : KIT_FREE, n->off ? KIT_NOT : KIT_FREE}};
     if (n->page == P_CAMPUS) return (kit_head){.title = "Campus login"};
     if (n->form == F_HIDDEN) title = "Hidden";
@@ -71,28 +76,36 @@ static kit_head head(const wifi *n, char title[120]) {
     else title = n->form == F_CAMPUS_HOST ? "Login server" : n->form == F_CAMPUS_USER ? "User name" : "Password";
     return (kit_head){.title = title, .tool = {"Cancel", "Join"}};
 }
+static kit_head head(const wifi *n, char title[120]) { kit_head h = head_words(n, title); h.w = page_w(n); return h; }
 static kit_head form_head(const wifi *n, char title[120]) { kit_head h = head(n, title); if (n->form >= F_CAMPUS_USER) h.tool[1] = "Save"; return h; }
 
 /* ---- the form ---- */
-box wifi_field(int i) { return (box){EDGE, 250 + i * FIELD_STEP + 44, WIDE, FIELD_H}; }
-static int show_y(const wifi *n) { return 250 + n->nf * FIELD_STEP + SHOW_GAP; }
+box wifi_field(const wifi *n, int i) { return side_by_side(n) ? column(n, i, n->nf, 294, FIELD_H) : (box){EDGE, 250 + i * FIELD_STEP + 44, wide(n), FIELD_H}; }
+static int show_y(const wifi *n) { return side_by_side(n) ? 474 : 250 + n->nf * FIELD_STEP + SHOW_GAP; } /* the middle of the switch; all of a turned form lies above the keyboard */
+static int has_show(const wifi *n) { return n->slot[n->nf - 1] == 1; }
+static box form_line(const wifi *n) { /* what is wrong with an entry: below the switch, or beside it */
+    if (!side_by_side(n)) return (box){EDGE, show_y(n) + 50, wide(n), 60};
+    int x = has_show(n) ? EDGE + kit_switch_box(EDGE, 0, "Show").w + 40 : EDGE;
+    return (box){x, show_y(n) - 28, page_w(n) - EDGE - x, 60};
+}
 static void form_draw(wifi *n, paper *p) {
     for (int i = 0; i < n->nf; i++) {
-        box f = wifi_field(i);
-        kit_bare(p, (box){EDGE - 6, f.y - 44, 500, 40}), kit_text(p, KIT_PLAIN, 30, EDGE, f.y - 40, n->label[i], kit_now()->hint);
+        box f = wifi_field(n, i);
+        kit_bare(p, (box){f.x - 6, f.y - 44, 500, 40}), kit_text(p, KIT_PLAIN, 30, f.x, f.y - 40, n->label[i], kit_now()->hint);
         kit_field_draw(p, &(kit_field){.at = f, .text = n->typed[n->slot[i]], .cursor = i == n->focus ? n->edit[n->slot[i]].cur : -1, .secret = n->slot[i] && !n->show});
     }
-    if (n->slot[n->nf - 1] == 1) kit_switch(p, EDGE, show_y(n), "Show", n->show ? KIT_ON : KIT_FREE);
+    if (has_show(n)) kit_switch(p, EDGE, show_y(n), "Show", n->show ? KIT_ON : KIT_FREE);
     if (n->form_msg[0]) {
         char fit[200];
-        kit_bare(p, (box){0, show_y(n) + 50, WIRE_W, 60});
-        kit_fit(KIT_BOLD, 30, n->form_msg, WIDE, fit, sizeof fit), kit_text(p, KIT_BOLD, 30, EDGE, show_y(n) + 62, fit, kit_now()->text);
+        box at = form_line(n);
+        kit_bare(p, side_by_side(n) ? at : (box){0, at.y, p->w, at.h});
+        kit_fit(KIT_BOLD, 30, n->form_msg, at.w, fit, sizeof fit), kit_text(p, KIT_BOLD, 30, at.x, at.y + 12, fit, kit_now()->text);
     }
 }
 
 /* ---- the campus page ---- */
 static const char *const CAMPUS_NAME[4] = {"Network", "User name", "Password", "Login server"};
-static box campus_button(int i) { return (box){EDGE, CAMPUS_BUTTON_Y + i * 110, WIDE, 88}; }
+static box campus_button(const wifi *n, int i) { return side_by_side(n) ? column(n, i, campus_badcert(n->cstate) ? 2 : 1, 884, 88) : (box){EDGE, 900 + i * 110, wide(n), 88}; }
 static void campus_value(const wifi *n, int i, char out[140]) {
     const campus_conf *c = &n->cc;
     ssid s;
@@ -106,18 +119,20 @@ static void campus_value(const wifi *n, int i, char out[140]) {
 static void campus_draw(wifi *n, paper *p) {
     char words[64], value[4][140], fit[200];
     const char *line = n->msg[0] ? n->msg : campus_words(&n->cc, &n->cp, n->cstate, n->casked, words, sizeof words);
-    kit_bare(p, (box){0, 236, WIRE_W, 60});
-    kit_fit(KIT_BOLD, 34, line, WIDE, fit, sizeof fit), kit_text(p, KIT_BOLD, 34, EDGE, 244, fit, kit_now()->text);
+    kit_bare(p, (box){0, 236, p->w, 60});
+    kit_fit(KIT_BOLD, 34, line, wide(n), fit, sizeof fit), kit_text(p, KIT_BOLD, 34, EDGE, 244, fit, kit_now()->text);
     kit_switch(p, EDGE, 350, "Log in by itself", n->cc.on ? KIT_ON : KIT_FREE);
     for (int i = 0; i < 4; i++) campus_value(n, i, value[i]), kit_row_draw(p, CAMPUS_ROWS_Y + i * KIT.row_one, 0, &(kit_row){.name = CAMPUS_NAME[i], .right = value[i], .last = i == 3});
-    kit_button(p, campus_button(0), "Log in now", n->cc.on ? KIT_FREE : KIT_NOT);
+    kit_button(p, campus_button(n, 0), "Log in now", n->cc.on ? KIT_FREE : KIT_NOT);
     if (campus_badcert(n->cstate)) {
         char fp[60];
-        kit_button(p, campus_button(1), "Trust this certificate", KIT_FREE);
+        kit_button(p, campus_button(n, 1), "Trust this certificate", KIT_FREE);
         snprintf(fp, sizeof fp, "Certificate %.24s...", campus_badcert(n->cstate));
-        kit_bare(p, (box){0, campus_button(1).y + 100, WIRE_W, 50}), kit_text(p, KIT_PLAIN, 28, EDGE, campus_button(1).y + 104, fp, kit_now()->hint);
+        box b = campus_button(n, 1);
+        kit_bare(p, (box){b.x - EDGE, b.y + 100, b.w + 2 * EDGE, 50}), kit_text(p, KIT_PLAIN, 28, b.x, b.y + 104, fp, kit_now()->hint);
     }
-    kit_bare(p, (box){0, 1290, WIRE_W, 50}), kit_text(p, KIT_PLAIN, 28, EDGE, 1296, "The password stays on this Kindle, in plain text.", kit_now()->hint);
+    int y = side_by_side(n) ? 1010 : 1290;
+    kit_bare(p, (box){0, y, p->w, 50}), kit_text(p, KIT_PLAIN, 28, EDGE, y + 6, "The password stays on this Kindle, in plain text.", kit_now()->hint);
 }
 
 /* ---- all of it ---- */
@@ -130,10 +145,10 @@ void wifi_draw(ink_app *a, paper *p, box part) {
     kit_header(p, &h);
     if (n->page == P_CAMPUS) { campus_draw(n, p); return; }
     wifi_lines(n, one, two);
-    kit_bare(p, (box){0, 230, WIRE_W, WINDOW_Y - 230});
+    kit_bare(p, (box){0, 230, p->w, WINDOW_Y - 230});
     kit_switch(p, EDGE, SWITCH_Y, "Wi-Fi", n->off ? KIT_FREE : KIT_ON);
-    kit_fit(KIT_BOLD, 36, one, WIDE, fit, sizeof fit), kit_text(p, KIT_BOLD, 36, EDGE, 336, fit, kit_now()->text);
-    kit_fit(KIT_PLAIN, 30, two, WIDE, fit, sizeof fit), kit_text(p, KIT_PLAIN, 30, EDGE, 384, fit, kit_now()->hint);
+    kit_fit(KIT_BOLD, 36, one, wide(n), fit, sizeof fit), kit_text(p, KIT_BOLD, 36, EDGE, 336, fit, kit_now()->text);
+    kit_fit(KIT_PLAIN, 30, two, wide(n), fit, sizeof fit), kit_text(p, KIT_PLAIN, 30, EDGE, 384, fit, kit_now()->hint);
 }
 
 /* ---- what is hit ---- */
@@ -141,12 +156,12 @@ int wifi_hit(wifi *n, int x, int y, int row, box *dark, int *which) {
     char title[120];
     *dark = (box){0, 0, 0, 0}, *which = -1;
     if (n->page == P_LIST && row >= 0) {
-        paper page = {0, WIRE_W, n->over_h, WIRE_STRIDE, {0, 0, 0, 0}};
+        paper page = page_paper(n->a, n->over_h);
         if (n->over) { int r = kit_ask_hit(&page, &(kit_ask){.thing = row_thing(n, n->over_row)}, x, row, dark); return r < 0 ? H_NONE : r ? H_YES : H_NO; }
         for (int i = 0, at = 0; i < n->n_row; at += row_h(&n->row[i]), i++)
             if (row >= at && row < at + row_h(&n->row[i])) {
                 if (n->row[i].kind != ROW_NET) return H_NONE;
-                return *which = i, *dark = (box){0, at, WIRE_W, row_h(&n->row[i])}, H_ROW;
+                return *which = i, *dark = (box){0, at, page.w, row_h(&n->row[i])}, H_ROW;
             }
         return H_NONE;
     }
@@ -159,17 +174,18 @@ int wifi_hit(wifi *n, int x, int y, int row, box *dark, int *which) {
     }
     if (n->page == P_FORM) {
         for (int i = 0; i < n->nf; i++) {
-            int at = kit_field_hit(&(kit_field){.at = wifi_field(i), .text = n->typed[n->slot[i]], .cursor = 0, .secret = n->slot[i] && !n->show}, x, y);
+            int at = kit_field_hit(&(kit_field){.at = wifi_field(n, i), .text = n->typed[n->slot[i]], .cursor = 0, .secret = n->slot[i] && !n->show}, x, y);
             if (at >= 0) return *which = i * 1000 + at, H_FIELD;
         }
         box s = kit_switch_box(EDGE, show_y(n), "Show");
-        if (n->slot[n->nf - 1] == 1 && !kit_hit(s, x, y)) return *dark = s, H_SHOW;
+        if (has_show(n) && !kit_hit(s, x, y)) return *dark = s, H_SHOW;
         return H_NONE;
     }
     box s = kit_switch_box(EDGE, 350, "Log in by itself");
     if (!kit_hit(s, x, y)) return *dark = s, H_SWITCH;
-    for (int i = 0; i < 4; i++) if (kit_row_hit(&(paper){0, WIRE_W, WIRE_H, WIRE_STRIDE, {0, 0, 0, 0}}, CAMPUS_ROWS_Y + i * KIT.row_one, &(kit_row){.name = CAMPUS_NAME[i]}, x, y, dark) >= 0) return *which = i, H_CAMPUS_ROW;
-    if (n->cc.on && !kit_hit(campus_button(0), x, y)) return *dark = campus_button(0), H_BUTTON;
-    if (campus_badcert(n->cstate) && !kit_hit(campus_button(1), x, y)) return *dark = campus_button(1), H_BUTTON2;
+    paper page = page_paper(n->a, ink_all(n->a).h);
+    for (int i = 0; i < 4; i++) if (kit_row_hit(&page, CAMPUS_ROWS_Y + i * KIT.row_one, &(kit_row){.name = CAMPUS_NAME[i]}, x, y, dark) >= 0) return *which = i, H_CAMPUS_ROW;
+    if (n->cc.on && !kit_hit(campus_button(n, 0), x, y)) return *dark = campus_button(n, 0), H_BUTTON;
+    if (campus_badcert(n->cstate) && !kit_hit(campus_button(n, 1), x, y)) return *dark = campus_button(n, 1), H_BUTTON2;
     return H_NONE;
 }

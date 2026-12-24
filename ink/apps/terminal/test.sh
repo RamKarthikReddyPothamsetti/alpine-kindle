@@ -12,6 +12,7 @@ cc $W -Werror $SAFE -I. -o "$T/vt_test" test/vt_test.c vt.c "$T"/vt/*.o > "$T/lo
 "$T/vt_test" test/streams > "$T/1" 2>&1 &
 python3 test/test_shells.py "$T/bin" > "$T/2" 2>&1 &
 python3 test/test_terminal.py "$T/bin" > "$T/3" 2>&1 &
+sh ../turned/check.sh terminal > "$T/4" 2>&1 &
 wait # first the real one: the tests are about time
 N=0
 broken() { # what is broken, the file, the sed command, which test must notice (vt, shells, or one of test_terminal.py)
@@ -36,14 +37,14 @@ broken "it speaks before the app has looked" shells.c 's/if (!news || !k->looked
 broken "a closed shell leaves its line open" shells.c 's/    close(s->master), vt_close/    vt_close/' shells
 broken "lines that left the screen are not looked at again" terminal.c 's/        if (n < from) from = n;/        if (n < hist) continue; if (n < from) from = n;/' back_lines
 broken "new lines move him while he reads" terminal.c 's/if (moved \&\& t->follow \&\& !t->finger) to_newest(t)/if (moved) to_newest(t)/' back_lines
-broken "the program is not told the new size" shells.c 's/, size_tell(&k->s\[i\], rows);/;/' sizes
+broken "the program is not told the new size" shells.c 's/, size_tell(k, &k->s\[i\]);/;/' sizes
 broken "it closes without a question" terminal.c 's/item == DO_CLOSE \&\& v \&\& v->runs/0/' many
 broken "Ask knows nothing of the lines around" terminal.c 's/enum { AROUND = 20 }/enum { AROUND = 0 }/' ask
 broken "a tap on the text leaves the keyboard open" terminal.c 's/if (plain) \*free = /if (0) *free = /' shell
 broken "a tap in the lowest rows does not open it" terminal.c 's/return plain \&\& !t->keys;/return 0;/' shell
 wait
-cat "$T"/broken*; cat "$T/1" "$T/2" "$T/3" | grep -v '^[0-9]* checks, ' | head -30
+cat "$T"/broken*; cat "$T/1" "$T/2" "$T/3" "$T/4" | grep -v '^[0-9]* checks, ' | head -30
 C=$N; M=$(cat "$T"/broken* | grep -vc '^noticed')
-for f in 1 2 3; do set -- $(grep '^[0-9]* checks, ' "$T/$f" | tail -1); C=$((C + ${1:-1})); M=$((M + ${3:-1})); done
+for f in 1 2 3 4; do set -- $(grep '^[0-9]* checks, ' "$T/$f" | tail -1); C=$((C + ${1:-1})); M=$((M + ${3:-1})); done
 echo "$C checks, $M failed"
 [ "$M" = 0 ]

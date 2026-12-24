@@ -1,10 +1,11 @@
 #include "roll.h"
-#include "../app/wire.h" /* WIRE_RING */
+#include "../app/wire.h" /* wire_ring() */
 
 enum { HOLD_MS = 15 }; /* so often it looks whether the rows it waits for are there */
 static int least(int a, int b) { return a < b ? a : b; }
 static int most(int a, int b) { return a > b ? a : b; }
 static double inside(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int ring(const roll *r) { return wire_ring(wire_lies(r->window)); }
 static int last_top(const roll *r) { return most(r->rows - r->window.h, 0); }
 static int bottom(const roll *r, int top) { return least(top + r->window.h, r->rows); } /* a short paper ends inside the window */
 static int target(const roll *r) { return (int)lround(inside(r->at, 0, last_top(r))); }
@@ -20,6 +21,7 @@ static int blocked(const roll *r, int top) { return r->ask_id && r->ask_lo < r->
 void roll_paper(roll *r, box window, int rows, int place, int all_new) {
     const double finger = r->anchor - r->at; /* where it is on the glass */
     if (window.h != r->window.h || window.y != r->window.y) all_new = 1;
+    if (wire_lies(window) != wire_lies(r->window)) all_new = 1, coast_stop(&r->run), r->finger = r->hand = 0, r->carry = 0; /* the page was turned: what moved the old one means nothing here */
     r->window = window, r->rows = most(rows, 0);
     if (all_new) r->lo = r->hi = r->old_lo = r->old_hi = r->ask_id = r->seen = 0, r->dry_up = r->dry_down = 0, r->stuck = 0;
     r->hi = least(r->hi, r->rows), r->lo = least(r->lo, r->hi);
@@ -45,11 +47,11 @@ void roll_stale(roll *r, int from, int to) {
 }
 
 static int asking(roll *r, int from, int to, int upward, int *a, int *b) {
-    if (upward) from = most(from, (to - 1) / WIRE_RING * WIRE_RING); /* a strip never goes round the ring's end */
-    else to = least(to, (from / WIRE_RING + 1) * WIRE_RING);
-    const int lo = r->lo, hi = r->hi;
-    if (to > r->hi) r->lo = most(r->lo, to - WIRE_RING), r->hi = most(r->hi, r->lo); /* these rows of the ring are given up now, before the app paints there */
-    if (from < r->lo) r->hi = least(r->hi, from + WIRE_RING), r->lo = least(r->lo, r->hi);
+    const int lo = r->lo, hi = r->hi, all = ring(r);
+    if (upward) from = most(from, (to - 1) / all * all); /* a strip never goes round the ring's end */
+    else to = least(to, (from / all + 1) * all);
+    if (to > r->hi) r->lo = most(r->lo, to - all), r->hi = most(r->hi, r->lo); /* these rows of the ring are given up now, before the app paints there */
+    if (from < r->lo) r->hi = least(r->hi, from + all), r->lo = least(r->lo, r->hi);
     r->dry_up &= r->lo == lo, r->dry_down &= r->hi == hi;
     *a = r->ask_lo = from, *b = r->ask_hi = to;
     return r->ask_id = ++r->ids;

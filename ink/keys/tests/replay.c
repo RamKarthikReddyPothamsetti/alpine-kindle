@@ -16,8 +16,8 @@ int main(int c, char **v) {
     if (c < 2 || !keys_open(&k, v[1])) return 2;
     double t = 1000;
     for (int i = 0, all, right = 0, sum = 0; i < 5; i++) {
-        k.words.dirty = 0, k.words.mines = 0, layout_hand(&k.hand); /* each from the start: nothing learned yet */
-        field_new(&f, &k, KEYS_PROSE, ""), k.words.mines = 0, layout_hand(&k.hand);
+        k.words.dirty = 0, k.words.mines = 0, layout_hand(&k.hand, 0); /* each from the start: nothing learned yet */
+        field_new(&f, &k, KEYS_PROSE, ""), k.words.mines = 0, layout_hand(&k.hand, 0);
         for (int j = 0; j < typing_n[i]; j++, p++) field_raw(&f, t + p->t, 0, p->x >= 0, p->x, p->y);
         t += 1e5, field_time(&f, t);
         int n = words(f.s, typing_text[i], &all);

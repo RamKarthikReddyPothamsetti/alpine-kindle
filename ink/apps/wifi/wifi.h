@@ -7,9 +7,10 @@
 #include "app.h"
 #include "campus.h"
 #include "join.h"
+#include "shape.h"
 #include "text.h"
 
-enum { WINDOW_Y = 440, HEAD_H = 80, EDGE = 56, WIDE = 960, FIELD_H = 120, FIELD_STEP = 190 };
+enum { WINDOW_Y = 440, HEAD_H = 80, EDGE = 56, FIELD_H = 120, FIELD_STEP = 190 };
 enum page { P_LIST, P_FORM, P_CAMPUS };
 enum form_kind { F_PASSWORD, F_HIDDEN, F_CAMPUS_USER, F_CAMPUS_PASSWORD, F_CAMPUS_HOST };
 enum { ROW_NET, ROW_HEAD_KNOWN, ROW_HEAD_OTHER };
@@ -21,6 +22,7 @@ typedef struct {
     campus_paths cp; campus_conf cc; char cstate[96]; time_t casked;
     wpa w; int up;                                     /* up: the control socket is open */
     enum page page;
+    int here, turned;                                  /* here: he has not left since the last `show`; turned: how the page was then */
 
     seen net[SEEN_MOST]; int n_net;                    /* what the air shows, strongest first */
     known saved[KNOWN_MOST]; int n_saved;              /* what is saved (not necessarily here) */
@@ -49,7 +51,7 @@ int  wifi_hit(wifi *, int x, int y, int row, box *dark, int *which);
 int  wifi_row_y(const wifi *, int i);                  /* in rows of the paper */
 int  wifi_rows(const wifi *);
 box  wifi_window(const wifi *);
-box  wifi_field(int i);
+box  wifi_field(const wifi *, int i);
 box  wifi_over(const wifi *);                          /* what "Forget?" covers, in rows of the paper */
 void wifi_lines(const wifi *, char first[200], char second[200]);
 #endif

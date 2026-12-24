@@ -1,16 +1,16 @@
 #include <string.h>
 #include "ink.h"
-_Static_assert(WIRE_KEYS_TOP == QUICK_Y, "app.h promises the apps where the keyboard begins");
-static const box PLACE = {0, WIRE_KEYS_TOP, WIRE_W, WIRE_H - WIRE_KEYS_TOP};
+_Static_assert(WIRE_KEYS_TOP == QUICK_Y && WIRE_TURNED_KEYS_TOP == TURNED_QUICK_Y, "app.h promises the apps where the keyboard begins");
+static box place(const ink *k) { box all = wire_page(k->turned); all.y = wire_keys_top(k->turned), all.h -= all.y; return all; }
 
 void typing_open(ink *k, const char *words) { keys_open(&k->typing.k, words ? words : ""), k->typing.owner = k->typing.takes = -1; }
 void typing_close(ink *k) { keys_close(&k->typing.k); }
-/* Who has the keyboard now: an app, the open sheet, or nobody (-1). It is not there on a turned page. */
+/* Who has the keyboard now: an app, the open sheet, or nobody (-1). */
 enum { SHEET = APPS };
 static int writer(const ink *k) {
     if (k->cards || k->night) return -1;
-    if (k->sheet && k->sheet->writes) return !k->turned && k->sheet->writes(k->sheet->me, 0, 0) ? SHEET : -1;
-    return k->front >= 0 && k->apps[k->front].page >= 0 && !k->apps[k->front].turned && k->apps[k->front].typed.kind ? k->front : -1;
+    if (k->sheet && k->sheet->writes) return k->sheet->writes(k->sheet->me, 0, 0) ? SHEET : -1;
+    return k->front >= 0 && k->apps[k->front].page >= 0 && k->apps[k->front].typed.kind ? k->front : -1;
 }
 int typing_there(const ink *k) { return writer(k) >= 0; }
 double typing_next(const ink *k) { return k->typing.listens && !mouse_holds(k) ? keys_next(&k->typing.k) : 1e18; }
@@ -26,7 +26,8 @@ static void field(ink *k) { /* what stands around the cursor */
     }
     keys_show(&k->typing.k, k->typing.kind - 1, before, after);
 }
-static box draws(ink *k) { return keys_draw(&k->typing.k, &(paper){k->typing.page, WIRE_W, WIRE_H, WIRE_STRIDE, PLACE}); }
+static box draws(ink *k) { paper p = ink_paper(k, k->typing.page); p.clip = place(k); return keys_draw(&k->typing.k, &p); }
+void typing_lies(ink *k) { keys_turn(&k->typing.k, k->turned); if (k->typing.owner >= 0) draws(k); }
 static void shows(ink *k) { box b = draws(k); if (!box_empty(b) && !k->due && (!k->sheet || k->typing.owner == SHEET) && typing_there(k)) view_show(k, b, VIEW_PRESS); }
 
 void typing_turn(ink *k) {
@@ -36,10 +37,10 @@ void typing_turn(ink *k) {
     int came_or_went = (owner < 0) != (t->owner < 0) || owner != t->owner;
     if (t->listens) keys_hide(&t->k);
     t->owner = owner, t->kind = kind, t->listens = listens;
-    if (owner < 0) { if (!k->due && !k->cards && !k->night) view_show(k, PLACE, VIEW_RESTS); return; }
+    if (owner < 0) { if (!k->due && !k->cards && !k->night) view_show(k, place(k), VIEW_RESTS); return; }
     if (listens) field(k);
     if (came_or_went) keys_again(&t->k), draws(k);
-    if (came_or_went && !k->due) view_show(k, PLACE, VIEW_RESTS);
+    if (came_or_went && !k->due) view_show(k, place(k), VIEW_RESTS);
     else shows(k);
 }
 void typing_says(ink *k, int i) { if (k->typing.listens && k->typing.owner == i && k->apps[i].typed.kind == k->typing.kind) field(k), shows(k); }
@@ -61,6 +62,7 @@ void typing_finger(ink *k, const touch_raw *r, int n) {
     key_out out[8];
     for (int i = 0; i < n && k->typing.listens; i++) {
         touch_raw one = r[i];
+        if (k->turned) one.x = r[i].y, one.y = WIRE_W - 1 - r[i].x; /* the keys, too, are counted as he holds them */
         if (one.down < 0) fingers_drop(&k->typing.k), one.down = 0; /* it is gone, and its key is not meant */
         tell(k, out, keys_touch(&k->typing.k, one, out));
     }

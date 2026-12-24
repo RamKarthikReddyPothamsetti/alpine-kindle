@@ -1,6 +1,7 @@
 /* turn.c: a page that lies sideways, turned into the dots of the glass. He turns the Kindle a quarter to the left, so the top of the page is the right edge of the
  * glass: the dot (x, y) of the page is the dot (WIRE_W - 1 - y, x) of the glass, as touch.h (`side`) counts his fingers.
- * 1.5 million dots on a slow core: eight times eight at once, and by squares of 64, so that both sides stay in the cache. */
+ * 1.5 million dots on a slow core, 7 times a second while a paper moves: eight times eight at once, and by squares of 64, so that both sides stay in the cache. This core does not guess
+ * that the next rows are wanted, for they lie 1456 bytes apart: it is told, one step ahead. */
 #include "ink.h"
 #ifdef __ARM_NEON
 #include <arm_neon.h>
@@ -31,7 +32,10 @@ static int least(int a, int b) { return a < b ? a : b; }
 box turn_page(const uint8_t *page, uint8_t *glass, box b) {
     int x0 = b.x / N * N, y0 = b.y / N * N, x1 = b.x + b.w, y1 = b.y + b.h;
     for (int ty = y0; ty < y1; ty += TILE) for (int tx = x0; tx < x1; tx += TILE)
-        for (int y = ty; y < least(ty + TILE, y1); y += N) for (int x = tx; x < least(tx + TILE, x1); x += N)
-            square(page + (long)y * WIRE_TURNED_STRIDE + x, glass + (long)x * WIRE_STRIDE + WIRE_W - N - y);
+        for (int y = ty; y < least(ty + TILE, y1); y += N) {
+            const uint8_t *ahead = page + (long)(y + N < y1 ? y + N : y) * WIRE_TURNED_STRIDE + tx;
+            for (int i = 0; i < N; i++, ahead += WIRE_TURNED_STRIDE) __builtin_prefetch(ahead), __builtin_prefetch(ahead + 32); /* 32: a line of its cache */
+            for (int x = tx; x < least(tx + TILE, x1); x += N) square(page + (long)y * WIRE_TURNED_STRIDE + x, glass + (long)x * WIRE_STRIDE + WIRE_W - N - y);
+        }
     return (box){WIRE_W - b.y - b.h, b.x, b.h, b.w};
 }

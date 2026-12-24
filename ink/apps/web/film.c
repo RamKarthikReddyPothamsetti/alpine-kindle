@@ -33,7 +33,7 @@ static box in_sight(const web *w) {
     if (box_empty(f->is.at.b) || w->shows != PAGE || w->waits) return none;
     if (f->full) return ink_all(w->a);
     box free = page_window(w);
-    if (f->is.at.where) free = (box){0, w->bar ? BAR_H : 0, free.w, w->keys ? WIRE_KEYS_TOP : page_glass(w).h}, free.h -= free.y;
+    if (f->is.at.where) free = (box){0, w->bar ? BAR_H : 0, free.w, w->keys ? wire_keys_top(w->a->turned) : page_glass(w).h}, free.h -= free.y;
     const box b = box_cut(glass_of(w, f->is.at), free);
     return b.w < LEAST || b.h < LEAST ? none : b;
 }
