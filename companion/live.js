@@ -313,6 +313,19 @@ globalThis.alpineLive ??= (() => {
     if (text !== lastTimeText) { lastTimeText = text; ui.time.textContent = text; }
   };
   const whereNow = r => [r.left, r.bottom, r.width, innerHeight].map(Math.round).join();
+  // In full screen the film stands in the middle, as large as fits: what goes there is the player with all that a site has put around it, and that may begin at the top (X).
+  let shifted = null;
+  const middle = () => {
+    const was = shifted; shifted = null;
+    for (const k of ['transform-origin', 'scale', 'translate', 'transition']) was?.style.removeProperty(k);
+    const f = document.fullscreenElement, up = e => e.parentNode?.host ?? e.parentNode; let c = eye;
+    while (c && up(c) !== f) c = up(c);
+    if (!f || !c) return;
+    put(shifted = c, { transition: 'none' });   // else the place we measure is still the one from before
+    const r = eye.getBoundingClientRect(), b = c.getBoundingClientRect(), k = Math.min(innerWidth / r.width, innerHeight / r.height), x = (innerWidth - r.width * k) / 2, y = (innerHeight - r.height * k) / 2;
+    if (!r.width || !r.height || (Math.abs(r.x - x) < 2 && Math.abs(r.y - y) < 2)) return;
+    put(c, { 'transform-origin': '0 0', scale: k, translate: (x - b.x - (r.x - b.x) * k) + 'px ' + (y - b.y - (r.y - b.y) * k) + 'px' });
+  };
   const placeControls = () => {
     if (!ctrl || !ui || !eye) return;
     const f = document.fullscreenElement, r = eye.getBoundingClientRect();
@@ -384,8 +397,9 @@ globalThis.alpineLive ??= (() => {
     if (o !== told) tell(told = o);
   };
   const moved = () => { if (eye || frames.size) { overAt = -1e9; see(); } };
-  addEventListener('scroll', moved, true); addEventListener('resize', moved);
+  addEventListener('scroll', moved, true); addEventListener('resize', () => { middle(); moved(); });   // page.js sends some when full screen begins and ends: players settle late
   document.addEventListener('fullscreenchange', () => {
+    middle();
     if (!document.fullscreenElement) line?.remove();
     if (ctrl && ctrlShown) { const t = document.fullscreenElement || document.body || document.documentElement; if (ctrl.parentNode !== t) t.append(ctrl); placeControls(); syncSigns(); }
     moved();
