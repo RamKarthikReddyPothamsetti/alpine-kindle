@@ -29,8 +29,8 @@ def whole(s, what):
 
 def test_shelf():
     s = Books(BIN); s.open(); a = s.page(); same(s.state()['front'], 'books', 'the shelf is there')
-    s.book('Two columns.pdf'); s.back(); b = s.page(); ok(b[216 * W:400 * W] != a[216 * W:400 * W], 'what he read last stands on top'); s.tap(400, s.row(0)); s.settled(); same(s.kept('Two columns.pdf').get('pages'), '6', 'and it is that book'); s.back()
-    s.book('Networks 2.pdf'); s.back(); s.tap(400, s.row(1)); s.settled(); s.next(); s.back(); same(s.kept('Two columns.pdf')['page'], '1', 'the one before it comes second')
+    s.book('Two columns.pdf'); s.back(); b = s.page(); ok(b[216 * W:400 * W] != a[216 * W:400 * W], 'what he read last stands on top'); s.tap(*s.at(0)); s.settled(); same(s.kept('Two columns.pdf').get('pages'), '6', 'and it is that book'); s.back()
+    s.book('Networks 2.pdf'); s.back(); s.tap(*s.at(1)); s.settled(); s.next(); s.back(); same(s.kept('Two columns.pdf')['page'], '1', 'the one before it comes second')
     over(s)
 
 def test_new():
@@ -48,10 +48,10 @@ def test_given():
     s.home(); give(s.docs + '/gone.pdf'); ok(s.state()['front'] == 'books' and s.page()[:190 * W] == head, 'one that is gone: the shelf'); over(s)
 
 def test_delete():
-    s = Books(BIN, two); s.open(); a = s.page(); s.hold(400, s.row(0)); m = s.page(); ok(m != a, 'holding a row opens its menu'); s.tap(400, 1300); ok(s.page() == a, 'a tap beside it puts it away')
-    s.hold(400, s.row(0)); s.tap(400, s.row(0) + 390); ok(s.page() not in (a, m) and len(os.listdir(s.docs)) == 2, 'Delete asks first'); s.tap(660, s.row(0) + 250); ok(s.page() == a and len(os.listdir(s.docs)) == 2, 'Cancel')
-    s.hold(400, s.row(0)); s.tap(400, s.row(0) + 390); s.tap(420, s.row(0) + 250); same(os.listdir(s.docs), ['Notes.pdf'], 'Delete'); i = open(s.trash + '/.index').read().rstrip('\n').split('\t'); same(i[2:], [s.docs, 'A slides.pdf'], 'the trash knows where it came from'); ok(os.path.getsize(s.trash + '/' + i[0]) > 5000, 'and has it whole')
-    s.hold(400, s.row(0)); s.tap(400, s.row(0) + 200); s.settled(); same(s.saved('Notes.pdf').get('page'), '0', 'Open'); over(s)
+    s = Books(BIN, two); s.open(); a = s.page(); s.hold(*s.at(0)); m = s.page(); ok(m != a, 'holding a row opens its menu'); s.tap(400, 1300); ok(s.page() == a, 'a tap beside it puts it away')
+    s.tool(0, 'Delete'); ok(s.page() not in (a, m) and len(os.listdir(s.docs)) == 2, 'Delete asks first'); s.sure(0, False); ok(s.page() == a and len(os.listdir(s.docs)) == 2, 'Cancel')
+    s.tool(0, 'Delete'); s.sure(0, True); same(os.listdir(s.docs), ['Notes.pdf'], 'Delete'); i = open(s.trash + '/.index').read().rstrip('\n').split('\t'); same(i[2:], [s.docs, 'A slides.pdf'], 'the trash knows where it came from'); ok(os.path.getsize(s.trash + '/' + i[0]) > 5000, 'and has it whole')
+    s.tool(0, 'Open'); s.settled(); same(s.saved('Notes.pdf').get('page'), '0', 'Open'); over(s)
 
 def test_pages():
     s = Books(BIN, notes); s.open(); s.book('Notes.pdf'); p1 = s.page(); s.next(); s.settled(); p2 = s.page(); ok(p1 != p2, 'a tap on the right turns')
@@ -71,7 +71,7 @@ def test_cut():
 
 def test_place():
     s = Books(BIN, two); s.open(); s.book('Notes.pdf'); [s.next() for i in range(3)]; a = s.page(); time.sleep(2.3); os.kill(s.pid('books')[0], signal.SIGKILL); until(lambda: not engines(s), 'when the app dies, MuPDF ends with it')
-    s.rests(); s.open(); same(s.kept('Notes.pdf')['page'], '3', 'the place outlives the app'); s.tap(400, s.row(0)); s.settled(); ok(s.page() == a, 'the book is on top, and opens there'); s.back(); s.book('A slides.pdf'); s.next(); b = s.page(); s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'memory is short: the app is ended'); s.say('memory 900000')
+    s.rests(); s.open(); same(s.kept('Notes.pdf')['page'], '3', 'the place outlives the app'); s.tap(*s.at(0)); s.settled(); ok(s.page() == a, 'the book is on top, and opens there'); s.back(); s.book('A slides.pdf'); s.next(); b = s.page(); s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'memory is short: the app is ended'); s.say('memory 900000')
     s.open(); s.settled(); ok(s.page() == b, 'he is back on the page he left'); s.back(); s.book('Notes.pdf'); ok(s.page() == a, 'each book has its own place'); s.next(); s.home(); s.say('end'); s.p.wait(8); s.start(); s.open(); s.settled(); same(s.kept('Notes.pdf')['page'], '4', 'after a restart of everything'); over(s)
 
 def test_breaks():
@@ -157,7 +157,7 @@ def test_share():
     sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port); import keep
     s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); s.next(); s.swipe(300, 607, 700, 663, 300, hold=.75); tool(s, WORDS, 'Share', 663); until(lambda: len(c.notes()) == 1, 'chosen words go to the computer', 8); t = ''.join(c.notes().values()); ok(t.startswith('# Notes\n') and '- source: page 2' in t and 'sure that it is asked' in t, 'with title and page: %r' % t); time.sleep(1.8); s.rests()
     s.swipe(300, 607, 700, 663, 300, hold=.75); tool(s, WORDS, 'Highlight', 663); s.rests(); s.next(); s.tap(*MENU); s.tap(*RIBBON); s.tap(*MARKS); s.rests(); time.sleep(1); s.tap(920, 119); until(lambda: any('**Page 2**\n\n> ' in v and '**Page 3**: bookmark' in v for v in c.notes().values()), 'all marks as Markdown: %r' % list(c.notes().values()), 8); s.back(); s.back(); s.rests(); time.sleep(1.8)
-    s.hold(400, s.row(0)); s.tap(400, s.row(0) + 290); until(lambda: os.path.exists(c.files + '/Notes.pdf') and os.path.getsize(c.files + '/Notes.pdf') == os.path.getsize(s.docs + '/Notes.pdf'), 'a book as the file it is', 8); time.sleep(1.8); s.rests()
+    s.tool(0, 'Share'); until(lambda: os.path.exists(c.files + '/Notes.pdf') and os.path.getsize(c.files + '/Notes.pdf') == os.path.getsize(s.docs + '/Notes.pdf'), 'a book as the file it is', 8); time.sleep(1.8); s.rests()
     a = s.page(); files.article(s.dir + '/new.epub'); keep.put(c.state, keep.FILE, 'From there.epub', open(s.dir + '/new.epub', 'rb').read()); c.line.wake(); until(lambda: os.path.exists(s.docs + '/From there.epub'), 'a new book comes', 8); time.sleep(.6); s.rests(); ok(s.page() != a, 'and appears on the shelf by itself'); c.end(); over(s)
 
 def test_before():
@@ -167,7 +167,7 @@ def test_before():
     text = 'If the page lies on the disk, the kernel starts to read it'; f = '%s/%08x' % (s.before, h); now = int(time.time()) - 5000
     def notes_file(*l): open(f + '.notes', 'w').write('# Inkwell highlights: h, place\ntitle Old title\nauthor \n' + ''.join('h\t%.9f\t%d\t%s\t%s\n' % x for x in l))
     open(f + '.txt', 'w').write('path %s\ntitle Old title\npage 7\npages 24\nem 30\nmode 0\npart 0\nopened %d\nscroll 0.000000\nppos %.17g\nmark 3\nmpos 0.125\nmark 1\n' % (path, now, 7 / 24)); notes_file((1.3 / 24, now, text, 'why?')); was = {n: open(s.before + '/' + n).read() for n in os.listdir(s.before)}
-    s.open(); s.tap(400, s.row(0)); s.settled(); k = s.saved('Notes.pdf'); same(k.get('page'), '7', 'his place'); same([(m[0], m[3], m[4]) for m in k['marks']], [('r', '', ''), ('h', text, 'why?'), ('r', '', '')], 'highlights and bookmarks'); [s.prev() for i in range(6)]; p = s.page(); ok(greys(p) > 5000, 'the highlight is on its page: %d' % greys(p))
+    s.open(); s.tap(*s.at(0)); s.settled(); k = s.saved('Notes.pdf'); same(k.get('page'), '7', 'his place'); same([(m[0], m[3], m[4]) for m in k['marks']], [('r', '', ''), ('h', text, 'why?'), ('r', '', '')], 'highlights and bookmarks'); [s.prev() for i in range(6)]; p = s.page(); ok(greys(p) > 5000, 'the highlight is on its page: %d' % greys(p))
     y = next(y for y in range(H) if GREY in p[y * W:y * W + W]); s.tap(p.index(GREY, y * W) % W + 12, y + 12); s.rests(); s.back(); s.back(); s.rests()
     own = [n for n in os.listdir(s.own) if open(s.own + '/' + n).readline().strip() == 'path ' + path][0]; t = open(s.own + '/' + own).read().split('\n'); open(s.own + '/' + own, 'w').write('\n'.join(l for l in t if not l.startswith('h\t'))) # he removed it here
     s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'ended'); s.say('memory 900000'); s.open(); s.book('Notes.pdf'); same([m[0] for m in s.saved('Notes.pdf')['marks']], ['r', 'r'], 'what he removed does not come back'); same({n: open(s.before + '/' + n).read() for n in os.listdir(s.before)}, was, 'the old files are as they were')

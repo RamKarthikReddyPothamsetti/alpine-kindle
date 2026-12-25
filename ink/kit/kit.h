@@ -117,6 +117,7 @@ void kit_symbol(paper *, box, int sign, int state);
 void kit_block(kit_pen *, box, int deep, float width, int inside); /* sticks out: a white front (inside 1: a black one) and a black side at the right, `deep` wide */
 box  kit_front(box, int deep);                                 /* its front: there the words belong */
 void kit_hollow(kit_pen *, box, int deep, float width);        /* something that is filled: the black side is inside, at the left */
+const char *kit_wrap(int font, int px, const char *text, int room, int last, char *line, size_t size); /* the next line of these words, not wider than room; last: no more lines after this one, so it ends in dots if there is more. Gives what is left */
 typedef struct { const char *title, *text, *foot; int check, tools; } kit_card; /* a sheet that is pinned to the wall: a name in up to two lines, as much of the text as there is room for (\n: a new line), and a line at its foot. check: 1 may be chosen, 2 is chosen; tools: he has swiped it, and its lower part belongs to two buttons (kit_card_tool) */
 void kit_card_draw(paper *, box, long from, const kit_card *);   /* from: the row of the paper that lies at the top of this one, for the squares */
 box  kit_card_tool(box card, int which);

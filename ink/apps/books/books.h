@@ -176,7 +176,7 @@ box    menu_box(const books *);
 box    over_box(const books *);                     /* everything that lies over the page now */
 int    rows_many(const books *);                    /* of the list he is in */
 int    chapter_now(const books *);                  /* the one he reads; -1: none */
-int    row_high(const books *);                     /* of its rows */
+int    rows_all(const books *);                     /* how high the whole list is */
 int    letters_rows(const books *, int row[ROWS]);  /* how many there are */
 int    letters_most(const books *, int row, int *least);
 kit_slide slider(const books *);

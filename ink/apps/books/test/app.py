@@ -27,17 +27,24 @@ class Books(Sim):
         self.tap(400, 500); end = time.time() + 12
         while self.state()['front'] != 'books' and time.time() < end: time.sleep(.05)
         return self.rests()
-    def row(self, i): return 216 + 184 * i + 90
+    def row(self, i): return 216 + 184 * i + 90 # of the list of marks and of what was found
+    def at(self, i):
+        """A book on the shelf: what he reads now stands alone on the top board, the others three beside each other (four on a turned page)."""
+        turned = self.state()['turned'] == '1'; m, step, half = (4, 342, 155) if turned else (3, 330, 149); now = any(int(self.kept(n).get('opened', 0)) for n in os.listdir(self.docs))
+        j = i - now; x, y = (56 + half, 0) if j < 0 else (56 + half + j % m * step, now * 396 + j // m * 384)
+        return x, 216 + y + 276 - int(self.state()['top'])
+    def tool(self, i, name): x, y = self.at(i); self.hold(x, y); self.tap(max(x, 296) + 40, y + 60 + 92 + 90 * ['Open', 'Share', 'Delete'].index(name))
+    def sure(self, i, yes): x, y = self.at(i); self.tap(max(x, 291) + (-111 if yes else 109), y + 60 + 171)
     def order(self):
         """The files as they should stand on the shelf: what he read last, then the newest."""
         t = {n: (int(self.kept(n).get('opened', 0)), int(os.path.getmtime(self.docs + '/' + n))) for n in os.listdir(self.docs)}
         l = sorted(t, key=lambda n: (-max(t[n]), n.lower())); last = max(t, key=lambda n: t[n][0])
         return [last] + [n for n in l if n != last] if t[last][0] else l
     def book(self, name, waits=1):
-        y = lambda: self.row(self.order().index(name)) - int(self.state()['top'])
-        if y() > 1380: self.swipe(500, 1300, 500, 300, 300, rest=.3)
-        if y() < 230: self.swipe(500, 400, 500, 1300, 300, rest=.3)
-        self.tap(400, y()); return self.settled() if waits else None
+        at = lambda: self.at(self.order().index(name))
+        if at()[1] > 1420: self.swipe(500, 1300, 500, 300, 300, rest=.3)
+        if at()[1] < 230: self.swipe(500, 400, 500, 1300, 300, rest=.3)
+        self.tap(*at()); return self.settled() if waits else None
     def settled(self, still=.45):
         """The page he wants is there, and what is drawn ahead, too: the picture has not changed and MuPDF rests."""
         a, since, end = None, time.time(), time.time() + 15

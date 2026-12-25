@@ -51,22 +51,22 @@ static void changed(books *n, int what) { n->unsaved |= what; if (what & 2) save
 /* ---- from page to page ---- */
 
 static void nothing_over(books *n) { unchoose(n), n->over = OVER_NONE, n->holds = n->waits = n->asks = n->row_menu = 0, n->slides_to = -1, n->word[0] = 0, n->word_until = 0; }
-static void rows_show(books *n, int rows, int place) { /* the shelf or the marks */
+static void rows_show(books *n, int place) { /* the shelf or the marks */
     n->rows_turned = n->a->turned;
     box w = rows_window(n);
-    int all = rows * row_high(n), most = all > w.h ? all - w.h : 0;
+    int all = rows_all(n), most = all > w.h ? all - w.h : 0;
     ink_over(n->a, (box){0, 0, 0, 0}), ink_paper(n->a, w, all > w.h ? all : w.h, place > most ? most : place), look_new(n);
 }
 static void shelf_show(books *n, int place) {
     nothing_over(n), n->where = SHELF;
-    shelf_read(n), rows_show(n, n->files, place);
+    shelf_read(n), rows_show(n, place);
 }
 static void line_say(books *n, const char *says) {
     snprintf(n->line, sizeof n->line, "%s", says), n->line_until = says[0] ? now_ms() + LINE_MS : 0;
-    if (n->where == SHELF) rows_show(n, n->files, INK_STAY);
+    if (n->where == SHELF) rows_show(n, INK_STAY);
     alarm_set(n);
 }
-static void list_show(books *n, int where, int place) { nothing_over(n), n->where = where, rows_show(n, rows_many(n), place); }
+static void list_show(books *n, int where, int place) { nothing_over(n), n->where = where, rows_show(n, place); }
 /* Counts how fast he reads: only pages he turned one by one, and nothing shorter or longer than reading takes. */
 static void pace(books *n) {
     kept_head *h = &n->k.h;
@@ -299,7 +299,7 @@ static void mark_menu(books *n, int i) {
     n->mark = i, n->over = OVER_MARK;
     menu_make(n, part_seen(n, run_box(n->b.shown, mark_run(n, n->b.shown, i))), tools, 3, 1), look_new(n);
 }
-static void mark_drop(books *n, int i) { kept_drop(&n->k, i), changed(n, 2); if (n->where == MARKS) rows_show(n, n->k.marks, INK_STAY); else n->stale = 1, n->over = OVER_NONE, look_new(n); }
+static void mark_drop(books *n, int i) { kept_drop(&n->k, i), changed(n, 2); if (n->where == MARKS) rows_show(n, INK_STAY); else n->stale = 1, n->over = OVER_NONE, look_new(n); }
 static void mark_remove(books *n, int i, box thing) { /* what he wrote himself cannot be made again with one finger: then it asks */
     n->mark = i;
     if (n->k.room[n->k.mark[i].note]) ask(n, ASK_REMOVE, thing); else mark_drop(n, i);
