@@ -145,12 +145,12 @@ def files_files(a):
     a.write('us/a long one.txt', LONG); a.write('us/pic.bmp', b'BM' + (54 + 1200 * 300).to_bytes(4, 'little') + bytes(4) + (54).to_bytes(4, 'little') + (40).to_bytes(4, 'little') + (400).to_bytes(4, 'little') + (300).to_bytes(4, 'little') + (1).to_bytes(2, 'little') + (24).to_bytes(2, 'little') + bytes(24) + bytes(i * 7 % 256 for i in range(1200 * 300)))
     [os.utime(a.dir + '/us/f%02d' % i, (1766000000, 1766000000)) for i in range(6)]
 def files(program):
-    a = App(program, INK_FILES_ROOT='DIR/us', INK_FILES_TRASH='DIR/us/.trash'); files_files(a); y = lambda i: 214 + i * 184 + 60
+    a = App(program, INK_FILES_ROOT='DIR/us', INK_FILES_TRASH='DIR/us/.trash'); files_files(a); y = lambda i: 230 + i * 132 + 60
     a.do('show'); stays(a, 'the list', 'show'); a.say('go 500'); q = turns(a, 'the list'); a.do('go 0', 'turn 1', 'tap 1300 119'); ok(a.page().row(119) != q.row(119), 'the button at the right edge of a turned header works'); a.do('tap 1300 %d' % y(1)); one = a.page(); ok(one.dark(40, y(1) - 40, 150, y(1) + 80) != one.dark(40, y(2) - 40, 150, y(2) + 80), 'he chooses with a tap at the right end of a row'); a.say('turn 0'); a.say('turn 1'); ok(a.page() == one, 'what he has chosen stays chosen'); a.do('back', 'turn 0')
     a.do('tap 400 %d' % y(6)); turns(a, 'a text'); a.say('go 1803'); turns(a, 'far down in a text'); same_words(a, 'a text', 46 + 46 * 40, 46, 68, 40)
     a.do('go 1803', 'turn 1'); one = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == one, 'to and fro is the same row'); a.say('go %d' % (one + 460)); two = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == two, 'also after he scrolled the turned page'); a.do('turn 0', 'back')
     a.do('hold 400 %d' % y(1), 'turn 1'); p = a.page(); a.do('hold 400 %d' % y(1)); ok(a.page() != p, 'a menu goes when he turns the page, and opens there, too'); a.do('back', 'turn 0')
-    a.do('go 0', 'hold 400 %d' % y(1), 'tap 536 %d' % (y(1) + 306)); s = a.state(); ok(s['keys'], 'a new name'); turns(a, 'a new name'); a.do('turn 1', 'type Xy'); p = a.page(); ok(a.state()['keys'] and p.dark(56, 436, 1392, 456) > 3000, 'the field is above the keyboard'); a.do('turn 0', 'back')
+    a.do('go 0', 'hold 400 %d' % y(1), 'tap 536 %d' % (y(1) + 244)); s = a.state(); ok(s['keys'], 'a new name'); turns(a, 'a new name'); a.do('turn 1', 'type Xy'); p = a.page(); ok(a.state()['keys'] and p.dark(56, 436, 1392, 456) > 3000, 'the field is above the keyboard'); a.do('turn 0', 'back')
     a.do('go 500', 'tap 400 %d' % (y(6) - 500), 'go 1803'); left = a.say('hide').split(' ', 1); b = App(program, INK_FILES_ROOT=a.dir + '/us', INK_FILES_TRASH=a.dir + '/us/.trash')
     b.say('show ' + left[1]); ok(left[0] == '1803' and b.state()['place'] == 500, 'left from inside a text, and started anew: the list is where it was, not where the text was: %s, %d' % (left, b.state()['place'])); b.end(); a.end()
 

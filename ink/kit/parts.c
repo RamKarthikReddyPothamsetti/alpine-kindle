@@ -7,7 +7,7 @@
 #include "inside.h"
 
 const kit_measures KIT = {
-    .edge = 56, .top = 40, .header = 220, .row_one = 112, .row_hand = 150, .row_two = 184,
+    .edge = 56, .top = 40, .header = 220, .row_one = 112, .row_hand = 150, .row_two = 184, .row_calm = 132,
     .name_px = 40, .second_px = 31, .time_px = 28, .title = 59, .heading = 46, .label = 34,
     .picture_x = 126, .words_x = 204, .right = 84, /* one edge for everything on a page, 56 at both sides; what lies in a row begins 28 further in (his, 25 Dec 2026: "alignment in the menus is messed up") */
     .button = 78, .gap = 24, .miss = 12,
@@ -208,11 +208,38 @@ int kit_header_hit(const kit_head *h, int x, int y, box *dark) {
 
 /* ---- rows ---- */
 box kit_row_face(box row) { return (box){row.x + KIT.edge, row.y + 7, row.w - 2 * KIT.edge, row.h - 14}; }
-int kit_row_height(const kit_row *r) { return r->second ? KIT.row_two : r->by_hand ? KIT.row_hand : KIT.row_one; }
+box kit_row_calm(box row) { return (box){row.x + KIT.edge + 9, row.y + 5, row.w - 2 * KIT.edge - 26, row.h - 9}; }
+int kit_row_height(const kit_row *r) { return r->calm ? KIT.row_calm : r->second ? KIT.row_two : r->by_hand ? KIT.row_hand : KIT.row_one; }
 static box row_all(const paper *p, int y, const kit_row *r) { return (box){r->x, y, r->w ? r->w : p->w - r->x, kit_row_height(r)}; }
 static int right_end(box all, const kit_row *r) { return all.x + all.w - KIT.right - (r->more ? 42 : 0) - (r->toggle ? SWITCH + 32 : 0); }
 static int right_wide(const kit_row *r) { return r->right && *r->right ? kit_width(KIT_PLAIN, KIT.time_px, r->right) : 0; }
+static void calm_row(paper *whole, int y, long from, const kit_row *r) {
+    enum { NAME = 37, SMALL = 27, BEYOND = 90 };
+    const kit_look *look = kit_now();
+    paper q = *whole, *p = &q;
+    const box all = row_all(whole, y, r);
+    q.clip = box_cut(kit_clip(whole), all);
+    if (box_empty(q.clip)) return;
+    char fit[600];
+    const float mid = y + all.h / 2.f;
+    const int x = all.x + KIT.words_x, end = right_end(all, r), rw = right_wide(r), top = r->first ? 4 : -BEYOND, low = r->last ? -8 : BEYOND;
+    const uint8_t ink = r->state == KIT_NOT ? look->hint : look->text;
+    kit_ground(p, all, from);
+    kit_pen k = kit_take(p, 77);
+    kit_block(&k, (box){all.x + KIT.edge, y + top, all.w - 2 * KIT.edge, all.h - top + low}, 10, KIT.pen_hold, 0); /* the sheet, as much of it as lies here */
+    const box line = box_cut((box){all.x + KIT.edge + 24, y, all.w - 2 * KIT.edge - 56, 2}, q.clip);
+    for (int j = line.y; !r->first && j < line.y + line.h; j++) memset(kit_at(p, j) + line.x, look->line, (size_t)line.w); /* thin and even: no pen */
+    k.pale = r->state == KIT_NOT;
+    if (r->pic) kit_put(p, r->pic, all.x + KIT.picture_x, (int)mid);
+    else if (r->sign) kit_sign(&k, r->sign, all.x + KIT.picture_x, mid);
+    const int base = type_at(r->second && *r->second ? mid - 22 : mid, NAME);
+    kit_fit(KIT_BOLD, NAME, r->name, end - x - (rw ? rw + 30 : 0), fit, sizeof fit), kit_type(p, KIT_BOLD, NAME, x, base, fit, ink);
+    if (rw) kit_type(p, KIT_PLAIN, KIT.time_px, end - rw, base, r->right, ink);
+    if (r->second && *r->second) kit_fit(KIT_PLAIN, SMALL, r->second, end - x, fit, sizeof fit), kit_type(p, KIT_PLAIN, SMALL, x, base + 43, fit, ink);
+    if (r->more) k.seed = 40, kit_sign(&k, SIGN_MORE, all.x + all.w - KIT.right - 12, mid);
+}
 void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
+    if (r->calm) { calm_row(whole, y, from, r); return; }
     const kit_look *look = kit_now();
     paper q = *whole, *p = &q;
     const box all = row_all(whole, y, r), face = kit_row_face(all); /* each row is a block, as the rooms of the house */

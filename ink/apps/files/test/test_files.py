@@ -19,16 +19,16 @@ def until(good, what, seconds=4):
     ok(good(), what)
 def over(s): code, err = s.end(); ok(code == 0 and 'ERROR' not in err and 'runtime error' not in err, 'everything ends well: %s %s' % (code, err))
 
-ROW = lambda i: 214 + 184 * i + 90                    # the middle of row i of the list, when it is not scrolled
+ROW = lambda i: 230 + 132 * i + 66                    # the middle of row i of the list, when it is not scrolled
 BACK, SELECT = (80, 119), (930, 119)
 SHARE_, MOVE_, DELETE_ = (560, 119), (740, 119), (930, 119)    # while he chooses
 CANCEL_MOVE, HERE = (640, 119), (890, 119)                       # while he moves
 PUT_BACK, EMPTY = (580, 119), (870, 119)                         # in the trash
 CANCEL_NAME, SAVE = (760, 119), (950, 119)
-MENU = lambda i, row=0: (536, ROW(row) + 171 + 92 * i if row <= 2 else 184 * row - 239 + 92 * i)   # item i of the menu beside row `row`: below it, and above it from the fourth row on
+MENU = lambda i, row=0: (536, 442 + 132 * row + 92 * i if row <= 4 else 132 * row - 225 + 92 * i)   # item i of the menu beside row `row`: below it, and above it where the page ends
 OPEN, RENAME, MOVE, SHARE, DEL = range(5)
-YES = lambda row=0: (425, 556 + 184 * row)                        # "Are you sure?" below row `row`: its two buttons
-NO = lambda row=0: (647, 556 + 184 * row)
+YES = lambda row=0: (421, 523 + 132 * row)                        # "Are you sure?" below row `row`: its two buttons
+NO = lambda row=0: (643, 523 + 132 * row)
 YES_UP, NO_UP = (697, 365), (919, 365)                            # the same below a button of the header
 UNDO = (941, 254)                                                 # beside the line that says what was done; the rows are 76 dots lower while it is there
 
@@ -94,12 +94,12 @@ def test_browse():
 
 def test_place():
     s = FSim({'many/d%02d/x' % i: 'x' for i in range(1, 41)}); s.open(); s.tap(400, ROW(0))
-    for _ in range(3): s.swipe(536, 1200, 536, 300, 150)
+    for _ in range(1): s.swipe(536, 1200, 536, 300, 150)
     top = int(s.state()['top']); ok(top > 1000, 'it scrolls: %d' % top)
-    row = (top + 700 - 214) // 184                      # a folder in the middle of the screen
-    s.tap(400, 214 + 184 * row + 90 - top); s.rests(); same(s.where(), 'list ~/many/d%02d' % (row + 1), 'the one he touched'); s.back(); s.rests()
-    ok(abs(int(s.state()['top']) - (row - 1) * 184) < 4, 'back, the list stands so that the folder he came from is the second row: %s, not %d' % (s.state()['top'], (row - 1) * 184))
-    s.home(); s.open(); ok(abs(int(s.state()['top']) - (row - 1) * 184) < 4, 'and when he comes back to the app'); over(s)
+    row = (top + 700 - 230) // 132                      # a folder in the middle of the screen
+    s.tap(400, ROW(row) - top); s.rests(); same(s.where(), 'list ~/many/d%02d' % (row + 1), 'the one he touched'); s.back(); s.rests()
+    ok(abs(int(s.state()['top']) - (row - 1) * 132) < 4, 'back, the list stands so that the folder he came from is the second row: %s, not %d' % (s.state()['top'], (row - 1) * 132))
+    s.home(); s.open(); ok(abs(int(s.state()['top']) - (row - 1) * 132) < 4, 'and when he comes back to the app'); over(s)
 
 def test_open():
     s = FSim({'a.pdf': 'P', 'b.mp4': 'V', 'c.html': 'H', 'd.zip': 'Z'}); s.open()
@@ -209,7 +209,7 @@ def test_protected():
     name_it(s, 0, 'Docs', 'Papers'); same(s.names()[1], 'Docs', 'the folder with a key in it is not renamed'); ok(told(s), 'and he is told')
     quiet(s); a = s.page(); s.hold(400, ROW(1)); s.rests(); s.tap(*MENU(1, 1)); s.rests(); ok(s.page() == a, 'the system\'s folder has no Rename in its menu: where it would be, nothing happens')
     s.tap(536, ROW(5)); s.rests(); same(s.where(), 'list ~', 'a key is not opened'); same(keep(), before, 'nothing of the system\'s was touched')
-    quiet(s); s.swipe(900, ROW(2), 500, ROW(2)); s.rests(); p = s.page(); ok(dark(p, 806, 640, 984, 706) > 600 and dark(p, 560, 640, 780, 706) < 20, 'a swiped system folder shows Share at the right, and no Delete'); quiet(s)
+    quiet(s); s.swipe(900, ROW(2), 500, ROW(2)); s.rests(); p = s.page(); ok(dark(p, 806, 540, 984, 586) > 300 and dark(p, 600, 520, 780, 600) < 20, 'a swiped system folder shows Share at the right, and no Delete'); quiet(s)
     s.make('mine.txt', 'm'); quiet(s); s.rests(); s.hold_menu(3, MOVE); s.rests(); s.tap(400, ROW(2)); s.rests(); s.tap(*HERE); s.rests(); same(s.read('mine.txt'), 'm', 'nothing can be moved into it'); over(s)
 
 def test_arrive():

@@ -84,7 +84,7 @@ void kit_sign(kit_pen *, int sign, float x, float y);                           
  * Ink turns over while the finger is on it. No part draws itself pressed. ---- */
 enum { KIT_FREE, KIT_ON, KIT_NOT };                            /* state; not: not available now, and never hit */
 typedef struct {
-    int edge, top, header, row_one, row_hand, row_two;         /* left and right edge; rows left free at the top; heights. header: with top, so the page begins there */
+    int edge, top, header, row_one, row_hand, row_two, row_calm;         /* left and right edge; rows left free at the top; heights. header: with top, so the page begins there */
     int name_px, second_px, time_px, title, heading, label;             /* sizes of type; heights of capitals by hand */
     int picture_x, words_x, right;                             /* in a row: middle of its picture, words beside one, how far from the right edge its right side ends */
     int button, gap, miss;                                     /* height of a button in the header, room between two, by how much a finger may miss */
@@ -106,7 +106,9 @@ typedef struct {
     int marked, state;                                         /* marked: a ring around it, a menu belongs to it */
     int toggle;                                                /* 1 + KIT_FREE, KIT_ON or KIT_NOT: a switch at its right end */
     int x, w;                                                  /* only this part of the page's width; 0, 0: all of it */
+    int calm, first;                                           /* a list for reading: all its rows lie on one sheet, with a thin line between them. The first one has the sheet's upper edge, the last one its lower */
 } kit_row;
+box  kit_row_calm(box row);                                    /* what turns dark of a calm row under his finger: inside the sheet's edges */
 box  kit_row_face(box row);                                    /* the block of a row in its box */
 int  kit_row_height(const kit_row *);
 void kit_row_draw(paper *, int y, long from, const kit_row *); /* over the whole width, with its ground; never beyond its height */

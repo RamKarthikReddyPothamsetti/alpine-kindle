@@ -88,7 +88,7 @@ static void list_read(files *n) {
 static void list_show(files *n, int place) {
     n->page = LIST, list_read(n);
     if (n->total > n->many && !n->moving && !n->line[0]) line_set(n, "This folder has more items than can be shown.", 0, 0);
-    for (int i = 0; n->came_from[0] && i < n->many; i++) if (!strcmp(n->item[i].name, n->came_from)) place = i > 0 ? (i - 1) * KIT.row_two : 0;
+    for (int i = 0; n->came_from[0] && i < n->many; i++) if (!strcmp(n->item[i].name, n->came_from)) place = i > 0 ? (i - 1) * KIT.row_calm : 0;
     n->came_from[0] = 0;
     page_new(n, place), alarm_set(n);
 }
