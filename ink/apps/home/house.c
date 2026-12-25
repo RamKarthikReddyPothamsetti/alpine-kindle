@@ -1,4 +1,4 @@
-/* house.c: see house.h. The movements, their order and the boxes are those of desk/house.h (contract: desk/SPEC-house.md 3 to 5). */
+/* house.c: see house.h. The file is described at the top of design/inkos/home/src/build.js. */
 #include <fcntl.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -6,24 +6,28 @@
 #include <unistd.h>
 #include "house.h"
 #include "kit.h"
-#include "pen.h"
 
 /* ---- the file ---- */
 
+enum { N_W = 1, N_H, N_PAGE, N_DATE = 6, N_SECONDS = 8, N_CLOCK = 11, N_ROOMS = 15, N_ROOM, ROOM_N = 8, DIGIT_N = 9, WHOLE = 9 };
+
 /* Every box must lie on the page and its dots in the file: only then nothing below has to ask again. */
-static int box_fits(const house *h, const int32_t *b) {
+static int fits(const house *h, const int32_t *b) {
     long dots = h->size - h->n[0];
-    return b[0] >= 0 && b[1] >= 0 && b[2] >= 0 && b[3] >= 0 && b[2] <= HOUSE_W && b[3] <= HOUSE_H && !((b[0] | b[2]) & 7) && b[0] <= HOUSE_W - b[2] && b[1] <= HOUSE_H - b[3] && b[4] >= 0 && b[4] + (long)b[2] / 8 * b[3] <= dots;
+    return b[0] >= 0 && b[1] >= 0 && b[2] >= 0 && b[3] >= 0 && b[2] <= h->w && b[3] <= h->h && !((b[0] | b[2]) & 7) && b[0] <= h->w - b[2] && b[1] <= h->h - b[3] && b[4] >= 0 && b[4] + (long)b[2] / 8 * b[3] <= dots;
 }
-static int whole(house *h) {
-    const int32_t *n = h->n, *p = n + 4;
-    if (n[0] < 64 || (n[0] & 3) || n[0] > h->size || n[1] || n[2] != HOUSE_W * HOUSE_H / 8 || h->size - n[0] < 2L * HOUSE_W * HOUSE_H / 8) return 0;
-    const int32_t *end = n + (n[0] - 4) / 4;
-    h->digits = n[3], h->digit = p;
-    if (h->digits < 1 || h->digits > 2000 || end - p < 9 * h->digits + 11) return 0;
-    for (int i = 0; i < h->digits; i++, p += 9) if (!box_fits(h, p + 4)) return 0;
+static int whole(house *h, int w, int tall) {
+    const int32_t *n = h->n, *p = n + N_ROOM, *end;
+    if (n[0] < 512 || (n[0] & 3) || n[0] > h->size || n[N_W] != w || n[N_H] != tall || n[N_ROOMS] != ROOMS) return 0;
+    h->w = w, h->h = tall, end = n + (n[0] - 4) / 4;
+    for (int i = 0; i < PAGES; i++) if (!fits(h, (int32_t[]){0, 0, w, tall, n[N_PAGE + i]})) return 0;
+    h->room = p, p += ROOMS * ROOM_N;
+    if (p + 1 > end || !fits(h, (int32_t[]){n[N_CLOCK], n[N_CLOCK + 1], n[N_CLOCK + 2], n[N_CLOCK + 3], 0})) return 0;
+    h->digits = *p++, h->digit = p;
+    if (h->digits < 1 || h->digits > 5000 || end - p < DIGIT_N * h->digits + 11) return 0;
+    for (int i = 0; i < h->digits; i++, p += DIGIT_N) if (!fits(h, p + 4)) return 0;
     h->pile = p;
-    if (!box_fits(h, p) || !box_fits(h, p + 5)) return 0;
+    if (!fits(h, p) || !fits(h, p + 5)) return 0;
     p += 10;
     if (*p++ != HS_CLIPS) return 0;
     for (int c = 0; c < HS_CLIPS; c++) {
@@ -33,139 +37,238 @@ static int whole(house *h) {
             if (p >= end || *p < 0 || *p > 24) return 0;
             int boxes = *p++;
             if (end - p < 5 * boxes) return 0;
-            for (; boxes > 0; boxes--, p += 5) if (!box_fits(h, p)) return 0;
+            for (; boxes > 0; boxes--, p += 5) if (!fits(h, p)) return 0;
         }
     }
     return 1;
 }
-int house_open(house *h, const char *file) {
+int house_open(house *h, const char *file, int w, int tall) {
     struct stat st;
     int fd = open(file, O_RDONLY | O_CLOEXEC);
-    h->file = 0, h->last = -1;
+    if (h->file) munmap((void *)(uintptr_t)h->file, (size_t)h->size);
+    h->file = 0, h->last = -1, h->until = h->plans = 0, h->w = w, h->h = tall;
     for (int i = 0; i < 256; i++) for (int k = 0; k < 8; k++) ((uint8_t *)&h->eight[i])[k] = i & (128 >> k) ? 0 : 255;
     memset(h->page, 255, sizeof h->page), memset(h->out, 255, sizeof h->out);
     if (fd < 0) return -1;
-    if (!fstat(fd, &st) && st.st_size > 64 && st.st_size < 16000000) {
+    if (!fstat(fd, &st) && st.st_size > 512 && st.st_size < 32000000) {
         void *m = mmap(0, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
         if (m != MAP_FAILED) h->file = m, h->size = (long)st.st_size, h->n = (const int32_t *)(const void *)(h->file + 4);
     }
     close(fd);
-    if (h->file && (memcmp(h->file, "HSE1", 4) || !whole(h))) munmap((void *)(uintptr_t)h->file, (size_t)h->size), h->file = 0;
+    if (h->file && (memcmp(h->file, "HSE2", 4) || !whole(h, w, tall))) munmap((void *)(uintptr_t)h->file, (size_t)h->size), h->file = 0;
     return h->file ? 0 : -1;
 }
 
 /* ---- the page ---- */
 
-/* b: x, y, w, h, where its dots are. Nothing above row top is touched. */
-static void put(house *h, const int32_t *b, int top) {
+static const int32_t *clock_box(const house *h) { return h->n + N_CLOCK; }
+/* b: x, y, w, h, where its dots are; up: so many rows above its place. Only what lies under the bar. */
+static void put(house *h, const int32_t *b, int up) {
     if (!b || !b[2]) return;
-    const uint8_t *p = h->file + h->n[0] + b[4];
-    for (int y = b[1]; y < b[1] + b[3]; y++, p += b[2] / 8) {
-        if (y < top) continue;
-        uint8_t *to = h->page + y * HOUSE_W + b[0];
-        for (int i = 0; i < b[2] / 8; i++) memcpy(to + i * 8, &h->eight[p[i]], 8);
+    const uint8_t *p = h->file + h->n[0] + b[4], *empty = h->file + h->n[0] + h->n[N_PAGE + h->where] + b[1] * (h->w / 8) + b[0] / 8;
+    for (int y = b[1] - up; y < b[1] + b[3] - up; y++, p += b[2] / 8, empty += h->w / 8) {
+        if (y < HOUSE_BAR || y >= h->h) continue;
+        uint8_t *to = h->page + y * h->w + b[0];
+        if (!up) for (int i = 0; i < b[2] / 8; i++) memcpy(to + i * 8, &h->eight[p[i]], 8);
+        else for (int i = 0; i < b[2] / 8; i++) { /* in the air: only what is its own, not the roof it stood on */
+            uint64_t there, not_its_own = h->eight[p[i] ^ empty[i]];
+            memcpy(&there, to + i * 8, 8), there = (there & not_its_own) | (h->eight[p[i]] & ~not_its_own), memcpy(to + i * 8, &there, 8);
+        }
     }
 }
-static void rows(house *h, int night, int y0, int y1) { put(h, (int32_t[]){0, y0, HOUSE_W, y1 - y0, h->n[night ? 2 : 1] + y0 * HOUSE_W / 8}, 0); }
-static const int32_t *digit(const house *h, int i, int state) {
-    for (const int32_t *d = h->digit, *e = d + 9 * h->digits; d < e; d += 9) if (d[0] == h->count && d[1] == i && d[2] == h->d[i] && d[3] == state) return d + 4;
+/* The empty page in this box: x and w count in whole bytes. */
+static void ground(house *h, box b) {
+    const uint8_t *p = h->file + h->n[0] + h->n[N_PAGE + h->where];
+    for (int y = b.y; y < b.y + b.h; y++) for (int i = b.x / 8; i < (b.x + b.w) / 8; i++) memcpy(h->page + y * h->w + i * 8, &h->eight[p[y * (h->w / 8) + i]], 8);
+}
+static const int32_t *shape_of(const house *h, int i, house_digit d) {
+    for (const int32_t *q = h->digit, *e = q + DIGIT_N * h->digits; q < e; q += DIGIT_N) if (q[0] == h->count && q[1] == i && q[2] == d.digit && q[3] == d.stands) return q + 4;
     return 0;
 }
+static int pieces(const house *h, int i, house_digit d) { /* of how many pieces it is made */
+    int most = 0;
+    for (const int32_t *q = h->digit, *e = q + DIGIT_N * h->digits; q < e; q += DIGIT_N) if (q[0] == h->count && q[1] == i && q[2] == d.digit && q[3] < WHOLE && q[3] > most) most = q[3];
+    return most + 1;
+}
 int house_time(house *h, int hour, int minute) { /* 12 hours, no zero in front */
-    int o = hour % 12 ? hour % 12 : 12, d[4] = {o / 10, o % 10, minute / 10, minute % 10}, skip = o < 10, new = h->count != 4 - skip;
+    int o = hour % 12 ? hour % 12 : 12, d[4] = {o / 10, o % 10, minute / 10, minute % 10}, skip = o < 10, fresh = h->count != 4 - skip, new = fresh ? 2 : 0;
     h->count = 4 - skip;
-    for (int i = 0; i < h->count; i++) new |= h->d[i] != d[i + skip], h->d[i] = d[i + skip];
+    for (int i = 0; i < h->count; i++) {
+        h->was[i] = h->at[i];
+        if (h->at[i].digit == d[i + skip] && !fresh) continue;
+        h->at[i] = (house_digit){(signed char)d[i + skip], WHOLE, 0}, new |= 1;
+    }
     return new;
 }
-enum { BRICKS = 5, PLANKS = 2, PENCILS = 3, NO_PILE = 0, BOTH, ONLY_PLANKS }; /* the states in which a digit stands complete; what lies on the roof */
-static void add(box *out, int *n, const int32_t *a, const int32_t *b) {
-    box q = {0, 0, 0, 0};
-    if (a && a[2]) q = (box){a[0], a[1], a[2], a[3]};
-    if (b && b[2]) q = box_join(q, (box){b[0], b[1], b[2], b[3]});
-    q = box_cut(q, (box){0, HOUSE_BAR, HOUSE_W, HOUSE_H - HOUSE_BAR});
-    if (!box_empty(q) && *n < 24) out[(*n)++] = q;
+enum { NO_PILE, BOTH, ONLY_PLANKS };
+static void add(box *out, int *n, const house *h, const int32_t *b, int up) {
+    if (!b || !b[2] || *n >= 24) return;
+    box q = box_cut((box){b[0], b[1] - up, b[2], b[3]}, (box){0, HOUSE_BAR, h->w, h->h - HOUSE_BAR});
+    if (!box_empty(q)) out[(*n)++] = q;
 }
-/* Brings the clock into this state: rows of bricks, planks, pencils (-1 nothing), the pile. */
-static void clock_put(house *h, const signed char to[4], box *out, int *n) {
-    const int32_t *old[4], *was = h->piled ? h->pile + 5 * (h->piled - 1) : 0, *now = to[3] ? h->pile + 5 * (to[3] - 1) : 0;
-    int moved[4];
-    for (int i = 0; i < h->count; i++) {
-        int s = to[i == h->count - 1 ? 2 : i == h->count - 2 ? 1 : 0];
-        old[i] = h->s[i] >= 0 ? digit(h, i, h->s[i]) : 0, moved[i] = s != h->s[i], h->s[i] = s;
-    }
-    rows(h, 0, HOUSE_BAR, HOUSE_DATE_TOP); /* all above the roof, and its upper line: what stands there touches it */
-    put(h, now, HOUSE_BAR);
-    for (int i = 0; i < h->count; i++) {
-        const int32_t *b = h->s[i] >= 0 ? digit(h, i, h->s[i]) : 0;
-        put(h, b, HOUSE_BAR);
-        if (moved[i]) add(out, n, old[i], b);
-    }
-    if (to[3] != h->piled) add(out, n, was, now);
-    h->piled = to[3];
+static int alike(house_digit a, house_digit b) { return a.digit == b.digit && a.stands == b.stands && a.up == b.up; }
+/* Brings the clock into this state. */
+static void clock_put(house *h, const house_digit to[4], int piled, box *out, int *n) {
+    const int32_t *c = clock_box(h);
+    int first = *n;
+    for (int i = 0; i < h->count; i++) if (!alike(h->at[i], to[i])) add(out, n, h, shape_of(h, i, h->at[i]), h->at[i].up), add(out, n, h, shape_of(h, i, to[i]), to[i].up), h->at[i] = to[i];
+    if (piled != h->piled) { if (h->piled) add(out, n, h, h->pile + 5 * (h->piled - 1), 0); if (piled) add(out, n, h, h->pile + 5 * (piled - 1), 0); h->piled = piled; }
+    if (*n == first) return;
+    for (int i = first; i < *n; i++) ground(h, box_cut(out[i], (box){c[0], c[1], c[2], c[3]})); /* the clock's box ends in the line it stands on; what is below stays as it is: the date */
+    if (piled) put(h, h->pile + 5 * (piled - 1), 0);
+    for (int i = 0; i < h->count; i++) put(h, shape_of(h, i, h->at[i]), h->at[i].up); /* all of them: they stand close */
 }
-static const signed char stands[4] = {BRICKS, PLANKS, PENCILS, NO_PILE}, lies[4] = {0, -1, -1, BOTH};
-void house_draw(house *h, int how) {
+static void all_stand(const house *h, house_digit to[4]) { for (int i = 0; i < 4; i++) to[i] = h->at[i], to[i].stands = WHOLE, to[i].up = 0; }
+static void in_pieces(const house *h, house_digit to[4]) { for (int i = 0; i < 4; i++) to[i] = h->at[i], to[i].stands = i ? -1 : 0, to[i].up = 0; }
+void house_draw(house *h, int page, int clock) {
     box out[24];
     int n = 0;
-    h->until = h->plans = 0;
+    house_digit to[4];
+    h->until = h->plans = 0, h->where = page;
     if (!h->file) { memset(h->page, 255, sizeof h->page); return; }
-    rows(h, how == HOUSE_NIGHT, 0, HOUSE_H);
-    if (how == HOUSE_NIGHT) return;
+    ground(h, (box){0, 0, h->w, h->h});
+    if (page == PAGE_CELLAR && h->found) house_find(h, h->found);
+    if (page != PAGE_DAY || clock == CLOCK_NONE) return;
+    if (clock == CLOCK_PIECES) in_pieces(h, to); else all_stand(h, to);
     h->piled = 0;
-    for (int i = 0; i < 4; i++) h->s[i] = -1;
-    if (how == HOUSE_CLOCKLESS) return;
-    clock_put(h, stands, out, &n);
-    if (how == HOUSE_PIECES) clock_put(h, lies, out, &n);
+    for (int i = 0; i < 4; i++) h->at[i].stands = -1;
+    clock_put(h, to, clock == CLOCK_PIECES ? BOTH : NO_PILE, out, &n);
 }
-int house_room(int x, int y) {
-    for (int i = 0; i < HOUSE_ROOMS; i++) if (box_has((box){house_rooms[i].x, house_rooms[i].y, house_rooms[i].w, house_rooms[i].h}, x, y)) return i;
+void house_ground(house *h, box b) { if (h->file) ground(h, b); else for (int y = b.y; y < b.y + b.h; y++) memset(h->page + y * h->w + b.x, 255, (size_t)b.w); }
+int house_seconds(const house *h, int *x, int *foot) { return h->file ? *x = h->n[N_SECONDS + (h->count == 4)], *foot = h->n[N_SECONDS + 2], 1 : 0; }
+void house_date(const house *h, int *middle, int *foot) { *middle = h->file ? h->n[N_DATE] : h->w / 2, *foot = h->file ? h->n[N_DATE + 1] : 90; }
+
+/* Without the drawing: two columns of plain rooms. */
+box house_room(const house *h, int i) {
+    if (h->file) return (box){h->room[i * ROOM_N], h->room[i * ROOM_N + 1], h->room[i * ROOM_N + 2], h->room[i * ROOM_N + 3]};
+    int k = i <= SIGN ? i : i >= SKETCH && i <= ILLUSIONS ? i - SKETCH : i == LADDER ? 7 : -1, tall = (h->h - 120) / 4;
+    return k < 0 ? (box){0, 0, 0, 0} : (box){k % 2 * h->w / 2, 120 + k / 2 * tall, h->w / 2, tall};
+}
+int house_hit(const house *h, int x, int y) {
+    for (int i = h->where == PAGE_CELLAR ? SKETCH : WEB; i < (h->where == PAGE_CELLAR ? ROOMS : SKETCH); i++) if (box_has(house_room(h, i), x, y)) return i;
     return -1;
 }
-box house_lamp(int i) {
-    if (i == HOUSE_MORE) return (box){774, 1322, 216, 80}; /* the board of the sign */
-    return (box){house_rooms[i].x + 4, house_rooms[i].y + 4, house_rooms[i].w - 8, house_rooms[i].h - 58};
+box house_lamp(const house *h, int i) {
+    if (h->file) return (box){h->room[i * ROOM_N + 4], h->room[i * ROOM_N + 5], h->room[i * ROOM_N + 6], h->room[i * ROOM_N + 7]};
+    box b = house_room(h, i);
+    return (box){b.x + 10, b.y + 10, b.w > 20 ? b.w - 20 : 0, b.h > 20 ? b.h - 20 : 0};
+}
+
+/* ---- the clock changes ---- */
+
+enum { ROPE = 20, UP = 5, DOWN = 10 }; /* pictures; in which ones the old digit goes up and the new one comes down */
+static int hangs(const house *h) { return h->clip[HS_BUILDER][0] == ROPE && h->count == 3; } /* the builder and his rope need the room at the right end of the roof */
+/* What stands at place i in picture k of the change, k counted from its own beginning. */
+static house_digit changing(const house *h, int i, int k, const house_digit *new) {
+    static const short up[] = {26, 120, 270, 440}, down[] = {400, 270, 150, 62, 20, 0}, fall[] = {260, 90, 0, 24, 0};
+    house_digit old = h->was[i], d = *new;
+    int n = pieces(h, i, old), m = pieces(h, i, d);
+    if (k < 0) return old;
+    if (h->change == BY_ROPE) {
+        if (k < UP) return old;
+        if (k < UP + 4) { old.up = up[k - UP]; return old; }
+        if (k < DOWN) { d.stands = -1; return d; }
+        d.up = k < DOWN + 6 ? down[k - DOWN] : 0;
+        return d;
+    }
+    if (k < 2) { old.stands = (signed char)(k ? n / 3 : n * 2 / 3); if (!old.stands) old.stands = -1; return old; } /* the old one is taken down in two goes */
+    k -= 2;
+    if (h->change == FALLS) d.up = k < 5 ? fall[k] : 0;
+    else if (k < m - 1) d.stands = (signed char)(k + 1);
+    return d;
+}
+static int change_takes(const house *h) { return h->change == BY_ROPE ? ROPE : (h->change == FALLS ? 8 : 9) + h->late * 3; }
+static void rope(house *h, int k, box *out, int *n) {
+    static int was_x, was_y; /* the rope of the picture before */
+    const int32_t *c = clock_box(h), *q = shape_of(h, h->count - 1, h->at[h->count - 1]);
+    if (was_y) { int32_t b[5] = {was_x, HOUSE_BAR, 16, was_y - HOUSE_BAR, 0}; box a = {b[0], b[1], b[2], b[3]}; ground(h, box_cut(a, (box){c[0], c[1], c[2], c[3]})), add(out, n, h, b, 0); if (q) put(h, q, h->at[h->count - 1].up); }
+    was_y = 0;
+    if (k < 2 || k > 16 || (k >= UP + 4 && k < DOWN) || !q) return;
+    int top = q[1] - h->at[h->count - 1].up, end = k == 2 ? (HOUSE_BAR + top) / 2 : k == 16 ? (HOUSE_BAR + top) / 2 : top + 8, x = (q[0] + q[2] / 2) & ~7;
+    if (end <= HOUSE_BAR + 2) return;
+    for (int y = HOUSE_BAR; y < end; y++) { int lean = x + 6 + (y / 23 & 1); memset(h->page + y * h->w + lean, 0, 4); }
+    was_x = x, was_y = end;
+    add(out, n, h, (int32_t[]){x, HOUSE_BAR, 16, end - HOUSE_BAR, 0}, 0);
 }
 
 /* ---- movements ---- */
 
-static int length(const house *h, int what) { return what < HS_CLIPS ? *h->clip[what] : what == HS_SLEEPER ? 6 : 12; }
+static int length(const house *h, int what) { return what < HS_CLIPS ? *h->clip[what] : what == HS_SLEEPER ? 6 : what == HS_BUILD ? 12 : change_takes(h); }
 static void plan(house *h, int what, int at) {
     if (h->plans >= 12) return;
     h->plan[h->plans].what = what, h->plan[h->plans++].at = at;
     if (at + length(h, what) > h->until) h->until = at + length(h, what);
 }
 static void begin(house *h) { h->step = h->until = h->plans = 0; }
+void house_play(house *h, int what) { begin(h); if (h->file) plan(h, what, 0); }
 void house_come(house *h, int waking) { /* at most two at a time */
-    static const struct { int what, at; } all[] = {{HS_GLOBE, 11}, {HS_DRAWER, 18}, {HS_ROBOT, 21}, {HS_PENCIL, 28}, {HS_RUNNER, 30}, {HS_GEARS, 33}, {HS_READER, 45}, {HS_SCREEN, 47}, {HS_SLEEPER, 54}};
+    static const struct { int what, at; } all[] = {{HS_GLOBE, 11}, {HS_DRAWER, 18}, {HS_ROBOT, 21}, {HS_PENCIL, 28}, {HS_GEARS, 33}, {HS_READER, 45}, {HS_SCREEN, 47}, {HS_SLEEPER, 54}};
     begin(h);
     if (!h->file) return;
     if (waking) plan(h, HS_BUILD, 0);
     for (int i = 0; i < (int)(sizeof all / sizeof *all); i++) plan(h, all[i].what, all[i].at - (waking ? 0 : 8));
+    int run = 30 - (waking ? 0 : 8), most = 60 - length(h, HS_RUNNER);
+    plan(h, HS_RUNNER, run < most ? run : most);
+}
+void house_minute(house *h, unsigned any) {
+    int new[4], n = 0;
+    begin(h);
+    if (!h->file) return;
+    for (int i = 0; i < h->count; i++) if (!alike(h->at[i], h->was[i])) new[n++] = i;
+    if (!n) return;
+    h->change = n == 1 && new[0] == h->count - 1 && hangs(h) && any % 4 < 2 ? BY_ROPE : n == 1 && h->h > h->w && any % 4 == 2 ? FALLS : BY_HAND; /* on its side the page has no sky over the minutes to fall from */
+    h->late = n - 1;
+    plan(h, HS_CHANGE, 0);
+    if (h->change == BY_ROPE) plan(h, HS_BUILDER, 0);
 }
 int house_piece(house *h, unsigned any) {
-    int what = (int)(any % (HS_PIECES - 1));
-    if (h->last >= 0 && what >= h->last) what++;
-    begin(h);
-    if (h->file) h->last = what, plan(h, what, 0);
-    return what;
+    static const signed char alone[] = {HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_RUNNER, HS_WAVE, HS_SLEEPER};
+    int k = (int)(any % (sizeof alone - 1));
+    if (h->last >= 0 && k >= h->last) k++;
+    h->last = k, house_play(h, alone[k]);
+    return alone[k];
 }
-void house_wave(house *h) { begin(h); if (h->file) plan(h, HS_WAVE, 0); }
+static const int32_t *picture(const house *h, int what, int k) { /* how many boxes, then the boxes */
+    const int32_t *b = h->clip[what] + 1;
+    for (; k > 0; k--) b += 1 + 5 * *b;
+    return b;
+}
+void house_find(house *h, int what) {
+    h->found = what;
+    if (!h->file || what < 1 || what > FINDS || what > *h->clip[HS_FINDS]) return;
+    const int32_t *b = picture(h, HS_FINDS, what - 1);
+    for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, 0);
+}
 int house_step(house *h, box *out) {
-    static const signed char build[12][4] = {{0, -1, -1, BOTH}, {0, -1, -1, BOTH}, {1, -1, -1, ONLY_PLANKS}, {2, -1, -1, ONLY_PLANKS}, {3, -1, -1, ONLY_PLANKS}, {4, 0, -1, 0}, {5, 1, -1, 0}, {5, 2, -1, 0}, {5, 2, 1, 0}, {5, 2, 3, 0}, {5, 2, 2, 0}, {5, 2, 3, 0}};
+    static const struct { signed char bricks, planks, pencils; short up; signed char pile; } build[12] = /* the clock is built again when he wakes it */
+        {{0, 0, 0, 0, BOTH}, {0, 0, 0, 0, BOTH}, {1, 0, 0, 0, ONLY_PLANKS}, {2, 0, 0, 0, ONLY_PLANKS}, {3, 0, 0, 0, ONLY_PLANKS}, {4, 1, 0, 0, 0}, {5, 2, 0, 0, 0}, {5, 3, 0, 0, 0}, {5, 3, 1, 110, 0}, {5, 3, 1, 0, 0}, {5, 3, 1, 22, 0}, {5, 3, 1, 0, 0}};
+    static house_digit new[4];
     int n = 0, step = h->step++;
+    if (!step) memcpy(new, h->at, sizeof new); /* what will stand there in the end */
     for (int p = 0; p < h->plans; p++) {
         int k = step - h->plan[p].at, what = h->plan[p].what;
+        house_digit to[4];
         if (k < 0 || k >= length(h, what)) continue;
-        if (what == HS_BUILD) clock_put(h, build[k], out, &n);
-        else if (what == HS_SLEEPER) {
-            const int32_t *b = digit(h, 0, k < 5 ? 100 + k : 100);
-            if (k < 5) put(h, b, HOUSE_BAR);
-            else h->s[0] = -1, clock_put(h, stands, out, &n);
-            add(out, &n, b, 0);
+        if (what == HS_BUILD) {
+            for (int i = 0; i < h->count; i++) {
+                int m = pieces(h, i, h->at[i]), last = h->count - 1, stands = i < last - 1 ? (build[k].bricks == 5 ? WHOLE : build[k].bricks) : i < last ? (build[k].planks == 3 ? WHOLE : (m * build[k].planks + 2) / 3) : build[k].pencils ? WHOLE : 0;
+                to[i] = h->at[i], to[i].stands = (signed char)(stands || !i ? stands == m ? WHOLE : stands : -1), to[i].up = i == last && !(h->h < h->w) ? build[k].up : 0;
+            }
+            clock_put(h, to, build[k].pile, out, &n);
+        } else if (what == HS_CHANGE) {
+            if (!k) for (int i = 0; i < h->count; i++) h->at[i] = h->was[i]; /* what he sees until now */
+            for (int i = 0, late = 0; i < h->count; i++) to[i] = alike(h->was[i], new[i]) ? new[i] : changing(h, i, k - 3 * late++, &new[i]);
+            clock_put(h, to, 0, out, &n);
+            if (h->change == BY_ROPE) rope(h, k, out, &n);
+        } else if (what == HS_SLEEPER) {
+            house_digit d = h->at[0];
+            d.stands = (signed char)(100 + k);
+            const int32_t *b = k < 5 ? shape_of(h, 0, d) : 0;
+            if (b) put(h, b, 0), add(out, &n, h, b, 0);
+            else if (k == 5) { b = shape_of(h, 0, h->at[0]); if (b) put(h, b, 0), add(out, &n, h, b, 0); }
         } else {
-            const int32_t *b = h->clip[what] + 1;
-            for (int j = 0; j < k; j++) b += 1 + 5 * *b;
-            for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, HOUSE_BAR), add(out, &n, b, 0);
+            const int32_t *b = picture(h, what, k);
+            for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, 0), add(out, &n, h, b, 0);
         }
     }
     if (h->step >= h->until) h->until = h->plans = 0;
@@ -176,14 +279,15 @@ int house_step(house *h, box *out) {
 
 box house_out(house *h, box b) {
     box changed = {0, 0, 0, 0};
-    b = box_cut((box){b.x - 1, b.y - 1, b.w + 2, b.h + 2}, (box){0, 0, HOUSE_W, HOUSE_H}); /* the dots around it may look different, too */
+    const int w = h->w, tall = h->h;
+    b = box_cut((box){b.x - 1, b.y - 1, b.w + 2, b.h + 2}, (box){0, 0, w, tall}); /* the dots around it may look different, too */
     if (box_empty(b)) return changed;
-    uint8_t from[HOUSE_W];
-    int l = HOUSE_W, r = -1, t = -1, u = -1, x1 = b.x + b.w;
+    uint8_t from[1448];
+    int l = w, r = -1, t = -1, u = -1, x1 = b.x + b.w;
     for (int y = b.y; y < b.y + b.h; y++) {
-        const uint8_t *at = h->page + y * HOUSE_W;
-        kit_smooth(y ? at - HOUSE_W : at, at, y + 1 < HOUSE_H ? at + HOUSE_W : at, b.x, x1, HOUSE_W, from);
-        uint8_t *to = h->out + y * HOUSE_W;
+        const uint8_t *at = h->page + y * w;
+        kit_smooth(y ? at - w : at, at, y + 1 < tall ? at + w : at, b.x, x1, w, from);
+        uint8_t *to = h->out + y * w;
         if (!memcmp(from + b.x, to + b.x, (size_t)b.w)) continue;
         int i = b.x, j = x1 - 1;
         while (from[i] == to[i]) i++;

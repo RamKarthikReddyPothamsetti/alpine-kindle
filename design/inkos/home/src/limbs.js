@@ -1,0 +1,4 @@
+// Arms and legs that reach a point: [upper, lower] for man(). bend 1 or -1: which way the knee or elbow goes. arm: from the shoulder, else from the hips. (From round8/src/base.js.)
+function reach(from, to, s, { d = 1, bend = 1, arm = 1 } = {}) { const A = s * (arm ? .48 : .6), B = s * (arm ? .5 : .6), dx = d * (to[0] - from[0]), dy = to[1] - from[1], D = Math.max(Math.abs(A - B) + .5, Math.min(Math.hypot(dx, dy), A + B - .4)), u = Math.atan2(dx, dy) + bend * Math.acos(Math.max(-1, Math.min(1, (A * A + D * D - B * B) / (2 * A * D)))), k = D / Math.max(1, Math.hypot(dx, dy)); return [u, Math.atan2(dx * k - A * Math.sin(u), dy * k - A * Math.cos(u))]; }
+const shoulder = (hip, s, lean, d = 1) => [hip[0] + d * Math.sin(Math.PI - lean) * s * .8, hip[1] + Math.cos(Math.PI - lean) * s * .8];
+module.exports = { reach, shoulder };

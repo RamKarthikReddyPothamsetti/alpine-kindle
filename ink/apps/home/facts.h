@@ -7,5 +7,5 @@ void   facts_open(facts *, const char *root);
 void   facts_read(facts *, bar_facts *);         /* at most a few small files. home.c asks at most once a second */
 double facts_steady(const facts *);              /* ms; never jumps */
 double facts_clock(const facts *);               /* ms since 1970 */
-void   facts_time(double clock, int *hour, int *minute, char date[40]); /* here; date: "Monday 21 December" */
+void   facts_time(double clock, int *hour, int *minute, int *day, int *second, char date[40]); /* here; day: month * 100 + day; date: "Monday 21 December" */
 #endif

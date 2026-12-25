@@ -77,12 +77,12 @@ void facts_read(facts *f, bar_facts *b) {
     b->wifi = wifi(f), b->computer = computer(f);
 }
 
-void facts_time(double clock, int *hour, int *minute, char out[40]) {
+void facts_time(double clock, int *hour, int *minute, int *day_of_year, int *second, char out[40]) {
     static const char *const day[7] = {"Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"}; /* 1 Jan 1970 was a Thursday */
     static const char *const month[12] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
     time_t local = (time_t)(clock / 1e3) + ZONE_MIN * 60;
     struct tm t;
     gmtime_r(&local, &t);
-    *hour = t.tm_hour, *minute = t.tm_min;
+    *hour = t.tm_hour, *minute = t.tm_min, *day_of_year = (t.tm_mon + 1) * 100 + t.tm_mday, *second = t.tm_sec;
     snprintf(out, 40, "%s %d %s", day[local / 86400 % 7], t.tm_mday, month[t.tm_mon]);
 }

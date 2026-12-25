@@ -1,8 +1,8 @@
 /* rules.c: Home with a clock of its own, so that a night takes a moment. Ink is played by the few functions below: one page, painted as app.c paints it.
- * ours against today's house, every picture of every movement; what he sees is always what the house is; and the times, the alarms, the taps. */
+ * What he sees is always what the house is; whatever moves ends in the page at rest; and the times, the alarms, the taps, upright and on its side. Its folder holds the drawings;
+ * with a second word every picture of a few movements is written there (P5), to look at. */
 #define HOME_TEST
 #include "../home.c"
-#include "old.h"
 #include <math.h>
 
 static double steady = 1e6, wall; /* ms */
@@ -10,7 +10,8 @@ static int reads, battery_now = 72, checks, failed, wakes, alarms_off = 1, paint
 static double alarm_at;
 static int idle;
 static char opened[32];
-static uint8_t seen[WIRE_PAGE], before[HOUSE_W * HOUSE_H];
+static uint8_t seen[WIRE_PAGE];
+static const char *film; static int film_n;
 static box dirty;
 static home h;
 static ink_app a;
@@ -28,26 +29,48 @@ void ink_open_app(ink_app *x, const char *name) { (void)x; snprintf(opened, size
 static int saver;
 int ink_saver(const ink_app *x) { (void)x; return saver; }
 void ink_leaves(ink_app *x) { (void)x; }
+static int wish;
+void ink_can_turn(ink_app *x, int can) { if (x->turned != (can && wish)) x->turned = can && wish, dirty = ink_all(x); } /* in the other shape all is painted anew */
 void ink_leave(ink_app *x) { (void)x; ok(0, "Home leaves", 0); }
 void ink_look(ink_app *x, int look, box b) { (void)x; ok(!box_empty(b), "a look for nothing", look); if (look == INK_FILM) films++; else texts++; }
 int ink_run(ink_app *x, const ink_calls *c, void *me) { (void)x, (void)c, (void)me; return 0; }
 
 static void paint(void) {
     if (!a.visible || box_empty(dirty)) return;
-    paper p = {seen, WIRE_W, WIRE_H, WIRE_STRIDE, dirty};
-    for (int y = dirty.y; y < dirty.y + dirty.h; y++) memset(seen + y * WIRE_STRIDE + dirty.x, 255, (size_t)dirty.w);
+    const int stride = wire_stride(a.turned);
+    paper p = {seen, ink_all(&a).w, ink_all(&a).h, stride, dirty};
+    for (int y = dirty.y; y < dirty.y + dirty.h; y++) memset(seen + y * stride + dirty.x, 255, (size_t)dirty.w);
     calls.draw(&a, &p, dirty), dirty = (box){0, 0, 0, 0}, paints++;
+    if (!film) return;
+    char f[400];
+    snprintf(f, sizeof f, "%s%03d.pgm", film, film_n++);
+    FILE *o = fopen(f, "w");
+    if (!o) return;
+    fprintf(o, "P5 %d %d 255\n", p.w, p.h);
+    for (int y = 0; y < p.h; y++) fwrite(seen + y * stride, 1, (size_t)p.w, o);
+    fclose(o);
 }
-static int right(void) { /* he sees what `out` holds, turned over in the dark look: the page, with grey only where black and white meet */
-    uint8_t turn = a.dark && h.page != NIGHT ? 255 : 0;
-    for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) if ((seen[y * WIRE_STRIDE + x] ^ turn) != h.house.out[y * HOUSE_W + x]) return 0;
-    for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) {
-        int v = h.house.out[y * HOUSE_W + x], black = 0, white = 0;
-        if (v == h.house.page[y * HOUSE_W + x]) continue;
-        for (int j = y ? y - 1 : 0; j <= y + 1 && j < HOUSE_H; j++) for (int i = x ? x - 1 : 0; i <= x + 1 && i < HOUSE_W; i++) if (h.house.page[j * HOUSE_W + i]) white = 1; else black = 1;
-        if ((v != 85 && v != 170) || !black || !white) return 0;
+static int right(void) { /* he sees what `out` holds, turned over in the dark look; and `out` is `page`, with grey only at the steps of a line */
+    uint8_t turn = a.dark && h.page != PAGE_NIGHT ? 255 : 0;
+    const int w = h.house.w, tall = h.house.h, stride = wire_stride(a.turned);
+    if (w != ink_all(&a).w || tall != ink_all(&a).h) return 0;
+    for (int y = 0; y < tall; y++) for (int x = 0; x < w; x++) {
+        int v = h.house.out[y * w + x], d = h.house.page[y * w + x];
+        if ((seen[y * stride + x] ^ turn) != v || (v != d && v != 85 && v != 170)) return 0;
     }
     return 1;
+}
+/* Is the page the one that is painted when nothing has moved? */
+static int at_rest(void) {
+    static uint8_t now[HOUSE_DOTS];
+    size_t n = (size_t)(h.house.w * h.house.h);
+    if (h.house.until) return 0;
+    memcpy(now, h.house.page, n), house_draw(&h.house, h.page, CLOCK_STANDS), words(&h); if (h.second >= 0 && h.page == PAGE_DAY) words_seconds(&h.house, h.second);
+    if (!memcmp(now, h.house.page, n)) return 1;
+    int l = 9999, t = 9999, r = 0, u = 0;
+    for (int i = 0; i < (int)n; i++) if (now[i] != h.house.page[i]) { int x = i % h.house.w, y = i / h.house.w; l = x < l ? x : l, r = x > r ? x : r, t = y < t ? y : t, u = y; }
+    printf("  not at rest: %d to %d, %d to %d\n", l, r, t, u);
+    return 0;
 }
 static int same_page = -1; /* what Home said when he came back: may he see the page as he left it? */
 static void come(int kind) { static int look; a.visible = 1, same_page = kind == WIRE_AGAIN ? !calls.same || calls.same(&a) : -1; if (kind == WIRE_NIGHT || look != a.dark) dirty = ink_all(&a); look = a.dark; calls.show(&a, "", kind), paint(); }
@@ -65,153 +88,69 @@ static void pass(double ms) {
     wall += end - steady, steady = end;
 }
 static void set(int day, int hour, int minute, int second) { wall = 1797532200e3 + ((day * 24. + hour) * 60 + minute) * 60e3 + second * 1e3; } /* day 0: Friday 18 December 2026, at midnight here */
+static void press(int room) { box b = house_room(&h.house, room); opened[0] = 0, tapped(&a, b.x + b.w / 2, b.y + b.h / 2, -1), paint(); }
+static void pull(int far) { wire m = {.kind = WIRE_DRAG_END, .at = {500, 700, 10, far}}; other(&a, &m), paint(); }
 
-static long differs(void) { long n = 0; for (int i = HOUSE_BAR * HOUSE_W; i < HOUSE_W * HOUSE_H; i++) n += h.house.page[i] != old_page[i]; return n; }
-/* One programme, ours beside today's: the same dots after every picture, the same boxes, and all that changed lies in what Ink was told. */
-static void beside(const char *what, int nr) {
-    int k = 0;
-    for (; h.house.until && old_moves(); k++) {
-        int q[24][4], m = old_step(q), n;
-        box b[24], told = {0, 0, 0, 0};
-        memcpy(before, h.house.out, sizeof before);
-        n = house_step(&h.house, b);
-        ok(n == m && differs() == 0, what, nr * 1000 + k);
-        for (int i = 0; i < n && i < m; i++) ok(b[i].x == q[i][0] && b[i].y == q[i][1] && b[i].w == q[i][2] && b[i].h == q[i][3], "the same boxes", nr * 1000 + k);
-        for (int i = 0; i < n; i++) told = box_join(told, house_out(&h.house, b[i]));
-        int beyond = 0;
-        for (int y = 0; y < HOUSE_H; y++) for (int x = 0; x < HOUSE_W; x++) beyond += before[y * HOUSE_W + x] != h.house.out[y * HOUSE_W + x] && !box_has(told, x, y);
-        ok(!beyond, "changed without a word to Ink", beyond);
-        if (k % 6 == 0) memcpy(before, h.house.out, sizeof before), ok(box_empty(house_out(&h.house, ink_all(&a))) && !memcmp(before, h.house.out, sizeof before), "the part is as the whole page would be", nr * 1000 + k);
+/* One way to hold the Kindle, from the first look to the night. */
+static void all_of_it(int turned) {
+    static const int at[][2] = {{9, 41}, {9, 49}, {9, 59}, {10, 25}, {12, 59}, {23, 59}, {0, 9}, {7, 0}};
+    wish = turned, set(0, 15, 42, 3), h.here = 0, come(WIRE_AGAIN), ok(right() && h.house.until, "the first page", turned);
+    pass(10500), ok(right() && at_rest(), "after ten seconds all is still, and as if nothing had moved", h.house.until);
+    int hows = 0;
+    for (int i = 0; i < 8; i++) for (int k = 0; k < 4; k++) { /* the minute changes before his eyes: every way it can */
+        set(0, at[i][0], at[i][1], 48), go(), come(WIRE_AGAIN), pass(11500), h.next_piece = 1e18, calls.tapped(&a, 2, 60, -1), go(), come(WIRE_AGAIN), h.house.until = h.house.plans = 0, settle(&a, &h, 0), paint();
+        for (h.any = (unsigned)(i * 91 + k * 7 + 5); (any(&h), h.any) % 4 != (unsigned)k;) {}
+        unsigned keep = h.any;
+        house_digit old[4]; memcpy(old, h.house.at, sizeof old);
+        steady += 100, wall += 13000, look_at_clock(&h), h.any = keep;
+        int pictures = 0, longer = i == 2 || i == 4; /* 9:59 and 12:59: one digit more, or less, and all stand elsewhere: it is painted anew */
+        if (!longer) house_minute(&h.house, (unsigned)k), hows |= 1 << h.house.change;
+        for (box b[24]; h.house.until && pictures < 40; pictures++) { for (int j = 0, n = house_step(&h.house, b); j < n; j++) ink_change(&a, house_out(&h.house, b[j])); paint(); if (!right()) ok(0, "a picture of the change is not what he sees", i * 1000 + k * 100 + pictures); }
+        settle(&a, &h, 0), box_empty(dirty) ? (void)0 : paint(); /* the day may be another one */
+        ok((longer || pictures > 6) && pictures <= 20 && right(), "the minute changes", i * 1000 + k * 100 + pictures);
     }
-    ok(!h.house.until && !old_moves(), "both end together", nr);
-}
-/* He ducks, comes up and waves: only in his room, and in the end everything stands as before. */
-static void waves(void) {
-    static uint8_t rest[HOUSE_W * HOUSE_H];
-    const box r = {house_rooms[HOUSE_SONNET].x, house_rooms[HOUSE_SONNET].y, house_rooms[HOUSE_SONNET].w, house_rooms[HOUSE_SONNET].h};
-    int pictures = 0, moved = 0, beyond = 0;
-    house_out(&h.house, ink_all(&a)), memcpy(rest, h.house.out, sizeof rest);
-    for (; h.house.until; pictures++) {
-        box b[24], told = {0, 0, 0, 0};
-        for (int i = 0, n = house_step(&h.house, b); i < n; i++) told = box_join(told, house_out(&h.house, b[i]));
-        moved += !box_empty(told), beyond += !box_empty(told) && box_cut(told, r).w * box_cut(told, r).h != told.w * told.h;
-    }
-    ok(pictures == 17 && moved == 17 && !beyond, "the wave: 17 pictures, all in his room", pictures * 100 + moved + beyond);
-    ok(!memcmp(rest, h.house.out, sizeof rest), "after the wave all is as before", 0);
-}
-static void same_as_today(void) {
-    static const int at[][2] = {{0, 5}, {7, 0}, {10, 25}, {13, 7}, {18, 48}, {21, 41}, {23, 59}, {12, 30}};
-    for (int i = 0; i < 8; i++) for (int how = HOUSE_RESTS; how <= HOUSE_NIGHT; how++) {
-        house_time(&h.house, at[i][0], at[i][1]), house_draw(&h.house, how), words_date(h.house.page, "Tuesday 22 December", how == HOUSE_NIGHT);
-        old_draw(at[i][0], at[i][1], how == HOUSE_NIGHT, "Tuesday 22 December");
-        if (how == HOUSE_PIECES) old_pieces();
-        ok(differs() == 0, "the page as today", i * 10 + how);
-    }
-    for (int waking = 0; waking < 2; waking++) for (int i = 0; i < 2; i++) {
-        house_time(&h.house, at[i + 2][0], at[i + 2][1]), house_draw(&h.house, waking ? HOUSE_PIECES : HOUSE_RESTS), house_out(&h.house, ink_all(&a));
-        old_draw(at[i + 2][0], at[i + 2][1], 0, "");
-        if (waking) old_pieces();
-        house_come(&h.house, waking), old_come(waking), ok(h.house.until <= 60, "within ten seconds", h.house.until), beside("he comes Home, picture", waking * 10 + i);
-    }
-    int waved = 0;
-    for (int i = 0, last = -1; i < 40; i++) {
-        int w = house_piece(&h.house, (unsigned)(i / 2) * 7919u);
-        ok(w != last && w >= 0 && w < HS_PIECES, "never the same twice", w), last = w;
-        if (w == HS_WAVE) waves(), waved++;
-        else old_piece(w > HS_WAVE ? w - 1 : w), beside("one piece, picture", 100 + i); /* the house of before has no wave */
-    }
-    ok(waved > 0, "now and then he waves by himself", waved);
-    h.house.last = -1;
-}
+    ok(hows == (turned ? 1 << BY_HAND : 1 << BY_ROPE | 1 << FALLS | 1 << BY_HAND), "in all its ways", hows);
+    set(0, 9, 41, 30), go(), come(WIRE_AGAIN), pass(20000);
+    for (int i = 0, n = 0; i < 40; i++) { house_piece(&h.house, any(&h)), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(7000); while (h.house.until) pass(200); n += !right() || !at_rest(); if (i == 39) ok(!n, "every piece ends as it began", n); }
+    pass(16 * 60000), wakes = 0; int p = paints; pass(10 * 60000), ok(paints - p == 10 && wakes <= 100 && right() && at_rest(), "untouched for long: only the minutes", paints - p);
+    set(0, 9, 30, 5), go(), come(WIRE_AGAIN), pass(12000), h.next_piece = 1e18, p = paints; int s = h.second; pass(9000), ok(h.second == s && s >= 0 && paints == p, "the seconds stand still", h.second);
+    press(SKY), p = paints, pass(9000), ok(h.second != s && paints - p >= 8 && right() && at_rest() && !opened[0], "a tap on the time: they run", paints - p), press(SKY), s = h.second, pass(3000), ok(h.second == s, "the next one stops them", h.second);
 
-int main(int argc, char **argv) {
-    char list[400], dir[300], old[310];
-    snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "."), snprintf(old, sizeof old, "%s/old", dir), snprintf(list, sizeof list, "%s/home", dir);
-    home_open(&h, list, "");
-    if (!h.house.file || old_open(old)) { printf("1 checks, 1 failed: no house.bin in %s\n", dir); return 1; }
-    setvbuf(stdout, 0, _IOLBF, 0), a.me = &h, memset(seen, 255, sizeof seen);
-    same_as_today();
-
-    /* the first time: at rest, then all moves once, then rest; the minute goes on */
-    memset(h.house.out, 255, sizeof h.house.out);
-    set(0, 15, 42, 3), come(WIRE_NEW), ok(right() && h.house.until, "the first page", 0), ok(!strcmp(h.date, "Friday 18 December"), h.date, 0);
-    pass(10500), ok(!h.house.until && right(), "after ten seconds all is still", h.house.until), ok(films > 20 && films <= 60 && texts == 1, "what moves is a film, and in the end text again", films * 100 + texts);
-    int p = paints;
-    pass(6000), ok(paints == p, "then nothing is painted", paints - p);
-    pass(43000), ok(h.house.d[2] == 3 && right(), "a minute later the clock is right", h.house.d[2]);
-    p = paints, wakes = 0;
-    pass(10 * 60000), ok(paints - p > 60 && wakes < 700, "ten minutes: minutes and pieces", wakes);
-    pass(20 * 60000), p = paints, wakes = 0;
-    pass(60000 - fmod(wall, 60000) + 100), p = paints, wakes = 0;
-    pass(10 * 60000), ok(paints - p == 10, "untouched for long: only the minutes", paints - p), ok(wakes <= 10 + 60 + 31, "so often it wakes up in ten minutes", wakes);
-    printf("at rest Home wakes up %.1f times a minute, paints %.1f times\n", wakes / 10., (paints - p) / 10.);
-    int r = reads;
-    pass(60000), ok(reads - r <= 7, "the bar's facts are read seldom", reads - r);
-    battery_now = 71, p = paints, pass(11000), ok(paints > p && h.bar.battery == 71 && right(), "the bar follows", h.bar.battery);
-
-    /* he holds the crab: it waves, also in the middle of something else; any other room does nothing when held */
-    p = paints, held(&a, 300, 700, -1), ok(!h.house.until, "Web held: nothing", 0);
-    held(&a, 780, 700, -1), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(3500), ok(!h.house.until && right() && paints - p >= 17, "and then he rests", paints - p);
-    go(), come(WIRE_AGAIN), pass(4000), held(&a, 780, 700, -1), pass(3500), ok(!h.house.until && right(), "held while others move: all in its place", h.house.until);
-
-    /* midnight */
-    set(0, 23, 59, 40), go(), come(WIRE_AGAIN), pass(15000), ok(h.house.count == 4 && h.house.d[0] == 1 && h.house.d[1] == 1, "before midnight", h.house.d[1]);
-    pass(10000), ok(h.house.d[1] == 2 && h.house.d[2] == 0 && h.house.d[3] == 0 && !strcmp(h.date, "Saturday 19 December") && right(), h.date, 0);
-    pass(3600e3), ok(h.house.count == 3 && h.house.d[0] == 1 && right(), "one o'clock has three digits", h.house.count);
-
-    /* behind another app: no alarm at all. An hour later the page is right at once */
-    pass(1000), go(), wakes = 0, p = paints, r = reads, pass(3600e3), ok(alarms_off && !wakes && paints == p && reads == r, "nothing in the background", wakes);
-    come(WIRE_AGAIN), ok(right() && h.house.d[0] == 2 && h.house.until, "back after an hour", h.house.d[0]), ok(!same_page, "he never sees the old time first", same_page);
-    pass(3000), go(), come(WIRE_AGAIN), ok(same_page == 1, "back in the same minute: he sees the page at once", same_page), old_draw(2, h.house.d[1] * 10 + h.house.d[2], 0, h.date), ok(differs() == 0 && right(), "broken off in the middle, and back: all in its place", differs());
-
-    /* night */
-    for (int from = 0; from < 2; from++) {
-        if (from) go();
-        come(WIRE_NIGHT), old_draw(2, h.house.d[1] * 10 + h.house.d[2], 1, h.date), ok(differs() == 0 && right() && alarms_off, "asleep as today", differs());
-        if (from) { go(), come(WIRE_AGAIN), ok(h.house.s[0] == 5, "it was woken in another app: the clock stands", h.house.s[0]); continue; }
-        pass(8 * 3600e3), come(WIRE_AGAIN), ok(right() && h.house.s[0] == 0 && h.house.piled, "awake: the clock lies in pieces", h.house.s[0]);
-        pass(2500), ok(h.house.s[0] == 5 && right() && h.house.d[0] == 1 && h.house.d[1] == 0, "and is built", h.house.d[0]), pass(8000), ok(!h.house.until, "then still", 0);
-    }
-    /* taps */
     static const char *const to[] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings"};
-    pass(12000);
-    for (int i = 0; i < HOUSE_MORE; i++) {
-        int x = house_rooms[i].x + house_rooms[i].w / 2, y = house_rooms[i].y + 100;
-        opened[0] = 0, tapped(&a, x, y, -1), ok(!strcmp(opened, to[i]), house_rooms[i].name, 0), opened[0] = 0, tapped(&a, x, y + 130, -1), ok(!strcmp(opened, to[i]), "its name", i);
-        box b = thing(&a, x, y + 130, -1);
-        ok(box_has(b, x, y) && !box_has(b, x, y + 130) && b.w == house_rooms[i].w - 8, "its lamp goes out", i);
-    }
-    opened[0] = 0, p = paints;
-    for (int i = 0; i < 4; i++) { int x[] = {300, 536, 20, 300}, y[] = {300, 520, 700, 1400}; opened[0] = 0, tapped(&a, x[i], y[i], -1), ok(i < 2 ? !strcmp(opened, "clock") : !opened[0], "the clock and the date open Clock, the margin and the ground nothing", i); ok(box_empty(thing(&a, x[i], y[i], -1)), "and none of them turns dark", i); }
-    opened[0] = 0, tapped(&a, 300, HOUSE_BAR - 1, -1), ok(!opened[0], "the bar on top opens nothing", 0);
-    ok(back(&a) && h.page == THE_HOUSE, "there is nothing behind the house", 0);
-    tapped(&a, 870, 1360, -1), paint(), ok(h.page == MORE && right() && alarms_off, "more: nothing wakes it there", h.page);
-    for (int k = 0; k < h.more.n; k++) {
-        const more_row *q = &more_rows[h.more.row[k]];
-        box b = more_box(&h.more, h.more.row[k]);
-        opened[0] = 0, tapped(&a, b.x + b.w / 2, b.y + b.h / 2, -1), ok(!strcmp(opened, q->app), q->says, k);
-        box c = thing(&a, b.x + b.w / 2, b.y + b.h / 2, -1);
-        ok(!memcmp(&b, &c, sizeof b) && b.x >= 0 && b.y >= 0 && b.x + b.w <= HOUSE_W && b.y + b.h <= HOUSE_H, "its row turns dark", k);
-    }
-    ok(h.more.n == (argc > 2 ? atoi(argv[2]) : 0), "as many rows as programs", h.more.n);
-    ok(back(&a) && h.page == THE_HOUSE, "back from more", h.page), paint(), old_draw(10, 0, 0, ""), house_time(&h.house, 10, 0), ok(right() && h.house.until, "the house again", 0);
-    tapped(&a, 870, 1360, -1), paint(), tapped(&a, 60, 80, -1), paint(), ok(h.page == THE_HOUSE && right(), "the arrow leads back, too", h.page);
-    tapped(&a, 870, 1360, -1), paint(), p = paints, pass(100000), ok(paints == p && right(), "more, in the middle of a movement: still", paints - p), go(), come(WIRE_AGAIN), ok(h.page == THE_HOUSE && right(), "from another app always to the house", h.page);
-    go(), come(WIRE_AGAIN), pass(3000), p = h.house.step, a.dark = 1, come(WIRE_AGAIN), ok(right() && h.house.step == p && h.house.until, "the dark look: at once, and what moves goes on", h.house.step);
-    pass(9000), ok(right() && !h.house.until, "dark at rest", 0), tapped(&a, 870, 1360, -1), paint(), ok(right() && h.house.out[88 * HOUSE_W + 4 * 100] == 255, "more, dark: without squares", 0);
-    a.dark = 0, come(WIRE_AGAIN), ok(right() && h.page == MORE && h.house.out[88 * HOUSE_W + 4 * 100] == 0, "more, light again: still more, with squares", h.page), back(&a), paint();
-    for (int i = 0; i < 120; i++) pass(i * 37 % 9000), go(), a.dark = i % 5 == 0, pass(i * 991 % 400000), come(i % 7 ? WIRE_AGAIN : WIRE_NIGHT), ok(right(), "in and out, at any moment", i);
+    for (int i = WEB; i <= SETTINGS; i++) press(i), ok(!strcmp(opened, to[i]), "a room opens its app", i);
+    press(DATE), ok(!strcmp(opened, "clock"), "the date opens Clock", 0);
+    box l = house_lamp(&h.house, WEB), t = thing(&a, l.x + 9, l.y + 9, -1); ok(!memcmp(&l, &t, sizeof l) && l.w > 300, "its lamp goes out under his finger", l.w);
+    press(SIGN), ok(h.page == PAGE_CELLAR && right() && at_rest() && !opened[0], "more leads into the cellar", h.page);
+    static const char *const low[] = {"sketch", "clock", "video", "illusions"};
+    for (int i = SKETCH; i <= ILLUSIONS; i++) press(i), ok(!strcmp(opened, low[i - SKETCH]), "a room under the house", i);
+    h.digs = h.house.found = 0, settle(&a, &h, 0), paint();
+    for (int i = 1; i <= 21; i++) { press(DIGGER), pass(3000); if (i == 2 || i == 3 || i == 21) ok(h.house.found == (i < 3 ? 0 : i < 7 ? 1 : 4) && right() && at_rest(), "he digs, and finds something", i * 10 + h.house.found); }
+    p = paints, pass(200000), ok(paints - p <= 1, "it is quiet down there", paints - p), press(LADDER), ok(h.page == PAGE_DAY && right(), "the ladder leads up", h.page);
+    pull(-300), ok(h.page == PAGE_CELLAR && right(), "pulled up: the cellar", 0), pull(-300), ok(h.page == PAGE_CELLAR, "there is nothing below it", 0), pull(300), ok(h.page == PAGE_DAY && right(), "pulled down: the house", 0);
+    pull(-300), back(&a), paint(), ok(h.page == PAGE_DAY && right(), "Back, too", 0), pull(-300), go(), come(WIRE_AGAIN), ok(h.page == PAGE_DAY && right(), "from another app always to the house", 0);
+    pass(12000), held(&a, house_room(&h.house, SONNET).x + 100, house_room(&h.house, SONNET).y + 90, -1), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(4000), ok(right() && at_rest(), "and rests", 0);
 
-    /* the battery saver: the house keeps still, and the bar is looked at seldom */
-    long f;
-    saver = 0, go(), come(WIRE_AGAIN), pass(20000), f = films, r = reads, pass(300000);
-    ok(films > f && reads - r > 20, "without the saver a piece moves now and then, and the bar is looked at every 10 seconds", films - f);
-    saver = 1, go(), come(WIRE_AGAIN), ok(!h.house.until && right(), "the saver: Home does not move when he comes", 0);
-    f = films, r = reads, pass(300000), ok(films == f && !h.house.until && right(), "and no piece moves by itself", films - f), ok(reads - r <= 8, "the bar is looked at once a minute", reads - r);
-    saver = 0;
-
-    /* without the drawing */
-    house_open(&h.house, "/nowhere"), go(), dirty = ink_all(&a), come(WIRE_AGAIN), pass(100000), opened[0] = 0, tapped(&a, 200, 600, -1), ok(right() && !strcmp(opened, "web"), "no house.bin: plain rooms that work", 0);
+    wish = !turned, come(WIRE_AGAIN), ok(right() && at_rest() && h.house.w == (turned ? 1072 : 1448), "Rotate, while he looks at it", h.house.w), wish = turned, come(WIRE_AGAIN), ok(right() && at_rest(), "and back", 0);
+    come(WIRE_NIGHT), ok(right() && alarms_off && h.house.page[60 * h.house.w + 2] == 0, "asleep", 0), pass(3600e3), come(WIRE_AGAIN), ok(right() && h.house.at[0].stands == 0 && h.house.piled, "awake: the clock lies in pieces", 0), pass(2500), ok(h.house.at[0].stands == 9 && right(), "and is built", 0), pass(9000), ok(at_rest() && right(), "all in its place", 0);
+    go(), come(WIRE_NIGHT), go(), come(WIRE_AGAIN), ok(h.house.at[0].stands == 9 && right(), "it was woken in another app: the clock stands", 0);
+    for (int i = 0; i < 80; i++) { pass(i * 37 % 9000); if (i % 3 == 0) press(i % ROOMS); go(), a.dark = i % 5 == 0, wish = turned ^ (i % 11 == 0), pass(i * 991 % 400000), come(i % 7 ? WIRE_AGAIN : WIRE_NIGHT); if (!right()) ok(0, "in and out, at any moment", i); }
+    a.dark = 0, wish = turned, go(), come(WIRE_AGAIN);
+    long f = films; saver = 1, go(), come(WIRE_AGAIN), pass(300000), ok(films == f && right() && at_rest(), "the battery saver: nothing moves", films - f), saver = 0;
+}
+int main(int argc, char **argv) {
+    char program[400], roll[420];
+    snprintf(program, sizeof program, "%s/home", argc > 1 ? argv[1] : "."), home_open(&h, program, "");
+    setvbuf(stdout, 0, _IOLBF, 0), a.me = &h, memset(seen, 255, sizeof seen), set(0, 9, 41, 0);
+    if (argc > 2) { /* only the pictures */
+        wish = argv[2][0] == 'w', set(7, 9, 41, 57), come(WIRE_AGAIN), h.house.until = h.house.plans = 0, settle(&a, &h, 0), paint(), snprintf(roll, sizeof roll, "%s/%s", argv[1], argv[2]), film = roll;
+        for (int k = 0; k < 4; k += 2) wall += 60000, look_at_clock(&h), house_minute(&h.house, (unsigned)k), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(4000);
+        pull(-300), press(DIGGER), pass(2000); return 0;
+    }
+    come(WIRE_NEW), ok(h.house.file && right() && !strcmp(h.date, "Friday 18 December"), "the drawing", h.house.size);
+    all_of_it(0), all_of_it(1);
+    wish = 0, set(7, 10, 0, 0), go(), come(WIRE_AGAIN), ok(right() && strstr(h.opened, "-xmas") && !strcmp(h.date, "Friday 25 December"), "Christmas: the house has other clothes", h.day);
+    pass(12000), ok(at_rest(), "in which everything moves as well", 0), set(9, 0, 1, 0), go(), come(WIRE_AGAIN), ok(right() && !strstr(h.opened, "-xmas"), "two days later no more", h.day);
+    snprintf(h.folder, sizeof h.folder, "/nowhere/"), wish = 1, come(WIRE_AGAIN), pass(100000), press(WEB), ok(right() && !strcmp(opened, "web"), "no drawing: plain rooms that work", 0), press(SIGN), press(VIDEO), ok(!strcmp(opened, "video") && right(), "under the house, too", 0), press(LADDER), ok(h.page == PAGE_DAY, "and up again", 0);
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

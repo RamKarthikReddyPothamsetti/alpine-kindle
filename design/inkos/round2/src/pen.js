@@ -1,6 +1,6 @@
 // InkOS drawing kit: one uneven pen, hatching, our own handwriting and the stick people. Page 1072 x 1448, 1 = black. No outside pictures or fonts.
 const fs = require('fs'), cp = require('child_process'), path = require('path');
-const W = 1072, H = 1448;
+const WIDE = process.env.INK_WIDE === '1', W = WIDE ? 1448 : 1072, H = WIDE ? 1072 : 1448; // INK_WIDE=1: the Kindle on its side (Home, design/inkos/home)
 let G = new Uint8Array(W * H), INK = 1;
 const h2 = (a, b) => { let n = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) & 65535) / 65535; };
 const n1 = (x, s) => { const i = Math.floor(x); let u = x - i; u = u * u * (3 - 2 * u); return (h2(i, s) * (1 - u) + h2(i + 1, s) * u) * 2 - 1; };
@@ -82,4 +82,4 @@ const grey = (p = G) => { const b = Buffer.alloc(p.length); for (let i = 0; i < 
 const png = f => cp.execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', W + 'x' + H, '-i', '-', '-frames:v', '1', f], { input: grey(), maxBuffer: 1e8 });
 // The squares: a dot every 4 ("make the grid a bit darker just a little bit", 20 Dec 2026; was 6).
 const paper = (o = {}) => { const { gap = 48, left = 84, margin = 1, top = 64, step = 4 } = o; for (let y = top + gap; y < H; y += gap) for (let x = 0; x < W; x += step) set(x, y, INK); for (let x = left % gap; x < W; x += gap) for (let y = top; y < H; y += step) set(x, y, INK); if (margin) for (const m of [left, left + 5]) for (let y = top; y < H; y++) if (y % 5 < 3) set(m, y, INK); };
-module.exports = { zoom, F, W, H, fs, path, cp, h2, n1, set, disc, curve, straight, pen, lines, fill, tone, hatch, shape, rect, ring, oval, write, width, man, run, STAND, paper, png, grey, clear(v = 0) { G.fill(v); INK = 1 - v; }, reseed(n) { seed = n; }, get grid() { return G; }, put(g) { G.set(g); }, out: path.join(__dirname, '../out/'), work: path.join(__dirname, '../work/') };
+module.exports = { zoom, F, WIDE, W, H, fs, path, cp, h2, n1, set, disc, curve, straight, pen, lines, fill, tone, hatch, shape, rect, ring, oval, write, width, man, run, STAND, paper, png, grey, clear(v = 0) { G.fill(v); INK = 1 - v; }, reseed(n) { seed = n; }, get grid() { return G; }, put(g) { G.set(g); }, out: path.join(__dirname, '../out/'), work: path.join(__dirname, '../work/') };

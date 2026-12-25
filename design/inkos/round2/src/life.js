@@ -53,4 +53,4 @@ function draw(o = {}) {
   return P.grid;
 }
 const NIGHT = { night: 1, pile: 'bricks planks', people: 0, parts: [0, 0, 0, 0], more: 0 };
-module.exports = { NIGHT, P, draw, lie, BOX, GROUND, TOP, HC, ROOF }; if (require.main === module) { draw(); P.png(P.dir + 'home.png'); draw(NIGHT); P.png(P.dir + 'asleep.png'); draw({ time: '10:25' }); P.png(P.dir + 'home-10-25.png'); }
+module.exports = { NIGHT, P, draw, lie, LIVE, BOX, GROUND, TOP, HC, ROOF }; if (require.main === module) { draw(); P.png(P.dir + 'home.png'); draw(NIGHT); P.png(P.dir + 'asleep.png'); draw({ time: '10:25' }); P.png(P.dir + 'home-10-25.png'); }
