@@ -6,4 +6,9 @@ for (const n of ['globe', 'gears', 'robot', 'reader', 'drawer', 'pencil', 'scree
   HOME.builder = [one(far(1), run(.1)), one(far(.5), run(.45)), one(X, wait), one(X, wait), one(X, up(0)), one(X, up(.15)), one(X, up(-.1)), one(X, up(.15)), one(X, up(-.1)), one(X, wait), one(X, up(.15)), one(X, up(-.1)), one(X, up(.15)), one(X, up(-.1)), one(X, wait), one(X, wait, { eyes: 2 }), one(X, joy[0], { eyes: 2 }), one(X, joy[1], { eyes: 2 }), one(far(.5), run(.2), { d: 1 })].map(run => ({ run })); if (WIDE) HOME.builder = [{}]; } // no roof under the clock there
 // Under the house: he digs three times; the ball turns, and he dances; and what he has found, one picture each.
 CELLAR.dig = [0, 1, 2, 0, 1, 2, 0, 1, 2].map(dig => ({ dig })); CELLAR.disco = Array.from({ length: 24 }, (_, i) => ({ ball: (i + 1) % 4, dance: (i >> 1) % 4 })); CELLAR.finds = ['bone', 'boot', 'phone', 'chest'].map(found => ({ found }));
-module.exports = { HOME, CELLAR, SLEEPER: OLD.sleeper };
+// The apps on the lower floors (his wish, 25 Dec 2026). He takes a new sheet, walks along his mountain with the brush, puts the sun over it and goes back to his place; the clock rings; the film: 3, 2, 1, and somebody runs away; and the rings flow outward.
+const { hill } = require('./below.js'), LOWER = {
+  Sketch: [{ at: 66, far: 0 }, { at: 78, far: 0, step: 1 }, ...Array.from({ length: 10 }, (_, i) => { const x = 138 + i * 11.3; return { at: x - 44, far: x, tip: [x, hill(x)], step: i % 2 }; }), { at: 160, far: 300, step: 1 }, { at: 116, far: 300, tip: [150, 130] }, { at: 116, far: 300, tip: [152, 134], sun: 1 }, { at: 116, far: 300, sun: 1 }, { at: 90, far: 300, sun: 1, step: 1 }],
+  Clock: Array.from({ length: 12 }, (_, i) => i), Video: Array.from({ length: 18 }, (_, i) => i), Illusions: Array.from({ length: 18 }, (_, i) => (i + 1) % 6 / 3) };
+for (const n in LOWER) LOWER[n] = LOWER[n].map(o => ({ [n]: o }));
+module.exports = { HOME, LOWER, CELLAR, SLEEPER: OLD.sleeper };

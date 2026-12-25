@@ -185,7 +185,7 @@ def test_removed_while_waiting():
     s, c, w = started(ONE, TWO); s.tap(400, s.row(0)); s.back(); w.cut(); until(lambda: 'no computer' in s.log(), 'the line is cut', 15); s.rests(); s.tap(400, s.row(0)); s.ask('Late'); s.back(); s.back(); remove(s, 0); w.mend(); until(lambda: c.answers() == 1, 'the question that waited goes all the same', 25); until(lambda: not c.talks.load('one'), 'but the talk stays removed'); s.rests(still=.6); until(lambda: 'one\t' not in own(s, 'list'), 'here too'); over(s, c)
 
 def test_share():
-    s, c, w = started(ONE, ('q', 'With a passage', 'x', 'y')); s.hold(400, s.row(0)); s.tap(500, s.row(0) + 240); until(lambda: any(t.startswith('# The first talk') and 'Me: Hello there\n\nSonnet: Good day to you.' in t for t in c.notes().values()), 'a talk he never opened is fetched and shared: %r' % c.notes()); over(s, c)
+    s, c, w = started(ONE, ('q', 'With a passage', 'x', 'y')); s.hold(400, s.row(0)); s.tap(500, s.row(0) + 240); until(lambda: any(t.startswith('# The first talk') and 'Me: Hello there\n\nClaude: Good day to you.' in t for t in c.notes().values()), 'a talk he never opened is fetched and shared: %r' % c.notes()); over(s, c)
 
 def test_send():
     """Two fingers up in a talk: who said what, all of it, and the rows he saw."""

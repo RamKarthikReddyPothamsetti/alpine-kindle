@@ -114,6 +114,7 @@ static void pass(double ms) {
 static void quiet(void) { for (int i = 0; i < 20 && h.house.until; i++) pass(1000); } /* a new minute may just be going up */
 static void set(int day, int hour, int minute, int second) { wall = 1797532200e3 + ((day * 24. + hour) * 60 + minute) * 60e3 + second * 1e3; } /* day 0: Friday 18 December 2026, at midnight here */
 static int seen_all(box b) { return b.y >= a.place + HOUSE_BAR && b.y + b.h <= a.place + h.house.screen; }
+enum { UPPER_LINES = 10 }; /* house.c: UPPER */
 static int last(void) { return h.house.h - h.house.screen; }
 static void glides(void) { if (going >= 0) lies(going), paint(); }
 static void sees(int room) { box b = house_room(&h.house, room); int to = b.y + b.h / 2 - h.house.screen / 2; if (!seen_all(b)) lies(to < 0 ? 0 : to > last() ? last() : to), paint(); }
@@ -152,12 +153,23 @@ static void all_of_it(int turned) {
     ok(last() > 400, "it is longer than the screen", last());
     for (int y = 0; y <= last(); y += y + 97 > last() && y < last() ? last() - y : 97) lies(y), paint(), ok(right(), "scrolled", y);
     pass(9000), quiet(), ok(a.place == last() && right() && at_rest(), "it stays where he leaves it", a.place);
+    { /* the lower floors: each room that he sees moves once when he gets there, then all is quiet for a while; and again when he comes Home anew */
+        unsigned all = 0;
+        for (int i = SKETCH; i <= ILLUSIONS; i++) all |= 1u << (UPPER_LINES + i - SKETCH);
+        for (int k = 0; k < 2; k++) {
+            lies(0), go(), come(WIRE_AGAIN), pass(12000), quiet(), ok(!(h.house.told & all), "above, nothing further down has moved", (int)h.house.told);
+            for (int y = 0; y <= last(); y += last() / 3) lies(y), paint(), calls.moved(&a, y), pass(15000), quiet();
+            ok((h.house.told & all) == all, "every room of the lower floors has moved", (int)h.house.told), p = paints, h.next_piece = steady + 20000, calls.moved(&a, last()), pass(15000), ok(paints - p <= 1 && right() && at_rest(), "and no second time at once", paints - p);
+        }
+        lies(last()), paint();
+    }
     p = paints, h.next_piece = 1e18, h.active = steady, pass(130000), ok(paints - p <= 1 && right() && at_rest(), "the clock out of sight: the minutes go by quietly", paints - p);
     go(), come(WIRE_AGAIN), ok(a.place == last() && right(), "from another app: he is where he was", a.place);
     come(WIRE_AGAIN), ok(going == 0, "the Home gesture: up to the clock", going), glides(), quiet(), ok(!a.place && right() && at_rest(), "and there it is right", a.place);
     lies(300), paint(), back(&a), ok(going == 0, "Back, too", going), glides(), back(&a), ok(going < 0 && right(), "at the top there is nothing to do", going);
     h.digs = h.house.found = 0, settle(&a, &h, 0), paint();
     for (int i = 1; i <= 21; i++) { press(DIGGER), pass(3000); if (i == 2 || i == 3 || i == 21) quiet(), ok(h.house.found == (i < 3 ? 0 : i < 7 ? 1 : 4) && right() && at_rest(), "he digs, and finds something", i * 10 + h.house.found); }
+    sees(DIGGER), h.digs = h.house.found = 0, house_play(&h.house, HS_ILLUSIONS), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(600), press(DIGGER), ok(h.digs == 1 && h.house.plan[0].what == HS_DIG && right(), "a poke counts although the room beside him moves", h.digs), pass(3000), quiet(), h.house.found = 4, settle(&a, &h, 0), paint();
     for (int k = 0; k < 3; k++) { /* the ball: the first time all of it, then in the middle of digging, then he scrolls away while it turns */
         sees(DIGGER); box b = house_room(&h.house, DIGGER); if (k == 1) press(DIGGER), pass(400);
         touch(tapped, b.x + b.w / 2, b.y + 70), p = paints, pass(k == 2 ? 900 : 6000);
@@ -175,12 +187,12 @@ static void all_of_it(int turned) {
         ok(n >= 40 && !blind, "a piece moves where he sees it", n * 100 + blind), pass(12000), quiet(), ok(right() && at_rest(), "at rest", 0);
     }
     lies(last()), a.dark = 1, come(WIRE_AGAIN), paint(), ok(a.place == last() && right(), "the lower floors in the dark look", a.place), lies(0), paint(), ok(right(), "and the clock", 0), a.dark = 0, come(WIRE_AGAIN), ok(right(), "and back", 0);
-    pass(12000), sees(SONNET), touch(held, house_room(&h.house, SONNET).x + 100, house_room(&h.house, SONNET).y + 90), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(4000), ok(right() && at_rest(), "and rests", 0);
+    pass(12000), sees(SONNET), touch(held, house_room(&h.house, SONNET).x + 100, house_room(&h.house, SONNET).y + 90), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(4000), quiet(), ok(right() && at_rest(), "and rests", 0);
     for (int i = WEB; i <= DATE; i++) for (int k = 0; k < 2; k++) { /* every room answers, also in the middle of another answer */
         sees(i); box r = house_room(&h.house, i); int p2 = paints; h.next_piece = 1e18;
-        touch(held, k ? r.x + 9 : r.x + r.w - 40, r.y + (i == SKY ? 60 : r.h / 2)); if (i < SKETCH || i > ILLUSIONS) ok(h.house.until > 2, "held: it answers", i * 10 + k), pass(i % 2 ? 500 : 12000); if (i % 2) continue;
+        touch(held, k ? r.x + 9 : r.x + r.w - 40, r.y + (i == SKY ? 60 : r.h / 2)); ok(h.house.until > 2, "held: it answers", i * 10 + k), pass(i % 2 ? 500 : 12000); if (i % 2) continue;
         quiet();
-        ok(right() && at_rest() && (paints > p2 || (i >= SKETCH && i <= ILLUSIONS)) && h.house.at[0].stands == 9, "and all is as before", i * 10 + k);
+        ok(right() && at_rest() && paints > p2 && h.house.at[0].stands == 9, "and all is as before", i * 10 + k);
     }
     pass(12000), ok(right() && at_rest(), "all rooms at rest", 0);
 

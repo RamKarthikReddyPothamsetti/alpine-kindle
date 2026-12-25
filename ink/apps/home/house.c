@@ -203,6 +203,12 @@ static void plan(house *h, int what, int at) {
 }
 static void begin(house *h) { h->step = h->until = h->plans = 0; }
 void house_play(house *h, int what) { begin(h); if (h->file) plan(h, what, 0); }
+enum { UPPER = 10 }; /* so many lines of alone[] belong to rooms that move by themselves when he comes Home (or never do so at once) */
+static const struct { signed char what, room; } alone[] = {{HS_GLOBE, WEB}, {HS_GEARS, SETTINGS}, {HS_ROBOT, SONNET}, {HS_READER, BOOKS}, {HS_DRAWER, FILES}, {HS_PENCIL, NOTES}, {HS_SCREEN, TERMINAL}, {HS_WAVE, SONNET}, {HS_SLEEPER, SKY}, {HS_DISCO, DIGGER},
+    {HS_SKETCH, SKETCH}, {HS_CLOCK, CLOCK}, {HS_VIDEO, VIDEO}, {HS_ILLUSIONS, ILLUSIONS}};
+enum { ALONE = sizeof alone / sizeof *alone };
+static int sees(const house *h, int i, int top, int foot) { box b = house_room(h, alone[i].room); return b.w && b.y >= top - b.h / 4 && b.y + b.h <= foot + b.h / 4; } /* he sees most of it */
+int house_new(const house *h, int top, int foot) { for (int i = UPPER; h->file && i < ALONE; i++) if (!(h->told >> i & 1) && sees(h, i, top, foot)) return 1; return 0; }
 void house_come(house *h, int waking) { /* at most two at a time */
     static const struct { int what, at; } all[] = {{HS_GLOBE, 11}, {HS_DRAWER, 18}, {HS_ROBOT, 21}, {HS_PENCIL, 28}, {HS_GEARS, 33}, {HS_READER, 45}, {HS_SCREEN, 47}, {HS_SLEEPER, 54}};
     begin(h);
@@ -222,14 +228,14 @@ void house_minute(house *h, unsigned any) {
     if (h->change == BY_ROPE) plan(h, HS_BUILDER, 0);
 }
 int house_piece(house *h, unsigned any, int top, int foot) {
-    static const struct { signed char what, room; } alone[] = {{HS_GLOBE, WEB}, {HS_GEARS, SETTINGS}, {HS_ROBOT, SONNET}, {HS_READER, BOOKS}, {HS_DRAWER, FILES}, {HS_PENCIL, NOTES}, {HS_SCREEN, TERMINAL}, {HS_WAVE, SONNET}, {HS_SLEEPER, SKY}, {HS_DISCO, DIGGER}};
-    int can[sizeof alone / sizeof *alone], n = 0;
-    for (int i = 0; i < (int)(sizeof alone / sizeof *alone); i++) {
-        box b = house_room(h, alone[i].room);
-        if (i != h->last && b.w && b.y >= top - b.h / 4 && b.y + b.h <= foot + b.h / 4) can[n++] = i; /* he sees most of it */
+    int can[ALONE], n = 0, new = house_new(h, top, foot);
+    for (int i = new ? UPPER : 0; i < ALONE; i++) {
+        if (!sees(h, i, top, foot) || (new ? (int)(h->told >> i & 1) : i == h->last)) continue;
+        can[n++] = i;
+        if (new) break; /* the new ones from above to below, each once */
     }
     if (!n) return -1;
-    h->last = can[any % (unsigned)n], house_play(h, alone[h->last].what);
+    h->last = can[any % (unsigned)n], h->told |= 1u << h->last, house_play(h, alone[h->last].what);
     return alone[h->last].what;
 }
 static const int32_t *picture(const house *h, int what, int k) { /* how many boxes, then the boxes */

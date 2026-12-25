@@ -7,7 +7,7 @@
 #include "../../box.h"
 enum { HOUSE_DOTS = 1072 * 2400 /* of the whole house */, HOUSE_MS = 167, HOUSE_BAR = 40 };
 enum { WEB, SONNET, BOOKS, NOTES, TERMINAL, FILES, SETTINGS, SKETCH, CLOCK, VIDEO, ILLUSIONS, DIGGER, SKY, DATE, ROOMS };
-enum { HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_WAVE, HS_BUILDER, HS_DIG, HS_DISCO, HS_FINDS, HS_CLIPS, HS_SLEEPER = HS_CLIPS, HS_BUILD, HS_CHANGE };
+enum { HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_WAVE, HS_BUILDER, HS_DIG, HS_DISCO, HS_FINDS, HS_SKETCH, HS_CLOCK, HS_VIDEO, HS_ILLUSIONS, HS_CLIPS, HS_SLEEPER = HS_CLIPS, HS_BUILD, HS_CHANGE };
 enum { PAGE_DAY, PAGE_NIGHT, PAGES };          /* the whole house; the picture while the Kindle sleeps, as high as the screen */
 enum { CLOCK_NONE, CLOCK_STANDS, CLOCK_PIECES };  /* how house_draw() leaves the clock: in pieces is the picture after waking */
 enum { BY_ROPE, FALLS, BY_HAND };                 /* how the minute changes: a builder with a rope; it falls from the sky; piece by piece */
@@ -21,6 +21,7 @@ typedef struct {
     house_digit at[4], was[4];                /* the clock now; and before the minute that is just changing */
     int change, late;                         /* how it changes; the pictures a digit waits for the one before it */
     int step, until, plans, last;             /* the next picture; the programme ends before this one, 0: all is still; the piece that moved last by itself */
+    unsigned told;                            /* the rooms of the lower floors that have moved since he came Home: one bit for each line of alone[] in house.c */
     struct { int what, at; } plan[12];
     uint64_t eight[256];                      /* 8 dots out of one byte */
     uint8_t page[HOUSE_DOTS], out[HOUSE_DOTS];
@@ -36,7 +37,8 @@ int  house_hit(const house *, int x, int y);  /* which room, -1: none */
 box  house_lamp(const house *, int room);     /* what turns dark while he presses it; empty: nothing */
 void house_come(house *, int waking);         /* he comes Home: everything moves once, within ten seconds */
 void house_minute(house *, unsigned any);     /* house_time() said 1 and the old time still stands there: the new one is put up before his eyes */
-int  house_piece(house *, unsigned any, int top, int foot); /* now and then one piece, in a room that lies between these rows, and never the same twice in a row. -1: there is none */
+int  house_piece(house *, unsigned any, int top, int foot); /* now and then one piece, in a room that lies between these rows, and never the same twice in a row; first those that are new. -1: there is none */
+int  house_new(const house *, int top, int foot); /* a room of the lower floors that has not moved yet since he came Home lies between these rows */
 void house_play(house *, int what);           /* this one now */
 void house_find(house *, int what);           /* it lies beside the digger from now on: 1 to FINDS */
 int  house_step(house *, box changed[24]);    /* the next picture; how many boxes changed. until is 0 after the last one */

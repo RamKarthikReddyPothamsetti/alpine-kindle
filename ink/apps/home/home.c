@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 enum {
+    NEW_MS = 700,               /* he has scrolled down: a room there that has not moved yet does so once, one after the other */
     PIECE_MS = 20000,           /* at rest one piece moves after 20 to 40 s ... */
     STILL_MS = 15 * 60 * 1000,  /* ... until he has not touched it for so long */
     LOOK_MS = 10000,            /* so often it looks at battery, Wi-Fi and computer while he sees it */
@@ -35,6 +36,8 @@ typedef struct {
 
 static unsigned any(home *h) { h->any ^= h->any << 13, h->any ^= h->any >> 17, h->any ^= h->any << 5; return h->any; }
 static void piece_later(home *h, double now) { h->next_piece = now + PIECE_MS + any(h) % PIECE_MS; }
+/* The rooms further down are not in what moves when he comes: they do so when he gets there. */
+static void piece_soon(const ink_app *a, home *h, double now) { if (h->page == PAGE_DAY && !ink_saver(a) && now + NEW_MS < h->next_piece && house_new(&h->house, a->place + HOUSE_BAR, a->place + h->house.screen)) h->next_piece = now + NEW_MS; }
 
 /* This part of the house, or of the night, looks different now. */
 static void changed(ink_app *a, const home *h, box b) {
@@ -120,7 +123,7 @@ static void comes(ink_app *a, home *h, int waking) {
     h->saver = saver;
     look_at_clock(h), right_drawing(a, h), look_at_facts(h, now), settle(a, h, waking && !saver);
     if (!saver && a->place < h->house.screen / 4) house_come(&h->house, waking); /* further down he does not see it */
-    piece_later(h, now), sleep_until_next(a, h, now);
+    h->house.told = 0, piece_later(h, now), piece_soon(a, h, now), sleep_until_next(a, h, now);
 }
 
 /* ---- what Ink says ---- */
@@ -161,7 +164,7 @@ static void timer(ink_app *a) {
         if (now < h->next_step) { sleep_until_next(a, h, now); return; }
         h->next_step = now - h->next_step > HOUSE_MS ? now + HOUSE_MS : h->next_step + HOUSE_MS; /* late: the pace goes on from here */
         step(a, h);
-        if (!h->house.until) piece_later(h, now);
+        if (!h->house.until) piece_later(h, now), piece_soon(a, h, now);
     } else if (h->page != PAGE_NIGHT) {
         int quiet = now - h->active > STILL_MS || ink_saver(a), new = look_at_clock(h);
         if (new == 1 && !quiet && seen(a, h, house_room(&h->house, SKY))) house_minute(&h->house, any(h)), h->second = -1, h->next_step = now, piece_later(h, now); /* the new minute is put up before his eyes */
@@ -209,7 +212,7 @@ static box thing(ink_app *a, int x, int y, int row) {
 }
 static void moved(ink_app *a, int place) { /* he has scrolled */
     home *h = a->me;
-    (void)place, h->active = facts_steady(&h->facts), sleep_until_next(a, h, h->active);
+    (void)place, h->active = facts_steady(&h->facts), piece_soon(a, h, h->active), sleep_until_next(a, h, h->active);
 }
 static int back(ink_app *a) { /* the clock is where everything begins */
     if (a->place) ink_glide(a, 0);
@@ -223,7 +226,8 @@ static void disco(ink_app *a, home *h, double now) {
 /* He digs, and now and then something comes to light. */
 static void dig(ink_app *a, home *h, double now) {
     static const int comes_up[FINDS] = {3, 7, 12, 20};
-    if (h->house.until) return;
+    if (h->house.until && h->house.plan[0].what == HS_DIG) return; /* he is still at it */
+    if (h->house.until) settle(a, h, 0); /* a room beside him was moving: that must not swallow the tap */
     h->digs++;
     for (int i = 0; i < FINDS; i++) if (h->digs == comes_up[i]) h->house.found = i + 1, settle(a, h, 0);
     house_play(&h->house, HS_DIG), h->next_step = now, sleep_until_next(a, h, now);
@@ -242,12 +246,12 @@ static void tapped(ink_app *a, int x, int y, int row) {
 }
 /* His finger rests on something: whoever lives there answers. On the first digit it is the sleeper, on the others the clock falls down and is built again, on the date all of them move. */
 static void held(ink_app *a, int x, int y, int row) {
-    static const signed char answer[ROOMS] = {[WEB] = HS_GLOBE, [SONNET] = HS_WAVE, [BOOKS] = HS_READER, [NOTES] = HS_PENCIL, [TERMINAL] = HS_SCREEN, [FILES] = HS_DRAWER, [SETTINGS] = HS_GEARS, [SKY] = HS_BUILD};
+    static const signed char answer[ROOMS] = {[WEB] = HS_GLOBE, [SONNET] = HS_WAVE, [BOOKS] = HS_READER, [NOTES] = HS_PENCIL, [TERMINAL] = HS_SCREEN, [FILES] = HS_DRAWER, [SETTINGS] = HS_GEARS, [SKETCH] = HS_SKETCH, [CLOCK] = HS_CLOCK, [VIDEO] = HS_VIDEO, [ILLUSIONS] = HS_ILLUSIONS, [SKY] = HS_BUILD};
     home *h = a->me;
     double now = facts_steady(&h->facts);
     int i = h->page != PAGE_DAY || row < 0 ? -1 : house_hit(&h->house, x, y = row + HOUSE_BAR);
     h->active = now;
-    if (i < 0 || (i >= SKETCH && i <= ILLUSIONS) || !h->house.file) return;
+    if (i < 0 || !h->house.file) return;
     if (i == DIGGER) { disco(a, h, now); return; }
     box sky = house_room(&h->house, SKY);
     int what = i == SKY && x < sky.x + sky.w / 4 ? HS_SLEEPER : answer[i];
