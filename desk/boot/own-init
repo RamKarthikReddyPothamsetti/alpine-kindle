@@ -58,7 +58,8 @@ ifconfig lo 127.0.0.1 up
         grep -q '^update_config=' $WIFI || sed -i '1a update_config=1' $WIFI
         wpa_supplicant -B -i wlan0 -D nl80211 -c $WIFI -P /run/wpa_supplicant.pid
         [ -f /mnt/us/linux/wifi.off ] && wpa_cli -p /run/wpa_supplicant -i wlan0 disconnect >/dev/null
-        udhcpc -i wlan0 -b -S -p /run/udhcpc.wlan0.pid
+        # Asks every second while Wi-Fi is still joining, not every few (Inkwell's own, commit e0afcaf)
+        udhcpc -i wlan0 -b -S -t 8 -T 1 -p /run/udhcpc.wlan0.pid
     fi
 ) &
 
