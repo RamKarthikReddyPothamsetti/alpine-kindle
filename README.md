@@ -66,8 +66,12 @@ The tests touch no device. Tests of the first version (`apps/tests/run_all.sh`) 
 
 ## Credits and licences
 
+This project's own code and drawings are under the [MIT licence](LICENSE). What comes from others keeps its own:
+
 - [Inkwell](https://github.com/pragyaangaur/inkwell) by Pragyaan Gaur (MIT), stb, puff (zlib licence), libvterm (MIT), fonts under the OFL. Their texts lie beside them.
 - Not in this repository, but used: [MuPDF](https://mupdf.com) (AGPL) for books, [Stockfish 11](https://github.com/official-stockfish/Stockfish) and
   [Maia](https://github.com/CSSLab/maia-chess) (GPL-3.0) for chess, WebKitGTK for the browser on the Kindle.
 - The word list comes from SymSpell (its licence is in `apps/words/`).
-- No licence has been chosen for this project's own code yet. Not connected with Amazon or Anthropic.
+- One file of ours, `ink/apps/books/render.js`, runs inside MuPDF and is under its licence, the AGPL-3.0.
+- Whoever passes on a finished Kindle image with MuPDF, Stockfish or Maia in it must follow their licences for those parts.
+- Not connected with Amazon or Anthropic.
