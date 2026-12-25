@@ -244,7 +244,7 @@ static int on_ball(const home *h, int room, int x, int y) { const box b = house_
 static box thing(ink_app *a, int x, int y, int row) {
     home *h = a->me;
     int i = row >= 0 ? house_hit(&h->house, x, row + HOUSE_BAR) : -1;
-    if (h->page != PAGE_DAY || i < 0 || on_ball(h, i, x, row + HOUSE_BAR)) return (box){0, 0, 0, 0};
+    if (h->page != PAGE_DAY || i < 0 || (on_ball(h, i, x, row + HOUSE_BAR) && ink_saver(a) < 2)) return (box){0, 0, 0, 0};
     box b = house_lamp(&h->house, i);
     (void)y, b.y -= HOUSE_BAR;
     return b;
@@ -263,13 +263,13 @@ static void disco(ink_app *a, home *h, double now) {
     house_play(&h->house, HS_DISCO), h->next_step = now, sleep_until_next(a, h, now);
 }
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const app[ROOMS] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings", [DATE] = "clock", [SKETCH] = "sketch", [CLOCK] = "clock", [VIDEO] = "video", [ILLUSIONS] = "illusions", [CHESS] = "chess"};
+    static const char *const app[ROOMS] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings", [DATE] = "clock", [SKETCH] = "sketch", [CLOCK] = "clock", [VIDEO] = "video", [ILLUSIONS] = "illusions", [CHESS] = "games"};
     home *h = a->me;
     double now = facts_steady(&h->facts);
     int i = h->page != PAGE_DAY || row < 0 ? -1 : house_hit(&h->house, x, y = row + HOUSE_BAR);
     h->active = now;
     if (i < 0) return;
-    if (on_ball(h, i, x, y)) disco(a, h, now);
+    if (on_ball(h, i, x, y) && ink_saver(a) < 2) disco(a, h, now);
     else if (app[i]) ink_open_app(a, app[i]);
     else if (i == SKY) h->ticking = !h->ticking, seconds(a, h, now, (box){0, 0, 0, 0}), sleep_until_next(a, h, now);
 }
@@ -280,7 +280,7 @@ static void held(ink_app *a, int x, int y, int row) {
     double now = facts_steady(&h->facts);
     int i = h->page != PAGE_DAY || row < 0 ? -1 : house_hit(&h->house, x, y = row + HOUSE_BAR);
     h->active = now;
-    if (i < 0 || !h->house.file) return;
+    if (i < 0 || !h->house.file || ink_saver(a) == 2) return; /* ultra: nothing moves, not even when he asks */
     if (on_ball(h, i, x, y)) { disco(a, h, now); return; }
     box sky = house_room(&h->house, SKY);
     int what = i == SKY && x < sky.x + sky.w / 4 ? HS_SLEEPER : answer[i];

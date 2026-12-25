@@ -1,20 +1,22 @@
 """test_chess.py BIN NETS OUT [name ...]: the whole app in the real Ink on a pretend screen. NETS: a folder with the nets and stockfish (chess/get.sh). Last line: "N checks, M failed"."""
 import os, shutil, subprocess, sys, tempfile, threading, time
-BIN, NETS, OUT = sys.argv[1:4]; W, H = 1072, 1448; ROOT = os.path.abspath(os.path.dirname(__file__) + '/../../../..'); os.makedirs(OUT, exist_ok=True); checks = failed = 0; lock = threading.Lock()
+GAMES = ('chess', 'games', 'cows', 'boxes', 'barrier', 'ludo'); BIN, NETS, OUT = sys.argv[1:4]; W, H = 1072, 1448; ROOT = os.path.abspath(os.path.dirname(__file__) + '/../../../..'); os.makedirs(OUT, exist_ok=True); checks = failed = 0; lock = threading.Lock()
 def ok(good, what):
     global checks, failed
     with lock:
         checks += 1
         if not good: failed += 1; print('FAILED:', what, flush=True)
 class Sim:
-    def __init__(self, game=None, nets=NETS, **env):
+    def __init__(self, game=None, nets=NETS, first='chess', play=None, **env):
         self.dir = tempfile.mkdtemp(prefix='chess'); self.file = self.dir + '/chess.game'
         if game: open(self.file, 'w').write(game + '\n')
-        for a in ('start', 'chess'): os.symlink(BIN + '/' + a, self.dir + '/' + a)
-        open(self.dir + '/apps.txt', 'w').write('home new %s/start\nchess new %s/chess\n' % (self.dir, self.dir))
-        e = dict(os.environ, INK_CHESS=nets, INK_CHESS_FILE=self.file, INK_CHESS_DICE='7', INK_FONTS=ROOT + '/third_party/inkwell-1.2.0/fonts', **env)
+        if play: open(self.dir + '/' + play.split()[0] + '.game', 'w').write(play + '\n')
+        for a in ('start',) + GAMES: os.symlink(BIN + '/' + a, self.dir + '/' + a)
+        open(self.dir + '/apps.txt', 'w').write('home new %s/start\n' % self.dir + ''.join('%s new %s/%s\n' % (a, self.dir, a) for a in GAMES))
+        e = dict(os.environ, INK_CHESS=nets, INK_CHESS_FILE=self.file, INK_CHESS_DICE='7', INK_PLAY=self.dir, **dict({'INK_PLAY_DICE': '7'}, **env), INK_FONTS=ROOT + '/third_party/inkwell-1.2.0/fonts')
         self.p = subprocess.Popen([BIN + '/sim', self.dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=e)
-        self.until(lambda s: s['front'] == 'home' and not s['due'], 'Home'); time.sleep(.3); self.say('open chess'); self.until(lambda s: s['front'] == 'chess' and s['whole'] and not s['due'], 'Chess is there')
+        self.until(lambda s: s['front'] == 'home' and not s['due'], 'Home'); time.sleep(.3); self.say('open ' + first); self.there(first)
+    def there(self, name): return self.until(lambda s: s['front'] == name and s['whole'] and not s['due'], name + ' is there')
     def say(self, line): self.p.stdin.write(('at %.3f\n' % (time.monotonic() * 1000) if line[:2] in ('do', 'mo', 'up') else '') + line + '\n')
     def state(self):
         self.say('state'); line = self.p.stdout.readline()
@@ -79,11 +81,15 @@ def test_two():
 def test_castle():
     s = Sim('chess 1 level 9 side 0 moves e2e4 e7e5 g1f3 g8f6 f1c4 f8c5'); s.move('e1g1'); s.waits(7, 'castling: the king goes two steps'); s.png('castle'); s.move('e8g8'); s.waits(8, 'black, too'); s.end()
     s = Sim('chess 1 level 9 side 0 moves e2e4 a7a6 e4e5 d7d5'); s.move('e5d6'); s.waits(5, 'a pawn is taken in passing'); s.png('passing'); s.end()
+def test_games():
+    s = Sim(first='games'); s.png('games-none'); a = s.settled(); s.tap(200, 440); s.there('chess'); s.tap(*LEVEL[9]); s.tap(*START); s.move('e2e4'); s.waits(1, 'a move'); s.tap(*BACK); s.there('games'); b = s.settled(); ok(b != a, 'Games shows the game he is in'); s.png('games')
+    s.tap(800, 700); ok(s.settled() == b, 'beside it nothing happens'); s.tap(200, 640); s.there('chess'); s.tap(*BACK); s.there('games'); s.tap(*BACK); s.there('home'); s.end()
 def test_looks():
-    s = Sim('chess 1 level 5 side 0 moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6'); s.say('down 900 30'); [(time.sleep(.02), s.say('move %d %d' % (900 - i * 2, 30 + i * 40))) for i in range(1, 11)]; s.say('up'); s.until(lambda t: t['sheet'] and not t['due'], 'the panel'); s.tap(640, 372); s.tap(1000, 1300); s.until(lambda t: not t['sheet'], 'dark'); s.png('dark'); s.tap(*NEW); s.png('dark-new'); s.end()
-names = sys.argv[4:] or [n[5:] for n in list(globals()) if n.startswith('test_')]
-def run(n):
-    try: globals()['test_' + n]()
-    except Exception as e: ok(False, n + ': ' + repr(e)[:600])
-threads = [threading.Thread(target=run, args=(n,)) for n in names]; [t.start() for t in threads]; [t.join() for t in threads]
-print('%d checks, %d failed' % (checks, failed))
+    s = Sim('chess 1 level 5 side 0 moves e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6'); s.say('dark 1'); time.sleep(.6); s.png('dark'); s.tap(*NEW); s.png('dark-new'); s.end()
+def everything(tests, names):
+    def run(n):
+        try: tests['test_' + n]()
+        except Exception as e: ok(False, n + ': ' + repr(e)[:600])
+    threads = [threading.Thread(target=run, args=(n,)) for n in names or [n[5:] for n in list(tests) if n.startswith('test_')]]; [t.start() for t in threads]; [t.join() for t in threads]
+    print('%d checks, %d failed' % (checks, failed))
+if __name__ == '__main__': everything(globals(), sys.argv[4:])

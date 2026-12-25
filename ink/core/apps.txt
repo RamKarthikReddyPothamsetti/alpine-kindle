@@ -16,4 +16,9 @@ sketch     new  /root/chalk/sketch
 wifi       new  /root/chalk/wifi
 video      new  /root/chalk/video
 illusions  new  /root/chalk/illusions
+games      new  /root/chalk/games
 chess      new  /root/chalk/chess
+cows       new  /root/chalk/cows
+boxes      new  /root/chalk/boxes
+barrier    new  /root/chalk/barrier
+ludo       new  /root/chalk/ludo

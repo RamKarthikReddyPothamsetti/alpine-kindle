@@ -1,7 +1,7 @@
 #include "ask.h"
 
-static const char *says(int what) { return what == SHEET_RESTART ? "Restart now?" : what == SHEET_OFF ? "Shut down now?" : what == SHEET_STOCK ? "Open the original Kindle screen?" : "Open Inkwell?"; }
-static const char *does(int what) { return what == SHEET_RESTART ? "Restart" : what == SHEET_OFF ? "Shut down" : "Open"; }
+static const char *says(int what) { return what == SHEET_NORMAL ? "This is off in Ultra" : what == SHEET_RESTART ? "Restart now?" : what == SHEET_OFF ? "Shut down now?" : what == SHEET_STOCK ? "Open the original Kindle screen?" : "Open Inkwell?"; }
+static const char *does(int what) { return what == SHEET_NORMAL ? "Use Normal" : what == SHEET_RESTART ? "Restart" : what == SHEET_OFF ? "Shut down" : "Open"; }
 
 /* in the Control Panel */
 void ask_draw(paper *on, const ask *a) {

@@ -312,6 +312,22 @@ def test_sheet():
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.home(); st = s.until(lambda t: not t['sheet'], 'Home closes it'); ok(st['front'] == 'list', 'and only it')
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.tap(50, 300); ok(s.p.wait(4) == 11, '"restart" goes to own-init'); s.gone()
 
+def test_ultra():
+    """The hard battery saver: what needs the Wi-Fi or only moves does not open, and nothing runs on by itself."""
+    s = Sim(); s.at_home(); d = s.dir; wifi = lambda: open(d + '/wifi').read().strip() if os.path.exists(d + '/wifi') else '1'
+    with open(d + '/apps.txt', 'a') as f: f.write(''.join('%s new %s/list\n' % (a, d) for a in ('video', 'web', 'books')))
+    def opens(a): s.say('open ' + a); s.shown(a)
+    def asked(a, front): s.say('open ' + a); t = s.until(lambda t: t['sheet'] and not t['due'], a + ': he is asked'); ok(t['front'] == front and a not in t['open'], a + ' does not open: %s' % t); time.sleep(.3)
+    opens('video'); opens('books'); s.say('saver 2'); s.until(lambda t: wifi() == '0', 'ultra: the Wi-Fi is off'); time.sleep(.6); ok(sum(c.startswith(d + '/list') for _, _, c in processes()) == 1, 'what lay open behind the page has ended')
+    a = s.dump(); asked('video', 'books'); s.file('ultra asks', s.dump()); ok(s.dump() != a, 'he sees the question'); s.tap(500, 1400); s.until(lambda t: not t['sheet'] and not t['due'], 'a tap beside it: no'); ok(s.dump() == a and s.state()['front'] == 'books', 'and the page is as before')
+    s.tap(500, 180); s.until(lambda t: t['rests'] and t['whole'], 'a long page'); time.sleep(.4)
+    s.swipe(500, 1100, 500, 700, 90); t = [(time.sleep(.1), s.state()['top'])[1] for _ in range(9)]; ok(600 < t[-1] < 1800 and len(set(t)) <= 3 and t[-1] == t[-5], 'the page is at once where it would have rolled to: %s' % t)
+    asked('web', 'books'); s.home(); s.until(lambda t: not t['sheet'], 'the Home gesture closes the question'); open(d + '/wifi', 'w').write('1'); opens('web'); open(d + '/wifi', 'w').write('0'); s.home(); s.at_home()
+    s.tap(500, 700); time.sleep(.5); s.home(); s.at_home(); asked('video', 'home'); q = s.dump(); yes = question_yes(q); s.tap(*yes); s.shown('video'); ok(open(d + '/power').read().startswith('saver=1'), 'Use Normal: the saver goes on as normal, and the app opens'); ok(wifi() == '1', 'with the Wi-Fi back')
+    s.home(); s.at_home(); s.say('saver 0'); s.quit() if hasattr(s, 'quit') else (s.p.kill(), s.gone())
+def question_yes(p): # the left one of the two buttons: found by the long lines of their upper edges
+    best = [(sum(v < 100 for v in p[y * W + x:y * W + x + 150]), y, x) for y in range(100, H - 100, 2) for x in range(40, W - 190, 40)]; top = [b for b in best if b[0] > 135]; y = max(b[1] for b in top) if top else 700
+    x = min(b[2] for b in top if b[1] > y - 12) if top else 300; return x + 80, y - 30
 def test_soft():
     """What moved is on the display as it is on the page when it rests. Home scrolls, and what scrolls is pure black and white."""
     s = Sim(real=True); s.at_home(); end, still = time.time() + 60, 0

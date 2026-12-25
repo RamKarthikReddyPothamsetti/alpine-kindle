@@ -47,6 +47,14 @@ static void saves(ink *k) { /* the saver as it is now, in the world */
     }
     if (k->share.up) line_rest(&k->share.line, p->saver != POWER_OFF);
 }
+int power_bars(ink *k, const char *app) { /* he may switch the Wi-Fi on by hand in the middle of ultra: then Web and Claude are of use again */
+    if (k->power.saver != POWER_ULTRA) return 0;
+    if (!strcmp(app, "video") || !strcmp(app, "illusions")) return 1;
+    return (!strcmp(app, "web") || !strcmp(app, "sonnet")) && !hw(k)->wifi(hw(k)->me, -1);
+}
+static void puts_away(ink *k) { /* what ultra bars and lies open behind the page ends; it keeps its place among the open apps */
+    for (int i = 0; i < APPS; i++) if (i != k->front && k->apps[i].state == OPEN && power_bars(k, k->apps[i].name)) apps_quit(k, i, 1);
+}
 static int calm(const ink *k) { return k->power.saver == POWER_ULTRA ? -1 : 0; } /* how fast the processor is while he does nothing */
 static void quick(ink *k, int on) { hw(k)->quick(hw(k)->me, on), k->power.quick = on; }
 static void allow(ink *k, int on) { if (k->power.can_limit) hw(k)->charge(hw(k)->me, on), k->power.allowed = on; }
@@ -69,7 +77,7 @@ void power_open(ink *k) {
 }
 void power_close(ink *k) { allow(k, 1), quick(k, 0); }
 static void mode(ink *k, int saver, int by_itself) {
-    k->power.saver = saver, k->power.by_itself = by_itself && saver, quick(k, calm(k)), saves(k);
+    k->power.saver = saver, k->power.by_itself = by_itself && saver, quick(k, calm(k)), saves(k), puts_away(k);
 }
 void power_set(ink *k, int what, int value) {
     power *p = &k->power;

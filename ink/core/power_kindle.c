@@ -66,7 +66,11 @@ static void light(void *me, int what) {
     }
 }
 static void quick(void *me, int on) { (void)me, put(SPEED, on > 0 ? "performance" : on < 0 ? "powersave" : "ondemand"); }
-static int wifi(void *me, int on) { (void)me; if (on >= 0) world_wifi(on); return world_wifi_on(); }
+static int wifi(void *me, int on) { /* without the Wi-Fi tailscaled only wakes the processor for nothing: it stands still until the Wi-Fi is back */
+    (void)me;
+    if (on >= 0) { world_wifi(on); if (system(on ? "pkill -CONT tailscaled" : "pkill -STOP tailscaled") < 0) fprintf(stderr, "ink: no pkill\n"); }
+    return world_wifi_on();
+}
 power_world power_world_kindle(void) {
     static shine up = {-1};
     return (power_world){&up, wall, battery, charge, wake, light, quick, wifi};

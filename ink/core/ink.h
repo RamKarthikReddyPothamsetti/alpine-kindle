@@ -122,7 +122,7 @@ typedef struct ink {
     struct { int sock; wire_in in; double since; } guests[GUESTS]; /* connected, but they have not said who they are */
     double due, came, went; long turns;           /* the front's page waits to be shown, until then at most (0: it is on the glass); when a page came up; when he went there, 0: long ago */
     int cards, cards_page;
-    ask ask; sheet question;                      /* an app wants the Kindle to restart */
+    ask ask; sheet question; char barred[32];     /* an app wants the Kindle to restart; or ultra bars this app */
     sheet *sheet; box sheet_at;                   /* its place as it counts it itself: sheet_box() */
     struct { box at, last; int id; double since, until; int block; } press; /* what is dark under his finger (empty: nothing); what was dark last; the number of the last DOWN, 0: that finger has gone; dark since; until, 0: as long as he presses; 1: a button lies there, 2: the block of a row; it keeps its shape */
     int presses, dark, shot_waits;                /* shot_waits: a picture as soon as the page is whole again */
@@ -167,6 +167,7 @@ static inline paper ink_paper(const ink *k, uint8_t *px) { box all = wire_page(k
 box  ink_answered(ink *, box changed);            /* after a tap this change is the answer: the dark thing becomes light together with it. The box to show */
 
 /* apps.c */
+void ink_bars(ink *, const char *app);            /* ultra bars it: he is asked whether the normal saver will do */
 void apps_open(ink *, const char *name);          /* from the list, whatever state it is in */
 void apps_go(ink *, int i, int settle);           /* to the front. settle: it is now the one used last */
 void apps_home(ink *);

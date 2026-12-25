@@ -38,5 +38,6 @@ double power_next(const struct ink *);
 void   power_turn(struct ink *, double now);          /* about once a minute, only while it has something to look at */
 void   power_sleeps(struct ink *);                    /* just before the Kindle sleeps: charging allowed, and the alarm for the next ring */
 void   power_woke(struct ink *);
+int    power_bars(struct ink *, const char *app); /* ultra does not open this one: it is of no use without the Wi-Fi, or it only moves */
 double power_idle(const struct ink *);                /* so many ms without a touch, and it sleeps */
 #endif

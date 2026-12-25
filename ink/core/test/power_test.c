@@ -86,10 +86,14 @@ int main(void) {
     check(!strcmp(file(), "saver=2 limit=0 at=0 ultra=0 can_limit=1 wifi=1"), "the file remembers that the Wi-Fi was on");
     power_touched(&k, 13000);
     check(!strcmp(said("quick"), "-1"), "it stays slow under his finger");
+    check(power_bars(&k, "video") && power_bars(&k, "illusions") && power_bars(&k, "web") && power_bars(&k, "sonnet"), "ultra bars what needs the Wi-Fi or only moves");
+    check(!power_bars(&k, "books") && !power_bars(&k, "notes") && !power_bars(&k, "chess") && !power_bars(&k, "wifi") && !power_bars(&k, "home") && !power_bars(&k, "settings"), "and nothing else");
+    put("wifi", "1"), check(!power_bars(&k, "web") && !power_bars(&k, "sonnet") && power_bars(&k, "video"), "he switched the Wi-Fi on by hand: Web and Claude are of use again"), put("wifi", "0");
     put("wifi", "1"), open_ink(&k);
     check(k.power.saver == 2 && !strcmp(said("wifi"), "1"), "he switched the Wi-Fi on in the middle of ultra: a restart leaves it on");
     put("wifi", "0"), lights(), power_set(&k, WIRE_SAVER, 1);
     check(!strcmp(said("saver"), "1") && !strcmp(lights(), "lit half ") && !strcmp(said("wifi"), "1") && !strcmp(said("quick"), "0"), "from ultra to normal: light and Wi-Fi are back, the light at most half");
+    check(!power_bars(&k, "video") && !power_bars(&k, "web"), "normal bars nothing");
     power_set(&k, WIRE_SAVER, 0), put("wifi", "0"), power_set(&k, WIRE_SAVER, 2), power_set(&k, WIRE_SAVER, 0);
     check(!strcmp(said("wifi"), "0"), "the Wi-Fi was off before ultra: it stays off after it");
     put("wifi", "1"), power_set(&k, WIRE_SAVER, 2), power_close(&k);

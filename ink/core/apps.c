@@ -226,6 +226,7 @@ void apps_open(ink *k, const char *name) {
     int i = find(k, name), old, kept = -1, unused = -1;
     char program[200];
     const int there = listed(k, name, &old, program);
+    if (k->front >= 0 && i != k->front && power_bars(k, name)) { ink_bars(k, name); return; }
     if (!there || !old) { /* an old one goes first: what is open here under its name is the one for without the computer */
         if (i >= 0 && k->apps[i].state != KEPT && k->apps[i].state != LEAVING) { apps_go(k, i, 1); return; }
         if (i >= 0 && k->apps[i].state == LEAVING) {
@@ -325,7 +326,7 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_READY: a->fresh = 0; break;
     case WIRE_PAPER:
-        if (m->kind == 2) { a->told = -1, roll_run(&a->paper, now, m->more, 0); break; }
+        if (m->kind == 2) { a->told = -1; if (k->power.saver == POWER_ULTRA) roll_to(&a->paper, m->more); else roll_run(&a->paper, now, m->more, 0); break; }
         b = box_cut((box){0, b.y, WIRE_H, b.h}, wire_page(wire_lies(b)));
         roll_paper(&a->paper, b, within(m->value, 0, 1 << 28), m->more, m->kind);
         if (m->more >= 0) a->told = a->unheard ? -1 : m->more; /* a MOVED on the way to it names another place: then it is told once more */

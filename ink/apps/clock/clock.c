@@ -270,7 +270,8 @@ static void tick(ink_app *a) {
     if (c->party.move && crab_goes(&c->party, now_ms())) ink_change(a, party_box(c));
     if (c->party.move) { const double left_ms = c->party.at - now_ms(); ink_timer(a, left_ms > 0 ? (int)left_ms + 1 : 0); return; }
     const long long now = wall_ms(), since = c->tab == T_WATCH ? rules_watch_ms(&c->s, now) : now; /* the stopwatch has seconds of its own */
-    ink_timer(a, (int)(number_goes(c) ? 1000 - since % 1000 : 60000 - now % 60000) + 15);
+    const int step = !number_goes(c) ? 60000 : ink_saver(a) == 2 ? 10000 : 1000; /* ultra: the running number is painted every ten seconds */
+    ink_timer(a, (int)(number_goes(c) ? step - since % step : step - now % step) + 15);
 }
 static void show(ink_app *a, const char *place, int kind) {
     face *c = a->me;

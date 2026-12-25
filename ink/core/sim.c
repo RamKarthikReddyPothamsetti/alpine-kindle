@@ -97,6 +97,8 @@ static int next(void *me, event *e) {
         if (!strcmp(word, "power")) return e->what = EVENT_POWER;
         if (!strcmp(word, "text")) return snprintf(e->text, sizeof e->text, "%.63s", rest), e->what = EVENT_TEXT;
         if (!strcmp(word, "open")) { apps_open(s->ink, rest); continue; }
+        if (!strcmp(word, "saver")) { power_set(s->ink, WIRE_SAVER, atoi(rest)); continue; } /* 0 off, 1 normal, 2 ultra */
+        if (!strcmp(word, "dark")) { ink_dark(s->ink, atoi(rest)); continue; }
         if (!strcmp(word, "rotate")) { ink_rotates(s->ink); continue; }
         if (!strcmp(word, "film")) {
             const film *f = &s->ink->film;

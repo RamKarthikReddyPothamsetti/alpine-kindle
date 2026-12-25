@@ -22,7 +22,7 @@ static void crab_does(sonnet *s, int move) {
     if (s->crab.move) ink_change(s->a, crab_box(s->crab.move - 1));
     crab_begin(&s->crab, move, 1, now_ms()), ink_change(s->a, crab_box(move)), alarm_set(s);
 }
-static void crab_tapped(sonnet *s) { crab_does(s, CRAB_WALKS + s->next_move), s->next_move = (s->next_move + 1) % (CRAB_SLEEPS - CRAB_WALKS); } /* each tap something else; it waves when he comes in, and sleeps by itself */
+static void crab_tapped(sonnet *s) { if (ink_saver(s->a) == 2) return; crab_does(s, CRAB_WALKS + s->next_move), s->next_move = (s->next_move + 1) % (CRAB_SLEEPS - CRAB_WALKS); } /* each tap something else; it waves when he comes in, and sleeps by itself */
 /* He does something: it wakes up, and falls asleep when nothing has happened for a while. */
 static void awake(sonnet *s) {
     if (s->crab.move == CRAB_SLEEPS + 1) s->asleep = 1, s->crab = (crab_play){0};

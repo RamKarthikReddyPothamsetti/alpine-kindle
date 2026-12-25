@@ -50,8 +50,10 @@ fi
 [ ! -f ../apps/illusions/illusions.c ] || go $CC -o "$OUT/illusions" ../apps/illusions/illusions.c ../apps/illusions/art.c $APP # Illusions: the pictures are rules
 Ch=../apps/chess; if [ -f $Ch/chess.c ] && wanted chess; then # Chess; its nets and its engine are made once, by chess/get.sh. The net is reckoned in quick, rough numbers: only that file
     ONLY= go $CC -ffast-math -c $Ch/people.c -o "$OUT/chess-people.o"; wait
-    go $CC -o "$OUT/chess" $Ch/chess.c $Ch/look.c $Ch/rules.c $Ch/fish.c "$OUT/chess-people.o" $APP
+    go $CC -o "$OUT/chess" $Ch/chess.c $Ch/look.c $Ch/rules.c $Ch/kept.c $Ch/fish.c "$OUT/chess-people.o" $APP
 fi
+[ ! -f ../apps/games/games.c ] || go $CC -I../apps/chess -I../apps/play -o "$OUT/games" ../apps/games/games.c $Ch/look.c $Ch/rules.c $Ch/kept.c $APP # Games: what there is to play
+for g in cows boxes barrier ludo; do [ ! -f ../apps/play/$g.c ] || go $CC -I../apps/play -o "$OUT/$g" ../apps/play/$g.c ../apps/play/table.c $APP; done # the games for two, against the Kindle too
 [ ! -f ../apps/clock/clock.c ] || go $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c ../crab/crab.c $APP # Clock: the rules of alarms and the page
 [ ! -f ../apps/clock/test/home.c ] || go $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
 Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client

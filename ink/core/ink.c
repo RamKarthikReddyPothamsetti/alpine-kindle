@@ -81,7 +81,7 @@ static void present(ink *k, double now) {
     if (a) roll_step(&a->paper, now, &from, &to), a->whole |= whole;
     zoom_off(k), k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->finger.asks = 0, k->came = now;
     double went = a && !k->cards ? k->went : 0, ready = ink_now(k);
-    if (k->night == 1 && whole) k->falls = 0, k->falls_at = now, night_falls(k, now);
+    if (k->night == 1 && whole && k->power.saver != POWER_ULTRA) k->falls = 0, k->falls_at = now, night_falls(k, now);
     else view_show(k, WHOLE, VIEW_COMES);
     if (!went) return;
     ink_log(k, whole ? "is ready after ms:" : "is not ready after ms:", a->name, (long)(ready - went)); /* the app's part, and then ours and glass/'s */
@@ -190,6 +190,7 @@ static void sheet_says(ink *k, int what, box changed) {
     if (what == SHEET_SHOT) { sheet_away(k), k->shot_waits = 1; return; } /* the page without the sheet */
     sheet_away(k);
     if (what == SHEET_NETWORKS) apps_open(k, "wifi");
+    if (what == SHEET_NORMAL) power_set(k, WIRE_SAVER, POWER_NORMAL), apps_open(k, k->barred);
     if (what == SHEET_CLEAN) glass_flash(&k->glass);
     if (what == SHEET_SLEEP) sleep_begins(k, ink_now(k));
     if (what >= SHEET_STOCK) k->code = what;
@@ -216,13 +217,20 @@ static int sheet_opens(ink *k, int what, double now) {
 }
 void ink_sheet(ink *k, sheet *s) { if (!k->night && !k->old) sheet_comes(k, s, ink_now(k)); }
 void ink_sheet_typed(ink *k, const wire *m) { box b = {0, 0, 0, 0}; int says = k->sheet->typed(k->sheet->me, m, &b); sheet_says(k, says, b); }
+static void asks_beside(ink *k, int what) { /* what he has tapped */
+    const int x = k->finger.tapped_x - view_aside(k), y = k->finger.tapped_y;
+    const box last = k->press.last, thing = box_has((box){last.x - 14, last.y - 14, last.w + 28, last.h + 28}, x, y) ? last : (box){x - 60, y - 40, 120, 80};
+    k->question = ask_sheet(&k->ask, what, thing, wire_page(k->turned));
+    sheet_comes(k, &k->question, ink_now(k));
+}
+void ink_bars(ink *k, const char *app) {
+    if (k->night || k->old) return;
+    snprintf(k->barred, sizeof k->barred, "%s", app), ink_log(k, "is off in ultra", app, 0), asks_beside(k, SHEET_NORMAL);
+}
 void ink_asks(ink *k, int system) {
     static const int code[] = {[WIRE_RESTART] = SHEET_RESTART, [WIRE_OFF] = SHEET_OFF, [WIRE_STOCK] = SHEET_STOCK, [WIRE_INKWELL] = SHEET_INKWELL};
     if (k->set.no_power || k->sheet || k->cards || k->night || k->old || system < WIRE_RESTART || system > WIRE_INKWELL) return;
-    const int x = k->finger.tapped_x - view_aside(k), y = k->finger.tapped_y;
-    const box last = k->press.last, thing = box_has((box){last.x - 14, last.y - 14, last.w + 28, last.h + 28}, x, y) ? last : (box){x - 60, y - 40, 120, 80};
-    k->question = ask_sheet(&k->ask, code[system], thing, wire_page(k->turned));
-    sheet_comes(k, &k->question, ink_now(k));
+    asks_beside(k, code[system]);
 }
 
 /* ---- the open apps ---- */
@@ -291,6 +299,8 @@ static void sleeps(ink *k, double now) {
 
 /* ---- fingers ---- */
 
+/* Ultra: the page is at once where it would have rolled to. The same way, in one picture instead of six. */
+static void leaps(ink *k, roll *r) { if (k->power.saver == POWER_ULTRA && r->run.on) roll_to(r, (int)r->run.end); }
 enum { STEPS = 150 }; /* half of what the line to an app holds */
 static void tell(ink *k, int kind, const gesture *g) { /* id: only PRESSED needs it, so it is that of the last DOWN */
     app *a = front(k);
@@ -394,7 +404,7 @@ void ink_gesture(ink *k, const gesture *g) {
             return;
         }
         if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;
-    case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
+    case DRAG_END: if (k->finger.rolls) { roll_drag(r, g->y, 0), roll_lift(r, now, -g->vy), leaps(k, r); if (k->finger.at_top && !r->at) tell(k, WIRE_PULL, g); } else tell(k, WIRE_DRAG_END, g); return;
     case HOLD: lands(k); if (!k->finger.stops && !too_early(k)) k->finger.holds = 1, apps_settle(k, k->front), tell(k, WIRE_HOLD, g); return;
     case CANCEL: press_ends(k, now, 0), zoom_finger(k, g); if (k->finger.rolls) roll_lift(r, now, 0); else tell(k, WIRE_CANCEL, g); return;
     case SEND: sight_begins(k, g->x, g->y); return;

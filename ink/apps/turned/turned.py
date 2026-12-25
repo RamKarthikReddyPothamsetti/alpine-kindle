@@ -198,6 +198,15 @@ def chess(program):
     a.do('turn 1'); p = a.page(); at = lambda q: 'tap %d %d' % (56 + (ord(q[0]) - 97) * 98 + 49, 252 + (8 - int(q[1])) * 98 + 49); a.do(at('e2')); q = a.page(); ok(q != p, 'a piece is chosen'); a.do('turn 0'); turns(a, 'a piece is chosen'); a.do('turn 1', at('e4')); KEEP and a.page().keep(KEEP); ok(' e2e4' in open(a.dir + '/chess.game').read(), 'and goes there')
     a.do('turn 0'); r = a.page(); a.do('turn 1', 'turn 0'); ok(a.page() == r, 'to and fro'); a.end()
 
+def games(program): a = App(program, **CHESS); a.do('show'); turns(a, 'Games'); a.end()
+
+def played(program, name, title, moves): # a game for two: its page New, and a game that is going on
+    d = tempfile.mkdtemp(); open(d + '/%s.game' % name, 'w').write('%s 1 options %s\n' % (name, moves)); a = App(program, INK_PLAY=d, INK_PLAY_DICE='7'); a.do('show'); turns(a, title); a.end()
+def cows(program): played(program, 'cows', 'Cows and Buffalos', '1 1 1 moves 1004567 1001234 9876 1357 4576 2345')
+def boxes(program): played(program, 'boxes', 'Dots and Boxes', '3 0 0 moves 0 20 21 4 1 22')
+def barrier(program): played(program, 'barrier', 'Barrier', '3 0 0 moves 67 13 58 22 49 31 40 104 206')
+def ludo(program): played(program, 'ludo', 'Ludo', '5 0 0 moves 106 0 105 0 101 102 106 0 103 0 104')
+
 BOOKS = dict(INK_BOOKS='DIR/docs', INK_BOOKS_OWN='DIR/own', INK_BOOKS_BEFORE='DIR/reader', INK_TRASH='DIR/trash', INK_BOOKS_WORK='DIR/work', INK_DICTIONARIES='DIR/none')
 def books_files(a):
     a.write('docs/Letters.pdf', '%PDF letters', 1); a.write('docs/A novel.epub', 'PK novel', 2); [a.write('docs/Another book %02d.pdf' % i, '%%PDF %d' % i, 10 + i) for i in range(18)]; os.makedirs(a.dir + '/own'); os.makedirs(a.dir + '/reader')

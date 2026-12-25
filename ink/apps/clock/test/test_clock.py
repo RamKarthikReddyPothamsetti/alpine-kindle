@@ -67,7 +67,7 @@ class Sim:
     def rings(self): return [l.split() for l in open(self.dir + '/ink.log') if ' rings ' in l]
     def ring_file(self): p = self.dir + '/ring'; return [l.rstrip('\n').split('\t') for l in open(p)] if os.path.exists(p) else []
     def data(self): return open(self.dir + '/clock.data').read().split('\n')
-    def light(self): p = self.dir + '/light'; return open(p).read().split() if os.path.exists(p) else []
+    def light(self): p = self.dir + '/light'; return [w for w in open(p).read().split() if w != 'lit'] if os.path.exists(p) else [] # lit: as it was, said once when Ink begins
     def end(self):
         try: self.say('end')
         except OSError: pass

@@ -3,6 +3,7 @@
  * A tap on a piece shows where it may go, a tap there moves it. The game is kept after every move. New: who plays whom. */
 #include "app.h"
 #include "fish.h"
+#include "kept.h"
 #include "look.h"
 #include "people.h"
 #include <fcntl.h>
@@ -12,8 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 enum { GAME, NEW };                                     /* the two pages */
-enum { HE_WHITE, HE_BLACK, HE_EITHER, SIDES };
-enum { TWO = 9, LEVELS = 10, SOON_MS = 350 }; /* so long his own move is seen before the answer; TWO: nobody but people */
+enum { SOON_MS = 350 }; /* so long his own move is seen before the answer */
 static const struct { const char *name, *who, *says; short net, fish, ms; float heat, least; } LEVEL[LEVELS] = {
     {"Beginner", "The beginner", "New to chess, and misses a lot.", 1100, 0, 0, 1.5f, .004f},
     {"1100", "1100", 0, 1100, 0, 0, 1.05f, .04f}, {"1300", "1300", 0, 1300, 0, 0, .75f, .08f}, {"1500", "1500", 0, 1500, 0, 0, .7f, .09f},
@@ -40,29 +40,8 @@ typedef struct {
 static const board *now(const room *r) { return &r->g.at[r->g.n]; }
 static int alone(const room *r) { return r->level != TWO; }
 static int his_turn(const room *r) { return !alone(r) || now(r)->black == (r->side == HE_BLACK); }
-static void keep(const room *r) {
-    char fresh[180], t[6];
-    snprintf(fresh, sizeof fresh, "%s.new", r->file);
-    FILE *f = fopen(fresh, "we");
-    if (!f) return;
-    fprintf(f, "chess 1 level %d side %d moves", r->level, r->side);
-    for (int i = 0; i < r->g.n; i++) chess_text(r->g.did[i], t), fprintf(f, " %s", t);
-    int good = fprintf(f, "\n") > 0 && !fflush(f) && !fsync(fileno(f));
-    if (!fclose(f) && good && !rename(fresh, r->file)) return;
-    unlink(fresh);
-}
-static void finds(room *r) { /* the game he was in; what cannot be read is left out from there on */
-    char w[8];
-    int level, side;
-    game_start(&r->g), r->level = 1, r->side = HE_WHITE;
-    FILE *f = fopen(r->file, "re");
-    if (!f) { r->page = NEW, r->new_level = 1; return; }
-    if (fscanf(f, "chess 1 level %d side %d moves", &level, &side) == 2 && level >= 0 && level < LEVELS && (side == HE_WHITE || side == HE_BLACK)) {
-        r->level = level, r->side = side;
-        for (move m; fscanf(f, "%7s", w) == 1 && chess_read(now(r), w, &m) && game_do(&r->g, m);) {}
-    }
-    fclose(f);
-}
+static void keep(const room *r) { kept_write(r->file, &r->g, r->level, r->side); }
+static void finds(room *r) { if (!kept_read(r->file, &r->g, &r->level, &r->side)) r->page = NEW, r->new_level = 1; } /* the game he was in */
 
 /* ---- places ---- */
 static place board_at(const room *r) { const box all = ink_all(r->a); const int s = r->a->turned ? 98 : 120; return (place){r->a->turned ? 56 : 50, r->a->turned ? 252 : 336, s, alone(r) && r->side == HE_BLACK && all.w}; }
