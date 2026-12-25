@@ -7,6 +7,7 @@ from operator import sub
 
 CUT = 160            # darker than this becomes black
 BLACK = bytes(1 if i < CUT else 0 for i in range(256))
+OVER = bytes(range(255, -1, -1))
 SHARE = [bytes(int(i * part + half) for i in range(256)) for part, half in ((.299, 0), (.587, .5), (.114, .5))]   # the sum is never over 255
 SHARES = b"".join(SHARE)
 
@@ -219,15 +220,16 @@ def even(table, some, ground=None):
     return bytes(0 if v <= dark else 255 if v >= light else table[v] for v in range(256))
 def to_bits(png, w, h, pictures=(), tones=None, verdicts=None): return to_dots(greys(png, w, h), w, h, pictures, tones, verdicts)
 
-def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
+def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None, photos=None):
     """A view as w x h dots. pictures: places (x, y, w, h, and if known: name, share on the screen, can move, never turn, whole width, whole height, a film's moment)
     that get Atkinson's dots. tones: a dict that keeps each picture's tone, so that its brightness does not change while it scrolls into the view.
-    verdicts: a dict that keeps which pictures are drawings on a dark ground (shown on white, see verdict()); without it none are."""
+    verdicts: a dict that keeps which pictures are drawings on a dark ground (shown on white, see verdict()); without it none are.
+    photos: a list that gets the places of those that keep their own light on a dark page (night())."""
     if w <= 0 or h <= 0 or len(grey) < w * h: return b""
     if w % 8:
         w8 = (w + 7) // 8 * 8; pad = w8 - w
         rows = [grey[y * w:(y + 1) * w] + b"\0" * pad for y in range(h)]
-        out = to_dots(b"".join(rows), w8, h, pictures, tones, verdicts)
+        out = to_dots(b"".join(rows), w8, h, pictures, tones, verdicts, photos)
         row = w8 // 8; keep = w - (row - 1) * 8; last = (0xFF << (8 - keep)) & 0xFF
         return b"".join(out[y * row:y * row + row - 1] + bytes([out[y * row + row - 1] & last]) for y in range(h))
     if fast and len(grey) == w * h and len(grey) % 8 == 0 and grey:
@@ -248,7 +250,6 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
             if kind(p) != FILM: continue
             played = verdicts.get(("film", p[4])) if verdicts else None   # a film looks the same standing as playing: how that was judged counts (live.py), also when a player's buttons lie over it now
             if played is not False: films[p[:4]] = fast.ground(grey, w, h, (p[0], p[1], p[2] - p[0], p[3] - p[1]), played)
-            if verdicts is not None: verdicts["drawn", p[4]] = bool(films.get(p[:4]))   # it is black ink on white now: the app has to know (service.py)
     top, end = min(p[1] for p in places), max(p[3] for p in places)
     band = bytearray(grey[top * w:end * w])
     for x0, y0, x1, y1, *more in places:   # the biggest first: a small one that lies on it gets its own tone
@@ -261,6 +262,7 @@ def to_dots(grey, w, h, pictures=(), tones=None, verdicts=None):
             continue
         clear = through(grey, w, h, (x0, y0, x1, y1)) if never != FILM else None
         ground = verdict(verdicts, name, some, seen, never, more[4:6], still=True) if verdicts is not None and name and clear is None else None
+        if photos is not None and clear is None and ground is None and (never == FILM or photo(verdicts, name, some, seen, never, more[4:6])): photos.append((x0, y0, x1 - x0, y1 - y0))
         known = tones.get(name) if tones is not None and name else None
         if not known or seen > known[0] + .15 or known[2:] != (ground, *when):   # a new verdict gives a new tone, and so does another moment of a film
             turn = turning(ground)
@@ -454,6 +456,24 @@ def changed(old, new, w):
     cols = cols.to_bytes(row, "big")
     left, right = row - len(cols.lstrip(b"\0")), len(cols.rstrip(b"\0"))
     return left * 8, top, (right - left) * 8, end - top
+
+def photo(verdicts, name, some, seen=1, never=0, size=()):
+    """Does this picture keep its own light when the page is dark? Photos do. A drawing on a light ground goes white on black with the page, as one on a dark ground
+    becomes black on white on a light page: the same judgement (verdict()), the other way round. So do signs, small pictures, and frames: one is a page in the page, and often
+    an empty one that nobody sees lies over all of it (a cookie window that waits)."""
+    if never in (SYMBOL, FRAME) or any(s < 64 for s in size): return False
+    over = some.translate(OVER)
+    return (dark_drawing(over) if verdicts is None or not name else verdict(verdicts, ("light", name), over, seen, 0, size, still=True)) is None
+
+def night(bits, w, h, places):
+    """In dark mode the Kindle's display turns the whole page, black for white. The photos are turned beforehand, so there they come out as they are."""
+    if not places: return bits
+    rows = [0] * h
+    for x, y, a, b in places:
+        strip = ((1 << a) - 1) << (w - x - a)
+        for r in range(y, y + b): rows[r] |= strip   # one that lies on another is not turned twice
+    return (num(bits, "big") ^ num(b"".join(r.to_bytes(w // 8, "big") for r in rows), "big")).to_bytes(len(bits), "big")
+
 
 def cut_out(bits, w, box):
     x, y, bw, bh = box

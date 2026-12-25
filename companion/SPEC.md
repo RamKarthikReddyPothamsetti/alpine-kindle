@@ -42,7 +42,6 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
   `at end F` (the same for the `swipe`, each one gets it: the picture stands where the page stands now) | `leave` (he went back and nothing was left to go back to: the app closes) |
   `clean X Y W H` (view dots, X and W multiples of 8: a moving picture came to rest here; one GC16 refresh of just this box. Sent after its last frame; for a film only if it ran there for 2 s and the page has not moved since)
   `eye X Y W H` (where the film he watches stands on the glass, playing or paused; `eye 0 0 0 0`: none, or it is a YouTube Short, or less than 200 x 120 dots of it show; told once per change; same places as `live X Y W H`)
-  `drawn 0|1` (with the picture that follows, told when it changes: the film he watches is a drawing on a dark ground, and that picture has it as black ink on white. In dark mode the Kindle turns such a film with the page when it stands; other films keep their true tones)
   `speed N` (the film's speed in percent, told once per change; a new link knows 100) | `controls 0|1` (do our controls show in the page now; a new link knows 0)
 - Two fingers: the Kindle shows its own picture larger or smaller at once, the Mac then sends the sharp one. While `scale` is over 100 a finger moves the page in every
   direction and a swipe to the side is no Back (but one that lands within 100 dots of the left edge). Less than 108 % springs back to 100.

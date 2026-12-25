@@ -220,6 +220,7 @@ class Page:
         self.told = False
         self.film_light = lambda: None                         # how the film that he watches is shown (live.py knows, once it has played)
         self.moves = [0, 0]                                    # how far the page has moved by itself above and below the view since the last picture (px)
+        self.dark, self.photos = False, []   # the Kindle shows its pages white on black; what keeps its own light there (picture.night)
         self.moving, self.bits, self.shot = moving.Moving(), None, None   # pictures that move; the dots of the last look, kept up to date by them; a picture nobody waited for
         zoom = zoom or USUAL
         self.w, self.h, self.zoom = w, h, zoom
@@ -547,11 +548,13 @@ class Page:
             for x, y, w, h in (i.at for i in mine):
                 for at in range(y * pw + x, (y + h) * pw, pw): still[at:at + w] = b"\xff" * w
             still = bytes(still)
-        bits = picture.to_dots(still, pw, ph, [p for p in got["pictures"] if p[4] not in {i.name for i in mine}], self.tones, self.verdicts)   # one that shows less than 64 dots is not "mine" now: it stands
+        photos = [] if self.dark else None
+        bits = picture.to_dots(still, pw, ph, [p for p in got["pictures"] if p[4] not in {i.name for i in mine}], self.tones, self.verdicts, photos)   # one that shows less than 64 dots is not "mine" now: it stands
         for i in mine: bits = picture.paste(bits, pw, *i.dots) if i.dots else m.draw(i, grey, bits, shares[i.name], self.verdicts)
-        got["drawn"] = self.verdicts.get(("drawn", got.get("eye")), False)
-        bits = picture.sign(bits, pw, ph, got["signs"])
-        self.bits = got["bits"] = picture.turn(bits, pw, ph) if self.side else bits
+        if self.dark: photos += [i.at for i in mine if i.curve and i.curve[2] is None and picture.photo(self.verdicts, i.name, picture.sample(grey, pw, i.at), shares[i.name])]
+        self.photos = photos or []
+        bits = picture.sign(bits, pw, ph, got["signs"]); lit = picture.night(bits, pw, ph, self.photos)
+        self.bits, got["bits"] = [picture.turn(b, pw, ph) if self.side else b for b in (bits, lit)]
         return got
 
     def frame_of(self, i, stop):
@@ -569,7 +572,7 @@ class Page:
             shot, self.shot = self.shot, None
             if self.js(ask) != before or stop() or not self.bits: return None
             self.bits = self.moving.draw(i, picture.greys(base64.b64decode(shot.get()["data"]), self.w, self.h), self.bits, verdicts=self.verdicts)
-            return self.bits
+            return picture.night(self.bits, self.w, self.h, self.photos)
 
     def away(self, y):
         """Read ahead, one step: scrolls to y (the page's own px), takes a picture, and goes back to exactly where the page was (the scroll events of it are held

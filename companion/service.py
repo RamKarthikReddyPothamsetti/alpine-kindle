@@ -424,7 +424,7 @@ class Service:
             self.turn_by = time.time() + 6 if page.turned and his and not self.in_full(page) and not self.film_full(page) else 0   # the film may still wait for the Control Panel to go
             self.soon(0, .2, .4, .7, 1, 1.5, 2, 2.5, 3, 4, 5)
             return
-        if word == "dark": page.dark = client.dark = parts[0] == "1"; return   # live.py begins its film anew for it
+        if word == "dark": page.dark = client.dark = parts[0] == "1"; self.soon(0); return   # its photos are turned now, or no longer; live.py begins its film anew for it
         if word not in ("drag", "swipe"): page.held = None   # a drag is over unless this word is its drag/swipe
         if getattr(page, "side", False) and word in ("drag", "swipe", "pinch"):
             page.held = None; self.at = None; return   # sideways the page does not scroll
@@ -694,13 +694,12 @@ class Service:
                     self.after, self.box = self.box if time.time() - self.stands >= STOOD else None, None
                     self.soon(0, .3, 1); self.cond.notify()
 
-    drawn = False   # the film in the picture that the Kindle has is a drawing on a dark ground, turned to black on white
     def still(self, client, bits, got=None):
         """In the box of a film that plays the Kindle draws by itself: there the picture before stays, or every look would send that part again. Not when the film
         lies elsewhere in the view than in the picture before: its old picture would stand in the page."""
         if got:
             was, self.film_at = self.film_at, got["film"] if got.get("film") is not None else -1e6 - (got.get("main") or got)["y"]
-            if self.film_at != was or not (self.box and client.want): self.drawn = got.get("drawn", False); return bits
+            if self.film_at != was: return bits
         if self.box and client.want:
             return picture.paste(bits, client.w, self.box, picture.cut_out(client.want, client.w, self.box))
         return bits
@@ -780,7 +779,7 @@ class Service:
         if not client.a: client.a = ahead.Ahead(client.w, h, lambda: next(self.vs), client.rows, client.ahead == 2)
         z = self.zoom
         fits = not page.base and abs(page.scale - 1) < .005 and not got["reader"] and got.get("scrolls")   # not zoomed in with two fingers, not the reading view, the window scrolls
-        main, key = got.get("main"), ((page.arrived, st["url"]), z, got["reader"], round(page.scale * 100))
+        main, key = got.get("main"), ((page.arrived, st["url"]), z, got["reader"], round(page.scale * 100), getattr(page, "dark", False))
         if client.rows: got, fits, key = {**got, "y": main["y"], "len": main["len"], "bars": main["bars"]} if main else got, bool(main) and not page.base and abs(page.scale - 1) < .005, (*key, main and main["id"])
         spans = [(max(0, y), min(h, y + b)) for x, y, a, b, *_ in got["pictures"]]
         return client.a.see(key, ahead.rows_at(got["y"], z), max(h, ahead.rows_at(got.get("len", 0), z)) if fits else 0,
@@ -790,10 +789,10 @@ class Service:
 
     def fixed(self, client, page, got):
         """What does not go along with his finger, as lines: rows at the top and the bottom, columns at the left and the right, and boxes that float over the page (it goes on under them)."""
-        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\nhides 0\ndrawn %d\n" % (client.h, self.drawn)
+        if getattr(page, "side", False): return b"still %d 0 0 0\nfloats 0\nhides 0\n" % client.h
         boxes = lambda word: word + b" %s\n" % (b" ".join(b"%d %d %d %d" % tuple(b) for b in got.get(word.decode()) or ()) or b"0")
         t, b, l, r = got["still"]; t = min(t, client.h); b = min(b, client.h - t)   # a view of 724.5 px is a row more after rounding, and the app takes no bar that is higher than its view
-        return b"still %d %d %d %d\n" % (t, b, l, r) + boxes(b"floats") + boxes(b"hides") + b"drawn %d\n" % self.drawn   # hides: where they were a moment ago, too: no part of the page
+        return b"still %d %d %d %d\n" % (t, b, l, r) + boxes(b"floats") + boxes(b"hides")   # hides: where they were a moment ago, too: no part of the page
 
     def words(self, page, client, n):
         """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`. The answers: `marked X Y W H ...`, a box for each line; `link X Y W H ADDRESS`; `quote`."""
@@ -842,7 +841,8 @@ class Service:
         if ahead.rows_at(r["before"][1], z) != (a.at if moving else a.P) + a.slid: self.hold = time.time() + .3; self.soon(0); return   # it was not where the last look saw it: that comes first
         if r.get("slipped"):   # it is still being built there: once more in a moment, and not for ever
             a.steps += 1; self.hold = time.time() + .15; self.soon(0); return
-        grey = picture.greys(r["png"], w, h); bits = picture.sign(picture.to_dots(grey, w, h, r["pictures"], page.tones, page.verdicts), w, h, r["signs"])
+        grey = picture.greys(r["png"], w, h); photos = [] if getattr(page, "dark", False) else None
+        bits = picture.night(picture.sign(picture.to_dots(grey, w, h, r["pictures"], page.tones, page.verdicts, photos), w, h, r["signs"]), w, h, photos)
         if ahead.hollow(bits, w // 8, *r["bars"]) and self.bare_at != [place, 2]:   # nothing is there yet: twice more in a moment, then it is so
             self.bare_at = [place, self.bare_at[1] + 1 if self.bare_at[0] == place else 1]; self.hold = time.time() + .2; self.soon(0); return
         got = a.cut(side, ahead.rows_at(r["at"], z), *r["bars"], first, stop, bits, [(max(0, y), min(h, y + b)) for x, y, _, b, *_ in r["pictures"]])

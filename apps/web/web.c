@@ -56,21 +56,11 @@ static int have, fresh;        /* there is a picture; it is newer than LAST */
 static int frame_waits;        /* a whole frame is in link_dots, and waits for the panel */
 static rect vid; /* in view dots, before lift and the bar */
 static int moved_n, vid_moved; /* how often he has moved the page; that when the film's box came */
-static int vid_away; /* the page has moved under the film since its box came, by whatever */
-static rect still; /* a video stopped at this box: its still keeps its true tones in dark mode */
 /* A film has ended here, or lies elsewhere now: its last picture is still on the screen, and the Mac sends only what has changed in the page. All of its place is drawn
  * with the next picture, or by itself a moment later. A running film's place is never drawn (around_video). */
 enum { OWED_MS = 1000 };
 static struct { rect r; double by; } owed;
 static rect rest; /* a moving picture came to rest here: one clean refresh, once he has rested too (clean_when); w = 0: none */
-static int rest_tones, still_tones, vid_tones; /* the box is on the screen in its true tones since it was last drawn over */
-/* The film is a drawing on a dark ground, and the page's own picture has it as black ink on white paper: the Mac says it (`drawn`), and it is true from the next picture on.
- * In dark mode it plays white on black. At rest it looks the same when it is turned with the page, so it keeps no true tones. */
-static int drawn, drawn_new;
-static int same(rect a, rect b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; }
-static int true_tones(rect b) { return !(drawn && (same(b, vid) || same(b, still))); }
-static double tones_finish; /* the panel-finished mark the tone boxes were last told about */
-static rect vid_restore; static int vid_restore_on; /* a box the old film left, now the dark page again */
 static int seen_dark = -1; /* dark mode at the last turn: a switch while a video rests needs its box again */
 static int wholes;             /* pictures of the whole view since the last flash */
 static int other;              /* the next one shows another page */
@@ -166,7 +156,7 @@ static void side_reset(void) { if (side) side = 0, view_shape(); side_wait = 0; 
 static rect on_glass(rect r) { return ink_lies && r.w ? (rect){H - r.y - r.h, r.x, r.h, r.w} : r; }
 static rect on_page(rect r) { return ink_lies && r.w ? (rect){r.y, H - r.x - r.w, r.h, r.w} : r; }
 
-static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), still.w = 0, still_tones = 0, owed.r.w = 0, rest_tones = 0, screens++, screen_when = sh_dev_wall_ms(); }
+static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), owed.r.w = 0, screens++, screen_when = sh_dev_wall_ms(); }
 
 /* ---- drawing --------------------------------------------------------------------------------------------------- */
 
@@ -220,7 +210,7 @@ static double vid_since; /* its box came */
 static int vid_hurried;
 static double film_when(double now) {
     if (now >= vid_since + FILM_LATEST) return view_free();
-    double due = ink_on && !keys && !(sh_dark && ink_lies && (vid.w || rest.w)) ? panel_due(now) : 1e9; /* on a turned page a box with true tones holds the finishing until it ends */
+    double due = ink_on && !keys ? panel_due(now) : 1e9;
     return due < 1e9 ? fmin(fmax(view_free(), now + fmax(due, 0)) + 1, fmax(now + 1, vid_since + (vid_hurried ? FILM_LATEST : FILM_WAITS))) : view_free();
 }
 static void video_turn(void) {
@@ -246,7 +236,7 @@ static void view_refresh_raw(int x, int y, int w, int h, int wf, int full) {
     refresh(x, y, w, h, wf, full, 0);
     view_marker = marker, view_busy = now_ms() + (wf == WF_A2 ? A2_MS : wf == WF_DU ? DU_MS : GC16_MS);
 }
-static int tones_cut(rect *out, int n, rect r, rect hole) {
+static int rect_without(rect *out, int n, rect r, rect hole) {
     int x0 = r.x > hole.x ? r.x : hole.x, x1 = r.x + r.w < hole.x + hole.w ? r.x + r.w : hole.x + hole.w;
     int y0 = r.y > hole.y ? r.y : hole.y, y1 = r.y + r.h < hole.y + hole.h ? r.y + r.h : hole.y + hole.h;
     if (x0 >= x1 || y0 >= y1) { out[n++] = r; return n; }
@@ -256,37 +246,14 @@ static int tones_cut(rect *out, int n, rect r, rect hole) {
     if (x1 < r.x + r.w) out[n++] = (rect){x1, y0, r.x + r.w - x1, y1 - y0};
     return n;
 }
-/* A page update leaves the boxes that keep their true tones out, and marks them for a quick A2 without the dark bit. */
+/* In dark mode the display turns what the page sends; its photos have been turned beforehand by the Mac. A film that plays, or whose last picture still stands (kept), has its
+ * own dots on the screen, in their true tones: the page leaves its place out. */
 static void view_refresh(int x, int y, int w, int h, int wf, int full) {
-    if (sh_dark && !sh_dark_off && have && !offline && !sh_sheet_up() && !drag.on && !drag.left && !ink_pinch.on && !ink_pinch.ended) {
-        struct { rect r; int *flag; } pb[3];
-        rect parts[32], holes[3];
-        int nb = 0, np = 1, nh = 0;
-        if (vid.w) pb[nb++] = (typeof(pb[0])){vid, &vid_tones};
-        if (still.w) pb[nb++] = (typeof(pb[0])){still, &still_tones};
-        if (rest.w) pb[nb++] = (typeof(pb[0])){rest, &rest_tones};
-        parts[0] = (rect){x, y, w, h};
-        for (int i = 0; i < nb; i++) {
-            int sy = pb[i].r.y, sh = pb[i].r.h;
-            if (!lifted(&sy, &sh)) continue;
-            rect r = {pb[i].r.x, sy, pb[i].r.w, sh};
-            int x0 = r.x > x ? r.x : x, x1 = r.x + r.w < x + w ? r.x + r.w : x + w;
-            int y0 = r.y > y ? r.y : y, y1 = r.y + r.h < y + h ? r.y + r.h : y + h;
-            if (x0 >= x1 || y0 >= y1) continue;
-            holes[nh++] = (rect){x0, y0, x1 - x0, y1 - y0};
-            *pb[i].flag = 0;
-        }
-        if (!nh) { view_refresh_raw(x, y, w, h, wf, full); return; }
-        for (int j = 0; j < nh; j++) {
-            rect temp[32];
-            int nt = 0;
-            for (int i = 0; i < np; i++) nt = tones_cut(temp, nt, parts[i], holes[j]);
-            np = nt, memcpy(parts, temp, (size_t)np * sizeof *parts);
-        }
-        for (int i = 0; i < np; i++) if (parts[i].w > 0 && parts[i].h > 0) view_refresh_raw(parts[i].x, parts[i].y, parts[i].w, parts[i].h, wf, full);
-        return;
-    }
-    view_refresh_raw(x, y, w, h, wf, full);
+    int moves = drag.on || drag.left || ink_pinch.on || ink_pinch.ended;
+    rect f = !sh_dark || offline || sh_sheet_up() ? (rect){0} : kept.w ? kept : playing() && !moves ? vid : (rect){0}, parts[4];
+    if (!f.w || !lifted(&f.y, &f.h)) { view_refresh_raw(x, y, w, h, wf, full); return; }
+    int n = rect_without(parts, 0, (rect){x, y, w, h}, f);
+    for (int i = 0; i < n; i++) view_refresh_raw(parts[i].x, parts[i].y, parts[i].w, parts[i].h, wf, full);
 }
 /* Before the next one. Its time is over by then, so this only makes sure. */
 static void view_wait(void) {
@@ -333,7 +300,7 @@ static void film_hide(int cancel) {
     int n = 1;
     if (live_have && !live_paused) {
         rect g = {live_m.x, live_m.y - ink_off, live_m.w * live_m.dot, live_m.h * live_m.dot}, m = on_page(g);
-        n = tones_cut(parts, 0, b, m);
+        n = rect_without(parts, 0, b, m);
         if (cancel) { /* A sheet or a drag may stop the fields before another one comes. */
             int l = b.x > m.x ? b.x : m.x, r = b.x + b.w < m.x + m.w ? b.x + b.w : m.x + m.w;
             int t = b.y > m.y ? b.y : m.y, end = b.y + b.h < m.y + m.h ? b.y + b.h : m.y + m.h;
@@ -612,7 +579,7 @@ static void drag_up(int d, int a) {
     if (page.scale <= 100) d = tall_known(tall_ends(d));
     if (vid.w && !top && !film_stands()) { /* the finger has moved the page: its video box goes with it until the Mac says where it is now */
         int nx = vid.x + (page.scale > 100 ? a : 0), ny = vid.y + d;
-        if (nx >= 0 && ny >= 0 && nx + vid.w <= link_w && ny + vid.h <= link_h) vid.x = nx, vid.y = ny, vid_tones = 0;
+        if (nx >= 0 && ny >= 0 && nx + vid.w <= link_w && ny + vid.h <= link_h) vid.x = nx, vid.y = ny;
     }
     if (carry * v > 0 && held < 300) v += carry; /* quick swipes one after the other go faster */
     carry = 0;
@@ -637,8 +604,7 @@ static void drag_start(void) {
     if (!film_stands()) kept.w = 0;
     else if (playing()) kept = vid;
     busy_rest();
-    rest.w = 0, rest_tones = 0; /* what came to rest goes elsewhere: what A2 leaves there is finished without a flash */
-    if (!playing()) still.w = 0, still_tones = 0; /* the page moves: the old paused box is not where the video is */
+    rest.w = 0; /* what came to rest goes elsewhere: what A2 leaves there is finished without a flash */
     owed.r.w = 0; /* and all of it is drawn */
     int shown = drag.shown, by = drag.left ? shown - drag.base : 0, aside = drag.left ? drag.ashown - drag.abase : 0; /* the last swipe is not answered yet: go on from what the screen shows */
     memset(&drag, 0, sizeof drag), drag.on = drag.fresh = 1, drag.base = -by, drag.abase = -aside;
@@ -735,7 +701,6 @@ static int pinch_by(void) { /* in thousandths, as far as the page goes: 100 to 5
 static void pinch_draw(void) {
     static int from[4096];
     int top = view_top(), end = view_end(), f = pinch_by(), was = -1, x0 = ink_pinch.x0, y0 = ink_app_y(ink_pinch.y0) - VIEW_Y, x1 = ink_pinch.x, y1 = ink_app_y(ink_pinch.y) - VIEW_Y, row = link_w / 8;
-    still.w = 0;
     ink_before_draw();
     for (int x = 0; x < W; x++) from[x] = (int)floor(x0 + (x - x1) * 1000.0 / f);
     for (int y = top; y < end; y++) {
@@ -997,74 +962,6 @@ static int lifted(int *y, int *h) {
     if (b > VIEW_Y + view_end()) b = VIEW_Y + view_end();
     *y = a, *h = b - a;
     return b > a;
-}
-static int tones_covers(rect a, rect b) { return a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h; }
-static void tones_drawn(int x, int y, int w, int h) { /* that box of the view is on the screen in its true tones now */
-    rect r = {x, y, w, h};
-    if (rest.w && tones_covers(r, rest)) rest_tones = 1;
-    if (still.w && tones_covers(r, still)) still_tones = 1;
-    if (vid.w && !playing() && tones_covers(r, vid)) vid_tones = 1;
-}
-/* Shows boxes that keep their true tones in dark mode with a quick A2, without the black flash of a clean GC16. */
-/* In dark mode what the fast mode left pale gets its last pushes around the boxes that show their true tones (panel.h): they go without the dark bit, the page with it. */
-static void tones_spared(void) {
-    const rect box[3] = {vid, still, rest};
-    panel_holes = 0;
-    if (!ink_on || ink_lies || side_wait || !sh_dark || !have || offline || drag.on || drag.left || ink_pinch.on || ink_pinch.ended) return;
-    for (int i = 0; i < 3; i++) {
-        int y = box[i].y, h = box[i].h;
-        if (!box[i].w || !lifted(&y, &h)) continue;
-        y += ink_off;
-        if (sh_sheet_up() && y <= sh_bottom) h -= sh_bottom + 1 - y, y = sh_bottom + 1; /* a sheet hangs from the top: what it covers is the sheet's */
-        if (h <= 0) continue;
-        int *o = panel_hole[panel_holes++];
-        o[0] = box[i].x, o[1] = y, o[2] = box[i].w, o[3] = h;
-    }
-}
-static void tones_turn(void) {
-    if (sh_sheet_up()) rest_tones = still_tones = vid_tones = 0; /* when it goes, the shell draws the page there with the dark bit */
-    if (side_wait || !sh_dark || !have || offline || sh_sheet_up() || drag.on || drag.left || ink_pinch.on || ink_pinch.ended) return;
-    double now = now_ms();
-    if (ink_finish_until != tones_finish) {
-        tones_finish = ink_finish_until;
-        if (!panel_holes) rest_tones = still_tones = vid_tones = 0;
-    }
-    if (ink_on && now < ink_finish_until) return;
-    if (vid_restore_on) {
-        int sy = vid_restore.y, sh = vid_restore.h;
-        if (lifted(&sy, &sh)) {
-            view_draw(vid_restore.x, vid_restore.y, vid_restore.w, vid_restore.h);
-            view_refresh(vid_restore.x, sy, vid_restore.w, sh, WF_A2, 0);
-        }
-        vid_restore_on = 0;
-    }
-    rect done[4];
-    int nd = 0;
-    for (int pass = 0; pass < 3; pass++) {
-        rect b = {0};
-        int *flag = 0;
-        if (pass == 0 && rest.w && !rest_tones) b = rest, flag = &rest_tones;
-        else if (pass == 1 && still.w && !still_tones) b = still, flag = &still_tones;
-        else if (pass == 2 && vid.w && !vid_tones) b = vid, flag = &vid_tones;
-        if (!flag) continue;
-        if (playing()) {
-            rect v = {vid.x, vid.y - lift, vid.w, vid.h}, s = {b.x, b.y - lift, b.w, b.h};
-            if (v.w && v.x < s.x + s.w && s.x < v.x + v.w && v.y < s.y + s.h && s.y < v.y + v.h) continue;
-        }
-        int sy = b.y, sh = b.h;
-        if (!lifted(&sy, &sh)) { *flag = 1; continue; }
-        rect vis = {b.x, sy, b.w, sh};
-        int covered = 0;
-        for (int i = 0; i < nd; i++) if (tones_covers(done[i], vis)) covered = 1;
-        if (covered) { *flag = 1; continue; }
-        view_draw(b.x, b.y, b.w, b.h);
-        ink_dark_off_for_this(true_tones(b));
-        view_refresh(b.x, sy, b.w, sh, WF_A2, 0);
-        ink_dark_off_for_this(0);
-        *flag = 1;
-        if (nd < 4) done[nd++] = vis;
-        tones_drawn(b.x, b.y, b.w, b.h);
-    }
 }
 /* The letters that the picture does not have yet. */
 static int echo_text(char *s, int size) {
@@ -1499,7 +1396,7 @@ static void link_forget(void) {
     side_reset(), video_close(), link_close();
     frame_waits = focus = focus_news = rest.w = spot_came = 0;
     memset(&page, 0, sizeof page), page.scale = 100, memset(&stand, 0, sizeof stand), floats.n = hides.n = 0;
-    drawn_new = 0, memset(&ah, 0, sizeof ah), link_ahead = 0, tall_wipe(); /* a new connection starts with nothing */
+    memset(&ah, 0, sizeof ah), link_ahead = 0, tall_wipe(); /* a new connection starts with nothing */
 }
 static void lost(int how) {
     if (link_st == LINK_ON) fprintf(stderr, how == L_SILENT ? "web: the Mac does not answer\n" : "web: the connection ended\n");
@@ -1523,7 +1420,7 @@ static void view_turn(void) {
     int away = offline;
     link_forget(), screen_new();
     if (keys == KEYS_FIELD) keys_gone();
-    zone = Z_NONE, say[0] = 0, vid_restore_on = 0;
+    zone = Z_NONE, say[0] = 0;
     ink_pinch.on = ink_pinch.two = ink_pinch.ended = pinched = 0;
     laid = ink_turned(), view_shape();
     if (favs_on) favs_make(), have = 1;
@@ -1586,12 +1483,6 @@ static void at_now(void) {
     moving.set = 0;
 }
 enum { BOX_CLEAN, BOX_LIVE, BOX_EYE };
-/* The film is not where it was: what stands at its old place is the page again. */
-static void film_elsewhere(void) {
-    vid_away = 1;
-    if (still.w) owed.r = still, owed.by = now_ms() + OWED_MS;
-    still.w = 0, still_tones = 0;
-}
 static void box_line(const char *s, int kind) {
     int v[4];
     for (int i = 0; i < 4; i++) if ((v[i] = link_num(&s)) < 0) return;
@@ -1600,23 +1491,18 @@ static void box_line(const char *s, int kind) {
     if (kind == BOX_EYE) {
         if (eye.x != x || eye.y != y || eye.w != w || eye.h != h) {
             film_cancel();
-            if (eye.w) film_elsewhere(); /* the Mac says it before the `live` that ends the film */
         }
         fh_box(&eye, x, y, w, h, side);
         return;
     }
     if (x % 8 || w % 8) return;
     if (kind == BOX_LIVE) {
-        int was_playing = playing();
         if (w && bar_on && bar_left && y - lift < view_top()) bar_turn();
-        if (w) still.w = 0, still_tones = 0; /* the box is now a still picture, or a film plays elsewhere */
-        else if (vid.w && vid_moved == moved_n && !vid_away) still = vid, still_tones = was_playing ? 1 : vid_tones;
-        if (w && vid.w && (vid.x != x || vid.y != y || vid.w != w || vid.h != h)) vid_restore = vid, vid_restore_on = sh_dark;
         if (vid.w && vid_moved == moved_n) owed.r = vid, owed.by = now_ms() + OWED_MS;
         busy_rest(), live_box(0, 0, 0, 0);
         if (x != kept.x || y != kept.y || w != kept.w || h != kept.h) kept.w = 0;
         vid_since = now_ms(), vid_hurried = 0;
-        vid = (rect){x, y, w, h}, vid_tones = 0, vid_moved = moved_n, vid_away = 0, vid_bars.t = stand.t, vid_bars.b = stand.b;
+        vid = (rect){x, y, w, h}, vid_moved = moved_n, vid_bars.t = stand.t, vid_bars.b = stand.b;
         return;
     }
     if (!w || !h || drag.on || drag.left) return; /* the page stands elsewhere by now */
@@ -1626,7 +1512,7 @@ static void box_line(const char *s, int kind) {
         if (y > rest.y) y = rest.y;
         w = r - x, h = b - y;
     }
-    rest.x = x, rest.y = y, rest.w = w, rest.h = h, rest_tones = 0;
+    rest.x = x, rest.y = y, rest.w = w, rest.h = h;
 }
 /* The Mac can send one large rectangle for changes on both sides. Only the page gets the dark bit. */
 static void page_part(int x, int y, int w, int h, int wf) {
@@ -1652,23 +1538,9 @@ static void clean_show(void) {
     if (have) view_wait();
     if (have && !around_video(rest.x, y, rest.w, h, WF_GC16) && lifted(&y, &h)) {
         view_draw(rest.x, y + lift - VIEW_Y, rest.w, h);
-        ink_dark_off_for_this(true_tones(rest)); /* a picture at rest stays as it is in dark mode */
         view_refresh(rest.x, y, rest.w, h, WF_GC16, 1);
-        ink_dark_off_for_this(0);
-        tones_drawn(rest.x, rest.y, rest.w, rest.h);
     }
-    rest.w = 0, rest_tones = 0;
-}
-/* Dark mode switched while a video rests (the shell drew the whole screen with its new bit): show the still's box again. */
-static void still_show(void) {
-    int y = still.y, h = still.h;
-    if (!still.w || !have || playing() || keys || !lifted(&y, &h)) return;
-    view_wait();
-    view_draw(still.x, y + lift - VIEW_Y, still.w, h);
-    ink_dark_off_for_this(true_tones(still));
-    view_refresh(still.x, y, still.w, h, WF_GC16, 1);
-    ink_dark_off_for_this(0);
-    tones_drawn(still.x, still.y, still.w, still.h);
+    rest.w = 0;
 }
 /* `at D F [E]` / `at end F`: how far the page has moved with the finger; F = 1: true for the frame that follows, 0: for the picture that is here. */
 static void at_line(const char *t) {
@@ -1731,7 +1603,6 @@ static void mac_says(const char *s) {
     }
     else if ((t = after(s, "url"))) {
         if (strcmp(url, t)) {
-            still.w = 0;
             if (!swiped) {
                 other = 1;
                 if (*url) film_cancel(), eye.w = 0;
@@ -1750,7 +1621,6 @@ static void mac_says(const char *s) {
         /* An echo may be several moves behind the finger. */
         if (!*t && rate >= FH_LEAST && rate <= FH_MOST && !(eye.down && eye.mode == 1)) eye.rate = rate;
     }
-    else if ((t = after(s, "drawn"))) { if (!strcmp(t, "0") || !strcmp(t, "1")) drawn_new = *t - '0'; }
     else if ((t = after(s, "controls"))) { if (!strcmp(t, "0") || !strcmp(t, "1")) controls = *t - '0'; }
     else if ((t = after(s, "film"))) film_line(t);
     else if ((t = after(s, "caret"))) {
@@ -1872,7 +1742,6 @@ static void frame_show(void) {
     int x = link_pic.x, y = link_pic.y, w = link_pic.w, h = link_pic.h;
     int flash = w == link_w && h == link_h && ++wholes >= ink_flash_every(WHOLE_MAX) && other; /* a black flash only where the page changes anyway, never in the middle of it (his wish, 20 Dec 2026) */
     for (int j = 0; j < h; j++) memcpy(view + (y + j) * (link_w / 8) + x / 8, link_dots + j * (w / 8), w / 8);
-    drawn = drawn_new;
     int placed = ah_commit(); /* a `place` before this frame is for this picture */
     if (favs_on != !strcmp(url, START)) { /* to the Favourites, or away from them: all of the screen */
         if ((favs_on = !favs_on)) favs_make();
@@ -2186,7 +2055,6 @@ static void on_event(const event *e) {
 /* The page goes n dots further down (n < 0: up): a swipe of the Mac's, held 300 ms so that it does not go on by itself. Both ends are in the view. */
 static void scroll_by(int n, int x, int y) {
     if (favs_on) return;
-    if (!eye.w) film_elsewhere(); /* a film so small that the Mac does not say where it stands */
     n = n > link_h - 2 ? link_h - 2 : n < 2 - link_h ? 2 - link_h : n;
     y = clamp(y, link_h), x = clamp(x, link_w);
     if (n > 0 && y < n) y = n;
@@ -2240,7 +2108,7 @@ static void side_change(int on) {
             keys_gone();
             echo.w = 0, line_dirty = 0;
         }
-        rest.w = 0, rest_tones = 0, still.w = 0, still_tones = 0, vid_restore_on = 0;
+        rest.w = 0;
     }
     if (had && !offline && !sh_sheet_up()) view_wait(), fill(0, 0, W, H, WHITE), view_refresh(0, 0, W, H, WF_A2, 0); /* white at once: the film may be there before the page round it */
 }
@@ -2333,6 +2201,14 @@ static int web_key(const rk_event *ev) {
 
 static int sooner(int wait, double when, double now) { return when - now >= wait ? wait : when > now ? (int)ceil(when - now) : 0; }
 
+/* A sheet has gone, and the shell has drawn the page there with the dark bit, also the film's last dots, which are in their true tones: the page's own picture goes there. */
+static void sheet_turn(void) {
+    static int was;
+    int up = sh_sheet_up(), y = vid.y, h = vid.h;
+    if (was && !up && sh_dark && vid.w && have && !offline && !keys && !side_wait && lifted(&y, &h))
+        view_wait(), view_draw(vid.x, y + lift - VIEW_Y, vid.w, h), view_refresh_raw(vid.x, y, vid.w, h, WF_A2, 0);
+    was = up;
+}
 static void turn(void) {
     double now = now_ms();
     int wait = 60000, half = link_pic.left || link_line_n; /* half: in the middle of a line or a frame */
@@ -2347,8 +2223,8 @@ static void turn(void) {
     else if (drag_moved()) wait = sooner(wait, fmax(view_free() - DRAW_MS, drag.late), now);
     if (drag.on && !drag.glide && !drag.waits && drag.sent != drag.d) wait = sooner(wait, now + 40, now); /* a finger that has come to rest: the page comes back to it */
     if (frame_waits || pinch_moved()) wait = sooner(wait, view_busy, now);
-    if (ink_on && (vid.w || still.w || rest.w) && ink_finish_until > now) wait = sooner(wait, ink_finish_until, now);
-    if (ink_on && sh_dark && (playing() || (ink_lies && (vid.w || still.w || rest.w))) && wait > 300) wait = 300; /* keep the panel held while a box keeps its true tones */
+    if (ink_on && (vid.w || rest.w) && ink_finish_until > now) wait = sooner(wait, ink_finish_until, now);
+    if (ink_on && sh_dark && playing() && wait > 300) wait = 300; /* keep the panel held while a film plays in its true tones */
     wait = sooner(wait, clean_when(), now);
     wait = sooner(wait, owed_when(), now);
     if (mark.down && mark.w && !mark.on) wait = sooner(wait, mark.land + MARK_MS, now);
@@ -2367,11 +2243,9 @@ static void turn(void) {
     if (keys) wait = sooner(wait, inkkeys_next(), now);
     if (evq_head != evq_tail) wait = 0;
     int sock = link_fd >= 0 && !frame_waits;
-    tones_spared();
-    if (playing() || (sh_dark && ink_lies && (still.w || vid.w || rest.w))) panel_hold(now); /* in dark, a finishing update must not paint the old page over a film or a box that keeps its true tones */
+    if (playing()) panel_hold(now); /* a finishing update must not paint the old page over a film */
     if (!playing() && video_fits()) wait = sooner(wait, film_when(now), now);
     else if (vid.w && sh_peek_until) wait = sooner(wait, sh_peek_until, now);
-    if (still.w && !playing()) wait = sooner(wait, now + 100, now); /* so that a dark mode switch while it rests is seen */
     wait = live_wait(wait);
     struct pollfd p[4] = {{touchfd, POLLIN, 0}, {keyfd, POLLIN, 0}, {link_fd, link_st == LINK_CONNECTING ? POLLOUT : link_out_n ? POLLIN | POLLOUT : POLLIN, 0}};
     int n = sock ? 3 : 2;
@@ -2417,12 +2291,10 @@ static void turn(void) {
         if (seen_dark < 0) seen_dark = sh_dark;
         else if (seen_dark != sh_dark) {
             seen_dark = sh_dark;
-            rest_tones = still_tones = vid_tones = 0;
-            if (sh_dark) still_show();
             if (favs_on && !offline) favs_make(), view_draw(0, lift, link_w, link_h), view_refresh(0, view_top(), W, view_end() - view_top(), WF_A2, 0); /* its squares go in the dark */
         }
     }
-    tones_turn();
+    sheet_turn();
     video_turn();
 }
 

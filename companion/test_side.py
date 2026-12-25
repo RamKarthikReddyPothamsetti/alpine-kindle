@@ -41,7 +41,7 @@ def turn_matches_slow_and_is_fast():
 @test
 def point_and_mark_at_corners_and_middle_and_back():
     def mk(side):
-        p = browser.Page.__new__(browser.Page)
+        p = browser.Page.__new__(browser.Page); p.dark = False
         p.w, p.h, p.zoom, p.scale, p.side = 1072, 1448, 2.0, 1.0, side
         return p
     p = mk(True)
@@ -133,7 +133,7 @@ class FakeChrome:
 
 @test
 def look_once_sideways_back_and_high_film():
-    p = browser.Page.__new__(browser.Page)
+    p = browser.Page.__new__(browser.Page); p.dark = False
     p.w, p.h, p.zoom = 16, 24, 1.0
     p.turned, p.side, p.base = True, False, None
     p.leaving, p.shot, p.edges, p.inline, p.rows = False, None, False, False, False
@@ -158,7 +158,7 @@ def look_once_sideways_back_and_high_film():
     m = p.chrome.metrics[-1]
     assert m["width"] == 24 and m["height"] == 16 and m["screenOrientation"] == {"type": "landscapePrimary", "angle": 90}, m
     res = p.look_once()
-    assert res is not None and p.side is True and p.bits is res["bits"]
+    assert res is not None and p.side is True and p.bits == res["bits"]
     _, page_bits = make_png(24, 16)
     assert res["bits"] == picture.turn(page_bits, 24, 16) and len(res["bits"]) == 16 * 24 // 8
     # out of full screen: comes back upright
@@ -243,9 +243,9 @@ def service_side_before_picture_and_new_client():
 
 
 @test
-def dark_page_reaches_the_film_and_drawn_goes_with_the_picture():
+def dark_page_reaches_the_film():
     assert service.understand("dark 1") == ("dark", ("1",)) and service.understand("dark 2") is None
-    page = FakePage(); svc = bare_service(page); got = {"still": (0, 0, 0, 0), "film": 100, "drawn": True}
+    page = FakePage(); svc = bare_service(page)
     assert not live.dark(page); svc.do("dark", ("1",)); assert live.dark(page)
     # the film that plays begins anew when the page has become dark, and is told so
     lv, began = live.Live.__new__(live.Live), []
@@ -257,12 +257,6 @@ def dark_page_reaches_the_film_and_drawn_goes_with_the_picture():
     lv.film = types.SimpleNamespace(shut=False, pace=1, part="part", side=False, dark=False); lv.think()
     assert began == [True], began
     lv.film.dark = True; lv.think(); assert len(began) == 1
-    # `drawn` is what the picture on the Kindle shows: while the film plays the old one stays in its place, and so does the word
-    svc.film_at, svc.client.want = 100, None
-    svc.still(svc.client, b"", got); assert svc.fixed(svc.client, page, got).endswith(b"drawn 1\n")
-    svc.box, svc.client.want = (0, 0, 8, 1), bytes(1072 * 1448 // 8)
-    svc.still(svc.client, svc.client.want, {**got, "drawn": False}); assert svc.fixed(svc.client, page, got).endswith(b"drawn 1\n")
-    svc.box = None; svc.still(svc.client, svc.client.want, {**got, "drawn": False}); assert svc.fixed(svc.client, page, got).endswith(b"drawn 0\n")
 
 
 class FakePage:

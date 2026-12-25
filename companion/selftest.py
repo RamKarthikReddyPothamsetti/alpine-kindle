@@ -84,7 +84,6 @@ class Kindle:
                 elif word == "still": self.check(re.fullmatch(r"\d{1,4} \d{1,4} \d{1,4} \d{1,4}", text), line)
                 elif word == "gone": self.check(re.fullmatch(r"\d{1,9} \d{1,9}", text) and int(text.split()[0]) < int(text.split()[1]), line)
                 elif word in ("floats", "hides"): self.check(re.fullmatch(r"0|\d{1,4} \d{1,4} \d{1,4} \d{1,4}( \d{1,4} \d{1,4} \d{1,4} \d{1,4})*", text), line)
-                elif word == "drawn": self.check(text in ("0", "1"), line)
                 elif word == "field": self.check(re.fullmatch("0|1 (text|search|url|email|number|password|area)", text), line)
                 elif word == "caret": self.check(re.fullmatch(r"\d+( \d+ -?\d+ \d+ -?\d+ \d+ \d+)?", text), line)
                 else: self.check(word in ("film", "ok", "no", "url", "title", "say", "saved"), "unknown line " + line)
@@ -1186,11 +1185,12 @@ def dark():
         x, y, w, h = (round(n * mac.page.zoom * mac.page.scale) for n in mac.js("(() => { const r = document.querySelector('%s').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()" % css))
         x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
         return (x0, y0, x1 - x0, y1 - y0) if x1 - x0 >= 8 and y1 - y0 >= 8 else None
-    def black(b):
+    def black_of(bits, b):
         x, y, w, h = b; n = 0
         for r in range(y, y + h):
-            row = int.from_bytes(now[0][r * W // 8:(r + 1) * W // 8], "big"); n += (row >> (W - x - w) & ((1 << w) - 1)).bit_count()
+            row = int.from_bytes(bits[r * W // 8:(r + 1) * W // 8], "big"); n += (row >> (W - x - w) & ((1 << w) - 1)).bit_count()
         return n / (w * h)
+    black = lambda b: black_of(now[0], b)
     names = "abcdeog"; series = {n: [] for n in names}; now = [b""]; where = {}
     def look():   # the dots the Mac makes of the view now (the engine has had .4 s to look by itself, as it does for the Kindle)
         now[0] = mac.page.look()["bits"]
@@ -1214,6 +1214,13 @@ def dark():
         for n, what in (("c", "the night photo"), ("d", "the code block"), ("e", "the small icon")):
             mac.js("document.querySelector('#%s').scrollIntoView({block: 'center'})" % n); time.sleep(1.5); look()
             b = box("#" + n); ok("%s stays dark" % what, b and black(b) > .3, "%.2f black" % black(b) if b else "off the screen")
+        # The Kindle in dark mode: its display turns all that comes. What is a photo is turned beforehand, all else goes with the page.
+        for n, photo in (("c", True), ("b", False), ("d", False)):
+            mac.js("document.querySelector('#%s').scrollIntoView({block: 'center'})" % n); time.sleep(1); seen = []
+            for word in ("dark 1", "dark 0"):
+                look(); before = black(box("#" + n)); k.say(word); ok("%s: a new picture comes" % word, not photo or until(lambda: abs(black_of(k.screen, box("#" + n)) - (1 - before)) < .02, 3)); time.sleep(.4)
+                look(); seen.append((before, black(box("#" + n))))
+            ok("on a dark page #%s %s" % (n, "keeps its own light" if photo else "goes with the page"), all(abs(b - (1 - a if photo else a)) < .02 for a, b in seen), seen)
         mac.js("document.querySelector('#o').scrollIntoView({block: 'center'})"); time.sleep(2); look()
         b, t = box("#o"), box("#t")
         ok("a drawing with letters over it is light, with the letters black", b and black(b) < .35 and black(t) > black((b[0] + b[2] - 60, b[1] + 10, 50, 30)) + .08, "%.2f, letters %.2f" % (black(b), black(t)))

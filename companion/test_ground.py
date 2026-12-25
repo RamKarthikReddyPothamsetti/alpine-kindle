@@ -44,8 +44,13 @@ soon = page(255); box(soon, 100, 100, 300, 200, 15); letters(soon, 300, 270, 255
 picture.to_dots(bytes(face), W, H, [at], tones, memory); ok(was == "light" and memory["face"] == ("never", None), "a photo that was judged before it had come is no negative", (was, memory))
 def stands(played): return dark(picture.to_dots(bytes(board), W, H, [(0, 0, W, H, "f", 1, False, 2, W, H)], {}, {("film", "f"): played} if played is not None else {}), 200, 250, 100, 60)
 ok(stands(None) == 0 and stands(0) == 0 and stands(False) == 1, "a film that stands looks as it did when it played", [stands(x) for x in (None, 0, False)])
-def drawn(g): v = {}; picture.to_dots(bytes(g), W, H, [(0, 0, W, H, "f", 1, False, 2, W, H)], {}, v); return v["drawn", "f"]
-ok(drawn(board) and not drawn(night), "the app hears which film that stands was turned to paper")
+def own(g, kind=0, at=(0, 0, W, H)): p = []; picture.to_dots(bytes(g), W, H, [(*at, "f", 1, False, kind, at[2], at[3])], {}, {}, p); return p == [at]
+plan = page(255); box(plan, 60, 60, 300, 6, 0); letters(plan, 80, 100, 0); letters(plan, 80, 200, 0)
+ok([own(g, k) for g, k in ((night, 0), (night, 2), (board, 0), (board, 2), (plan, 0))] == [True, True, False, False, False], "on a dark page photos and filmed scenes keep their own light, drawings go with the page", [own(g, k) for g, k in ((night, 0), (night, 2), (board, 0), (board, 2), (plan, 0))])
+ok(not own(night, 3) and not own(night, 1) and not own(night, 0, (100, 100, 40, 40)), "signs, frames and small pictures go with the page, too")
+dots = bytes(random.randrange(256) for _ in range(W * H // 8)); two = picture.night(dots, W, H, [(3, 5, 101, 40), (50, 20, 200, 60)])
+bit = lambda d, x, y: d[(y * W + x) // 8] >> (7 - x % 8) & 1
+ok(all((bit(dots, x, y) != bit(two, x, y)) == (3 <= x < 104 and 5 <= y < 45 or 50 <= x < 250 and 20 <= y < 80) for y in range(0, 100) for x in range(0, 300)), "each dot of them is turned once, also where two lie on each other, and no other")
 over = bytearray(board)   # a player's buttons lie over it now, in greys: judged anew it would be a photo
 for y in range(120, H): over[y * W:y * W + W] = bytes(min(255, (y - 120) // 2 + random.randrange(60)) for _ in range(W))
 def stood(dark): g = bytearray(over); return picture.fast.ground(g, W, H, (0, 0, W, H), dark)

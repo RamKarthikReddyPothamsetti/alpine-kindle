@@ -26,36 +26,38 @@ static void dragged(int lifted) { /* his finger has moved the page 100 rows up; 
 static int seen(int x, int y) { return sim_disp[(y + ink_off) * SIM_PITCH + x] ^ (sim_inv_get(x, y + ink_off) ? 255 : 0); }
 static void says(const char *s) { char t[100]; snprintf(t, sizeof t, "%s", s), mac_says(t); }
 static const rect at = {0, 400, 640, 360};
-/* A picture of the page: all white, the film black (as filmed) or white (a drawing, turned to paper). */
+/* A picture of the page: all white; the film black: on a dark page that is a light one, turned beforehand by the Mac. */
 static void picture(int film) {
     link_pic.n = 1, link_pic.x = link_pic.y = 0, link_pic.w = link_w, link_pic.h = link_h;
     memset(link_dots, 0, link_w / 8 * link_h);
     for (int y = at.y; y < at.y + at.h; y++) memset(link_dots + y * (link_w / 8), film ? 255 : 0, at.w / 8);
-    frame_show(), tones_turn();
+    frame_show();
 }
 /* Dark mode: a film stands at `at` and has just ended there. */
 static void film_ended(void) {
-    screen_new(), sh_up = 0, vid.w = eye.w = 0, drawn_new = 0, keys = KEYS_OFF, focus = 0;
+    screen_new(), sh_up = 0, vid.w = eye.w = kept.w = 0, keys = KEYS_OFF, focus = 0;
     says("eye 0 400 640 360"), says("live 0 400 640 360"), picture(1);
 }
 static void films(void) {
     sh_dark = 1;
     film_ended(), says("live 0 0 0 0"), picture(1);
-    test(seen(900, 100) == 0 && seen(100, 500) == 0, "a film that has ended keeps its true tones on a dark page");
-    film_ended(), web_key(&(rk_event){.type = RK_KEY, .key = RK_K_PGDN}), says("eye 0 0 0 0"), says("live 0 0 0 0"), picture(0);
-    test(!still.w && seen(100, 500) == 0, "page down with the computer's keys: where the film was the page is dark");
-    film_ended(), says("live 0 0 0 0"), web_key(&(rk_event){.type = RK_KEY, .key = RK_K_PGDN}), says("eye 0 0 0 0"), picture(0);
-    test(!still.w && seen(100, 500) == 0, "the same for a film that had ended before");
+    test(seen(900, 100) == 0 && seen(100, 500) == 255, "a film that has ended keeps its true tones on a dark page");
+    says("clean 0 400 640 360"), clean_show(), test(seen(100, 500) == 255, "also after its clean refresh");
+    drag.on = 1, drag.d = 0, memset(tall.rows, 0, TALL * (link_w / 8));
+    for (int y = at.y; y < at.y + at.h; y++) memset(tall.rows + ((y + tall.off) & (TALL - 1)) * (link_w / 8), 255, at.w / 8);
+    for (int y = 0; y < link_h; y++) tall.is[(y + tall.off) & (TALL - 1)] = y + tall.off;
+    drag.d = -40, drag_draw(), test(seen(100, at.y - 20) == 255 && seen(100, at.y + at.h - 20) == 0, "and while his finger takes it along"), memset(&drag, 0, sizeof drag);
+    picture(0), test(seen(100, 500) == 0, "where the film was the page is dark");
 
-    film_ended(), sh_up = SH_PANEL, sh_top = 40, sh_bottom = 539, tones_turn(), tones_spared();
-    test(panel_holes == 1 && panel_hole[0][1] == 540 && panel_hole[0][3] == at.y + at.h + ink_off - 540, "under a sheet the rest of the film keeps its tones");
-    sh_up = 0, ink_send(ink_base(), ink_real_h - 1, WF_GC16, 1, 0), tones_spared(), tones_turn();
-    test(seen(100, 500) == 0 && seen(900, 100) == 0, "and all of it when the sheet has gone");
+    film_ended(), sh_up = SH_PANEL, sh_top = 40, sh_bottom = 539, sheet_turn();
+    for (int y = at.y; y < at.y + at.h; y++) memset(fb + (y + VIEW_Y) * PITCH, WHITE, at.w); /* the film's own last dots, light */
+    sh_up = 0, ink_send(ink_base(), ink_real_h - 1, WF_GC16, 1, 0), test(seen(100, 500) == 0, "(the shell turns them)"), sheet_turn();
+    test(seen(100, 500) == 255 && seen(900, 100) == 0, "a sheet over a film has gone: the film has its true tones again");
 
-    film_ended(), says("drawn 1"), picture(0), says("live 0 0 0 0"), picture(0);
-    test(seen(100, 500) == 0, "a drawing on a dark ground is no white box when it stands");
-    says("clean 0 400 640 360"), clean_show(), test(seen(100, 500) == 0, "nor after its clean refresh");
-    says("drawn 0"), test(seen(100, 500) == 0 && drawn, "it is said for the next picture, not for this one");
+    film_ended(), kept = vid;
+    for (int y = at.y; y < at.y + at.h; y++) memset(fb + (y + VIEW_Y) * PITCH, WHITE, at.w);
+    ink_dark_off_for_this(1), refresh(at.x, at.y + VIEW_Y, at.w, at.h, WF_A2, 0, 0), ink_dark_off_for_this(0);
+    view_refresh(0, 0, W, H, WF_A2, 0), test(seen(100, 500) == 255, "the page leaves a film's own dots alone"), kept.w = 0;
     sh_dark = 0;
 
     /* The page's end is 100 rows away, and his finger wants 400: the film goes as far as the page. */
@@ -91,6 +93,6 @@ int main(void) {
     sh_dark = 1, turn_tell(), sh_dark = 0;
     static char told[1 << 16];
     test(read(two[0], told, sizeof told - 1) > 0 && strstr(told, "\ndark 1\n"), "the Mac is told that the page is dark");
-    fprintf(stderr, "web apart: 16 checks, %d failed\n", failed);
+    fprintf(stderr, "web apart: 17 checks, %d failed\n", failed);
     return failed > 0;
 }

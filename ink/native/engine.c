@@ -610,7 +610,17 @@ static gboolean on_policy(WebKitWebView *v, WebKitPolicyDecision *p, WebKitPolic
     if (t == WEBKIT_POLICY_DECISION_TYPE_RESPONSE && !webkit_response_policy_decision_is_mime_type_supported(WEBKIT_RESPONSE_POLICY_DECISION(p))) { sentence("This is a file, not a page. It can be opened when your computer is connected.", 0), webkit_policy_decision_ignore(p); return TRUE; }
     return FALSE;
 }
-static gboolean no_dialog(WebKitWebView *v, WebKitScriptDialog *s, gpointer d) { (void)v, (void)d; if (webkit_script_dialog_get_dialog_type(s) == WEBKIT_SCRIPT_DIALOG_ALERT) sentence(webkit_script_dialog_get_message(s), 0); else webkit_script_dialog_confirm_set_confirmed(s, TRUE); return TRUE; }
+/* What a page asks in a window of its own is told to him, and answered with no, as the computer does it: only "Leave this page?" is what he has just asked for. */
+static gboolean no_dialog(WebKitWebView *v, WebKitScriptDialog *s, gpointer d) {
+    (void)v, (void)d;
+    WebKitScriptDialogType t = webkit_script_dialog_get_dialog_type(s);
+    if (t == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) webkit_script_dialog_confirm_set_confirmed(s, TRUE);
+    else {
+        if (t == WEBKIT_SCRIPT_DIALOG_CONFIRM) webkit_script_dialog_confirm_set_confirmed(s, FALSE);
+        sentence(webkit_script_dialog_get_message(s), 0);
+    }
+    return TRUE;
+}
 static gboolean no_permission(WebKitWebView *v, WebKitPermissionRequest *r, gpointer d) { (void)v, (void)d, webkit_permission_request_deny(r); return TRUE; }
 static gboolean no_menu(void) { return TRUE; }
 static gboolean on_gone(WebKitWebView *v, WebKitWebProcessTerminationReason why, gpointer d) {
