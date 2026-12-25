@@ -50,7 +50,9 @@ ink/line/   the line between the two             desk/  the first version, kept 
 - [Zig 0.17.1](https://ziglang.org/download/) unpacked as `tools/zig-aarch64-macos-0.17.1/`. It builds the programs for the Kindle.
 - An ssh host `kindle-usb` (cable) in `~/.ssh/config`. The programs also know `kindle` (Wi-Fi) and `kindle-ts` (Tailscale).
 
-There is no installer yet: this is one person's Kindle, not a product.
+The [installer](install/README.md) is a prototype: tested in made-up folders, **not yet on a real Kindle from start to end**. This is something to build on, not a product.
+
+What we found out about this Kindle, and what may help you with yours: [the display](docs/DISPLAY.md), [fast typing](docs/TYPING.md), [and the rest](docs/FOUND.md).
 
 ## Build and test
 

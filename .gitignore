@@ -12,6 +12,8 @@
 !/design/
 !/tools/
 !/ink/
+!/install/
+!/docs/
 /ink/**/build/
 /ink/**/out/
 !/third_party/
@@ -73,3 +75,4 @@ reader.json
 *.gray
 *.mp4
 !design/inkos/home/src/grain-128.bin
+/install/out/
