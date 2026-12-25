@@ -2,6 +2,8 @@
    python3 test_sonnet.py BIN_FOLDER [only THIS]      ends with "N checks, M failed" """
 import json, os, re, signal, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from rig import *
+sys.path.insert(0, INK + '/kit/test'); import tools
+def tool(s, name, y, middle=200): s.tap(*tools.tool('Copy Ask Share', name, y + 18, middle))
 BIN, ONLY = os.path.abspath(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else ''
 checks = failed = 0
 def ok(good, what):
@@ -92,9 +94,9 @@ def test_two():
 def test_marking():
     s, c, w = started(('w', 'Words', 'Hello', 'Every spring the ferry carried bread.\nNobody rowed it but Orla.')); s.tap(400, s.row(0)); a = s.page(); y = TOP + NAME + PAD + 2 * ROW + 24
     s.swipe(180, y, 420, y + 4, 200, hold=.75); m = s.page(); ok(greys(m) > 3000 and m != a, 'chosen words are grey, with a menu'); s.tap(500, 1250); alike(s.page(), a, 'a tap beside it: as before'); s.hold(180, y); s.back(); alike(s.page(), a, 'and back as well')
-    s.hold(200, y); s.tap(240, y + 130); until(lambda: c.board == b'spring', 'Copy: %r' % c.board); time.sleep(1.8); s.rests(); alike(s.page(), a, '"Copied" goes by itself')
-    s.swipe(200, y, 420, y + 4, 200, hold=.75); s.tap(300, y + 312); until(lambda: any('spring the ferry' in t and '# Words' in t for t in c.notes().values()), 'Share: %r' % c.notes()); time.sleep(1.8); s.rests()
-    s.hold(200, y); s.tap(240, y + 220); s.rests(); same(s.state()['sheet'], '1', 'Ask: the sheet, as everywhere'); s.tap(210, 290); until(lambda: c.answers() == 1, 'and it answers'); ok('<passage>\nspring\n</passage>' in c.asked()[0]['text'] and 'Nobody rowed it' in c.asked()[0]['text'], 'with what stands around: %r' % c.asked()[0]['text']); s.rests(still=.6); s.tap(500, 1300); alike(s.page(), a, 'beside the sheet: the same page'); s.ask('Be slow'); time.sleep(1.2); s.tap(*TOOL); until(lambda: c.answers() == 2, "stopped"); over(s, c)
+    s.hold(200, y); tool(s, 'Copy', y); until(lambda: c.board == b'spring', 'Copy: %r' % c.board); time.sleep(1.8); s.rests(); alike(s.page(), a, '"Copied" goes by itself')
+    s.swipe(200, y, 420, y + 4, 200, hold=.75); tool(s, 'Share', y, 300); until(lambda: any('spring the ferry' in t and '# Words' in t for t in c.notes().values()), 'Share: %r' % c.notes()); time.sleep(1.8); s.rests()
+    s.hold(200, y); tool(s, 'Ask', y); s.rests(); same(s.state()['sheet'], '1', 'Ask: the sheet, as everywhere'); s.tap(210, 290); until(lambda: c.answers() == 1, 'and it answers'); ok('<passage>\nspring\n</passage>' in c.asked()[0]['text'] and 'Nobody rowed it' in c.asked()[0]['text'], 'with what stands around: %r' % c.asked()[0]['text']); s.rests(still=.6); s.tap(500, 1300); alike(s.page(), a, 'beside the sheet: the same page'); s.ask('Be slow'); time.sleep(1.2); s.tap(*TOOL); until(lambda: c.answers() == 2, "stopped"); over(s, c)
 
 def test_marking_while_written():
     s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('Be slow'); time.sleep(1); s.back(); time.sleep(.2); y = TOP + NAME + PAD + 2 * ROW + 24; s.say('down 100 %d' % y); time.sleep(.75); s.say('up'); time.sleep(.5); m = s.page(); ok(greys(m) > 1500, 'he chooses words while more comes'); time.sleep(1); alike(s.page(), m, 'and nothing runs away'); s.back(); time.sleep(.6); ok(s.page() != m, 'then the rest is there'); s.tap(*TOOL); until(lambda: c.answers() == 1, "stopped"); over(s, c)

@@ -135,10 +135,8 @@ def test_send_and_close():
     s.say('up 0'); s.say('up 1'); s.say('down 5 700'); time.sleep(.03); [(s.say('move %d 700' % (5 + 60 * i)), time.sleep(.015)) for i in range(1, 8)]; s.say('up'); until(lambda: len(c.notes()) == 2, 'the book is closed at once: it still goes', 18); note = c.notes().get(next((n for n in c.notes() if n not in was), ''), '## On the screen'); ok('Section 1' in note.split('## On the screen')[1], 'with what he saw: %r' % note[:300]); ok('[Page 60]' in note or ' missing: there was no time' in note, 'and it says if something is missing'); shutil.rmtree(os.path.dirname(slow)); c.end(); over(s)
 
 def marks(s, name='Notes.pdf'): return s.kept(name)['marks']
-PART = {'Copy': 141, 'Ask': 118, 'Share': 164, 'Dictionary': 260, 'Highlight': 217, 'Note': 141, 'Dehighlight': 262} # so wide are the tools beside marked words, all in one row
-def tool(s, names, name, foot, middle=526):
-    """Taps one of them: names is all the row has, foot where the finger lifted, middle that of what is marked."""
-    names = names.split(); w = 20 + sum(PART[n] for n in names); w = min(w, 960); x = max(56, min(middle - w // 2, W - 56 - w)) + 10 + sum(PART[n] for n in names[:names.index(name)]) + PART[name] // 2; s.tap(x, foot + 105)
+sys.path.insert(0, INK + '/kit/test'); import tools
+def tool(s, names, name, foot, middle=526): x, y = tools.tool(names, name, foot + 14, middle); s.tap(x, y) # foot: where the finger lifted
 WORDS, WORD, MARK = 'Copy Ask Share Highlight', 'Copy Ask Share Dictionary Highlight', 'Note Share Dehighlight'
 def highlight(s, x0, y0, x1, y1): s.swipe(x0, y0, x1, y1, 300, hold=.75); tool(s, WORDS, 'Highlight', y1); s.rests()
 def test_marks():

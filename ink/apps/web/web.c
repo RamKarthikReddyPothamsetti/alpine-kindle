@@ -128,7 +128,7 @@ static void sel_lifts(web *w) { sel_goes(w), w->sel.lifted = 1, w->quoted = 0, t
 static void menu_make(web *w, box thing, const int *doing, int n) {
     static const char *const name[DOINGS] = {[DO_COPY] = "Copy", [DO_ASK] = "Ask", [DO_SHARE] = "Share", [DO_OPEN] = "Open", [DO_COPY_LINK] = "Copy address", [DO_PASTE] = "Paste"};
     for (int i = 0; i < n; i++) w->doing[i] = doing[i], w->tool[i] = name[doing[i]];
-    w->menu = (kit_menu){.thing = thing, .tool = w->tool, .n = n, .w = 400}, w->sel.is = SEL_MENU, over_new(w);
+    w->menu = (kit_menu){.thing = thing, .tool = w->tool, .n = n, .line = 1}, w->sel.is = SEL_MENU, over_new(w);
 }
 void menu_open(web *w) {
     static const int words[] = {DO_COPY, DO_ASK, DO_SHARE}, a_link[] = {DO_OPEN, DO_COPY_LINK}, paste[] = {DO_PASTE};

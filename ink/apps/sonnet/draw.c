@@ -36,7 +36,7 @@ static kit_head head(const sonnet *s) {
 static paper glass(const sonnet *s) { paper p = page_paper(s->a, ink_free(s->a).h); return p.clip = ink_free(s->a), p; }
 static kit_menu menu_of(const sonnet *s, const char *tool[DOS]) {
     for (int i = 0; i < s->menu_n; i++) tool[i] = tool_name[s->menu[i]];
-    return (kit_menu){.thing = s->thing, .tool = tool, .n = s->menu_n, .w = 330};
+    return (kit_menu){.thing = s->thing, .tool = tool, .n = s->menu_n, .w = 330, .line = s->row < 0}; /* beside marked words, not beside a talk */
 }
 static const char *const model_name[MODELS] = {"Haiku", "Sonnet", "Opus"}, *const effort_name[EFFORTS] = {"Low", "Medium", "High", "Extra", "Max"};
 static kit_pick pick_of(const sonnet *s, kit_group g[2]) {
@@ -72,9 +72,7 @@ static void over(const sonnet *s, paper *p) {
     else if (s->asks) kit_ask_draw(&q, &(kit_ask){.thing = s->thing});
     else if (s->menu_n) {
         kit_menu m = menu_of(s, tool);
-        box all = q.clip, b = kit_menu_box(&q, &m), t = s->thing;
-        if (s->row < 0) q.clip = box_cut(all, b.y > t.y ? (box){0, t.y + t.h, q.w, q.h} : (box){0, 0, q.w, t.y}); /* no ring around words: the grey shows what is meant */
-        kit_menu_draw(&q, &m), q.clip = all;
+        kit_menu_draw(&q, &m);
     } else if (s->word_until) kit_words(&q, "Copied", s->word_at.x + s->word_at.w / 2, s->word_at.y + s->word_at.h / 2);
 }
 

@@ -231,10 +231,12 @@ def test_words():
     s.hold(300, 600); s.settled(); s.tap(*kit_menu(s, a)[2]); until(lambda: any('two words' in t for t in h.computer.notes().values()), 'Share: a note on the computer', 8); note = ' '.join(h.computer.notes().values()); ok('Example page 1' in note and 'https://www.example.com/page1' in note, 'with title and address'); s.settled(2.5)
     link[0] = 'https://c.example/x'; s.hold(300, 600); s.settled(); r = kit_menu(s, a); OUT and s.picture(OUT + '/link.png'); same(len(r), 2, 'a link: Open, Copy address'); s.tap(*r[1]); until(lambda: h.computer.board == b'https://c.example/x', 'its address', 4); s.settled(2); s.hold(300, 600); s.settled(); h.answer = lambda h, name, v: name == 'tap'; s.tap(*kit_menu(s, a)[0]); s.settled(); same([m for m in h.heard() if m[0] == 'tap'][-1:], [('tap', h.edition, 300, y + 600, 0)], 'Open is a tap on it')
     h.answer = answer; link[0] = ''; s.hold(300, 600); s.settled(); h.new(Page(2)); s.settled(); same(wrong(s, h, 0), [], 'another page: the marks go with the old one'); s.back(); s.settled(); over(s)
+sys.path.insert(0, ROOT + '/ink/kit/test'); import tools
 def kit_menu(s, before):
-    """The middle of each row of the menu that has come up, by its upper and its lower edge."""
-    now = s.page(); line = lambda r, p: p[r * W:r * W + W].find(bytes(150)); edges = [(r, (x, x + 150)) for r in range(H) if (x := line(r, now)) >= 0 and line(r, before) < 0]
-    (y0, x), (y1, _) = edges[0], edges[-1]; n = round((y1 - y0) / 92); return [((x[0] + x[-1]) // 2, y0 + (y1 - y0) * (2 * i + 1) // (2 * n)) for i in range(n)]
+    """The middle of each tool in the row that has come up, by its lower edge."""
+    now = s.page(); new = [r for r in range(H) if now[r * W:r * W + W] != before[r * W:r * W + W]]; r = new[-1] - 60 # through the words of the row; its frame is the first and the last black there that was not
+    at = [x for x in range(W) if now[r * W + x] == 0 and before[r * W + x] != 0]; x, wide = at[0], at[-1] - at[0]
+    names = min((['Copy', 'Ask', 'Share'], ['Open', 'Copy address'], ['Paste']), key=lambda t: abs(20 + sum(tools.PART[n] for n in t) - wide)); return [(x + tools.part(names, n), r) for n in names]
 
 # ---- typing ----
 

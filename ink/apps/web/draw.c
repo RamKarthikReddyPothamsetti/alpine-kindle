@@ -150,13 +150,6 @@ static void bar_draw(web *w, paper *whole) {
 
 static paper sheet(const web *w) { const box all = ink_all(w->a); return (paper){.w = all.w, .h = all.h, .clip = all}; } /* only to reckon with */
 box menu_covers(const web *w) { paper p = sheet(w); return kit_menu_changed(&p, &w->menu); }
-static void menu_draw(const web *w, paper *p) { /* without the ring: the marker shows already what it is about */
-    paper q = *p;
-    box b = kit_menu_box(p, &w->menu), t = w->menu.thing;
-    if (b.y >= t.y + t.h) q.clip = box_cut(p->clip, (box){0, t.y + t.h, p->w, p->h});
-    else if (b.y + b.h <= t.y) q.clip = box_cut(p->clip, (box){0, 0, p->w, t.y});
-    kit_menu_draw(&q, &w->menu);
-}
 /* A short word is a small dark box, as everywhere; a sentence that has no room in it gets a sheet of its own, in plain type. */
 enum { NOTE_W = 900, NOTE_PX = 31, NOTE_H = 44 };
 int lines_of(const char *s, int px, int room, int from[NOTE_LINES + 1], int most) {
@@ -225,7 +218,7 @@ void web_draw(ink_app *a, paper *p, box part) {
     }
     if (w->bar && !w->film.full) bar_draw(w, p);
     else if (w->loading < 100 && (w->shows == PAGE || w->shows == SAYS) && !w->film.full) kit_bare(p, loading_box(w)), kit_rule(p, 0, p->w, LINE_H / 2, 4.5f, 31), loading_draw(w, p); /* on a ground of its own: the page may be black there */
-    if (w->sel.is == SEL_MENU) menu_draw(w, p);
+    if (w->sel.is == SEL_MENU) kit_menu_draw(p, &w->menu);
     if (w->note[0]) note_draw(w, p);
 }
 
