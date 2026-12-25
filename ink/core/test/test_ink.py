@@ -40,7 +40,7 @@ class Sim:
             self.old_code(0)
             for name in plain: open(self.dir + '/' + name, 'w').close()
             for a in ('nasty', 'list'): os.symlink(BIN + '/' + a, self.dir + '/' + a) # so ps tells whose they are
-            for a in REAL + ['home.bin', 'home-wide.bin', 'home-xmas.bin', 'home-xmas-wide.bin'] if real else []: os.symlink(BIN + '/' + a, self.dir + '/' + a)
+            for a in REAL + ['home.bin', 'home-wide.bin'] if real else []: os.symlink(BIN + '/' + a, self.dir + '/' + a)
             with open(self.dir + '/apps.txt', 'w') as f:
                 if real: f.write(''.join('%s new %s/%s\n' % (a, self.dir, a) for a in REAL))
                 else: f.write('# test\nlist new %s/list\nold old %s\nplain5 here %s\n' % (self.dir, old, old) + ''.join('%s new %s/nasty\n' % (a, self.dir) for a in APPS))

@@ -1,5 +1,5 @@
-/* house.h: Home's drawings and what moves in them. They come out of design/inkos/home (home.sh), one file for each way to hold the Kindle, and one more pair for a day with clothes of
- * its own. Nothing here knows Ink or the time: home.c says what time it is, and calls house_step() once for each picture, HOUSE_MS apart.
+/* house.h: Home's drawings and what moves in them. They come out of design/inkos/home (home.sh), one file for each way to hold the Kindle.
+ * Nothing here knows Ink or the time: home.c says what time it is, and calls house_step() once for each picture, HOUSE_MS apart.
  * There are two pages: `page` is where the pictures are put together, `out` is what he sees; so only what really changed is sent. */
 #ifndef HOME_HOUSE_H
 #define HOME_HOUSE_H

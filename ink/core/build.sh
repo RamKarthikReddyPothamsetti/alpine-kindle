@@ -36,7 +36,7 @@ B=../apps/web; [ ! -f $B/web.c ] || $CC -o "$OUT/web" $B/*.c ../text/text.c $APP
 H=../apps/home
 if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
     $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP
-    sh $H/home.sh && cp $H/build/home.bin $H/build/home-*.bin "$OUT/" # its drawings lie beside it: upright, on its side, and for some days in other clothes
+    sh $H/home.sh && cp $H/build/home.bin $H/build/home-wide.bin "$OUT/" # its drawings lie beside it
 fi
 [ ! -f ../apps/clock/clock.c ] || $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c $APP # Clock: the rules of alarms and the page
 [ ! -f ../apps/clock/test/home.c ] || $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests

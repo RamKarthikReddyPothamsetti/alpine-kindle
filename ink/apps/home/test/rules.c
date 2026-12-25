@@ -148,8 +148,6 @@ int main(int argc, char **argv) {
     }
     come(WIRE_NEW), ok(h.house.file && right() && !strcmp(h.date, "Friday 18 December"), "the drawing", h.house.size);
     all_of_it(0), all_of_it(1);
-    wish = 0, set(7, 10, 0, 0), go(), come(WIRE_AGAIN), ok(right() && strstr(h.opened, "-xmas") && !strcmp(h.date, "Friday 25 December"), "Christmas: the house has other clothes", h.day);
-    pass(12000), ok(at_rest(), "in which everything moves as well", 0), set(9, 0, 1, 0), go(), come(WIRE_AGAIN), ok(right() && !strstr(h.opened, "-xmas"), "two days later no more", h.day);
     snprintf(h.folder, sizeof h.folder, "/nowhere/"), wish = 1, come(WIRE_AGAIN), pass(100000), press(WEB), ok(right() && !strcmp(opened, "web"), "no drawing: plain rooms that work", 0), press(SIGN), press(VIDEO), ok(!strcmp(opened, "video") && right(), "under the house, too", 0), press(LADDER), ok(h.page == PAGE_DAY, "and up again", 0);
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;

@@ -1,7 +1,7 @@
 /* home.c: Home of InkOS, the house, and the cellar under it. An app like any other: it paints into its page and says what changed.
  *   house.c   the drawings, the clock, what moves     words.c   bar and date
  *   facts.c   battery, Wi-Fi, computer, the time      pen.h     with what they are drawn
- * Beside the program lie the drawings (home.sh): home.bin, home-wide.bin for the Kindle on its side, and both once more for days that have clothes of their own (home-xmas.bin ...). */
+ * Beside the program lie the drawings (home.sh): home.bin, and home-wide.bin for the Kindle on its side. */
 #include "app.h"
 #include "facts.h"
 #include "house.h"
@@ -35,16 +35,10 @@ static void piece_later(home *h, double now) { h->next_piece = now + PIECE_MS + 
 
 /* The drawing for this day and this way to hold the Kindle. */
 static void right_drawing(ink_app *a, home *h) {
-    static const struct { short from, to; const char *name; } clothes[] = {{1224, 1226, "-xmas"}};
-    const char *wear = "";
     char file[300];
-    for (int i = 0; i < (int)(sizeof clothes / sizeof *clothes); i++) if (h->day >= clothes[i].from && h->day <= clothes[i].to) wear = clothes[i].name;
-    for (int plain = 0; plain < 2; plain++) {
-        snprintf(file, sizeof file, "%shome%s%s.bin", h->folder, plain ? "" : wear, a->turned ? "-wide" : "");
-        if (!strcmp(file, h->opened)) return;
-        if (!house_open(&h->house, file, ink_all(a).w, ink_all(a).h)) break;
-    }
-    if (!h->house.file) fprintf(stderr, "home: no drawing %s: plain rooms\n", file);
+    snprintf(file, sizeof file, "%shome%s.bin", h->folder, a->turned ? "-wide" : "");
+    if (!strcmp(file, h->opened)) return;
+    if (house_open(&h->house, file, ink_all(a).w, ink_all(a).h)) fprintf(stderr, "home: no drawing %s: plain rooms\n", file);
     snprintf(h->opened, sizeof h->opened, "%s", file);
 }
 /* The small seconds stand still. A tap on the time lets them run while he is there. */

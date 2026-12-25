@@ -1,6 +1,6 @@
 // Digits of square blocks, with depth: after the pixel 2 in a picture he sent on 25 Dec 2026 ("Can you try for some look like 2?"). Regular squares, standing straight; only the pen's line shakes a little.
 const P = require('../../round2/src/pen.js');
-const COLS = 13, ROWS = 26, SIDE = P.WIDE ? 12 : 13, F = {
+const SOFT = 3, ROUGH = .9, COLS = 13, ROWS = 26, SIDE = P.WIDE ? 12 : 13, F = {
   0: '.....####.... ...#######... ..####.####.. ..###...###.. .####...####. .###.....###. .###.....###. .###.....###. ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### .###.....###. .###.....###. .###.....###. .####...####. ..###...###.. ..####.####.. ...#######... .....####....',
   1: '......##..... ......##..... .....###..... .....###..... ..######..... ..######..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....####.... ....#####.... ..#########.. ..#########..',
   2: '....#####.... ..########... ..##..#####.. .###...#####. .###...#####. ####....####. ####....####. ####....####. ####....####. .###....####. .##.....####. .......#####. .......####.. ......#####.. .....#####... .....####.... ....###...... ...##........ ..##......... .##.......... .############ ############# ############# ############# ############# #############',
@@ -20,8 +20,14 @@ function blocks(c, x, y, dark, rows = ROWS, seed = 1, s = SIDE) {
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const u = X0 + i - x + 1.3 * P.n1((Y0 + j) / 37, seed) + .5, v = Y0 + j - (y - ROWS * s) + 1.3 * P.n1((X0 + i) / 37, seed + 50) + .5; let was = 0;
     for (let t = 0; t <= n; t++) { const a = u - t * DX / n, b = v - t * DY / n, k = cell(a, b); if (!k) continue; id[j * W + i] = !t ? 1 : cell(u - (t - 1) * DX / n, b) ? 1000 + Math.floor(b / s) * 0 + Math.floor((k - 1) / COLS) : 5000 + (k - 1) % COLS; if (t) { const top = !cell(a + .001, b - s * .5) && b - Math.floor(b / s) * s < 1.6, right = !cell(a + s * .5, b) && Math.ceil(a / s) * s - a < 1.9; id[j * W + i] = top && !(right && Math.ceil(a / s) * s - a < b - Math.floor(b / s) * s) ? 1000 + Math.floor((k - 1) / COLS) : 5000 + (k - 1) % COLS; } break; } }
-  const kind = q => q === 0 ? 0 : q === 1 ? 1 : q < 5000 ? 2 : 3, put = (i, j, v) => { const X = X0 + i, Y = Y0 + j; if (X >= 0 && Y >= 0 && X < P.W && Y < P.H) P.grid[Y * P.W + X] = v; };
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = kind(id[j * W + i]); if (q) put(i, j, q === 1 ? (dark ? 1 : 0) : dark ? 0 : q === 3 ? 1 : 0); }
-  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const q = id[j * W + i], a = id[j * W + i + 1], b = id[j * W + W + i]; if (q !== a || q !== b) P.disc(X0 + i + .5, Y0 + j + .5, 2.3 + .5 * P.n1((i + j) / 30, seed + 90), 1); }
+  // The pen: corners are round, the edge shakes a little, the line is now thicker, now thinner. The squares themselves stay straight. SOFT: how round, ROUGH: how much it shakes (dots).
+  const kind = new Uint8Array(W * H), soft = new Uint8Array(W * H), sum = [1, 2, 3].map(() => new Int32Array((W + 1) * (H + 1)));
+  for (let k = 0; k < id.length; k++) { const q = id[k]; kind[k] = q === 0 ? 0 : q === 1 ? 1 : q < 5000 ? 2 : 3; }
+  for (let c = 1; c < 4; c++) { const S = sum[c - 1]; for (let j = 0; j < H; j++) for (let i = 0, row = 0; i < W; i++) { row += kind[j * W + i] === c; S[(j + 1) * (W + 1) + i + 1] = S[j * (W + 1) + i + 1] + row; } }
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const X = X0 + i, Y = Y0 + j, x = Math.round(i + ROUGH * P.n1(Y / 11, seed + 7) + .6 * ROUGH * P.n1(Y / 4.3, seed + 17)), y = Math.round(j + ROUGH * P.n1(X / 11, seed + 27) + .6 * ROUGH * P.n1(X / 4.3, seed + 37));
+    const a = Math.max(0, x - SOFT), b = Math.max(0, y - SOFT), c = Math.min(W, x + SOFT + 1), d = Math.min(H, y + SOFT + 1); if (a >= c || b >= d) continue; const all = (c - a) * (d - b), n = sum.map(S => S[d * (W + 1) + c] - S[b * (W + 1) + c] - S[d * (W + 1) + a] + S[b * (W + 1) + a]); let best = 0, most = all - n[0] - n[1] - n[2]; n.forEach((v, q) => { if (v > most) most = v, best = q + 1; }); soft[j * W + i] = best; }
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = soft[j * W + i], X = X0 + i, Y = Y0 + j; if (q && X >= 0 && Y >= 0 && X < P.W && Y < P.H) P.grid[Y * P.W + X] = (q === 1) === !!dark && q !== 2 ? 1 : 0; }
+  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const q = soft[j * W + i]; if (q !== soft[j * W + i + 1] || q !== soft[j * W + W + i]) P.disc(X0 + i + .5, Y0 + j + .5, Math.max(1.7, 2.4 + .9 * P.n1((i + j) / 23, seed + 90) + .4 * P.n1((i - j) / 7, seed + 95)), 1); }
 }
 module.exports = { blocks, COLS, ROWS, SIDE };
