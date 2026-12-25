@@ -168,7 +168,6 @@ void house_draw(house *h, int page, int clock) {
     if (!h->file) { memset(h->page, 255, sizeof h->page); return; }
     ground(h, (box){0, 0, h->w, rows(h)});
     if (page != PAGE_DAY) return;
-    if (h->found) house_find(h, h->found);
     marks(h, seen_marks(h));
     if (clock == CLOCK_NONE) return;
     if (clock == CLOCK_PIECES) in_pieces(h, to); else all_stand(h, to);
@@ -248,8 +247,8 @@ static void plan(house *h, int what, int at) {
 static void begin(house *h) { h->shakes = h->step = h->until = h->plans = 0; }
 void house_play(house *h, int what) { begin(h); if (h->file) plan(h, what, 0); }
 enum { UPPER = 10 }; /* so many lines of alone[] belong to rooms that move by themselves when he comes Home (or never do so at once) */
-static const struct { signed char what, room; } alone[] = {{HS_GLOBE, WEB}, {HS_GEARS, SETTINGS}, {HS_ROBOT, SONNET}, {HS_READER, BOOKS}, {HS_DRAWER, FILES}, {HS_PENCIL, NOTES}, {HS_SCREEN, TERMINAL}, {HS_WAVE, SONNET}, {HS_SLEEPER, SKY}, {HS_DISCO, DIGGER},
-    {HS_SKETCH, SKETCH}, {HS_CLOCK, CLOCK}, {HS_VIDEO, VIDEO}, {HS_ILLUSIONS, ILLUSIONS}};
+static const struct { signed char what, room; } alone[] = {{HS_GLOBE, WEB}, {HS_GEARS, SETTINGS}, {HS_ROBOT, SONNET}, {HS_READER, BOOKS}, {HS_DRAWER, FILES}, {HS_PENCIL, NOTES}, {HS_SCREEN, TERMINAL}, {HS_WAVE, SONNET}, {HS_SLEEPER, SKY}, {HS_DISCO, CHESS},
+    {HS_SKETCH, SKETCH}, {HS_CLOCK, CLOCK}, {HS_VIDEO, VIDEO}, {HS_ILLUSIONS, ILLUSIONS}, {HS_CHESS, CHESS}};
 enum { ALONE = sizeof alone / sizeof *alone };
 static int sees(const house *h, int i, int top, int foot) { box b = house_room(h, alone[i].room); return b.w && b.y >= top - b.h / 4 && b.y + b.h <= foot + b.h / 4; } /* he sees most of it */
 int house_new(const house *h, int top, int foot) { for (int i = UPPER; h->file && i < ALONE; i++) if (!(h->told >> i & 1) && sees(h, i, top, foot)) return 1; return 0; }
@@ -281,12 +280,6 @@ int house_piece(house *h, unsigned any, int top, int foot) {
     if (!n) return -1;
     h->last = can[any % (unsigned)n], h->told |= 1u << h->last, house_play(h, alone[h->last].what);
     return alone[h->last].what;
-}
-void house_find(house *h, int what) {
-    h->found = what;
-    if (!h->file || what < 1 || what > FINDS || what > *h->clip[HS_FINDS]) return;
-    const int32_t *b = picture(h, HS_FINDS, what - 1);
-    for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, 0);
 }
 int house_step(house *h, box *out) {
     static const struct { signed char bricks, planks, pencils; short up; signed char pile; } build[12] = /* the clock is built again when he wakes it */
@@ -321,7 +314,6 @@ int house_step(house *h, box *out) {
             const int32_t *b = picture(h, what, k);
             for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, 0), add(out, &n, h, b, 0), drawn = 1;
             if (what == HS_CLOCK) h->shakes = k == length(h, what) - 1 ? 0 : (k % 2 ? 5 : -5) * h->n[N_HANDS + 2];
-            if (what == HS_DISCO || what == HS_DIG) house_find(h, h->found); /* the light runs over the whole room, and he stands close to it: what he has found lies there still */
         }
     }
     if (drawn) marks(h, still); /* a movement lies opaque over what stood there */

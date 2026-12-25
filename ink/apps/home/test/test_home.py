@@ -13,10 +13,10 @@ def ok(good, what):
 def places(name='home'):
     """The rooms, in the order house.h names them, from the drawing itself: the middle of each in dots of the house; and how far it scrolls."""
     b = open(ROOT + '/ink/apps/home/build/' + name + '.bin', 'rb').read(); n = struct.unpack_from('<19i', b, 4); count = n[18]
-    at = struct.unpack_from(f'<{count * 8}i', b, 4 + 19 * 4); names = ['web', 'sonnet', 'books', 'notes', 'terminal', 'files', 'settings', 'sketch', 'clock', 'video', 'illusions', 'digger', 'sky', 'date']
+    at = struct.unpack_from(f'<{count * 8}i', b, 4 + 19 * 4); names = ['web', 'sonnet', 'books', 'notes', 'terminal', 'files', 'settings', 'sketch', 'clock', 'video', 'illusions', 'chess', 'sky', 'date']
     return {a: (at[i * 8] + at[i * 8 + 2] // 2, at[i * 8 + 1] + at[i * 8 + 3] // 2) for i, a in enumerate(names)}, n[3] - n[2], n[15:17]
 PLACES, FAR, HANDS = places()
-ROOMS = [a for a in PLACES if a not in ('digger', 'sky', 'date')]
+ROOMS = [a for a in PLACES if a not in ('sky', 'date')]
 MIDNIGHT = 1797532200 # Friday 18 December 2026 begins for him
 
 class Usage(ctypes.Structure): _fields_ = [('uuid', ctypes.c_uint8 * 16), ('n', ctypes.c_uint64 * 40)] # rusage_info_v0: user, system, idle wake-ups, interrupt wake-ups, page-ins, wired, resident, footprint

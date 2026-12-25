@@ -12,6 +12,7 @@ files) S="$A/*.c $X $PUFF" ;;
 settings) S="$A/settings.c $A/world_pretend.c" ;;
 wifi) S="$A/wifi.c $A/draw.c $A/rules.c air.c $A/join.c $A/campus.c $A/store.c $A/dhcp_pretend.c $X" ;;
 clock) S="$A/clock.c $A/rules.c" ;;
+chess) S="$A/*.c" ;;
 books) S="$(ls $A/*.c | grep -v engine.c) paper.c $PUFF ../notes/files.c $X ../../text/note.c" ;;
 *) echo "no such app: $1"; echo "1 checks, 1 failed"; exit 1 ;;
 esac

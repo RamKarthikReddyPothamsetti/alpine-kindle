@@ -48,6 +48,10 @@ if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a cop
     sh $H/home.sh && cp $H/build/home.bin $H/build/home-wide.bin "$OUT/" # its drawings lie beside it
 fi
 [ ! -f ../apps/illusions/illusions.c ] || go $CC -o "$OUT/illusions" ../apps/illusions/illusions.c ../apps/illusions/art.c $APP # Illusions: the pictures are rules
+Ch=../apps/chess; if [ -f $Ch/chess.c ] && wanted chess; then # Chess; its nets and its engine are made once, by chess/get.sh. The net is reckoned in quick, rough numbers: only that file
+    ONLY= go $CC -ffast-math -c $Ch/people.c -o "$OUT/chess-people.o"; wait
+    go $CC -o "$OUT/chess" $Ch/chess.c $Ch/look.c $Ch/rules.c $Ch/fish.c "$OUT/chess-people.o" $APP
+fi
 [ ! -f ../apps/clock/clock.c ] || go $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c ../crab/crab.c $APP # Clock: the rules of alarms and the page
 [ ! -f ../apps/clock/test/home.c ] || go $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
 Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client
@@ -70,5 +74,5 @@ go $CC -I../glass -o "$OUT/mouse_test" test/mouse_test.c ../glass/glass_sim.c po
 go $CC -o "$OUT/bench" test/bench.c film.c half.c near.c mouse.c ${GLASS#* } zoom.c view.c turn.c look.c roll.c ../png/png.c ../app/wire.c $KIT -lm
 [ "$1" = mac ] || go $CC -o "$OUT/ink" kindle.c world.c power_kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm
 wait
-rm -f "$OUT"/vterm-*.o
+rm -f "$OUT"/vterm-*.o "$OUT"/chess-people.o
 [ ! -e "$BAD" ] || { rm -f "$BAD"; exit 1; }

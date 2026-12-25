@@ -26,21 +26,13 @@ const THING = {
       else { const t = film - 6, X = 96 + t * 29, B = X - 118 + t * 1.5, r = 40; lines([[62, -132], [482, -134]], { w: 4 }); man(X, -134 - FLOOR(38) + (run(t * .22).bob || 0) * 38, 38, run(t * .22), { kind: 'drop', eyes: 1 }); if (B > 98) { oval(B, -134 - r, r, r, { w: 5, f: 1 }); const a = t * .72; disc(B + 20 * Math.sin(a), -134 - r - 20 * Math.cos(a), 7, 0); disc(B - 16 * Math.sin(a + .5), -134 - r + 16 * Math.cos(a + .5), 5, 0); } } }
     for (const [i, a] of [[0, 150], [1, 270], [2, 390]]) { P.reseed(360 + i); man(a, -44, 44, { lean: -.06, tilt: -.05, al: [.3, .6], ar: [-.3, -.6], ll: [.2, 0], lr: [-.2, 0], foot: 0 }, { kind: ['plain', 'drop', 'hatch'][i], eyes: 0 }); shape([[a - 38, -62], [a + 38, -63], [a + 40, -4], [a - 40, -3]], { w: 5 }); }
     lines([[760, -124], [728, -3]], { w: 6 }); lines([[780, -124], [816, -3]], { w: 6 }); rect(720, -186, 108, 62, { w: 6, h: { gap: 10 } }); shape([[720, -178], [688, -190], [688, -122], [720, -134]], { w: 5.5 }); oval(744, -216, 28, 28, { w: 5.5 }); oval(806, -216, 28, 28, { w: 5.5 }); for (const c of [744, 806]) { disc(c, -216, 6); if (film !== undefined) { P.reseed(650); for (let i = 0; i < 3; i++) { const a = (i * 4 + film) * Math.PI / 6; lines([[c + 8 * Math.sin(a), -216 - 8 * Math.cos(a)], [c + 23 * Math.sin(a), -216 - 23 * Math.cos(a)]], { w: 5 }); } } } lines([[674, -176], [522, -250]], { w: 3 }); lines([[674, -140], [522, -110]], { w: 3 }); P.zoom(); },
-  // dig: how far the shovel is; hole: how deep he stands in it already; dance: which step. The ball over him: blockhouse.js
-  ''(x, f, w, o) { const h = o.high, hole = o.hole || 0, X = x + w * .42;
-    P.reseed(570); shape([[x + w - 176, f - 2], [x + w - 150, f - 44], [x + w - 118, f - 72 - hole * 3], [x + w - 84, f - 40], [x + w - 52, f - 4]], { sharp: 0, w: 5 }); for (const [a, b] of [[-128, -26], [-106, -48], [-90, -18]]) disc(x + w + a, f + b, 3.4);
-    if (o.dance !== undefined) { // the ball turns: his shovel stands in the heap, and he dances
-      const [al, ar, ll, lr, lean, up] = DANCE[o.dance]; P.reseed(580); man(X, f - FLOOR(50) - up, 50, { lean, tilt: lean * 2, al, ar, ll, lr }, { kind: 'cap', eyes: 2 }); lines([[x + w - 112, f - 60], [x + w - 126, f - 138]], { w: 5 }); lines([[x + w - 136, f - 138], [x + w - 116, f - 141]], { w: 6 });
-      if (o.found) { P.reseed(590); FIND[o.found](x + 72, f - 4); } return; }
-    const q = o.dig || 0, s = 50, lean = [.42, .62, .05][q], hip = [X, f - FLOOR(s) + hole * 8], sh = shoulder(hip, s, lean), tip = [[X + 78, f - 16], [X + 74, f + 1], [X + 92, f - 92]][q], end = [[X + 4, f - 112], [X + 14, f - 104], [X - 18, f - 70]][q].map((z, i) => z + (i ? hole * 5 : 0)), on = k => [end[0] + (tip[0] - end[0]) * k, end[1] + (tip[1] - end[1]) * k];
-    P.reseed(580); man(...hip, s, { lean, tilt: -.1, al: reach(sh, on(.12), s), ar: reach(sh, on(.5), s), ll: [-.4, -.3], lr: [.35, .05] }, { kind: 'cap', eyes: 1 }); lines([end, on(.86)], { w: 5 }); const u = [(tip[0] - end[0]), (tip[1] - end[1])], m = Math.hypot(...u), n = [-u[1] / m * 13, u[0] / m * 13], a = on(.8), b = on(1.12); shape([[a[0] + n[0], a[1] + n[1]], [a[0] - n[0], a[1] - n[1]], [b[0] - n[0] * .7, b[1] - n[1] * .7], [b[0] + n[0] * .7, b[1] + n[1] * .7]], { w: 4, f: 1 }); if (q === 2) for (const [i, z] of [[96, -122], [118, -108], [108, -140]]) disc(X + i, f + z, 4.4);
-    if (o.found) { P.reseed(590); FIND[o.found](x + 72, f - 4); } },
+  // The one who dug this room out has put his shovel away and plays (SPEC 348). move: his hand is on the piece, `up` it hangs in the air, `on` so far it has gone; dance: which step. The ball over him: blockhouse.js
+  Chess(x, f, w, o) { const X = x + w * .36, T = x + w - 186, top = f - 88, m = o.move, s = 50, px = T + 26 + (m ? m.on * 40 : 0), py = top - (m && m.up ? 22 : 0), block = (a, b, c, d, v) => rect(a, b, c, d, { w: 4, f: v });
+    P.reseed(570); block(T, top, 156, 16, 0); block(T + 58, top + 16, 40, 70, 0); // the table, and what stands on it: a black king, a white tower
+    P.reseed(574); block(T + 114, top - 16, 32, 16, 1); block(T + 121, top - 46, 18, 30, 1); block(T + 116, top - 58, 28, 12, 1); block(T + 127, top - 74, 6, 16, 1); block(T + 122, top - 69, 16, 6, 1);
+    P.reseed(576); block(px - 14, py - 14, 28, 14, 0); block(px - 9, py - 32, 18, 18, 0); block(px - 14, py - 43, 28, 11, 0); // the piece he cannot decide about
+    if (o.dance !== undefined) { const [al, ar, ll, lr, lean, up] = DANCE[o.dance]; P.reseed(580); man(X - 10, f - FLOOR(s) - up, s, { lean, tilt: lean * 2, al, ar, ll, lr }, { kind: 'cap', eyes: 2 }); return; } // the ball turns
+    const lean = m ? .3 : .1, hip = [X, f - FLOOR(s)], sh = shoulder(hip, s, lean), chin = [sh[0] + 20, sh[1] - 12];
+    P.reseed(580); man(...hip, s, { lean, tilt: m ? .05 : .12, al: m ? [-.3, -.1] : [.5, 1.7], ar: reach(sh, m ? [px - 12, py - 30] : chin, s), ll: [-.2, -.05], lr: [.2, .05] }, { kind: 'cap', eyes: 1 }); },
 };
-// What he finds, one thing after the other, if somebody keeps him going.
-const FIND = {
-  bone: (x, f) => bone(x, f - 12, -.25, 1.3),
-  boot: (x, f) => shape([[x - 24, f - 52], [x - 2, f - 54], [x, f - 24], [x + 26, f - 16], [x + 27, f], [x - 24, f]], { w: 5, h: { gap: 9 } }),
-  phone: (x, f) => { rect(x - 15, f - 58, 30, 56, { w: 5 }); rect(x - 9, f - 51, 18, 15, { w: 3, f: 1 }); for (let i = 0; i < 9; i++) disc(x - 8 + (i % 3) * 8, f - 28 + (i / 3 | 0) * 8, 2.4); lines([[x + 11, f - 58], [x + 12, f - 74]], { w: 5 }); },
-  chest: (x, f) => { rect(x - 34, f - 36, 68, 34, { w: 5 }); shape([[x - 34, f - 38], [x - 28, f - 62], [x + 28, f - 64], [x + 34, f - 38]], { w: 5, h: { gap: 9 } }); disc(x, f - 34, 6); for (const [a, b] of [[-46, -78], [0, -92], [44, -80]]) lines([[x + a * .8, f + b * .86], [x + a, f + b]], { w: 3.4 }); },
-};
-module.exports = { hill, THING, FIND, stone, bone, worm };
+module.exports = { hill, THING, stone, bone, worm };

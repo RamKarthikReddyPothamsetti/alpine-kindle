@@ -25,7 +25,6 @@ typedef struct {
     int page;                           /* PAGE_DAY: the house, a paper that scrolls under the bar; PAGE_NIGHT: the picture while the Kindle sleeps */
     int laid;                           /* the paper is there */
     char folder[260], opened[300];      /* where the drawings lie; the one that is open */
-    int digs;                           /* so often he has poked the digger since Home was started */
     int here, dark, turned, saver;      /* he sees Home; in which look and shape it was painted; the battery saver was on when he came */
     int hour, minute;                   /* what the alarm clock in its room shows */
     int day, second, ticking;           /* month * 100 + day; the second that stands there, -1: none; a tap on the time lets them run */
@@ -240,10 +239,12 @@ static void strip(ink_app *a, paper *p, int from, int to) {
     film.y -= from + HOUSE_BAR, film = box_cut(film, (box){0, 0, p->w, to - from});
     if (!box_empty(film)) ink_look(a, INK_FILM, film);
 }
+/* The ball of mirrors hangs in the middle of the room, near its ceiling. */
+static int on_ball(const home *h, int room, int x, int y) { const box b = house_room(&h->house, CHESS); return room == CHESS && abs(x - b.x - b.w / 2) < 76 && y < b.y + 158; }
 static box thing(ink_app *a, int x, int y, int row) {
     home *h = a->me;
     int i = row >= 0 ? house_hit(&h->house, x, row + HOUSE_BAR) : -1;
-    if (h->page != PAGE_DAY || i < 0) return (box){0, 0, 0, 0};
+    if (h->page != PAGE_DAY || i < 0 || on_ball(h, i, x, row + HOUSE_BAR)) return (box){0, 0, 0, 0};
     box b = house_lamp(&h->house, i);
     (void)y, b.y -= HOUSE_BAR;
     return b;
@@ -258,39 +259,29 @@ static int back(ink_app *a) { /* the clock is where everything begins */
 }
 /* The ball turns, and he dances. */
 static void disco(ink_app *a, home *h, double now) {
-    if (h->house.until) settle(a, h, 0); /* he was digging */
+    if (h->house.until) settle(a, h, 0); /* he was playing */
     house_play(&h->house, HS_DISCO), h->next_step = now, sleep_until_next(a, h, now);
 }
-/* He digs, and now and then something comes to light. */
-static void dig(ink_app *a, home *h, double now) {
-    static const int comes_up[FINDS] = {3, 7, 12, 20};
-    if (h->house.until && h->house.plan[0].what == HS_DIG) return; /* he is still at it */
-    if (h->house.until) settle(a, h, 0); /* a room beside him was moving: that must not swallow the tap */
-    h->digs++;
-    for (int i = 0; i < FINDS; i++) if (h->digs == comes_up[i]) h->house.found = i + 1, settle(a, h, 0);
-    house_play(&h->house, HS_DIG), h->next_step = now, sleep_until_next(a, h, now);
-}
 static void tapped(ink_app *a, int x, int y, int row) {
-    static const char *const app[ROOMS] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings", [DATE] = "clock", [SKETCH] = "sketch", [CLOCK] = "clock", [VIDEO] = "video", [ILLUSIONS] = "illusions"};
+    static const char *const app[ROOMS] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings", [DATE] = "clock", [SKETCH] = "sketch", [CLOCK] = "clock", [VIDEO] = "video", [ILLUSIONS] = "illusions", [CHESS] = "chess"};
     home *h = a->me;
     double now = facts_steady(&h->facts);
     int i = h->page != PAGE_DAY || row < 0 ? -1 : house_hit(&h->house, x, y = row + HOUSE_BAR);
     h->active = now;
     if (i < 0) return;
-    if (app[i]) ink_open_app(a, app[i]);
+    if (on_ball(h, i, x, y)) disco(a, h, now);
+    else if (app[i]) ink_open_app(a, app[i]);
     else if (i == SKY) h->ticking = !h->ticking, seconds(a, h, now, (box){0, 0, 0, 0}), sleep_until_next(a, h, now);
-    else if (i == DIGGER && y < house_room(&h->house, DIGGER).y + house_room(&h->house, DIGGER).h * 45 / 100) disco(a, h, now); /* the ball hangs in the upper half */
-    else if (i == DIGGER) dig(a, h, now);
 }
 /* His finger rests on something: whoever lives there answers. On the first digit it is the sleeper, on the others the clock falls down and is built again, on the date all of them move. */
 static void held(ink_app *a, int x, int y, int row) {
-    static const signed char answer[ROOMS] = {[WEB] = HS_GLOBE, [SONNET] = HS_WAVE, [BOOKS] = HS_READER, [NOTES] = HS_PENCIL, [TERMINAL] = HS_SCREEN, [FILES] = HS_DRAWER, [SETTINGS] = HS_GEARS, [SKETCH] = HS_SKETCH, [CLOCK] = HS_CLOCK, [VIDEO] = HS_VIDEO, [ILLUSIONS] = HS_ILLUSIONS, [SKY] = HS_BUILD};
+    static const signed char answer[ROOMS] = {[WEB] = HS_GLOBE, [SONNET] = HS_WAVE, [BOOKS] = HS_READER, [NOTES] = HS_PENCIL, [TERMINAL] = HS_SCREEN, [FILES] = HS_DRAWER, [SETTINGS] = HS_GEARS, [SKETCH] = HS_SKETCH, [CLOCK] = HS_CLOCK, [VIDEO] = HS_VIDEO, [ILLUSIONS] = HS_ILLUSIONS, [CHESS] = HS_CHESS, [SKY] = HS_BUILD};
     home *h = a->me;
     double now = facts_steady(&h->facts);
     int i = h->page != PAGE_DAY || row < 0 ? -1 : house_hit(&h->house, x, y = row + HOUSE_BAR);
     h->active = now;
     if (i < 0 || !h->house.file) return;
-    if (i == DIGGER) { disco(a, h, now); return; }
+    if (on_ball(h, i, x, y)) { disco(a, h, now); return; }
     box sky = house_room(&h->house, SKY);
     int what = i == SKY && x < sky.x + sky.w / 4 ? HS_SLEEPER : answer[i];
     if (h->house.until || what == HS_BUILD) settle(a, h, what == HS_BUILD); /* something else was moving */

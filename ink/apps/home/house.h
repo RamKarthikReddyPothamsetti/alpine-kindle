@@ -6,12 +6,11 @@
 #include <stdint.h>
 #include "../../box.h"
 enum { HOUSE_DOTS = 1072 * 2400 /* of the whole house */, HOUSE_MS = 167, HOUSE_BAR = 40 };
-enum { WEB, SONNET, BOOKS, NOTES, TERMINAL, FILES, SETTINGS, SKETCH, CLOCK, VIDEO, ILLUSIONS, DIGGER, SKY, DATE, ROOMS };
-enum { HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_WAVE, HS_BUILDER, HS_DIG, HS_DISCO, HS_FINDS, HS_SKETCH, HS_CLOCK, HS_VIDEO, HS_ILLUSIONS, HS_MARKS, HS_RIDE, HS_DOTS, HS_PORTER, HS_CLIPS, HS_SLEEPER = HS_CLIPS, HS_BUILD, HS_CHANGE };
+enum { WEB, SONNET, BOOKS, NOTES, TERMINAL, FILES, SETTINGS, SKETCH, CLOCK, VIDEO, ILLUSIONS, CHESS, SKY, DATE, ROOMS };
+enum { HS_GLOBE, HS_GEARS, HS_ROBOT, HS_READER, HS_DRAWER, HS_PENCIL, HS_SCREEN, HS_WAVE, HS_BUILDER, HS_CHESS, HS_DISCO, HS_SKETCH, HS_CLOCK, HS_VIDEO, HS_ILLUSIONS, HS_MARKS, HS_RIDE, HS_DOTS, HS_PORTER, HS_CLIPS, HS_SLEEPER = HS_CLIPS, HS_BUILD, HS_CHANGE };
 enum { PAGE_DAY, PAGE_NIGHT, PAGES };          /* the whole house; the picture while the Kindle sleeps, as high as the screen */
 enum { CLOCK_NONE, CLOCK_STANDS, CLOCK_PIECES };  /* how house_draw() leaves the clock: in pieces is the picture after waking */
 enum { BY_ROPE, FALLS, BY_HAND };                 /* how the minute changes: a builder with a rope; it falls from the sky; piece by piece */
-enum { FINDS = 4 };
 /* What a room shows while it is true: no computer; a question is under way; an answer he has not seen; a new file; no note, one, three or more (two are in the drawing); a third, two thirds, all of the sand of the timer; the cable is in. */
 enum { MARK_SNAIL, MARK_ASKS, MARK_DONE, MARK_PARCEL, MARK_NO_NOTE, MARK_ONE, MARK_THREE, MARK_SAND, MARK_BIKE = MARK_SAND + 3, MARKS };
 typedef struct { signed char digit, stands; short up; } house_digit; /* stands: how many of its pieces, 9 all, -1 none; up: so many dots above its place */
@@ -19,7 +18,7 @@ typedef struct {
     const uint8_t *file; long size;           /* the drawing, mapped; 0: there is none */
     const int32_t *n, *room, *digit, *pile, *clip[HS_CLIPS];
     int w, h, screen, digits;                 /* h: the rows of the whole house; screen: of the screen */
-    int where, count, piled, found;           /* which page; how many digits; what lies there instead of them; what the digger has found: 0 nothing */
+    int where, count, piled;                  /* which page; how many digits; what lies there instead of them */
     house_digit at[4], was[4];                /* the clock now; and before the minute that is just changing */
     int change, late;                         /* how it changes; the pictures a digit waits for the one before it */
     int step, until, plans, last;             /* the next picture; the programme ends before this one, 0: all is still; the piece that moved last by itself */
@@ -47,7 +46,6 @@ void house_minute(house *, unsigned any);     /* house_time() said 1 and the old
 int  house_piece(house *, unsigned any, int top, int foot); /* now and then one piece, in a room that lies between these rows, and never the same twice in a row; first those that are new. -1: there is none */
 int  house_new(const house *, int top, int foot); /* a room of the lower floors that has not moved yet since he came Home lies between these rows */
 void house_play(house *, int what);           /* this one now */
-void house_find(house *, int what);           /* it lies beside the digger from now on: 1 to FINDS */
 int  house_step(house *, box changed[24]);    /* the next picture; how many boxes changed. until is 0 after the last one */
 box  house_out(house *, box);                 /* brings this part of `page` to `out`. Returns what of it changed */
 #endif

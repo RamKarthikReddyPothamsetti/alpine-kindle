@@ -5,6 +5,7 @@ import os, shutil, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '../../..')
 W, H = 1072, 1448
 checks = failed = 0
+KEEP = os.environ.get('KEEP')
 def ok(good, what):
     global checks, failed
     checks += 1
@@ -155,7 +156,7 @@ def files(program):
     a.do('go 500', 'tap 400 %d' % (y(6) - 500), 'go 1803'); left = a.say('hide').split(' ', 1); b = App(program, INK_FILES_ROOT=a.dir + '/us', INK_FILES_TRASH=a.dir + '/us/.trash')
     b.say('show ' + left[1]); ok(left[0] == '1803' and b.state()['place'] == 500, 'left from inside a text, and started anew: the list is where it was, not where the text was: %s, %d' % (left, b.state()['place'])); b.end(); a.end()
 
-KEEP = os.environ.get('KEEP')
+
 def settings_files(a): pass
 def settings(program):
     a = App(program); a.say('show'); turns(a, 'Settings'); a.do('turn 1', 'tap 723 500'); q = a.page(); a.do('back', 'turn 0', 'tap 536 500'); ok(turns(a, 'Battery') == q, 'the things on the board lie where they are seen, both ways')
@@ -190,6 +191,12 @@ def clock_left(program):
     a.say('told'); a.say('ring 100 %d' % (now + 200)); p = a.page(); a.do('tap 500 760'); got, q = a.say('told'), a.page(); ok('[ring 100 0 ]' in got and '[leave]' not in got and q != p, 'the timer ends while an alarm rings: Stop ends the timer, and he sees the alarm that still rings: ' + got)
     a.do('tap 500 760'); got = a.say('told'); ok('[ring 1 0 ]' in got and '[leave]' in got, 'Stop again ends that one, too: ' + got); a.end()
     a = App(program, INK_CLOCK_FILE='DIR/none/alarms'); a.do('show'); p = a.page(); a.do('ring 1'); ok(a.page() != p, 'an alarm that Ink knows and the file does not: it rings all the same'); a.end()
+
+CHESS = dict(INK_CHESS='DIR/none', INK_CHESS_FILE='DIR/chess.game')
+def chess(program):
+    a = App(program, **CHESS); a.do('show'); turns(a, 'New game'); a.do('turn 1', 'tap 724 640'); a.do('turn 1', 'tap 724 1000'); ok('level 9' in open(a.dir + '/chess.game').read(), 'Two players, Start: on its side'); a.do('turn 0'); turns(a, 'the board')
+    a.do('turn 1'); p = a.page(); at = lambda q: 'tap %d %d' % (56 + (ord(q[0]) - 97) * 98 + 49, 252 + (8 - int(q[1])) * 98 + 49); a.do(at('e2')); q = a.page(); ok(q != p, 'a piece is chosen'); a.do('turn 0'); turns(a, 'a piece is chosen'); a.do('turn 1', at('e4')); KEEP and a.page().keep(KEEP); ok(' e2e4' in open(a.dir + '/chess.game').read(), 'and goes there')
+    a.do('turn 0'); r = a.page(); a.do('turn 1', 'turn 0'); ok(a.page() == r, 'to and fro'); a.end()
 
 BOOKS = dict(INK_BOOKS='DIR/docs', INK_BOOKS_OWN='DIR/own', INK_BOOKS_BEFORE='DIR/reader', INK_TRASH='DIR/trash', INK_BOOKS_WORK='DIR/work', INK_DICTIONARIES='DIR/none')
 def books_files(a):

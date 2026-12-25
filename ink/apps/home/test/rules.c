@@ -170,7 +170,7 @@ static void what_is_true(void) {
         go(), a.place = 0, steady += 5000, wall += 5000, cable = now[i].cable, linked = now[i].linked, rooms_now = now[i].r, come(WIRE_AGAIN);
         ok(h.house.marks == now[i].marks, "what is true", i), ok(same_page == (i ? 0 : 0), "the page he left is no longer right", i), ok(right(), "he sees it", i);
         pass(30000), quiet(), ok(right() && !h.house.brings && at_rest(), "it rests as it is", i);
-        for (int c = 0; c < HS_CLIPS; c++) if (c != HS_FINDS && c != HS_MARKS && c != HS_RIDE && c != HS_DOTS && c != HS_PORTER && c != HS_BUILDER) {
+        for (int c = 0; c < HS_CLIPS; c++) if (c != HS_MARKS && c != HS_RIDE && c != HS_DOTS && c != HS_PORTER && c != HS_BUILDER) {
             settle(&a, &h, 0), house_play(&h.house, c), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(900), ok(right(), "in the middle of it", c), pass(4500), quiet(), ok(at_rest(), "a movement leaves it as it is", 100 * i + c);
         }
         go(), steady += 5000, wall += 5000, come(WIRE_AGAIN), ok(same_page == 1 || (int)(wall / 60000) != (int)((wall - 5000) / 60000), "nothing has changed", i), pass(30000), quiet();
@@ -231,14 +231,12 @@ static void all_of_it(int turned) {
     go(), come(WIRE_AGAIN), ok(a.place == last() && right(), "from another app: he is where he was", a.place);
     come(WIRE_AGAIN), ok(going == 0, "the Home gesture: up to the clock", going), glides(), quiet(), ok(!a.place && right() && at_rest(), "and there it is right", a.place);
     lies(300), paint(), back(&a), ok(going == 0, "Back, too", going), glides(), back(&a), ok(going < 0 && right(), "at the top there is nothing to do", going);
-    h.digs = h.house.found = 0, settle(&a, &h, 0), paint();
-    for (int i = 1; i <= 21; i++) { press(DIGGER), pass(3000); if (i == 2 || i == 3 || i == 21) quiet(), ok(h.house.found == (i < 3 ? 0 : i < 7 ? 1 : 4) && right() && at_rest(), "he digs, and finds something", i * 10 + h.house.found); }
-    sees(DIGGER), h.digs = h.house.found = 0, house_play(&h.house, HS_ILLUSIONS), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(600), press(DIGGER), ok(h.digs == 1 && h.house.plan[0].what == HS_DIG && right(), "a poke counts although the room beside him moves", h.digs), pass(3000), quiet(), h.house.found = 4, settle(&a, &h, 0), paint();
-    for (int k = 0; k < 3; k++) { /* the ball: the first time all of it, then in the middle of digging, then he scrolls away while it turns */
-        sees(DIGGER); box b = house_room(&h.house, DIGGER); if (k == 1) press(DIGGER), pass(400);
+    sees(CHESS), settle(&a, &h, 0), paint(); { box b = house_room(&h.house, CHESS), t = thing(&a, b.x + b.w / 2, b.y + 70, b.y + 70 - HOUSE_BAR); ok(!t.w && thing(&a, b.x + b.w / 2, b.y + 260, b.y + 260 - HOUSE_BAR).w, "the ball does not turn the room dark, the room below it does", t.w); }
+    for (int k = 0; k < 3; k++) { /* the ball: the first time all of it, then in the middle of his move, then he scrolls away while it turns */
+        sees(CHESS); box b = house_room(&h.house, CHESS); if (k == 1) house_play(&h.house, HS_CHESS), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(400);
         touch(tapped, b.x + b.w / 2, b.y + 70), p = paints, pass(k == 2 ? 900 : 6000);
-        if (k == 2) back(&a), glides(), pass(14000), quiet(), sees(DIGGER);
-        quiet(), ok((k == 2 || paints - p >= 20) && right() && at_rest() && h.house.found == 4, "the ball turns, he dances, and all is as before", k * 100 + paints - p);
+        if (k == 2) back(&a), glides(), pass(14000), quiet(), sees(CHESS);
+        quiet(), ok((k == 2 || paints - p >= 20) && right() && at_rest(), "the ball turns, he dances, and all is as before", k * 100 + paints - p);
     }
     for (int k = 0; k < 40; k++) { /* he scrolls while something moves */
         h.next_piece = steady, h.active = steady, pass(200 + k * 57 % 900), lies(k * 211 % (last() + 1)), paint();
@@ -258,7 +256,7 @@ static void all_of_it(int turned) {
         quiet();
         ok(right() && at_rest() && paints > p2 && h.house.at[0].stands == 9, "and all is as before", i * 10 + k);
     }
-    pass(12000), ok(right() && at_rest(), "all rooms at rest", 0);
+    pass(12000), quiet(), ok(right() && at_rest(), "all rooms at rest", 0); /* a new minute may just be going up */
 
     { int whole = last(); lies(whole / 2), paint(), wish = !turned, come(WIRE_AGAIN), quiet(), ok(right() && at_rest() && abs(a.place - last() / 2) < 3, "Rotate in the middle: he sees the same rooms", a.place), wish = turned, come(WIRE_AGAIN), quiet(), ok(right() && abs(a.place - whole / 2) < 6, "and back", a.place), lies(0), paint(); }
     wish = !turned, come(WIRE_AGAIN), ok(right() && at_rest() && h.house.w == (turned ? 1072 : 1448), "Rotate, while he looks at it", h.house.w), wish = turned, come(WIRE_AGAIN), ok(right() && at_rest(), "and back", 0);
@@ -276,7 +274,7 @@ int main(int argc, char **argv) {
     if (argc > 2 && argv[2][0] != 'b') { /* only the pictures. b0: only upright, b1: only turned */
         wish = argv[2][0] == 'w', set(7, 9, 41, 57), come(WIRE_AGAIN), h.house.until = h.house.plans = 0, settle(&a, &h, 0), paint(), snprintf(roll, sizeof roll, "%s/%s", argv[1], argv[2]), film = roll;
         for (int k = 0; k < 4; k += 2) wall += 60000, look_at_clock(&h), house_minute(&h.house, (unsigned)k), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(4000);
-        press(DIGGER), pass(2000); return 0;
+        sees(CHESS), house_play(&h.house, HS_CHESS), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(2000); return 0;
     }
     real_files(argc > 1 ? argv[1] : ".");
     come(WIRE_NEW), ok(h.house.file && right() && !strcmp(h.date, "Friday 18 December"), "the drawing", h.house.size);
