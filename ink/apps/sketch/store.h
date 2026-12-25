@@ -22,7 +22,7 @@ enum { STORE_WORK = 3200000 };
 int  store_save(const store *, const char *dir, const char *file, const uint8_t *dots, long long time, unsigned flags); /* 0, or the errno */
 int  store_load(const store *, const char *dir, const char *file, uint8_t *dots, store_item *); /* 0; ENOENT; EBADMSG: it is not whole or not ours */
 int  store_list(const char *dir, store_item *, int most);                    /* newest first; with more than `most` the oldest are missing. -1: the folder cannot be read */
-int  store_thumb(const char *dir, const char *file, uint8_t *dots);          /* THUMB_W x THUMB_H dots; 0, or the errno */
+int  store_picture(const store *, const char *dir, const char *file, uint8_t *dots, int w, int h); /* the drawing, as small as it is wished; what is white in it costs no time. 0, or as store_load */
 int  store_put(const store *, const char *dir, const char *file, const void *data, size_t n); /* any small file, the same careful way. 0, or the errno */
 long store_get(const char *path, void *data, size_t room);                    /* a whole small file, 0 ended; -1 cannot */
 /* One more picture of the old Sketch becomes a drawing of ours. `made` gets its file name. 1: one was copied, 0: nothing is left to copy, -1: it could not be written now */

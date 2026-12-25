@@ -258,7 +258,7 @@ static void held(ink_app *a, int x, int y, int row) {
     int which;
     if (n->page != LIST || n->menu_n || sketch_hit(n, x, y, row, &dark, &which) != HIT_ROW) return;
     box at = row_box(n, which);
-    at.y += sketch_window(n).y - a->place;
+    at = (box){at.x - 9, at.y - 9 + sketch_window(n).y - a->place, at.w + 18, at.h + 18}; /* its frame belongs to it */
     menu_open(n, at, (const char *const[]){"Share", "Delete"}, 2, which);
 }
 static int back(ink_app *a) { /* one thing at a time, the last one first */

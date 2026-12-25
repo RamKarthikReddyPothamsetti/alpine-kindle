@@ -10,7 +10,8 @@
 enum { MOST = 500,                                   /* drawings in the list; of more the oldest are missing */
        BAR = 104,                                    /* the tools of an open drawing; the canvas lies under them */
        ASIDE = 4 * 48, LOWER = 8 * 48,               /* on a turned page: so far from the left the drawing begins, and so far it goes up to show its end. Whole squares: they stay where they are on it */
-       TOP = 216, LINE_H = 58, LIST_PAD = -2,        /* the list lies under the header as in Notes; a line that tells him something */
+       TOP = 216, LINE_H = 58,                       /* the list lies under the header as in Notes; a line that tells him something */
+       PIC_W = 272, PIC_H = 341, HUNG_TOP = 72, HUNG_H = 468, HUNG = 18, /* the drawings hang on the wall: how large, how far from the nail, from one row to the next; so many are kept in memory */
        EDGE = 28,                                    /* a finger that lands so near to the side draws nothing: it is a thumb that holds the Kindle */
        TAP_DOTS = 30,                                /* a finger that moves less than this on a button is a tap, however long it was down */
        SAVE_MS = 2000, AGAIN_MS = 10000, LINE_MS = 8000, UNDO_MS = 10000, FILM_MS = 300,
@@ -31,6 +32,7 @@ typedef struct {
     store_item item[MOST]; int many;                 /* -1: the folder cannot be read */
     char line[120]; double line_until;               /* what he should know; 0: until it is no longer true */
     char gone[STORE_NAME]; double gone_until;        /* the drawing that went to the trash just now, and until when he can get it back */
+    struct { char file[STORE_NAME]; long long time, used; uint8_t *dots; } hung[HUNG]; long long uses; /* their pictures, the oldest one makes room */
     int importing;                                   /* pictures of the old Sketch are still to be copied */
 
     char file[STORE_NAME]; long long time; unsigned flags; /* the open drawing */

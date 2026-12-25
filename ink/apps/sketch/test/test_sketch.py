@@ -47,9 +47,9 @@ def with_lines(rows, t=1700000000):
     for y in rows:
         for x in range(100, 900): d[y * CW + x] = 0
     return bytes(d)
-ROW = lambda i: 214 + 184 * i + 92     # the middle of a row of the list
-HOLD_SHARE, HOLD_REMOVE, UNDO_REMOVE = (536, 488), (536, 580), (931, 244)
-YES, NO = (425, 570), (648, 570)       # the question for the first row
+def AT(i, down=0): return 192 + 344 * (i % 3), 458 + 468 * (i // 3) + down # the middle of a picture in the gallery: three beside each other
+HOLD_SHARE, HOLD_REMOVE, UNDO_REMOVE = (296, 730), (296, 818), (931, 244)
+YES, NO = (180, 809), (400, 809)       # the question for the first picture
 MORE_CLEAR, MORE_SHARE, MORE_SQUARES = (858, 182), (858, 274), (858, 366)
 
 def test_new():
@@ -110,7 +110,7 @@ def test_squares():
 
 def test_place():
     s = Sim(BIN); s.open(); s.tap(*NEW); s.line(line(200, 500, 700, 800, 20)); a = s.page(); s.home(); s.open(); ok(s.page() == a, 'away and back: the same drawing, the same page')
-    s.home(); kill(s); s.open(); ok(canvas(s.page()) == canvas(a), 'the app was ended meanwhile: it opens the same drawing'); s.back(); same(len(s.files()), 1, 'one file'); s.tap(400, ROW(0)); ok(canvas(s.page()) == canvas(a), 'and the list has it'); over(s)
+    s.home(); kill(s); s.open(); ok(canvas(s.page()) == canvas(a), 'the app was ended meanwhile: it opens the same drawing'); s.back(); same(len(s.files()), 1, 'one file'); s.tap(*AT(0)); ok(canvas(s.page()) == canvas(a), 'and the list has it'); over(s)
 
 def test_sleep():
     s = Sim(BIN); s.open(); s.tap(*NEW); s.line(line(200, 500, 700, 800, 20)); a = s.page(); s.say('power'); until(lambda: int(s.state()['sleeps']) == 1, 'the Kindle sleeps', 8)
@@ -121,22 +121,22 @@ def test_list():
     s = Sim(BIN)
     for i in range(3): write_ink(s.sk + '/d%d.ink' % i, with_lines([300 + 100 * i]), 1700000000 + 100 * i)
     open(s.sk + '/broken.ink', 'wb').write(b'INKSKT1\nnot whole'); s.open(); a = s.page() # the broken one has the time of its file: it is the newest
-    s.tap(400, ROW(0)); b = s.page(); ok(s.state()['front'] == 'sketch' and b[:W * 214] == a[:W * 214] and b != a, 'a file that is not whole is not opened: he stays, and is told')
-    same(open(s.sk + '/broken.ink', 'rb').read(), b'INKSKT1\nnot whole', 'and it is never written over'); s.tap(400, ROW(1) + 58); pg = s.page()
-    ok(pg != b and ink_near(pg, 500, 500 + BAR, 4) and not ink_near(pg, 500, 400 + BAR, 20), 'a row opens that drawing (the newest of the others: its line is at 500)'); s.back(); s.tap(400, ROW(3) + 58); ok(ink_near(s.page(), 500, 300 + BAR, 4), 'the oldest has its line at 300'); over(s)
+    s.tap(*AT(0)); b = s.page(); ok(s.state()['front'] == 'sketch' and b[:W * 214] == a[:W * 214] and b != a, 'a file that is not whole is not opened: he stays, and is told')
+    same(open(s.sk + '/broken.ink', 'rb').read(), b'INKSKT1\nnot whole', 'and it is never written over'); s.tap(*AT(1, 58)); pg = s.page()
+    ok(pg != b and ink_near(pg, 500, 500 + BAR, 4) and not ink_near(pg, 500, 400 + BAR, 20), 'a row opens that drawing (the newest of the others: its line is at 500)'); s.back(); s.tap(*AT(3, 58)); ok(ink_near(s.page(), 500, 300 + BAR, 4), 'the oldest has its line at 300'); over(s)
 
 def test_trash_share():
     s = Sim(BIN)
     for i in range(2): write_ink(s.sk + '/d%d.ink' % i, with_lines([300 + 200 * i]), 1700000000 + 1000 * i)
-    s.open(); a = s.page(); s.hold(500, ROW(0)); b = s.page(); ok(b != a, 'held: a menu beside the row'); s.tap(*HOLD_REMOVE); q = s.page(); ok(q not in (a, b), 'Remove asks first'); same(len(s.files()), 2, 'nothing is gone yet')
-    s.tap(*NO); ok(s.page() == a, 'Cancel: all is as before'); s.hold(500, ROW(0)); s.tap(*HOLD_REMOVE); s.tap(536, 1200); ok(s.page() == a, 'beside the question is no, too'); s.hold(500, ROW(0)); s.tap(*HOLD_REMOVE); s.back(); ok(s.page() == a and s.state()['front'] == 'sketch', 'Back is no, too'); same(len(s.files()), 2, 'both are still there')
-    s.hold(500, ROW(0)); s.tap(*HOLD_REMOVE); s.dark(); s.dark(); ok(s.page() == a, 'the dark look and back: the question is gone'); s.tap(400, ROW(0)); ok(s.page() != a, 'and the list is awake'); s.back()
-    s.hold(500, ROW(0)); s.tap(*HOLD_REMOVE); ok(s.page() == q, 'the same question again'); s.tap(*YES)
+    s.open(); a = s.page(); s.hold(*AT(0)); b = s.page(); ok(b != a, 'held: a menu beside the row'); s.tap(*HOLD_REMOVE); q = s.page(); ok(q not in (a, b), 'Remove asks first'); same(len(s.files()), 2, 'nothing is gone yet')
+    s.tap(*NO); ok(s.page() == a, 'Cancel: all is as before'); s.hold(*AT(0)); s.tap(*HOLD_REMOVE); s.tap(536, 1200); ok(s.page() == a, 'beside the question is no, too'); s.hold(*AT(0)); s.tap(*HOLD_REMOVE); s.back(); ok(s.page() == a and s.state()['front'] == 'sketch', 'Back is no, too'); same(len(s.files()), 2, 'both are still there')
+    s.hold(*AT(0)); s.tap(*HOLD_REMOVE); s.dark(); s.dark(); ok(s.page() == a, 'the dark look and back: the question is gone'); s.tap(*AT(0)); ok(s.page() != a, 'and the list is awake'); s.back()
+    s.hold(*AT(0)); s.tap(*HOLD_REMOVE); ok(s.page() == q, 'the same question again'); s.tap(*YES)
     same(s.files(), ['d0.ink'], 'Remove: the newer one is gone from the folder'); idx = open(s.trash + '/.index').read().rstrip('\n').split('\t'); ok(idx[2] == s.sk and idx[3] == 'd1.ink' and os.path.exists(s.trash + '/' + idx[0]), 'it lies in the trash of the whole Kindle, where Files can put it back: %r' % idx)
     kept = open(s.trash + '/' + idx[0], 'rb').read(); ok(s.page() != b, 'with a line and Undo'); s.tap(*UNDO_REMOVE); same(s.files(), ['d0.ink', 'd1.ink'], 'Undo puts it back'); same(open(s.sk + '/d1.ink', 'rb').read(), kept, 'as it was')
-    s.hold(500, ROW(0)); s.tap(*HOLD_SHARE); shared = glob.glob(s.own + '/share/*.png'); same(len(shared), 1, 'Share makes a picture'); w, h, px = read_png(shared[0]); t, fl, dots = read_ink(s.sk + '/d1.ink')
+    s.hold(*AT(0)); s.tap(*HOLD_SHARE); shared = glob.glob(s.own + '/share/*.png'); same(len(shared), 1, 'Share makes a picture'); w, h, px = read_png(shared[0]); t, fl, dots = read_ink(s.sk + '/d1.ink')
     ok((w, h) == (CW, CH) and px == dots, 'a PNG of the drawing, dot for dot, black on white'); ok('sketch shares' in s.log() or 'sketch could not share' in s.log(), 'Ink was asked to send it')
-    s.dark(); s.hold(500, ROW(0)); s.tap(*HOLD_SHARE); w, h, px2 = read_png(glob.glob(s.own + '/share/*.png')[0]); ok(px2 == dots, 'also in the dark look the picture is black on white'); over(s)
+    s.dark(); s.hold(*AT(0)); s.tap(*HOLD_SHARE); w, h, px2 = read_png(glob.glob(s.own + '/share/*.png')[0]); ok(px2 == dots, 'also in the dark look the picture is black on white'); over(s)
 
 def test_import():
     s = Sim(BIN); sk = s.sk
@@ -155,9 +155,9 @@ def test_import():
     got = {f: read_ink(sk + '/' + f) for f in s.files()}; ok(all(got.values()) and all(g[1] == 1 for g in got.values()), 'all whole, and marked as copied from the old Sketch')
     want = sorted([art(1344)] * 3 + [art(1298) + b'\xff' * CW * 46, art(1258) + b'\xff' * CW * 86, art(1500)[:CW * 1344]]); ok(sorted(g[2] for g in got.values()) == want, 'top left to top left; a short picture is white below; a tall one is cut (and its file stays whole)')
     ok(all(g[0] in range(1700000000, 1700001000) for g in got.values()), 'each has the time of its picture')
-    a = s.page(); ok(a[(214 + 30) * W:(214 + 150) * W] != b'\xff' * (120 * W), 'the list shows them with a small picture'); s.tap(400, ROW(1)); ok(canvas(s.page()) == expected(art(1500)[:CW * 1344]), 'newest first: the second newest is the tall picture, cut'); s.back()
+    a = s.page(); ok(a[(214 + 30) * W:(214 + 150) * W] != b'\xff' * (120 * W), 'the list shows them with a small picture'); s.tap(*AT(1)); ok(canvas(s.page()) == expected(art(1500)[:CW * 1344]), 'newest first: the second newest is the tall picture, cut'); s.back()
     s.home(); kill(s); n = s.files(); s.open(); time.sleep(1.5); same(s.files(), n, 'a second start copies nothing again')
-    s.hold(500, ROW(0)); s.tap(*HOLD_REMOVE); s.tap(*YES); gone = [f for f in n if f not in s.files()]; same(len(gone), 1, 'a copy can be removed'); s.home(); kill(s); s.open(); time.sleep(1.5); same(len(s.files()), 5, 'and it does not come back')
+    s.hold(*AT(0)); s.tap(*HOLD_REMOVE); s.tap(*YES); gone = [f for f in n if f not in s.files()]; same(len(gone), 1, 'a copy can be removed'); s.home(); kill(s); s.open(); time.sleep(1.5); same(len(s.files()), 5, 'and it does not come back')
     write_bmp(sk + '/canvas.bmp', art(1298)); os.utime(sk + '/canvas.bmp', (1700009999, 1700009999)); s.home(); kill(s); s.open(); until(lambda: len(s.files()) == 6, 'a picture that the old Sketch changed later is copied again', 8); over(s)
 
 def test_disk():
@@ -165,7 +165,7 @@ def test_disk():
     d = tempfile.mkdtemp(prefix='full'); m = d + '/m'; os.mkdir(m)
     if subprocess.run(['hdiutil', 'create', '-size', '2m', '-fs', 'MS-DOS FAT12', '-layout', 'NONE', '-volname', 'SKETCH', '-ov', d + '/d.dmg'], capture_output=True).returncode or subprocess.run(['hdiutil', 'attach', '-nobrowse', '-mountpoint', m, d + '/d.dmg'], capture_output=True).returncode: ok(False, 'no small drive for the test'); return
     try:
-        s = Sim(BIN, env={'INK_SKETCHES': m}); write_ink(m + '/mine.ink', blank()); old = sha(m + '/mine.ink'); s.open(); s.tap(400, ROW(0))
+        s = Sim(BIN, env={'INK_SKETCHES': m}); write_ink(m + '/mine.ink', blank()); old = sha(m + '/mine.ink'); s.open(); s.tap(*AT(0))
         def fill():
             for size in (65536, 4096, 512):
                 try:
@@ -187,7 +187,7 @@ def test_nowhere():
 
 def test_spare():
     """The drive takes nothing, he draws, the program ends, he comes back to the open drawing: his last lines are there, and nothing older is ever written over them."""
-    s = Sim(BIN); write_ink(s.sk + '/mine.ink', with_lines([300])); s.open(); s.tap(400, ROW(0)); os.chmod(s.sk, 0o555); s.line(line(200, 604, 700, 604, 20)); spare = s.own + '/spare/mine.ink'
+    s = Sim(BIN); write_ink(s.sk + '/mine.ink', with_lines([300])); s.open(); s.tap(*AT(0)); os.chmod(s.sk, 0o555); s.line(line(200, 604, 700, 604, 20)); spare = s.own + '/spare/mine.ink'
     until(lambda: os.path.exists(spare), 'nothing can be written there: a copy on the system disk', 6); s.home(); kill(s); s.open(); p = s.page(); ok(ink_near(p, 450, 604) and ink_near(p, 450, 404), 'he comes back: the last line is there, and the one before')
     s.line(line(200, 904, 700, 904, 20)); s.home(); kill(s); os.chmod(s.sk, 0o755); s.open(); p = s.page(); ok(all(ink_near(p, 450, y) for y in (404, 604, 904)), 'and again, now that the drive takes it')
     s.line(line(200, 1204, 700, 1204, 20)); s.back(); whole = lambda: [read_ink(s.sk + '/mine.ink')[2][(y - BAR) * CW + 450] < 60 for y in (404, 604, 904, 1204)]
@@ -218,7 +218,7 @@ def test_turned():
     s.tap(*held(1356, 52)); ok(s.page() != wide, 'a menu'); turn(); ok(s.page() == up, 'turned back: the page as it was, without the menu'); time.sleep(2.4); same(sha(path), h, 'turning writes nothing'); turn()
     for x in (150, 1300): s.line([held(*q) for q in line(x, 300, x, 900)])
     ok(s.page() == wide, 'beside the drawing nothing is drawn'); draws(0, 'above'); s.tap(*END); draws(1, 'below'); d = file()
-    turn(); ok(canvas(s.page()) == expected(d), 'upright again: all lines, dot for dot'); s.dark(); turn(); shows(d, 1, 'sideways in the dark look', True); turn(); s.dark(); turn(); s.swipe(*held(5, 500), *held(420, 500)); wide = s.page(); ok(sum(wide[y * H + x] < 128 for y in range(230, 380) for x in range(H - 220, H - 60)) > 600, 'the list is as wide as the page: the day stands at its right')
+    turn(); ok(canvas(s.page()) == expected(d), 'upright again: all lines, dot for dot'); s.dark(); turn(); shows(d, 1, 'sideways in the dark look', True); turn(); s.dark(); turn(); s.swipe(*held(5, 500), *held(420, 500)); wide = s.page(); ok(sum(wide[y * H + x] < 128 for y in range(230, 640) for x in range(50, 340)) > 1500, 'the list, too: the drawing hangs at its left')
     s.tap(*held(NEW[0] + H - W, NEW[1])); shows(blank(), 0, 'and its button at the right opens a new drawing'); over(s)
 
 def test_turned_undo():

@@ -42,7 +42,7 @@ static int same(const char *a, const char *b) {
 
 int main(int argc, char **argv) {
     static store st;
-    uint8_t *a = malloc(ALL), *b = malloc(ALL), *thumb = malloc(THUMB_W * THUMB_H);
+    uint8_t *a = malloc(ALL), *b = malloc(ALL), *small = malloc(68 * 84);
     st = (store){.work = malloc(STORE_WORK), .room = STORE_WORK};
     kit_open("");
     if (argc > 2 && !strcmp(argv[1], "loop")) { /* until a kill */
@@ -57,7 +57,21 @@ int main(int argc, char **argv) {
     CHECK(!store_save(&st, dir, "a.ink", a, 1700000123, 0), "a drawing is saved");
     store_item it;
     CHECK(!store_load(&st, dir, "a.ink", b, &it) && !memcmp(a, b, ALL) && it.time == 1700000123 && !it.flags && !strcmp(it.file, "a.ink"), "and read again, dot for dot, with its time");
-    CHECK(!store_thumb(dir, "a.ink", thumb) && thumb[0] == 255, "its small picture is there");
+    { /* the picture for the gallery is what one gets from the whole drawing */
+        static unsigned dark[68 * 84];
+        int good = !store_picture(&st, dir, "a.ink", small, 68, 84), some = 0;
+        memset(dark, 0, sizeof dark);
+        for (int y = 0; y < CANVAS_H; y++) for (int x = 0; x < CANVAS_W; x++) dark[y * 84 / CANVAS_H * 68 + x * 68 / CANVAS_W] += 255u - a[(long)y * CANVAS_W + x];
+        for (int i = 0; i < 68 * 84; i++) { const unsigned v = dark[i] * 2 / ((CANVAS_W / 68) * (CANVAS_H / 84)); good &= small[i] == 255 - (v > 255 ? 255 : v), some += small[i] < 255; }
+        CHECK(good && some > 20, "its picture for the gallery: %d dots of it are not white", some);
+        CHECK(store_picture(&st, dir, "none.ink", small, 68, 84) == ENOENT && small[0] == 255, "one that is not there: white");
+        char cut[400];
+        snprintf(cut, sizeof cut, "%s/cut.ink", dir);
+        long n = store_get(path, st.work, st.room);
+        int fd = open(cut, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        CHECK(n > 900 && write(fd, st.work, (size_t)n / 2) == n / 2 && !close(fd) && store_picture(&st, dir, "cut.ink", small, 68, 84) == EBADMSG && small[68 * 84 - 1] == 255, "half a file: white");
+        remove(cut);
+    }
     struct stat s;
     CHECK(!stat(path, &s) && s.st_size < 400000, "a drawing of lines is small: %lld bytes", (long long)s.st_size);
     memset(a, 255, ALL);

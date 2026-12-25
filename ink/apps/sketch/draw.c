@@ -2,14 +2,19 @@
 #include "sketch.h"
 #include "shape.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 /* ---- where things are ---- */
 static int page_w(const sketch *n) { return ink_all(n->a).w; }
-box row_box(const sketch *n, int i) { return (box){0, LIST_PAD + i * KIT.row_two, page_w(n), KIT.row_two}; }
+static int across(const sketch *n) { return page_w(n) > 1200 ? 4 : 3; }
+box row_box(const sketch *n, int i) { /* the picture of this drawing, in rows of the paper: the first at the left edge, the last at the right one */
+    const int m = across(n);
+    return (box){KIT.edge + i % m * (page_w(n) - 2 * KIT.edge - PIC_W) / (m - 1), HUNG_TOP + i / m * HUNG_H, PIC_W, PIC_H};
+}
 box sketch_window(const sketch *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, page_w(n), ink_all(n->a).h - y}; }
-int  sketch_rows(const sketch *n) { int rows = LIST_PAD + n->many * KIT.row_two, h = sketch_window(n).h; return rows > h ? rows : h; }
+int  sketch_rows(const sketch *n) { int m = across(n), rows = (n->many + m - 1) / m * HUNG_H, h = sketch_window(n).h; return rows > h ? rows : h; }
 /* The drawing is never turned nor made smaller: it lies on every page as it is in its file, dot for dot. */
 box canvas_lies(const sketch *n) { return n->a->turned ? (box){ASIDE, n->low ? BAR - LOWER : BAR, CANVAS_W, CANVAS_H} : (box){0, BAR, CANVAS_W, CANVAS_H}; }
 box canvas_seen(const sketch *n) { return box_cut(canvas_lies(n), (box){0, BAR, page_w(n), ink_all(n->a).h - BAR}); }
@@ -46,7 +51,7 @@ int sketch_hit(sketch *n, int x, int y, int row, box *dark, int *which) {
             int part = kit_header_hit(&h, x, y, dark);
             return part == 0 ? HIT_BACK : part == 3 ? HIT_NEW : HIT_NONE;
         }
-        int i = (row - LIST_PAD) / KIT.row_two;
+        const int m = across(n), side = x * m / page_w(n), i = row / HUNG_H * m + (side < 0 ? 0 : side >= m ? m - 1 : side);
         if (i < 0 || i >= n->many) return HIT_NONE;
         *which = i, *dark = row_box(n, i);
         return HIT_ROW;
@@ -113,31 +118,34 @@ static void when_words(char *out, size_t room, time_t t, time_t now) { /* as in 
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, "%-d %b", &a);
 }
-static void thumb_put(const sketch *n, paper *p, int x, int y, const char *file) { /* its picture, framed */
-    uint8_t t[THUMB_W * THUMB_H];
-    int have = !store_thumb(n->dir, file, t), dark = kit_now()->board == 0;
-    box c = box_cut(p->clip, (box){0, 0, p->w, p->h});
-    for (int j = 0; j < THUMB_H; j++) {
-        if (y + j < c.y || y + j >= c.y + c.h) continue;
-        uint8_t *row = p->px + (long)(y + j) * p->stride + x;
-        for (int i = 0; i < THUMB_W; i++) if (x + i >= c.x && x + i < c.x + c.w) row[i] = (uint8_t)(have ? (dark ? 255 - t[j * THUMB_W + i] : t[j * THUMB_W + i]) : kit_now()->board);
+static const uint8_t *hung(sketch *n, const store_item *it) { /* its picture, from memory if it has not changed */
+    int old = 0;
+    for (int i = 0; i < HUNG; i++) {
+        if (n->hung[i].dots && n->hung[i].time == it->time && !strcmp(n->hung[i].file, it->file)) return n->hung[i].used = ++n->uses, n->hung[i].dots;
+        if (n->hung[i].used < n->hung[old].used) old = i;
     }
-    kit_frame(p, (box){x, y, THUMB_W, THUMB_H});
+    if (!n->hung[old].dots && !(n->hung[old].dots = malloc(PIC_W * PIC_H))) return 0;
+    snprintf(n->hung[old].file, sizeof n->hung[old].file, "%s", it->file), n->hung[old].time = it->time, n->hung[old].used = ++n->uses;
+    store_picture(&n->st, n->dir, it->file, n->hung[old].dots, PIC_W, PIC_H); /* one that cannot be read stays white */
+    return n->hung[old].dots;
 }
 void sketch_strip(ink_app *a, paper *p, int from, int to) {
     sketch *n = a->me;
-    static const uint8_t nothing[2];
-    static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the picture of the drawing */
     time_t now = time(0);
     if (!n->many) kit_empty(p, (box){0, -from, p->w, 600}, "No drawings yet. Tap + New drawing to start one.", 0);
-    for (int i = (from - LIST_PAD) / KIT.row_two; i < n->many && row_box(n, i).y < to; i++) {
+    for (int i = 0; i < n->many; i++) {
         const store_item *it = &n->item[i];
+        const box all = row_box(n, i), b = {all.x, all.y - from, all.w, all.h}, c = box_cut(p->clip, (box){0, 0, p->w, p->h});
         char when[40];
-        int y = row_box(n, i).y - from;
-        when_words(when, sizeof when, (time_t)it->time, now);
-        kit_row r = {.name = "Drawing", .second = it->flags & STORE_OLD ? "Copied from your earlier Sketch" : "", .right = when, .last = i == n->many - 1, .pic = &no_pic};
-        kit_row_draw(p, y, from, &r);
-        thumb_put(n, p, KIT.picture_x - THUMB_W / 2, y + (KIT.row_two - THUMB_H) / 2 - 3, it->file);
+        if (all.y - HUNG_TOP >= to) break;
+        if (all.y - HUNG_TOP + HUNG_H <= from) continue;
+        kit_pen k = kit_take(p, 40 + (unsigned)(it->time % 900)); /* it hangs on a nail, as in Illusions */
+        kit_lines(&k, KIT_P({b.x + b.w * .2f, b.y - 6}, {b.x + b.w * .5f, b.y - 44}, {b.x + b.w * .8f, b.y - 6}), 3.4f, .6f, 1), kit_disc(&k, b.x + b.w * .5f, b.y - 45, 6, 1);
+        const box in = box_cut(b, c);
+        const uint8_t *dots = box_empty(in) ? 0 : hung(n, it), turn = kit_now()->board == 0 ? 255 : 0;
+        for (int y = in.y; y < in.y + in.h; y++) for (int x = in.x; x < in.x + in.w; x++) p->px[(long)y * p->stride + x] = (uint8_t)((dots ? dots[(y - b.y) * PIC_W + x - b.x] : 255) ^ turn);
+        kit_frame(p, b);
+        when_words(when, sizeof when, (time_t)it->time, now), kit_hand(p, when, b.x + b.w / 2.f, b.y + b.h + 44, 28, KIT_MIDDLE);
     }
 }
 

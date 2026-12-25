@@ -129,17 +129,25 @@ int store_load(const store *s, const char *dir, const char *file, uint8_t *dots,
     if (it) *it = got;
     return 0;
 }
-int store_thumb(const char *dir, const char *file, uint8_t *dots) {
+int store_picture(const store *s, const char *dir, const char *file, uint8_t *dots, int w, int h) {
     char path[STORE_PATH];
-    uint8_t h[STORE_HEAD];
-    uint32_t length;
+    uint32_t length, *ink = calloc((size_t)w * (size_t)h, sizeof *ink);
     store_item it;
+    const size_t from = STORE_HEAD + THUMB_W * THUMB_H, all = (size_t)CANVAS_W * CANVAS_H;
+    memset(dots, 255, (size_t)w * (size_t)h);
     snprintf(path, sizeof path, "%s/%s", dir, file);
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return errno;
-    int good = pread(fd, h, sizeof h, 0) == sizeof h && header(h, &it, &length) && pread(fd, dots, THUMB_W * THUMB_H, STORE_HEAD) == THUMB_W * THUMB_H;
-    close(fd);
-    return good ? 0 : EBADMSG;
+    const long n = ink ? store_get(path, s->work, s->room) : -1;
+    int bad = !ink ? ENOMEM : n < 0 ? (errno == ENOENT ? ENOENT : EIO) : n < (long)from + 4 || n >= (long)s->room || !header(s->work, &it, &length) || from + length + 4 != (size_t)n ? EBADMSG : 0;
+    for (size_t i = 0, at = 0; !bad && i + 1 < length; i += 2) { /* (dot, how many), as pack() wrote them */
+        const uint8_t v = s->work[from + i], run = s->work[from + i + 1];
+        if (!run || at + run > all) { bad = EBADMSG; break; }
+        for (size_t k = at; v < 255 && k < at + run; k++) ink[k / CANVAS_W * (size_t)h / CANVAS_H * (size_t)w + k % CANVAS_W * (size_t)w / CANVAS_W] += 255u - v;
+        at += run;
+    }
+    const uint32_t area = (uint32_t)(CANVAS_W / w) * (uint32_t)(CANVAS_H / h);
+    for (size_t i = 0; !bad && i < (size_t)w * (size_t)h; i++) { const uint32_t dark = ink[i] * 2 / (area ? area : 1); dots[i] = (uint8_t)(255 - (dark > 255 ? 255 : dark)); } /* twice as dark: a thin line must still show */
+    free(ink);
+    return bad;
 }
 static int newer(const void *a, const void *b) {
     const store_item *x = a, *y = b;

@@ -97,7 +97,7 @@ def sketch_left(program):
     a = App(program, INK_SKETCHES='DIR/sk', INK_TRASH='DIR/trash', INK_SKETCH_OWN='DIR/own'); os.mkdir(a.dir + '/sk', 0); a.do('show'); p = a.page(); os.chmod(a.dir + '/sk', 0o755)
     ok(words(p, 216, 264) and not words(p, 312, 888), 'a folder that cannot be read: it does not say that there are no drawings')
     for i in range(2): write_ink(a.dir + '/sk/d%d.ink' % i, bytes([90 * i]) * CW * CH, 1700000000 + i)
-    def share(i): a.do('hold 500 %d' % (306 + 184 * i), 'tap 536 %d' % (488 + 184 * i)); return a.say('told').split('[share ')[1].split(' as ')[0]
+    def share(i): a.do('hold %d 458' % (192 + 344 * i), 'tap %d 730' % (296, 536)[i]); return a.say('told').split('[share ')[1].split(' as ')[0]
     a.do('show'); a.say('told'); one = share(0); os.utime(one, (time.time() - 2 * 86400,) * 2); two = share(1)
     ok(os.path.exists(one) and [read_png(f)[2][0] for f in (one, two)] == [90, 0], 'two drawings of one minute, shared while the computer is away for days: both pictures wait for it'); a.end()
 
