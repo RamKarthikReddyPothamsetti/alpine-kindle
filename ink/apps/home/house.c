@@ -119,6 +119,7 @@ static unsigned seen_marks(const house *h) { return h->marks & ~(h->brings ? 1u 
 int house_true(house *h, unsigned now, box *out) {
     unsigned was = seen_marks(h), is;
     int n = 0;
+    for (int p = 0; h->until && p < h->plans; p++) if (instead(h->plan[p].what) & (h->marks ^ now)) return 0;
     h->marks = now, is = seen_marks(h);
     if (!h->file || h->where != PAGE_DAY || was == is) return 0;
     for (int m = 0; m < MARKS; m++) {

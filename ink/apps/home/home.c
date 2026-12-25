@@ -16,6 +16,7 @@ enum {
     NEW_MS = 700,               /* he has scrolled down: a room there that has not moved yet does so once, one after the other */
     PIECE_MS = 20000,           /* at rest one piece moves after 20 to 40 s ... */
     STILL_MS = 15 * 60 * 1000,  /* ... until he has not touched it for so long */
+    AGAIN_MS = 1200,            /* so long after he came it looks once more: the app he left has written down by then that he was there */
     LOOK_MS = 10000,            /* so often it looks at battery, Wi-Fi and computer while he sees it */
     SAVER_LOOK_MS = 60000,      /* the same with the battery saver on */
 };
@@ -105,9 +106,10 @@ static unsigned marks_now(home *h) {
     if (r.notes != 2) m |= 1u << (r.notes == 0 ? MARK_NO_NOTE : r.notes == 1 ? MARK_ONE : MARK_THREE);
     return m;
 }
-static void look_at_rooms(ink_app *a, home *h, int moves) { /* only while nothing moves */
+static void look_at_rooms(ink_app *a, home *h, int moves) { /* moves: a new file may be carried in; not while something else moves */
     box b[MARKS];
     unsigned now = marks_now(h);
+    if (h->house.until && h->house.brings != 0) return; /* it is on its way */
     if (now >> MARK_PARCEL & 1 && !(h->house.marks >> MARK_PARCEL & 1)) h->house.brings = moves;
     if (!(now >> MARK_PARCEL & 1)) h->house.brings = 0;
     for (int n = house_true(&h->house, now, b), i = 0; i < n; i++) changed(a, h, house_out(&h->house, b[i]));
@@ -147,6 +149,7 @@ static void comes(ink_app *a, home *h, int waking) {
     h->saver = saver;
     look_at_clock(h), right_drawing(a, h), look_at_facts(h, now), look_at_rooms(a, h, !saver && a->place < h->house.screen / 4), settle(a, h, waking && !saver);
     if (!saver && a->place < h->house.screen / 4) house_come(&h->house, waking); /* further down he does not see it */
+    h->next_look = now + AGAIN_MS;
     h->house.told = 0, piece_later(h, now), piece_soon(a, h, now), sleep_until_next(a, h, now);
 }
 
@@ -193,12 +196,14 @@ static void timer(ink_app *a) {
         if (now < h->next_step) { sleep_until_next(a, h, now); return; }
         h->next_step = now - h->next_step > HOUSE_MS ? now + HOUSE_MS : h->next_step + HOUSE_MS; /* late: the pace goes on from here */
         step(a, h);
-        if (!h->house.until) piece_later(h, now), piece_soon(a, h, now);
+        if (now >= h->next_look && h->house.until) look_at_rooms(a, h, 0), h->next_look = now + AGAIN_MS;
+        if (!h->house.until) h->next_look = now, piece_later(h, now), piece_soon(a, h, now);
     } else if (h->page != PAGE_NIGHT) {
         int quiet = now - h->active > STILL_MS || ink_saver(a), new = look_at_clock(h);
         if (new == 1 && !quiet && seen(a, h, house_room(&h->house, SKY))) house_minute(&h->house, any(h)), h->second = -1, h->next_step = now, piece_later(h, now), hands(a, h); /* the new minute is put up before his eyes */
         else if (new) settle(a, h, 0);
         if (now >= h->next_look) {
+            h->next_look = now + (h->saver ? SAVER_LOOK_MS : LOOK_MS);
             if (look_at_facts(h, now)) words_bar(h->house.page, h->house.w, &h->bar), changed(a, h, house_out(&h->house, (box){0, 0, h->house.w, HOUSE_BAR}));
             if (!h->house.until) look_at_rooms(a, h, !quiet && seen(a, h, house_room(&h->house, FILES)));
             if (h->house.brings) house_play(&h->house, HS_DRAWER), h->next_step = now, piece_later(h, now);

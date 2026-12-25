@@ -175,6 +175,12 @@ static void what_is_true(void) {
         }
         go(), steady += 5000, wall += 5000, come(WIRE_AGAIN), ok(same_page == 1 || (int)(wall / 60000) != (int)((wall - 5000) / 60000), "nothing has changed", i), pass(30000), quiet();
     }
+    for (int i = 0; i < 6; i++) for (int ms = 400; ms < 9000; ms += 1100) { /* it becomes true, or no longer is, in the middle of what moves when he comes */
+        go(), a.place = 0, steady += 5000, wall += 5000, cable = now[i].cable, linked = now[i].linked, rooms_now = now[i].r, come(WIRE_AGAIN), pass(ms);
+        int j = (i + 1 + ms % 5) % 6;
+        cable = now[j].cable, linked = now[j].linked, rooms_now = now[j].r, pass(13000), ok(right(), "in the middle of a movement", 10 * i + j), pass(12000), quiet(), ok(h.house.marks == now[j].marks && right() && at_rest(), "and it rests as it is", 10 * i + j);
+    }
+    go(), steady += 5000, cable = 0, linked = 1, rooms_now = (room_facts){.notes = 2, .file = 1}, come(WIRE_AGAIN), pass(20000), quiet(), go(), steady += 5000, come(WIRE_AGAIN), rooms_now.file = 0, pass(1900), ok(!h.house.marks, "he comes out of Files: the parcel is gone soon", h.house.marks), pass(30000), quiet(), ok(at_rest(), "and all is as it was", 0);
     cable = 1, rooms_now = (room_facts){.notes = 3, .file = 1}, pass(12000), ok(h.house.marks == (1u << MARK_BIKE | 1u << MARK_THREE | 1u << MARK_PARCEL), "it comes while he looks", h.house.marks), pass(4000), quiet(), ok(right() && at_rest(), "and is brought", 0);
     cable = 0, rooms_now = (room_facts){.notes = 2}, pass(12000), quiet(), ok(!h.house.marks && right() && at_rest(), "it goes while he looks", h.house.marks);
     sees(CLOCK), pass(65000), quiet(), ok(right() && at_rest(), "the true time in the room of the clock", h.minute), lies(0), paint(), pass(1000), quiet();

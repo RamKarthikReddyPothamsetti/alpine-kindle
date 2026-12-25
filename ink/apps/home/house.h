@@ -41,7 +41,7 @@ box  house_hands(house *, int *x, int *y, int *size); /* the face of the alarm c
 box  house_room(const house *, int room);
 int  house_hit(const house *, int x, int y);  /* which room, -1: none */
 box  house_lamp(const house *, int room);     /* what turns dark while he presses it; empty: nothing */
-int  house_true(house *, unsigned marks, box changed[MARKS]); /* at rest: this is true from now on. How many boxes changed */
+int  house_true(house *, unsigned marks, box changed[MARKS]); /* this is true from now on. How many boxes changed. While a movement plays that shows such a mark itself nothing happens: ask again when it is over */
 void house_come(house *, int waking);         /* he comes Home: everything moves once, within ten seconds */
 void house_minute(house *, unsigned any);     /* house_time() said 1 and the old time still stands there: the new one is put up before his eyes */
 int  house_piece(house *, unsigned any, int top, int foot); /* now and then one piece, in a room that lies between these rows, and never the same twice in a row; first those that are new. -1: there is none */
