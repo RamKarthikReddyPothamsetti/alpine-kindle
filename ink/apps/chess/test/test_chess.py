@@ -1,6 +1,6 @@
 """test_chess.py BIN NETS OUT [name ...]: the whole app in the real Ink on a pretend screen. NETS: a folder with the nets and stockfish (chess/get.sh). Last line: "N checks, M failed"."""
 import os, shutil, subprocess, sys, tempfile, threading, time
-GAMES = ('chess', 'games', 'cows', 'boxes', 'barrier', 'ludo'); BIN, NETS, OUT = sys.argv[1:4]; W, H = 1072, 1448; ROOT = os.path.abspath(os.path.dirname(__file__) + '/../../../..'); os.makedirs(OUT, exist_ok=True); checks = failed = 0; lock = threading.Lock()
+GAMES = ('chess', 'games', 'cows', 'boxes', 'barrier', 'ludo', 'tictac'); BIN, NETS, OUT = sys.argv[1:4]; W, H = 1072, 1448; ROOT = os.path.abspath(os.path.dirname(__file__) + '/../../../..'); os.makedirs(OUT, exist_ok=True); checks = failed = 0; lock = threading.Lock()
 def ok(good, what):
     global checks, failed
     with lock:

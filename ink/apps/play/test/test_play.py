@@ -72,6 +72,19 @@ def test_ludo_moves():
     s.tap(int(41 + 4.75 * 66), int(336 + 13.7 * 66)); ok(s.did()[n:] == [3], 'a tap on it moves it'); s.png('ludo-chosen'); s.end()
     s = Play('ludo', 'ludo 1 options 3 0 0 moves 106 0 106 1 105 0 106 0 103 0 105 1 101 0 106'); time.sleep(1.6); s.png('ludo-tower'); s.end()
 def test_games(): s = Play('games'); s.png('games'); s.tap(536, 440); s.there('cows'); s.tap(*start(3, 3)); s.tap(*BACK); s.there('games'); s.end()
+def square(i): return 86 + i % 3 * 300 + 143, 350 + i // 3 * 300 + 143
+def test_tictac():
+    s = Play('tictac'); s.png('tictac-new'); s.tap(*start(4, 2)); a = s.settled(); s.tap(*square(4)); d = s.does(lambda d: len(d) == 2, 'he puts an X, and the Kindle its O'); ok(d[0] == 4, 'in the middle'); s.tap(*square(4)); ok(s.did() == d, 'a square that is taken takes nothing')
+    s.png('tictac-two'); s.tap(*TAKE); ok(s.did() == [] and s.settled() == a, 'taken back'); s.end()
+    s = Play('tictac', 'tictac 1 options 1 0 0 moves 0 3 1 4'); s.tap(*square(2)); time.sleep(1.2); s.png('tictac-won'); b = s.settled(); s.tap(*square(8)); ok(len(s.did()) == 5 and s.settled() == b, 'the game is over'); kept = ' '.join(s.kept())
+    s.tap(536, 1348); d = s.does(lambda d: len(d) == 1, 'Again: the other one begins, so the Kindle has moved'); ok(s.opts()[1] == 1, 'the choice says so'); s.end(); s = Play('tictac', kept); ok(s.settled() == b, 'opened again: the same page'); s.end()
+    s = Play('tictac', 'tictac 1 options 3 0 0 moves 0 1 2 4 3 5 7 6'); s.tap(*square(8)); s.png('tictac-draw'); ok(len(s.did()) == 9, 'two people: a draw'); s.tap(536, 1348); s.does(lambda d: d == [], 'Again for two people'); s.end()
+def test_how():
+    s = Play('games'); a = s.settled(); s.tap(900, 125); s.png('how-list'); b = s.settled(); ok(a != b, 'How to play opens')
+    for i, n in enumerate(('chess', 'cows', 'boxes', 'barrier', 'ludo', 'tictac')):
+        s.tap(500, 370 + i * 183); s.png('how-' + n); ok(s.settled() not in (a, b), 'the rules of ' + n); s.tap(*BACK); ok(s.settled() == b, 'back to the list')
+    s.tap(500, 370); s.tap(950, 125); s.there('chess'); s.tap(*BACK); s.there('games'); s.tap(*BACK); ok(s.settled() == b, 'back from the game, back to the list'); s.tap(*BACK); ok(s.settled() == a, 'and to the games')
+    s.tap(*BACK); s.there('home'); s.end()
 def test_dark():
     for n, m in (('cows', 'cows 1 options 1 1 1 moves 1004567 1001234 9876 1357 4576 2345'), ('boxes', 'boxes 1 options 5 0 0 moves 0 20 21 4 1 22 5 2 3 6 23 24'), ('barrier', 'barrier 1 options 3 0 0 moves 67 13 58 22 49 31 40 104 206'), ('ludo', 'ludo 1 options 5 0 0 moves 106 0 105 0 101 102 106 0 103 0 104'), ('games', None)):
         s = Play(n, m); a = s.settled(); s.say('dark 1'); time.sleep(.6); b = s.settled(); ok(sum(b) < sum(a) / 2, n + ': the page is dark'); n != 'cows' or ok(all(min(b[y * 1072 + 56 + d * 97 + 20:y * 1072 + 56 + d * 97 + 60]) != max(b[y * 1072 + 56 + d * 97 + 20:y * 1072 + 56 + d * 97 + 60]) for d in range(10) for y in (1368,)) , 'its digits can be read'); s.png('dark-' + n); s.end()

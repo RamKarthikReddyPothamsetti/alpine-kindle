@@ -21,7 +21,7 @@ typedef struct {
 power_world power_world_kindle(void);                 /* power_kindle.c */
 power_world power_world_pretend(const char *folder);  /* power_pretend.c: files in this folder stand for the world; a test writes and reads them */
 
-enum { POWER_LOOK_MS = 60000, POWER_STOP_AT = 80, POWER_GO_BELOW = 75, POWER_SAVER_AT = 20, POWER_ULTRA_AT = 10, POWER_AT_MOST = 50, POWER_IDLE_MS = 15 * 60 * 1000, POWER_SAVER_IDLE_MS = 5 * 60 * 1000, POWER_ULTRA_IDLE_MS = 2 * 60 * 1000, POWER_QUICK_MS = 2000 };
+enum { POWER_LOOK_MS = 60000, POWER_STOP_AT = 80, POWER_GO_BELOW = 75, POWER_SAVER_AT = 20, POWER_ULTRA_AT = 10, POWER_AT_MOST = 50, POWER_IDLE_MS = 5 * 60 * 1000 /* his, 25 Dec 2026; 15 before */, POWER_SAVER_IDLE_MS = 5 * 60 * 1000, POWER_ULTRA_IDLE_MS = 2 * 60 * 1000, POWER_QUICK_MS = 2000 };
 typedef struct {
     int saver, limit, at, ultra_at, can_limit, allowed, quick;
     int by_itself;                                    /* the saver came by itself, so it goes by itself, too, when the Kindle is charged */

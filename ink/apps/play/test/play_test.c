@@ -12,6 +12,7 @@ int table_may(const table *t) { (void)t; return 0; }
 int table_does(table *t, int m) { (void)t, (void)m; return 0; }
 void table_all(table *t) { (void)t; }
 void table_says(table *t, paper *p, const char *l, const char *r) { (void)t, (void)p, (void)l, (void)r; }
+void table_again(table *t, int other) { (void)t, (void)other; }
 void table_block(paper *p, box b, int d, int w, unsigned s) { (void)p, (void)b, (void)d, (void)w, (void)s; }
 int result(void); int as_ours(int level); /* of the game's own half below */
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1000 + (double)t.tv_nsec / 1e6; }

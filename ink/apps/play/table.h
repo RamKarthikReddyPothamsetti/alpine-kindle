@@ -1,5 +1,5 @@
 /* table.h: what every game for two needs (his, 25 Dec 2026: "I think we need to have computer mode for these too, I mostly will be playing alone"): the page New, where he chooses who plays,
- * whose turn it is, the computer's move after a short wait, taking back, and the game on the disk after every move. A game (cows.c, boxes.c, barrier.c, ludo.c) is its rules, its picture and
+ * whose turn it is, the computer's move after a short wait, taking back, and the game on the disk after every move. A game (cows.c, boxes.c, barrier.c, ludo.c, tictac.c) is its rules, its picture and
  * where he may tap. All that ever happened in a game is a list of numbers, the moves: the same list from the start gives the same game. Dice and secret numbers are moves, too. */
 #ifndef PLAY_TABLE_H
 #define PLAY_TABLE_H
@@ -38,6 +38,7 @@ struct table {
 };
 int  table_run(const play *);                           /* main() of every game */
 int  table_does(table *, int move);                     /* he has made this move */
+void table_again(table *, int other);                   /* another game with the same choices; other: a group of two options, of which the other one is taken now, or -1 */
 int  table_may(const table *);                          /* it is for him to do something */
 int  table_last(const table *);                         /* the last move, or -2 */
 box  table_room(const table *);                         /* the page below the header */

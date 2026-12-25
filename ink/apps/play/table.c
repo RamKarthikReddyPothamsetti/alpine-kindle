@@ -75,6 +75,7 @@ static void begins(table *t) {
     if (!t->is->over() && t->is->turn() == TURN_OURS) makes(t, t->is->thinks(1)); /* a secret number: he need not wait for it */
     keep(t), table_all(t), goes(t, 2);
 }
+void table_again(table *t, int other) { memcpy(t->new_opt, t->opt, sizeof t->opt); if (other >= 0) t->new_opt[other] ^= 1; begins(t); }
 static void takes_back(table *t) { /* to his own last move: what came after it goes, too */
     int all[T_MOVES], n = t->n, to = -1;
     memcpy(all, t->did, sizeof all);

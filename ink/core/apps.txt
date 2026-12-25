@@ -22,3 +22,4 @@ cows       new  /root/chalk/cows
 boxes      new  /root/chalk/boxes
 barrier    new  /root/chalk/barrier
 ludo       new  /root/chalk/ludo
+tictac     new  /root/chalk/tictac

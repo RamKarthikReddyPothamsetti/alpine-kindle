@@ -141,6 +141,12 @@ static void draw(table *t, paper *p) {
     if (s) kit_hand(p, line, 1000, 296, 34, KIT_LEFT), kit_hand(p, right, 1000, 356, 30, KIT_LEFT); else table_says(t, p, line, *right ? right : 0);
     if (S.who == ONLY_HE || !secrets()) list_draw(t, p, 0, 0);
     else list_draw(t, p, 0, S.who == PEOPLE ? "Player 1" : "You"), list_draw(t, p, 1, S.who == PEOPLE ? "Player 2" : "The Kindle");
+    if (S.who != ONLY_HE && S.who != PEOPLE && secrets()) { /* the number that he picked, beside the guesses at it (his, 25 Dec 2026). With two people it stays a secret */
+        const column c = list_at(t, 1);
+        char his[8], says[24];
+        number(S.secret[0], his), snprintf(says, sizeof says, "yours: %s", his);
+        kit_hand(p, says, s ? (float)c.x + 170 : 1016, (float)c.y - 18, 28, s ? KIT_LEFT : KIT_RIGHT);
+    }
     if (!S.count[0] && !S.count[1]) { /* what the animals mean */
         const float x = s ? 80 : 130, y = s ? 440 : 560, h = s ? 34 : 42;
         const int px = 32;

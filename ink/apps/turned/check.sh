@@ -14,7 +14,7 @@ wifi) S="$A/wifi.c $A/draw.c $A/rules.c air.c $A/join.c $A/campus.c $A/store.c $
 clock) S="$A/clock.c $A/rules.c" ;;
 chess) S="$A/*.c" ;;
 games) S="$A/*.c ../chess/look.c ../chess/rules.c ../chess/kept.c" I="-I../chess -I../play" ;;
-cows|boxes|barrier|ludo) A=../play; S="$A/$1.c $A/table.c" I="-I$A" ;;
+cows|boxes|barrier|ludo|tictac) A=../play; S="$A/$1.c $A/table.c" I="-I$A" ;;
 books) S="$(ls $A/*.c | grep -v engine.c) paper.c $PUFF ../notes/files.c $X ../../text/note.c" ;;
 *) echo "no such app: $1"; echo "1 checks, 1 failed"; exit 1 ;;
 esac

@@ -321,6 +321,14 @@ def live_portrait_box():
     check("the page is still the frame the Mac sent", r.px[0] == PX[0])
 
 
+@test
+def sleeps_after_five_minutes():
+    """His choice, 25 Dec 2026; Inkwell's apps slept after 15."""
+    early, late = (Run(name, "wait 2000\nwait %d\ntap 500 900\nwait 500" % ms) for name, ms in (("280 s", 280000), ("310 s", 310000)))
+    check("awake after 280 seconds without a touch", not any(l.startswith("sleep") for l in early.out), early.out[-6:])
+    check("asleep after 310", any(l.startswith("sleep") for l in late.out), late.out[-6:])
+
+
 def main():
     names = sys.argv[1:]
     for t in TESTS:

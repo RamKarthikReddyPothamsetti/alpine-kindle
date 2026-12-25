@@ -49,7 +49,7 @@ int main(void) {
     put("power", "saver=9 limit=0 at=-3 ultra=900 can_limit=1 wifi=5"), open_ink(&k);
     check(!strcmp(file(), "saver=0 limit=0 at=20 ultra=10 can_limit=1 wifi=0"), "nonsense in the file is not believed");
     power_set(&k, WIRE_SAVER_AT, 0), power_set(&k, WIRE_ULTRA_AT, 0);
-    check(power_next(&k) > 1e17 && power_idle(&k) == POWER_IDLE_MS, "nothing to look at, 15 minutes");
+    check(power_next(&k) > 1e17 && power_idle(&k) == POWER_IDLE_MS, "nothing to look at, 5 minutes");
 
     /* the saver */
     lights(), power_set(&k, WIRE_SAVER, 1);
@@ -58,7 +58,7 @@ int main(void) {
     open_ink(&k);
     check(k.power.saver == 1 && has("saver"), "after a restart the saver is still on, and its sign is there");
     power_set(&k, WIRE_SAVER, 0);
-    check(!has("saver") && power_idle(&k) == POWER_IDLE_MS && !strncmp(file(), "saver=0", 7), "off again: the sign is gone, 15 minutes");
+    check(!has("saver") && power_idle(&k) == POWER_IDLE_MS && !strncmp(file(), "saver=0", 7), "off again: the sign is gone, 5 minutes");
     power_set(&k, 99, 1);
     check(!strcmp(file(), "saver=0 limit=0 at=0 ultra=0 can_limit=1 wifi=0"), "a setting that does not exist changes nothing");
 

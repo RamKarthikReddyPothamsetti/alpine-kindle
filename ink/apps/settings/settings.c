@@ -157,7 +157,7 @@ static places places_of(box all) { return all.w > all.h ? (places){TURNED_X - GX
 static const char *const MODE_NAME[MODES] = {"Off", "Normal", "Ultra"};
 static const short MODE_X[MODES + 1] = {0, 128, 320, 484};    /* the three buttons from the first one's left edge on; the last: where they end, with a gap */
 static const char *mode_words(int saver) {
-    return saver == 2 ? "Light, Wi-Fi, videos and movement off. Sleep after 2 minutes." : saver ? "Dim light, a still Home, sleep after 5 minutes." : "Full light, sleep after 15 minutes.";
+    return saver == 2 ? "Light, Wi-Fi, videos and movement off. Sleep after 2 minutes." : saver ? "Dim light, a still Home, sleep after 5 minutes." : "Full light, sleep after 5 minutes.";
 }
 static kit_row battery_row(const world *w, box all, int i) {
     const int x = places_of(all).x;

@@ -33,6 +33,14 @@ apply_key_h() { # $1: build dir
         && grep -q "^#define EXTRA_H $extra\$" "$1/src/ui/term.c" || { echo "KEY_H: the keyboard's lines were not found" >&2; exit 1; }
 }
 
+apply_idle() { # $1: build dir. Sleep after 5 minutes (his, 25 Dec 2026; Inkwell: 15), and never on the charger, where the kernel refuses to sleep
+    e="$1/src/ui/eink.h"
+    sed -i '' -e 's/^#define IDLE_SECS (15 \* 60)$/#define IDLE_SECS (5 * 60)/' \
+        -e 's/^static void idle_check(void) {$/static int idle_held(void) { FILE *f = fopen("\/sys\/class\/power_supply\/max77696-charger\/online", "re"); int c = f ? fgetc(f) : 0; if (f) fclose(f); return c == 49; } \/* 49: the digit 1 *\/\
+&/' -e 's/>= IDLE_SECS) { idle_hook(); idle_touch(); }/>= IDLE_SECS) { if (!idle_held()) idle_hook(); idle_touch(); }/' "$e"
+    grep -q '^#define IDLE_SECS (5 \* 60)$' "$e" && grep -q '^static int idle_held' "$e" && grep -q 'if (!idle_held()) idle_hook' "$e" || { echo "IDLE: the lines were not found" >&2; exit 1; }
+}
+
 if [ "$1" = app ] || [ "$1" = simapp ]; then
     NAME=$2
     case "$NAME" in ''|*/*|*..*) echo "usage: ./build.sh $1 NAME" >&2; exit 2 ;; esac
@@ -46,6 +54,7 @@ if [ "$1" = app ] || [ "$1" = simapp ]; then
     fi
     [ "$HAND" = 0 ] || (cd "$B" && patch -p1 -s -N < "$APPS/hand.patch") # the drawn look (hand.h, handui.h); HAND=0: Inkwell's old one, to compare
     apply_key_h "$B"
+    apply_idle "$B"
     if [ ! -f "$B/src/ui/$NAME.c" ] && [ -f "$APPS/$NAME/$NAME.c" ]; then
         cp "$APPS/$NAME/$NAME.c" "$B/src/ui/$NAME.c"
     fi

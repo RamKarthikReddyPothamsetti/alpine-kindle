@@ -78,7 +78,10 @@ static int awake(void *me) {
     char word[32];
     struct stat st;
     world_line("/sys/class/power_supply/max77696-battery/status", word, sizeof word);
-    return !strcmp(word, "Charging") || !strcmp(word, "Full") || (!stat("/run/own/mac-link", &st) && labs((long)(time(0) - st.st_mtime)) < 15); /* the helper's sign of life */
+    if (!strcmp(word, "Charging") || !strcmp(word, "Full")) return 1;
+    world_line("/sys/class/power_supply/max77696-charger/online", word, sizeof word); /* also while the limit keeps the battery from charging: on the cable the kernel refuses to sleep */
+    if (word[0] == '1') return 1;
+    return !stat("/run/ink/stay", &st) && labs((long)(time(0) - st.st_mtime)) < 120; /* somebody works on it from outside, and touches this file. Until 25 Dec 2026 a connected computer was enough: it never slept at home */
 }
 static void put(const char *path, const char *word) {
     int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -131,7 +134,7 @@ int main(int argc, char **argv) {
     if (ink_open(&all, &h, &s)) { fprintf(stderr, "ink: no screen or no socket\n"); return 1; }
     int code;
     signal(SIGTERM, ends);
-    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > POWER_IDLE_MS * (all.old ? 8 : 1))) { code = 0; break; }
+    while ((code = ink_turn(&all)) < 0) if (told_to_end || (k.trial && now(0) - fmax(k.finger, all.typing.typed) > POWER_IDLE_MS * (all.old ? 24 : 3))) { code = 0; break; }
     ink_close(&all);
     return code == 13 ? 1 : code; /* 13 means "give this system up": only starter.c may say that */
 }

@@ -206,6 +206,7 @@ def cows(program): played(program, 'cows', 'Cows and Buffalos', '1 1 1 moves 100
 def boxes(program): played(program, 'boxes', 'Dots and Boxes', '3 0 0 moves 0 20 21 4 1 22')
 def barrier(program): played(program, 'barrier', 'Barrier', '3 0 0 moves 67 13 58 22 49 31 40 104 206')
 def ludo(program): played(program, 'ludo', 'Ludo', '5 0 0 moves 106 0 105 0 101 102 106 0 103 0 104')
+def tictac(program): played(program, 'tictac', 'Tic-Tac-Toe', '3 0 0 moves 0 1 2 4 3')
 
 BOOKS = dict(INK_BOOKS='DIR/docs', INK_BOOKS_OWN='DIR/own', INK_BOOKS_BEFORE='DIR/reader', INK_TRASH='DIR/trash', INK_BOOKS_WORK='DIR/work', INK_DICTIONARIES='DIR/none')
 def books_files(a):
