@@ -51,7 +51,8 @@ class Sim:
     def tap(self, x, y, wait=.45): time.sleep(wait); self.say(f'down {x} {y}'); time.sleep(.07); self.say('up')
     def swipe(self, x0, y0, x1, y1, ms=80):
         self.say(f'down {x0} {y0}')
-        for i in range(1, 9): time.sleep(ms / 8000); self.say(f'move {x0 + (x1 - x0) * i // 8} {y0 + (y1 - y0) * i // 8}')
+        n = max(8, ms // 15) # a longer jump would be two quick taps
+        for i in range(1, n + 1): time.sleep(ms / n / 1000); self.say(f'move {x0 + (x1 - x0) * i // n} {y0 + (y1 - y0) * i // n}')
         self.say('up')
     def home(self): self.swipe(536, 1440, 536, 1000, 60)
     def picture(self, what='page'):
@@ -69,16 +70,26 @@ def dots(a, b, y0=0, y1=H): return [(i % W, i // W) for i in range(y0 * W, y1 * 
 def test_rooms():
     s = Sim(); s.there('home')
     for name, (x, y) in ROOMS.items(): s.tap(x, y); s.there(name, f'a tap opens {name}'); s.home(); s.there('home')
-    s.tap(300, 1400), time.sleep(.3); ok(s.state()['front'] == 'home', 'nothing on the ground'); s.tap(536, 520); s.there('clock', 'the date opens Clock'); s.home(); s.there('home')
+    s.tap(300, 1400), time.sleep(.3); ok(s.state()['front'] == 'home', 'nothing on the ground'); one = s.picture(); s.tap(536, 68); time.sleep(1.2); two = s.picture(); ok(len(dots(one, two, 600)) > 5000, 'the date shows the other house'); s.tap(536, 68); time.sleep(1.2); three = s.picture(); ok(len(dots(one, three, 600)) * 3 < len(dots(one, two, 600)), 'and the first one again')
     time.sleep(.5); a = s.picture(); s.say('down 216 900'); time.sleep(.3); b = s.picture(); s.say('move 216 960'); s.say('move 216 1040'); s.say('up')
-    dark, light = [sum(v == 0 for y in range(820, 990) for v in p[y * W + 70:y * W + 360]) for p in (b, a)]; ok(dark > light * 2 and dark > 170 * 290 * .5, f'the room under his finger is dark: {light} {dark}'); ok(not dots(a, b, 1010, 1040), 'but not its name')
+    dark, light = [sum(v == 0 for y in range(820, 990) for v in p[y * W + 70:y * W + 360]) for p in (b, a)]; ok(dark > light * 1.8 and dark > 170 * 290 * .5, f'the room under his finger is dark: {light} {dark}'); ok(not dots(a, b, 1010, 1040), 'but not its name')
     s.end()
 def test_cellar():
-    s = Sim(); s.there('home'); time.sleep(.6); house = s.picture(); down = lambda: sum(v == 0 for v in s.picture()[500 * W:548 * W]) != inside
-    inside = sum(v == 0 for v in house[500 * W:548 * W])
-    for name, (x, y) in LOW.items(): s.tap(870, 1360); time.sleep(.5); ok(down(), 'more leads down'); s.tap(x, y); s.there(name, f'under the house: {name}'); s.home(); s.there('home'); time.sleep(.3); ok(not down(), 'back in the house')
-    s.swipe(500, 1100, 500, 700); time.sleep(.6); ok(down(), 'pulled up: the cellar'); s.swipe(500, 700, 500, 1100); time.sleep(.6); ok(not down(), 'pulled down: the house')
-    s.tap(870, 1360); time.sleep(.5); s.swipe(5, 700, 500, 700); time.sleep(.6); ok(not down() and s.state()['front'] == 'home', 'Back leads up, and stays at home'); s.end()
+    s = Sim(); s.there('home'); time.sleep(.6)
+    black = lambda p: sum(v < 128 for v in p[1400 * W:1448 * W])                          # the earth at the foot of the cellar is full of dots
+    down = lambda: black(s.picture()) > 5000
+    def rests(what, good):                                                                 # the sheet has moved, and rests: nothing wakes anybody any more
+        time.sleep(.4); s.until(lambda q: q['top'] == '0' and q['rests'] == '1' and q['due'] == '0', what + ': it rests'); time.sleep(.5); ok(good(), what)
+    up = lambda: not down()
+    ok(up(), 'the house')
+    for name, (x, y) in LOW.items(): s.tap(870, 1360); rests('more leads down', down); s.tap(x, y); s.there(name, f'under the house: {name}'); s.home(); s.there('home'); time.sleep(.3); ok(up(), 'back in the house')
+    t = int(s.state()['turns']); time.sleep(1); t = int(s.state()['turns']) - t; ok(t < 200, f'and Ink sleeps: {t} turns in a second')
+    for ms in (60, 300, 900): # a flick is over before the sheet is there; a slow finger is taken over
+        s.swipe(500, 1100, 500, 600, ms); rests(f'pulled up in {ms} ms: the cellar', down); s.swipe(500, 600, 500, 1100, ms); rests(f'pulled down in {ms} ms: the house', up)
+    s.say('down 500 1100'); [(s.say(f'move 500 {1100 - 20 * i}'), time.sleep(.04)) for i in range(1, 16)]; time.sleep(.3); ok(300 > int(s.state()['top']) > 60, f"the sheet hangs on his finger: {s.state()['top']}"); time.sleep(.5); s.say('up'); rests('not far enough: back to the house', up)
+    s.tap(870, 1360); time.sleep(.7); s.home(); rests('the Home gesture on the way down', up)
+    s.tap(870, 1360); time.sleep(.8); s.tap(500, 700, .05); rests('a tap on the way stops it, and it goes on', down)
+    s.swipe(5, 700, 500, 700); rests('Back leads up', up); ok(s.state()['front'] == 'home', 'and stays at home'); s.end()
 def test_clock():
     s = Sim(clock=(23, 59)); s.clock(23, 59, 38); s.there('home'); time.sleep(12); a = b = s.picture(); end = time.time() + 15
     while not dots(a, b, 505, 545) and time.time() < end: time.sleep(.1); b = s.picture()

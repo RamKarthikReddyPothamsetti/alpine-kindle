@@ -55,7 +55,7 @@ int house_open(house *h, const char *file, int w, int tall) {
         if (m != MAP_FAILED) h->file = m, h->size = (long)st.st_size, h->n = (const int32_t *)(const void *)(h->file + 4);
     }
     close(fd);
-    if (h->file && (memcmp(h->file, "HSE2", 4) || !whole(h, w, tall))) munmap((void *)(uintptr_t)h->file, (size_t)h->size), h->file = 0;
+    if (h->file && (memcmp(h->file, "HSE4", 4) || !whole(h, w, tall))) munmap((void *)(uintptr_t)h->file, (size_t)h->size), h->file = 0;
     return h->file ? 0 : -1;
 }
 

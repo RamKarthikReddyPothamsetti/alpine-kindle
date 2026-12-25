@@ -1,6 +1,8 @@
 #include "roll.h"
 #include "../app/wire.h" /* wire_ring() */
+#include <stdlib.h>
 
+enum { RUN_T = 900, STAYS_MS = 400 }; /* roll_run() slows down as a coast does, but takes longer: three screens' worth of steps he can follow. So long a finger can hold a paper with two ends half way */
 enum { HOLD_MS = 15 }; /* so often it looks whether the rows it waits for are there */
 static int least(int a, int b) { return a < b ? a : b; }
 static int most(int a, int b) { return a > b ? a : b; }
@@ -117,15 +119,27 @@ int roll_landed(roll *r, double now) {
     return went;
 }
 void roll_drag(roll *r, int y, int begins) {
-    if (begins) r->anchor = r->at + y, r->finger = r->hand = 1;
+    if (begins) coast_stop(&r->run), r->anchor = r->at + y, r->finger = r->hand = 1;
     if (!r->finger) return;
     double at = inside(r->anchor - y, 0, last_top(r));
     if (at != r->at) r->way = at > r->at ? 1 : -1;
     r->at = at;
 }
+void roll_run(roll *r, double now, int place, double v) {
+    const double to = inside(place, 0, last_top(r)), way = to - r->at, far = fabs(way), slow = (double)COAST_END / ROLL_MS;
+    coast_stop(&r->run), r->finger = 0;
+    if (far < 1) { r->at = to; return; }
+    double fast = way * v > 0 ? fmin(fabs(v), COAST_SCREENS * r->window.h / 1000.) : 0, T = RUN_T;
+    if (fast > far / T + slow) T = far / (fast - slow); /* his finger was quicker */
+    else fast = far / T + slow;
+    r->run = (coast){1, now, r->at, copysign(fast, way), T, slow, to}, r->way = way > 0 ? 1 : -1, r->hand = 1;
+}
+static int between(const roll *r) { return r->ends && r->at > 0 && r->at < last_top(r); }
+static void to_an_end(roll *r, double now, double v) { roll_run(r, now, (fabs(v) > COAST_LEAST ? v > 0 : r->at > last_top(r) / 2.) ? last_top(r) : 0, v); }
 void roll_lift(roll *r, double now, double v) {
     if (!r->finger) return;
     r->finger = 0;
+    if (r->ends) { to_an_end(r, now, v); return; }
     if (r->carry * v > 0 && now - r->landed < ROLL_CARRY) v += r->carry;
     if (!coast_start(&r->run, now, r->at, v, ROLL_MS, r->window.h)) return;
     r->way = v > 0 ? 1 : -1;
@@ -154,6 +168,7 @@ static int goes(roll *r, double now) {
 /* It must not go there yet. A place it was sent to is shown when it is as it shall be; a finger never waits for that. */
 static int waits(const roll *r, int can) { return can < 0 || blocked(r, can) || (can != r->top && !r->finger && !r->run.on && old(r, can)); }
 int roll_step(roll *r, double now, int *from, int *to) {
+    if (between(r) && r->seen && !r->run.on && !r->finger && now >= r->landed + STAYS_MS) roll_run(r, now, r->way > 0 ? last_top(r) : 0, 0); /* on, the way it went */
     if (r->run.on) {
         double at = coast_at(&r->run, now);
         if (at == r->run.end) coast_stop(&r->run);
@@ -162,9 +177,15 @@ int roll_step(roll *r, double now, int *from, int *to) {
     int can = goes(r, now);
     if (r->run.on && can >= 0 && can != target(r)) coast_hold(&r->run, now, can), r->at = can; /* it waits here for rows, and goes on with the speed it has now */
     if (r->run.on && can == r->top) r->next = fmax(r->next, now + HOLD_MS); /* nothing new to show yet: it need not look all the time */
+    if (r->run.on && r->ends && r->seen && can >= 0) { /* he shall see the whole way: no step is longer than a sixth of the window, however late it comes, and the first one waits until there are rows for it */
+        const int step = r->window.h / 6, far = can - r->top;
+        if (abs(far) < step && can != target(r) && r->ask_id) { r->next = fmax(r->next, now + HOLD_MS); return ROLL_STILL; }
+        if (abs(far) > step) can = r->top + (far > 0 ? step : -step), coast_hold(&r->run, now, can), r->at = can;
+    }
     if (waits(r, can)) return ROLL_STILL;
     if (!r->seen || (can != r->top && now >= r->next)) {
-        r->top = can, r->seen = 1, r->next = now + ROLL_MS, r->new_lo = r->new_hi = r->none = 0;
+        r->next = now + (r->ends && !r->seen ? 0 : ROLL_MS); /* he sees these rows already, on the page under it: it may move at once */
+        r->top = can, r->seen = 1, r->new_lo = r->new_hi = r->none = 0;
         return ROLL_MOVED;
     }
     if (blocked(r, r->top) || (r->new_lo < r->new_hi && now < r->next)) return ROLL_STILL; /* rows that come between two steps go with the next one: a refresh of their own would keep it waiting */
@@ -173,9 +194,11 @@ int roll_step(roll *r, double now, int *from, int *to) {
     return *from < *to ? ROLL_ROWS : ROLL_STILL;
 }
 int roll_end(const roll *r) { return r->run.on ? (int)lround(inside(r->run.end, 0, last_top(r))) : target(r); }
-int roll_rests(const roll *r) { return !r->run.on && !r->finger && r->top == target(r); }
+int roll_rests(const roll *r) { return !between(r) && !r->run.on && !r->finger && r->top == target(r); }
 double roll_next(const roll *r) {
+    if (!r->window.h) return 1e18;
     int to = target(r), can = reach(r);
+    if (between(r) && r->seen && !r->run.on && !r->finger) return fmax(r->next, r->landed + STAYS_MS);
     if (r->seen && r->new_lo < r->new_hi && !waits(r, can) && !blocked(r, r->top)) return r->next;
     if (r->run.on || (!waits(r, can) && (!r->seen || (can != r->top && can == to)))) return r->next;
     return can != to && (r->seen ? to != r->top : r->stuck > 0) ? fmax(r->next, r->stuck ? r->stuck + patience(r) : 0) : 1e18;

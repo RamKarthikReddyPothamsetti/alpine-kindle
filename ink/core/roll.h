@@ -33,6 +33,7 @@ typedef struct roll {
     double anchor, next;       /* paper place + finger's y; when the next step may be shown */
     double stuck;              /* since when a run waits for rows; 0: it does not */
     coast run;
+    int ends;                  /* it rests only where it begins and where it ends, as two pages one below the other */
     double carry, landed;      /* the speed a landing finger stopped, and when */
 } roll;
 
@@ -47,6 +48,7 @@ int    roll_landed(roll *, double now);                     /* a finger comes do
 void   roll_drag(roll *, int y, int begins);
 void   roll_lift(roll *, double now, double speed);         /* speed of the paper, dots per ms */
 void   roll_to(roll *, int place);
+void   roll_run(roll *, double now, int place, double speed); /* it goes there before his eyes and comes to rest there; speed: what it has now, 0: none */
 void   roll_by(roll *, int dots);                           /* the wheel of a mouse: as a finger that goes so far; roll_lift() when it rests */
 enum { ROLL_STILL, ROLL_ROWS, ROLL_MOVED };
 int    roll_step(roll *, double now, int *from, int *to);   /* ROLL_ROWS: only rows from .. to look different; ROLL_MOVED: the whole window */

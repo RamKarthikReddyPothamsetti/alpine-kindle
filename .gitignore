@@ -71,3 +71,4 @@ reader.json
 /design/art/src/
 *.gray
 *.mp4
+!design/inkos/home/src/grain-128.bin

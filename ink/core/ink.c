@@ -98,11 +98,11 @@ static void rolls(ink *k, double now) {
     /* And never while the dots of the last step still move. Those that turned black then have to end first, and go white only a whole step later: he would see the
      * old lines and the new ones, both dark. The display reads a picture READS_MS after it was asked to. */
     if (r->seen) r->next = fmax(r->next, view_stands(k, r->window) - READS_MS);
-    int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
+    int from, to, id, first = r->ends && !r->seen, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
     /* While he moves it, and until it has been still for a moment, all goes in the fast mode, also the last step and the rows that come late: a clean refresh would
      * hold up his next swipe. The display finishes it by itself. */
     const int how = r->hand || now - k->glass.moved < GLASS_REST_A2 ? VIEW_MOVES : VIEW_RESTS;
-    if (step == ROLL_MOVED) view_show(k, r->window, how);
+    if (step == ROLL_MOVED && !first) view_show(k, r->window, how);
     if (step == ROLL_ROWS) {
         box b = {0, top + from - r->top, r->window.w, to - from};
         b = ink_answered(k, b);
@@ -389,6 +389,11 @@ void ink_gesture(ink *k, const gesture *g) {
     case DRAG:
         if (k->finger.waits && ink_rolls(a, g->x0, g->y0)) { /* from here on, without a jump */
             k->finger.waits = 0, k->finger.rolls = 1, k->finger.at_top = !r->top, tell(k, WIRE_CANCEL, g), roll_drag(r, g->y, 1);
+            return;
+        }
+        if (!k->finger.rolls && !k->finger.holds && r->ends && r->seen && ink_rolls(a, g->x0, g->y0)) { /* the app has just laid two pages under his finger: it takes them from here */
+            k->finger.rolls = 1, a->told = -1, roll_drag(r, g->y, 1);
+            apps_say(k, k->front, (wire){.what = WIRE_TOUCH, .kind = WIRE_CANCEL, .value = -1, .more = -1});
             return;
         }
         if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;

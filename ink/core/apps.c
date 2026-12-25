@@ -325,8 +325,11 @@ static void hear(ink *k, int i, const wire *m, int fd) {
         break;
     case WIRE_READY: a->fresh = 0; break;
     case WIRE_PAPER:
+        if (m->kind == 2) { a->told = -1, roll_run(&a->paper, now, m->more, 0); break; }
         b = box_cut((box){0, b.y, WIRE_H, b.h}, wire_page(wire_lies(b)));
-        roll_paper(&a->paper, b, within(m->value, 0, 1 << 28), m->more, m->kind);
+        const box was = a->paper.ends && !b.h ? a->paper.window : b; /* two pages in one: he is on one of them now, and it is painted as a page */
+        roll_paper(&a->paper, b, within(m->value, 0, 1 << 28), m->more, m->kind), a->paper.ends = m->id;
+        if (was.h && !b.h && front && !k->due && !k->cards) view_show(k, was, now - k->glass.moved < GLASS_REST_A2 ? VIEW_MOVES : VIEW_RESTS);
         if (m->more >= 0) a->told = a->unheard ? -1 : m->more; /* a MOVED on the way to it names another place: then it is told once more */
         if (front && m->kind && a->page >= 0 && !k->due) k->due = now + FIRST_MS; /* header and rows come up together */
         if (front && a->page >= 0 && b.h && !apps_scrolls(a)) k->due = now + NAME_MS; /* the page in this shape is on its way, and the one he sees has lost its rows */

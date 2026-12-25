@@ -17,7 +17,7 @@ const THING = {
     lines([[760, -124], [728, -3]], { w: 6 }); lines([[780, -124], [816, -3]], { w: 6 }); rect(720, -186, 108, 62, { w: 6, h: { gap: 10 } }); shape([[720, -178], [688, -190], [688, -122], [720, -134]], { w: 5.5 }); oval(744, -216, 28, 28, { w: 5.5 }); oval(806, -216, 28, 28, { w: 5.5 }); for (const c of [744, 806]) disc(c, -216, 6); lines([[674, -176], [522, -250]], { w: 3 }); lines([[674, -140], [522, -110]], { w: 3 }); P.zoom(); },
   Illusions(x, f, w) { const c = x + w / 2, y = f - 168; for (let i = 0; i < 6; i++) { P.reseed(500 + i); const r = 142 - i * 24; shape(ring(c, y, r, r, 26), { sharp: 0, w: 4, f: i % 2 ? 0 : 1 }); } },
   // dig: how far the shovel is; hole: how deep he stands in it already
-  ''(x, f, w, o) { const h = f - (WIDE ? F1 + BAND : F2 + BAND), hole = o.hole || 0, X = x + w * .42;
+  ''(x, f, w, o) { const h = o.high || f - (WIDE ? F1 + BAND : F2 + BAND), hole = o.hole || 0, X = x + w * .42;
     P.reseed(560); lines([[x + w * .5, f - h + 4], [x + w * .5, f - h + 58]], { w: 3.4 }); shape([[x + w * .5 - 12, f - h + 58], [x + w * .5 + 12, f - h + 58], [x + w * .5 + 18, f - h + 92], [x + w * .5 - 18, f - h + 92]], { w: 4 }); for (const a of [-.7, 0, .7]) lines([[x + w * .5 + 28 * Math.sin(a), f - h + 92 + 22 * Math.cos(a)], [x + w * .5 + 44 * Math.sin(a), f - h + 92 + 38 * Math.cos(a)]], { w: 3 });
     P.reseed(570); shape([[x + w - 176, f - 2], [x + w - 150, f - 44], [x + w - 118, f - 72 - hole * 3], [x + w - 84, f - 40], [x + w - 52, f - 4]], { sharp: 0, w: 5 }); for (const [a, b] of [[-128, -26], [-106, -48], [-90, -18]]) disc(x + w + a, f + b, 3.4);
     const q = o.dig || 0, s = 50, lean = [.42, .62, .05][q], hip = [X, f - FLOOR(s) + hole * 8], sh = shoulder(hip, s, lean), tip = [[X + 78, f - 16], [X + 74, f + 1], [X + 92, f - 92]][q], end = [[X + 4, f - 112], [X + 14, f - 104], [X - 18, f - 70]][q].map((z, i) => z + (i ? hole * 5 : 0)), on = k => [end[0] + (tip[0] - end[0]) * k, end[1] + (tip[1] - end[1]) * k];
@@ -42,5 +42,5 @@ function cellar(o = {}) {
   // the way down, through the ground
   const X = LADDER; P.reseed(90); fill([[X - 6, GY + 4], [X + 52, GY + 4], [X + 52, TOP + 4], [X - 6, TOP + 4]], 0); for (const d of [0, 46]) lines([[X + d, GY - 26], [X + d + 2, F1 - 4]], { w: 5.5 }); for (let y = GY - 10; y < F1 - 10; y += 30) lines([[X + 2, y], [X + 47, y - 1]], { w: 5 });
   return P.grid; }
-module.exports = { cellar, BOX, BAND, LADDER, F1, GY, FIND };
-if (require.main === module) { P.dir = P.path.join(__dirname, '../out/'); cellar(); P.png(P.dir + (WIDE ? 'wide' : 'tall') + '-cellar.png'); cellar({ dig: 2, found: 'chest', hole: 2 }); P.png(P.dir + (WIDE ? 'wide' : 'tall') + '-cellar2.png'); }
+module.exports = HOUSE.NEW ? require('./deep.js')({ HOUSE, THING, FIND, stone, bone, worm, GY }) : { cellar, BOX, BAND, LADDER, F1, GY, FIND };
+if (require.main === module) { const { cellar } = module.exports; P.dir = P.path.join(__dirname, '../out/'); cellar(); P.png(P.dir + (WIDE ? 'wide' : 'tall') + '-cellar.png'); cellar({ dig: 1, found: 'chest' }); P.png(P.dir + (WIDE ? 'wide' : 'tall') + '-cellar2.png'); }

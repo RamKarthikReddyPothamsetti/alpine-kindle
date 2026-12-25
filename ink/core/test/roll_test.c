@@ -76,6 +76,33 @@ int main(void) {
         for (double stop = t + 6000; t < stop; t += 5) turn(t, slow);
         OK(r.top == 0 && roll_rests(&r), "slow %d: it stops at the top: %d", slow, r.top);
     }
+    for (int slow = 0; slow <= 300; slow += 100) for (int how = 0; how < 5; how++) { /* two pages, one below the other: it rests only at its two ends, and he sees the whole way */
+        double t = 1000;
+        const int far = 1328;
+        begin(2 * far, how & 1 ? far : 0), r.ends = 1;
+        const int goal = how == 4 ? 0 : how & 1 ? 0 : far;
+        if (how < 2) roll_run(&r, t, goal, 0); /* sent there, before its rows are there */
+        for (double stop = t + 700; t < stop && !r.seen; t += 5) turn(t, slow);
+        if (how >= 2) { /* pulled a little and let go: 2, 3 with a flick; 4 without: back */
+            const int way = how == 3 ? 1 : -1;
+            roll_landed(&r, t), roll_drag(&r, 700, 1);
+            for (int i = 1; i <= 10; i++) t += 10, roll_drag(&r, 700 + way * 20 * i, 0), turn(t, slow);
+            roll_lift(&r, t, how == 4 ? 0 : -way * 4.);
+        }
+        if (how == 0) { /* a finger stops it half way: it goes on by itself */
+            for (double stop = t + 600; t < stop; t += 5) turn(t, slow);
+            roll_landed(&r, t);
+            OK(!roll_rests(&r) && r.at > 0 && r.at < far && roll_next(&r) < t + 1000, "slow %d: stopped half way, at %.0f", slow, r.at);
+        }
+        int rested = 0;
+        for (double stop = t + 6000; t < stop; t += 5) { turn(t, slow); if (roll_rests(&r) && !rested) rested = (int)(6000 - stop + t); }
+        OK(r.top == goal && roll_rests(&r) && rested && rested < 3200 + 8 * slow && roll_next(&r) > 1e17, "slow %d, %d: it rests at %d, where it should: %d, after %d ms", slow, how, r.top, goal, rested);
+        OK(lowest >= -far / 6 && highest <= far / 6, "slow %d, %d: he can follow it: steps of %d to %d", slow, how, lowest, highest);
+    }
+    { /* a paper that is taken away: nothing is due */
+        begin(2656, 0), roll_paper(&r, (box){0, 0, 0, 0}, 0, 0, 0);
+        OK(roll_next(&r) > 1e17, "no paper, nothing due");
+    }
     { /* an app that never answers: he sees the old page, and nothing asks twice */
         begin(48000, 7000);
         for (double t = 0; t < 1000; t += 5) turn(t, 1e9);

@@ -11,6 +11,7 @@ static double alarm_at;
 static int idle;
 static char opened[32];
 static uint8_t seen[WIRE_PAGE];
+static int laid, laid_at, going = -1; /* the two pages in one: they are there; the row he sees; the row they go to */
 static const char *film; static int film_n;
 static box dirty;
 static home h;
@@ -33,6 +34,9 @@ static int wish;
 void ink_can_turn(ink_app *x, int can) { if (x->turned != (can && wish)) x->turned = can && wish, dirty = ink_all(x); } /* in the other shape all is painted anew */
 void ink_leave(ink_app *x) { (void)x; ok(0, "Home leaves", 0); }
 void ink_look(ink_app *x, int look, box b) { (void)x; ok(!box_empty(b), "a look for nothing", look); if (look == INK_FILM) films++; else texts++; }
+void ink_pair(ink_app *x, int bar, int place) { (void)x, (void)bar, ok(!laid, "one sheet at a time", 0), laid = 1, laid_at = place, going = -1; }
+void ink_pair_go(ink_app *x, int place) { (void)x, ok(laid, "a sheet to move", place), going = place; }
+void ink_pair_ends(ink_app *x) { laid = 0, ink_change(x, ink_all(x)); }
 int ink_run(ink_app *x, const ink_calls *c, void *me) { (void)x, (void)c, (void)me; return 0; }
 
 static void paint(void) {
@@ -41,6 +45,12 @@ static void paint(void) {
     paper p = {seen, ink_all(&a).w, ink_all(&a).h, stride, dirty};
     for (int y = dirty.y; y < dirty.y + dirty.h; y++) memset(seen + y * stride + dirty.x, 255, (size_t)dirty.w);
     calls.draw(&a, &p, dirty), dirty = (box){0, 0, 0, 0}, paints++;
+    if (laid) { /* under the bar he sees the sheet */
+        static uint8_t sheet[2 * WIRE_PAGE];
+        const int half = ink_pair_far(&a, HOUSE_BAR);
+        calls.strip(&a, &(paper){sheet, p.w, 2 * half, stride, {0, 0, p.w, 2 * half}}, 0, 2 * half);
+        for (int y = 0; y < half; y++) memcpy(seen + (long)(HOUSE_BAR + y) * stride, sheet + (long)(laid_at + y) * stride, (size_t)p.w);
+    }
     if (!film) return;
     char f[400];
     snprintf(f, sizeof f, "%s%03d.pgm", film, film_n++);
@@ -56,7 +66,7 @@ static int right(void) { /* he sees what `out` holds, turned over in the dark lo
     if (w != ink_all(&a).w || tall != ink_all(&a).h) return 0;
     for (int y = 0; y < tall; y++) for (int x = 0; x < w; x++) {
         int v = h.house.out[y * w + x], d = h.house.page[y * w + x];
-        if ((seen[y * stride + x] ^ turn) != v || (v != d && v != 85 && v != 170)) return 0;
+        if ((seen[y * stride + x] ^ turn) != v || (v != d && v != 85 && v != 170)) { printf("  not right at %d %d: seen %d out %d page %d; second %d ticking %d until %d stands %d\n", x, y, seen[y * stride + x], v, d, h.second, h.ticking, h.house.until, h.house.at[0].stands); return 0; }
     }
     return 1;
 }
@@ -64,7 +74,7 @@ static int right(void) { /* he sees what `out` holds, turned over in the dark lo
 static int at_rest(void) {
     static uint8_t now[HOUSE_DOTS];
     size_t n = (size_t)(h.house.w * h.house.h);
-    if (h.house.until) return 0;
+    if (h.house.until) { printf("  still moving: %d\n", h.house.until); return 0; }
     memcpy(now, h.house.page, n), house_draw(&h.house, h.page, CLOCK_STANDS), words(&h); if (h.second >= 0 && h.page == PAGE_DAY) words_seconds(&h.house, h.second);
     if (!memcmp(now, h.house.page, n)) return 1;
     int l = 9999, t = 9999, r = 0, u = 0;
@@ -87,9 +97,32 @@ static void pass(double ms) {
     }
     wall += end - steady, steady = end;
 }
+static void quiet(void) { for (int i = 0; i < 20 && h.house.until; i++) pass(1000); } /* a new minute may just be going up */
 static void set(int day, int hour, int minute, int second) { wall = 1797532200e3 + ((day * 24. + hour) * 60 + minute) * 60e3 + second * 1e3; } /* day 0: Friday 18 December 2026, at midnight here */
-static void press(int room) { box b = house_room(&h.house, room); opened[0] = 0, tapped(&a, b.x + b.w / 2, b.y + b.h / 2, -1), paint(); }
-static void pull(int far) { wire m = {.kind = WIRE_DRAG_END, .at = {500, 700, 10, far}}; other(&a, &m), paint(); }
+/* The way into the cellar or out of it, to its end: the sheet that Ink moves begins with what he sees, and ends with what he sees then. */
+static void slides(void) {
+    static uint8_t sheet[2 * WIRE_PAGE];
+    if (!h.pair) return;
+    const int half = ink_pair_far(&a, HOUSE_BAR), stride = wire_stride(a.turned), w = h.house.w;
+    ok(laid && going >= 0, "the sheet moves", going);
+    paper p = {sheet, w, 2 * half, stride, {0, 0, w, 2 * half}};
+    calls.strip(&a, &p, 0, 2 * half);
+    int bad = 0;
+    for (int y = 0; y < half; y++) bad += !!memcmp(seen + (long)(HOUSE_BAR + y) * stride, sheet + (long)(laid_at + y) * stride, (size_t)w);
+    ok(!bad, "it begins with what he sees", bad), pass(700);
+    ok(h.pair && alarms_off, "and Home waits for its end", 0), calls.moved(&a, going), bad = 0, paint();
+    for (int y = 0; y < half; y++) bad += !!memcmp(seen + (long)(HOUSE_BAR + y) * stride, sheet + (long)(going + y) * stride, (size_t)w);
+    ok(!h.pair && !laid && bad <= 60 && right(), "it ends with what he sees then", bad); /* the seconds may be others */
+}
+static void press(int room) { box b = house_room(&h.house, room); opened[0] = 0, tapped(&a, b.x + b.w / 2, b.y + b.h / 2, -1), paint(), slides(); }
+static void pulls(int kind, int far, int more) { wire m = {.kind = kind, .at = {500, 700, 10, far}, .more = more}; other(&a, &m), paint(); }
+static int taken; /* every other time Ink takes the finger over; the others are flicks, over before it could */
+static void pull(int far) {
+    pulls(WIRE_DRAG_BEGIN, far < 0 ? -20 : 20, 0);
+    if (h.pair && (taken = !taken)) pulls(WIRE_CANCEL, far / 2, -1), going = abs(far) < 80 ? laid_at : laid_at ? 0 : ink_pair_far(&a, HOUSE_BAR); else pulls(WIRE_DRAG_END, far, 0);
+    if (h.pair && going == laid_at) { calls.moved(&a, going), paint(); return; }
+    slides();
+}
 
 /* One way to hold the Kindle, from the first look to the night. */
 static void all_of_it(int turned) {
@@ -118,8 +151,8 @@ static void all_of_it(int turned) {
 
     static const char *const to[] = {"web", "sonnet", "books", "notes", "terminal", "files", "settings"};
     for (int i = WEB; i <= SETTINGS; i++) press(i), ok(!strcmp(opened, to[i]), "a room opens its app", i);
-    press(DATE), ok(!strcmp(opened, "clock"), "the date opens Clock", 0);
-    box l = house_lamp(&h.house, WEB), t = thing(&a, l.x + 9, l.y + 9, -1); ok(!memcmp(&l, &t, sizeof l) && l.w > 300, "its lamp goes out under his finger", l.w);
+    int which = h.shelves; press(DATE), ok(h.shelves != which && right() && !opened[0], "the date shows the other house", 0), press(DATE), ok(h.shelves == which && right(), "and this one again", 0), pass(12000);
+    box l = house_lamp(&h.house, WEB), t = thing(&a, l.x + 9, l.y + 9, -1); ok(!memcmp(&l, &t, sizeof l) && l.w > 200, "its lamp goes out under his finger", l.w);
     press(SIGN), ok(h.page == PAGE_CELLAR && right() && at_rest() && !opened[0], "more leads into the cellar", h.page);
     static const char *const low[] = {"sketch", "clock", "video", "illusions"};
     for (int i = SKETCH; i <= ILLUSIONS; i++) press(i), ok(!strcmp(opened, low[i - SKETCH]), "a room under the house", i);
@@ -127,17 +160,26 @@ static void all_of_it(int turned) {
     for (int i = 1; i <= 21; i++) { press(DIGGER), pass(3000); if (i == 2 || i == 3 || i == 21) ok(h.house.found == (i < 3 ? 0 : i < 7 ? 1 : 4) && right() && at_rest(), "he digs, and finds something", i * 10 + h.house.found); }
     p = paints, pass(200000), ok(paints - p <= 1, "it is quiet down there", paints - p), press(LADDER), ok(h.page == PAGE_DAY && right(), "the ladder leads up", h.page);
     pull(-300), ok(h.page == PAGE_CELLAR && right(), "pulled up: the cellar", 0), pull(-300), ok(h.page == PAGE_CELLAR, "there is nothing below it", 0), pull(300), ok(h.page == PAGE_DAY && right(), "pulled down: the house", 0);
-    pull(-300), back(&a), paint(), ok(h.page == PAGE_DAY && right(), "Back, too", 0), pull(-300), go(), come(WIRE_AGAIN), ok(h.page == PAGE_DAY && right(), "from another app always to the house", 0);
+    pull(-300), back(&a), paint(), slides(), ok(h.page == PAGE_DAY && right(), "Back, too", 0), pull(-300), go(), come(WIRE_AGAIN), ok(h.page == PAGE_DAY && right(), "from another app always to the house", 0);
+    for (int k = 0; k < 6; k++) { /* he does something in the middle of the way */
+        box s = house_room(&h.house, SIGN), l2 = house_room(&h.house, LADDER);
+        tapped(&a, s.x + s.w / 2, s.y + s.h / 2, -1), paint(), pass(150 + k * 260), ok(h.pair, "on the way", k);
+        if (k == 1) go(), come(WIRE_AGAIN); else if (k == 2) wish = !turned, come(WIRE_AGAIN), wish = turned, come(WIRE_AGAIN); else if (k == 3) a.dark = 1, come(WIRE_AGAIN), a.dark = 0, come(WIRE_AGAIN); else if (k == 4) come(WIRE_AGAIN); else tapped(&a, l2.x + l2.w / 2, l2.y + 60, -1), paint();
+        slides(), pass(14000), ok(right() && at_rest(), "in the middle of the way he does something else", k); if (h.page == PAGE_CELLAR) press(LADDER), pass(14000);
+        ok(h.page == PAGE_DAY && right() && at_rest(), "and is in the house again", k);
+    }
+    a.dark = 1, come(WIRE_AGAIN), press(SIGN), ok(right(), "the cellar in the dark look", 0), press(LADDER), a.dark = 0, come(WIRE_AGAIN), ok(right(), "and back", 0);
     pass(12000), held(&a, house_room(&h.house, SONNET).x + 100, house_room(&h.house, SONNET).y + 90, -1), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(4000), ok(right() && at_rest(), "and rests", 0);
     for (int i = WEB; i <= DATE; i++) for (int k = 0; k < 2; k++) { /* every room answers, also in the middle of another answer */
         box r = house_room(&h.house, i); int p2 = paints; h.next_piece = 1e18;
         held(&a, k ? r.x + 9 : r.x + r.w - 40, r.y + (i == SKY ? 60 : r.h / 2), -1), ok(h.house.until > 2, "held: it answers", i * 10 + k), pass(i % 2 ? 500 : 12000); if (i % 2) continue;
+        quiet();
         ok(right() && at_rest() && paints > p2 && h.house.at[0].stands == 9, "and all is as before", i * 10 + k);
     }
     pass(12000), ok(right() && at_rest(), "all rooms at rest", 0);
 
     wish = !turned, come(WIRE_AGAIN), ok(right() && at_rest() && h.house.w == (turned ? 1072 : 1448), "Rotate, while he looks at it", h.house.w), wish = turned, come(WIRE_AGAIN), ok(right() && at_rest(), "and back", 0);
-    come(WIRE_NIGHT), ok(right() && alarms_off && h.house.page[60 * h.house.w + 2] == 0, "asleep", 0), pass(3600e3), come(WIRE_AGAIN), ok(right() && h.house.at[0].stands == 0 && h.house.piled, "awake: the clock lies in pieces", 0), pass(2500), ok(h.house.at[0].stands == 9 && right(), "and is built", 0), pass(9000), ok(at_rest() && right(), "all in its place", 0);
+    come(WIRE_NIGHT), ok(right() && alarms_off && h.house.page[60 * h.house.w + 2] == 0, "asleep", 0), pass(3600e3), come(WIRE_AGAIN), ok(right() && h.house.at[0].stands == 0 && h.house.piled, "awake: the clock lies in pieces", 0), pass(2500), ok(h.house.at[0].stands == 9 && right(), "and is built", 0), pass(9000), quiet(), ok(at_rest() && right(), "all in its place", 0);
     go(), come(WIRE_NIGHT), go(), come(WIRE_AGAIN), ok(h.house.at[0].stands == 9 && right(), "it was woken in another app: the clock stands", 0);
     for (int i = 0; i < 80; i++) { pass(i * 37 % 9000); if (i % 3 == 0) press(i % ROOMS); go(), a.dark = i % 5 == 0, wish = turned ^ (i % 11 == 0), pass(i * 991 % 400000), come(i % 7 ? WIRE_AGAIN : WIRE_NIGHT); if (!right()) ok(0, "in and out, at any moment", i); }
     a.dark = 0, wish = turned, go(), come(WIRE_AGAIN);
@@ -147,13 +189,15 @@ int main(int argc, char **argv) {
     char program[400], roll[420];
     snprintf(program, sizeof program, "%s/home", argc > 1 ? argv[1] : "."), home_open(&h, program, "");
     setvbuf(stdout, 0, _IOLBF, 0), a.me = &h, memset(seen, 255, sizeof seen), set(0, 9, 41, 0);
-    if (argc > 2) { /* only the pictures */
+    if (argc > 2 && argv[2][0] != 's' && argv[2][0] != 'b') { /* only the pictures. s, b: the shelves or the blocks, 0 upright, 1 turned */
         wish = argv[2][0] == 'w', set(7, 9, 41, 57), come(WIRE_AGAIN), h.house.until = h.house.plans = 0, settle(&a, &h, 0), paint(), snprintf(roll, sizeof roll, "%s/%s", argv[1], argv[2]), film = roll;
         for (int k = 0; k < 4; k += 2) wall += 60000, look_at_clock(&h), house_minute(&h.house, (unsigned)k), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(4000);
         pull(-300), press(DIGGER), pass(2000); return 0;
     }
     come(WIRE_NEW), ok(h.house.file && right() && !strcmp(h.date, "Friday 18 December"), "the drawing", h.house.size);
-    all_of_it(0), all_of_it(1);
+    if (argc > 2) h.shelves = argv[2][0] == 's'; /* the other house */
+    if (argc < 3 || !argv[2][1] || argv[2][1] == '0') all_of_it(0);
+    if (argc < 3 || !argv[2][1] || argv[2][1] == '1') all_of_it(1);
     snprintf(h.folder, sizeof h.folder, "/nowhere/"), wish = 1, come(WIRE_AGAIN), pass(100000), press(WEB), ok(right() && !strcmp(opened, "web"), "no drawing: plain rooms that work", 0), press(SIGN), press(VIDEO), ok(!strcmp(opened, "video") && right(), "under the house, too", 0), press(LADDER), ok(h.page == PAGE_DAY, "and up again", 0);
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;

@@ -56,6 +56,7 @@ struct ink_app { /* yours: `me`. To read: visible, place, turned, no_power, unde
     int shown, frame, waiting, fresh; /* the page Ink has; its number; the number Ink has not taken yet; SHOW has no answer yet */
     box dirty, behind;             /* to be painted; what the hidden page lacks */
     box window; int rows;          /* the paper that scrolls */
+    int pair, pair_goes;           /* it is two pages; it goes when the page has been painted */
     int dark;                      /* the look it was painted in */
     int leaves;                    /* ink_leaves() was said, or the page is the picture for the sleep */
     box twice[2], film; int film_id, fields, half; /* ink_can_double(), ink_film(), and the channel ink_talk() used last */
@@ -79,6 +80,13 @@ void ink_can_pinch(ink_app *, box part);                     /* two fingers here
 void ink_leaves(ink_app *);                                  /* in `hide`: when he comes back he will find another page than the one he sees now. Otherwise Ink shows him the page as he left it at once, and then what `show` changes */
 void ink_change(ink_app *, box part);                        /* this part looks different now: `draw` is called for it soon */
 void ink_paper(ink_app *, box window, int rows, int place);  /* a paper of so many rows scrolls in this window (always as wide as the page). All of it is new. place: INK_STAY, or go there. After a turn INK_STAY is the same row: right for a list; where lines break anew, name the row at which the same words stand now */
+/* Two pages of the same size, one below the other, and he may pull from one to the other. They are there only while something moves: at rest it is a page as any other.
+ * ink_pair(): rows y .. below bar are one paper now, twice as long; `strip` paints it. place: the row he sees now, 0 or ink_pair_far(). It may be said while his finger already pulls (WIRE_DRAG_BEGIN): then Ink
+ * takes the finger over, and says so with WIRE_CANCEL, `more` -1. ink_pair_go(): it goes there before his eyes. When it rests, `moved` is called: then ink_pair_ends(), and the page is painted as `draw` has it. */
+void ink_pair(ink_app *, int bar, int place);
+static inline int ink_pair_far(const ink_app *a, int bar) { return wire_page(a->turned).h - bar; }
+void ink_pair_go(ink_app *, int place);
+void ink_pair_ends(ink_app *);
 void ink_go(ink_app *, int place);                           /* scroll there. The rows are as they were */
 void ink_over(ink_app *, box);                               /* `draw` paints a small thing in this box of the page (a question, a menu, a footnote) and it lies over the paper; around it, inside the box, the paper shows. The paper stands still meanwhile; a tap in the box has row -1. An empty box: it is gone */
 void ink_grow(ink_app *, int rows);                          /* it is longer or shorter at its end; the rest is as it was */

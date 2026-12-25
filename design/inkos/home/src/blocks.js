@@ -1,6 +1,6 @@
 // Digits of square blocks, with depth: after the pixel 2 in a picture he sent on 25 Dec 2026 ("Can you try for some look like 2?"). Regular squares, standing straight; only the pen's line shakes a little.
 const P = require('../../round2/src/pen.js');
-const SOFT = 3, ROUGH = .9, COLS = 13, ROWS = 26, SIDE = P.WIDE ? 12 : 13, F = {
+const ROUGH = .9, COLS = 13, ROWS = 26, SIDE = P.WIDE ? 12 : 13, F = {
   0: '.....####.... ...#######... ..####.####.. ..###...###.. .####...####. .###.....###. .###.....###. .###.....###. ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### ####.....#### .###.....###. .###.....###. .###.....###. .####...####. ..###...###.. ..####.####.. ...#######... .....####....',
   1: '......##..... ......##..... .....###..... .....###..... ..######..... ..######..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....###..... .....####.... ....#####.... ..#########.. ..#########..',
   2: '....#####.... ..########... ..##..#####.. .###...#####. .###...#####. ####....####. ####....####. ####....####. ####....####. .###....####. .##.....####. .......#####. .......####.. ......#####.. .....#####... .....####.... ....###...... ...##........ ..##......... .##.......... .############ ############# ############# ############# ############# #############',
@@ -14,8 +14,8 @@ const SOFT = 3, ROUGH = .9, COLS = 13, ROWS = 26, SIDE = P.WIDE ? 12 : 13, F = {
   heap: '............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. ............. .....###..... .....###..... ...#######... ...#######... .###########. .###########.' }; // thick and thin strokes, like the one in his picture
 for (const c in F) F[c] = F[c].split(' ');
 // c: the digit; x: its left; y: the foot of its front; dark: a black front with light sides, else a white front with black sides; rows: how many stand, from the foot; s: a block's side
-function blocks(c, x, y, dark, rows = ROWS, seed = 1, s = SIDE) {
-  const g = F[c], DX = 24, DY = -12, n = DX, W = COLS * s + DX + 12, H = ROWS * s - DY + 12, X0 = Math.round(x) - 6, Y0 = Math.round(y - ROWS * s + DY) - 6, id = new Int32Array(W * H);
+function blocks(c, x, y, dark, rows = ROWS, seed = 1, s = SIDE, DX = 24, SOFT = 3, LINE = 2.4) { // DX: how deep
+  const g = F[c], DY = -DX / 2, n = DX, W = COLS * s + DX + 12, H = ROWS * s - DY + 12, X0 = Math.round(x) - 6, Y0 = Math.round(y - ROWS * s + DY) - 6, id = new Int32Array(W * H);
   const cell = (u, v) => { const a = Math.floor(u / s), b = Math.floor(v / s); return a >= 0 && b >= ROWS - rows && a < COLS && b < ROWS && g[b][a] === '#' ? b * COLS + a + 1 : 0; };
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const u = X0 + i - x + 1.3 * P.n1((Y0 + j) / 37, seed) + .5, v = Y0 + j - (y - ROWS * s) + 1.3 * P.n1((X0 + i) / 37, seed + 50) + .5; let was = 0;
@@ -28,6 +28,6 @@ function blocks(c, x, y, dark, rows = ROWS, seed = 1, s = SIDE) {
     const X = X0 + i, Y = Y0 + j, x = Math.round(i + ROUGH * P.n1(Y / 11, seed + 7) + .6 * ROUGH * P.n1(Y / 4.3, seed + 17)), y = Math.round(j + ROUGH * P.n1(X / 11, seed + 27) + .6 * ROUGH * P.n1(X / 4.3, seed + 37));
     const a = Math.max(0, x - SOFT), b = Math.max(0, y - SOFT), c = Math.min(W, x + SOFT + 1), d = Math.min(H, y + SOFT + 1); if (a >= c || b >= d) continue; const all = (c - a) * (d - b), n = sum.map(S => S[d * (W + 1) + c] - S[b * (W + 1) + c] - S[d * (W + 1) + a] + S[b * (W + 1) + a]); let best = 0, most = all - n[0] - n[1] - n[2]; n.forEach((v, q) => { if (v > most) most = v, best = q + 1; }); soft[j * W + i] = best; }
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = soft[j * W + i], X = X0 + i, Y = Y0 + j; if (q && X >= 0 && Y >= 0 && X < P.W && Y < P.H) P.grid[Y * P.W + X] = (q === 1) === !!dark && q !== 2 ? 1 : 0; }
-  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const q = soft[j * W + i]; if (q !== soft[j * W + i + 1] || q !== soft[j * W + W + i]) P.disc(X0 + i + .5, Y0 + j + .5, Math.max(1.7, 2.4 + .9 * P.n1((i + j) / 23, seed + 90) + .4 * P.n1((i - j) / 7, seed + 95)), 1); }
+  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const q = soft[j * W + i]; if (q !== soft[j * W + i + 1] || q !== soft[j * W + W + i]) P.disc(X0 + i + .5, Y0 + j + .5, Math.max(1.7, LINE + .9 * P.n1((i + j) / 23, seed + 90) + .4 * P.n1((i - j) / 7, seed + 95)), 1); }
 }
 module.exports = { blocks, COLS, ROWS, SIDE };

@@ -36,7 +36,7 @@ static void app_rows(const ink *k, const app *a, int y0, int y1, paper *screen) 
     for (int y = over.y; y < over.y + over.h; y++) dots_from(a->memory, page + y * stride + over.x, p.px + y * stride + over.x, (size_t)over.w);
     if (!apps_scrolls(a)) return;
     p.clip = box_cut(p.clip, r->window);
-    look_where(&p, r->window, r->top, r->rows); /* last: the page knows nothing of it */
+    if (!r->ends) look_where(&p, r->window, r->top, r->rows); /* last: the page knows nothing of it */
 }
 
 /* ---- the open apps ---- */
