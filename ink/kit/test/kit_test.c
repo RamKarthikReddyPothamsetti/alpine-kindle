@@ -174,7 +174,7 @@ static void hits(void) {
     CHECK(two.x + two.w == 1016 && two.x - one.x - one.w == KIT.gap), CHECK(kit_header_hit(&h, one.x + one.w + 11, one.y, 0) == 1 && kit_header_hit(&h, two.x - 11, one.y, 0) == 2);
     h.state[1] = KIT_NOT, d = none, CHECK(kit_header_hit(&h, two.x + 9, two.y + 9, &d) == -1 && d.x == 1), CHECK(kit_header_hit(&h, 500, 130, &d) == -1 && d.x == 1);
     const kit_row *r = &scene_rows[1];
-    CHECK(kit_row_hit(&p, 300, r, 100, 350, &d) == 1 && !memcmp(&d, &(box){18, 307, 1038, 170}, sizeof d)), CHECK(kit_row_hit(&p, 300, r, 500, 483, 0) == 0), CHECK(kit_row_hit(&p, 300, r, 990, 350, 0) == 2), CHECK(kit_row_hit(&p, 300, r, 500, 484, 0) == -1 && kit_row_hit(&p, 300, r, 500, 299, 0) == -1), CHECK(kit_row_hit(&p, 300, &scene_rows[3], 500, 350, 0) == -1);
+    box face = kit_row_face((box){0, 300, 1072, KIT.row_two}); CHECK(kit_row_hit(&p, 300, r, 100, 350, &d) == 1 && !memcmp(&d, &face, sizeof d)), CHECK(d.x >= KIT.edge && d.x + d.w <= 1072 - KIT.edge + 8 && d.y > 300 && d.y + d.h < 300 + KIT.row_two), CHECK(kit_row_hit(&p, 300, r, 500, 483, 0) == 0), CHECK(kit_row_hit(&p, 300, r, 990, 350, 0) == 2), CHECK(kit_row_hit(&p, 300, r, 500, 484, 0) == -1 && kit_row_hit(&p, 300, r, 500, 299, 0) == -1), CHECK(kit_row_hit(&p, 300, &scene_rows[3], 500, 350, 0) == -1);
     for (int suns = 0; suns < 2; suns++) {
         kit_slide s = {{60, 132, 952, 88}, 0, 10, suns};
         int last = 0, seen = 0, back = 0;

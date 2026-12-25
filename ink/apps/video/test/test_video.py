@@ -18,9 +18,14 @@ def panel(r, symbol): r.swipe(900, 30, 900, 400); r.until(lambda s: s['sheet'], 
 def panel_away(r): r.tap(900, 1400); r.until(lambda s: not s['sheet'] and not s['due'], 'the panel is away')
 def same(r, what, turned=False):
     """The glass shows what the page says, dot for dot, and black and white only where the film is."""
-    time.sleep(1.2); g, p = r.dump('glass'), r.dump('page')
-    if turned: p = bytes(p[(W - 1 - x) * H + y] for y in range(H) for x in range(W))
-    wrong = sum(a >> 7 != b >> 7 for a, b in zip(g, p)); r.ok(wrong < 40, '%s: %d dots on the glass are not those of the page' % (what, wrong))
+    time.sleep(1.2); end = time.monotonic() + 5            # on a busy computer the last refresh comes later
+    while True:
+        g, p = r.dump('glass'), r.dump('page')
+        if turned: p = bytes(p[(W - 1 - x) * H + y] for y in range(H) for x in range(W))
+        wrong = sum(a >> 7 != b >> 7 for a, b in zip(g, p))
+        if wrong < 40 or time.monotonic() > end: break
+        time.sleep(.3)
+    r.ok(wrong < 40, '%s: %d dots on the glass are not those of the page' % (what, wrong))
 def begin(names, **k):
     r = rig.Rig(BIN, [F[n] for n in names], **k); r.to_video(); end = time.monotonic() + 12
     def empty(p): return sum(v < 100 for y in range(280, 340) for v in p[y * W + 60:y * W + 150]) < 400    # the sign of the first film; the squares of the paper have a few dots too
@@ -105,7 +110,7 @@ def test_away():
     for p in subprocess.run(['pgrep', '-f', r.dir + '/video'], stdout=subprocess.PIPE).stdout.split(): os.kill(int(p), signal.SIGKILL)
     r.front('home'); r.say('open video'); f = r.until(lambda f: f['whole'] == 15 and f['stream'] >= 0, 'Video crashed: it finds the film again', 10, 'film'); r.ok(not f['runs'] and abs(f['ms'] - at) < 6000, 'and about the place: %d, %d' % (f['ms'], at)); r.end()
 def panel_turn(r):                                        # the page lies sideways: the top right corner of the page is the bottom right one of the glass
-    r.swipe(W - 30, 1250, W - 400, 1250); r.until(lambda s: s['sheet'], 'the panel, turned'); r.tap(W - 330, (H - W) // 2 + 110 + 244); time.sleep(.3)
+    r.swipe(W - 30, 1250, W - 400, 1250); r.until(lambda s: s['sheet'], 'the panel, turned'); r.tap(W - 1 - 372, (H - W) // 2 + 880); time.sleep(.3)
 
 def test_late():
     """A far computer: what it says is a third of a second old. When he has stopped the film an old word must not set it going, nor may Video believe that he wants it to play."""

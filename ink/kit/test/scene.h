@@ -25,7 +25,7 @@ static inline void scene(paper *p) {
     for (int i = 0, y = 220; i < 6; y += kit_row_height(&scene_rows[i++])) kit_row_draw(p, y, 0, &scene_rows[i]);
     kit_menu_draw(p, &scene_menu), kit_ask_draw(p, &scene_ask);
     kit_button(p, (box){560, 1500, 200, 78}, "Free", KIT_FREE), kit_button(p, (box){780, 1500, 110, 78}, "On", KIT_ON), kit_button(p, (box){910, 1500, 110, 78}, "Not", KIT_NOT);
-    kit_switch(p, 565, 1640, "On", KIT_ON), kit_switch(p, 780, 1640, "Off", KIT_FREE);
+    kit_switch(p, 565, 1640, 0, "On", KIT_ON), kit_switch(p, 780, 1640, 0, "Off", KIT_FREE);
     kit_words(p, "Copied", 660, 1725), kit_dots(p, 900, 1725, 4, 1);
     for (int i = 0; i < 3; i++) kit_field_draw(p, &scene_fields[i]);
     for (int i = 0; i < 2; i++) { /* the panel has its own place on a screen: here on two pieces of the paper */
