@@ -6,7 +6,7 @@ A=../$1 X=../../text/text.c PUFF=../../../third_party/puff/puff.c
 case "$1" in
 notes) S="$A/*.c $X ../../text/note.c ../../text/draw.c" ;;
 sketch) S="$A/*.c $X ../notes/files.c ../../text/note.c ../../png/png.c" ;;
-sonnet) S="$A/*.c $X ../../text/draw.c ../../text/talk.c" ;;
+sonnet) S="$A/*.c $X ../../text/draw.c ../../text/talk.c ../../crab/crab.c" ;;
 terminal) V=$A/third/libvterm; I="-I$V/include" S="$A/terminal.c $A/draw.c $X keeper.c $A/vt.c" ;; # libvterm is somebody else's: it is built by itself, without our warnings
 files) S="$A/*.c $X $PUFF" ;;
 settings) S="$A/settings.c $A/world_pretend.c" ;;

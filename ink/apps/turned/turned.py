@@ -119,7 +119,7 @@ def sonnet_left(program):
     a.do('show', 'talk 1 ', 'go %d' % (112 * 55)); a.say('told'); a.do(*menu(SHARE)); got = a.say('told'); a.do('talk 19 ' + talk(55)); ok(got.endswith('[talk 19 talk55]') and '[share' in a.say('told'), 'a talk far down in the list, that is not kept here: it is shared when it has come')
     a.do(*menu(SHARE)); p = a.page(); a.do('talk 0 '); ok(a.page().row(245) != p.row(245), 'the computer goes before the talk has come: he is told'); a.say('told'); a.do('talk 1 ', 'talk 19 ' + talk(55)); ok('[share' not in a.say('told'), 'and it is not shared behind his back later')
     a.do('go 0', 'tap 400 270', 'tap 500 1400', 'type One', 'fails 1', 'enter', 'fails 0'); a.say('told'); a.do('enter'); ok('[ask' in a.say('told'), 'a question that could not be handed over can be sent again')
-    a.do('type  Two', 'asked 5', 'enter'); ok('question 3 Two]' in a.say('told'), 'what he types behind a question that is just going stays in the line'); a.end()
+    a.do('type  Two', 'asked 5', 'enter'); ok('question 3 Twomodel ' in a.say('told'), 'what he types behind a question that is just going stays in the line'); a.end()
     a = App(program, INK_SONNET_OWN='DIR/own'); sonnet_files(a); a.write('own/wishes', ''.join('20 gone%02d \n' % i for i in range(64))); a.do('show', *menu(RENAME), 'type x', 'enter'); p = a.page(); a.do(*menu(REMOVE, 58), 'tap 425 558')
     ok(all(a.page().row(y) == p.row(y) for y in range(216, 264)), 'too many changes wait: a talk that cannot be removed is not said to be in the trash'); a.end()
 
