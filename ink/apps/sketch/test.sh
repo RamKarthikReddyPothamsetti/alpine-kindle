@@ -28,6 +28,7 @@ python3 test/test_sketch.py "$T/bin" soak,new,cancel,tools,tap_moves > "$T/a1" 2
 python3 test/test_sketch.py "$T/bin" kill,disk,dark,squares,list > "$T/a2" 2>&1 &
 python3 test/test_sketch.py "$T/bin" import,trash_share,place,draw,nowhere,sleep,spare > "$T/a3" 2>&1 &
 python3 test/test_sketch.py "$T/bin" turned,turned_undo > "$T/a4" 2>&1 &
+sh ../turned/check.sh sketch > "$T/a5" 2>&1 &
 N=0; HERE=$(pwd)
 broken() { # what is broken, the file, the sed command, who must notice: a test of the app (its name), canvas, store or kill
     N=$((N + 1))
@@ -71,9 +72,9 @@ broken "on a turned page lines lie beside the finger" sketch.c 's/n->last_x = m-
 broken "the squares move under the drawing" sketch.h 's/LOWER = 8 \* 48/LOWER = 376/' turned
 broken "Undo at the other end is not seen" sketch.c 's/if (box_empty(on_page(n, b))) other_end(n);//' turned_undo
 wait
-cat "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" "$T/a4" | grep -E 'FAILED|checks,|Error|Traceback' | grep -v '^noticed'
+cat "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" "$T/a4" "$T/a5" | grep -E 'FAILED|checks,|Error|Traceback' | grep -v '^noticed'
 TOTAL=0; BAD=0
-for f in "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" "$T/a4"; do
+for f in "$T/c1" "$T/c2" "$T/c3" "$T/a1" "$T/a2" "$T/a3" "$T/a4" "$T/a5"; do
     set -- $(grep -E '^[0-9]+ checks, [0-9]+ failed' "$f" | tail -1)
     [ -n "$1" ] || { echo "FAILED: no result in $f"; tail -5 "$f"; TOTAL=$((TOTAL + 1)); BAD=$((BAD + 1)); continue; }
     TOTAL=$((TOTAL + $1)); BAD=$((BAD + $3))

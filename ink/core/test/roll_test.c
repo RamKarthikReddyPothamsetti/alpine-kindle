@@ -10,7 +10,7 @@ static int n, bad;
 /* The app's side of the ring: which version of which row lies where. A row is -1 while the app paints it. */
 static struct { int row[WIRE_RING], version[WIRE_RING], truth, id, from, to; double due; } ring;
 static roll r;
-static int asked_twice, asks, lowest, highest;
+static int asked_twice, asks, lowest, highest, tiny;
 static void ask(double now, double slow) {
     int a, b, id = roll_ask(&r, &a, &b);
     if (!id) return;
@@ -42,11 +42,12 @@ static int turn(double now, double slow) {
     int what = roll_step(&r, now, &a, &b);
     if (what == ROLL_MOVED) OK(honest() && (whole() || (r.stuck && now - r.stuck >= (r.finger ? ROLL_PAINTS : ROLL_WAITS))), "at %.0f a hole is shown (top %d, there: %d to %d)", now, r.top, r.lo, r.hi);
     if (what == ROLL_ROWS) OK(there(a, b), "at %.0f rows are shown that are not there: %d to %d", now, a, b);
+    if (what == ROLL_MOVED && was % (r.rows - r.window.h ? r.rows - r.window.h : 1) == 0 && r.top != was && abs(r.top - was) < r.window.h / 12) tiny = r.top - was;
     if (what == ROLL_MOVED) lowest = r.top - was < lowest ? r.top - was : lowest, highest = r.top - was > highest ? r.top - was : highest;
     ask(now, slow);
     return what;
 }
-static void begin(int rows, int place) { memset(&r, 0, sizeof r), memset(&ring, 0, sizeof ring), roll_paper(&r, (box){0, 120, 1072, 1328}, rows, place, 1), lowest = highest = asks = 0; }
+static void begin(int rows, int place) { memset(&r, 0, sizeof r), memset(&ring, 0, sizeof ring), roll_paper(&r, (box){0, 120, 1072, 1328}, rows, place, 1), lowest = highest = asks = tiny = 0; }
 
 int main(void) {
     int a, b;
@@ -97,6 +98,7 @@ int main(void) {
         int rested = 0;
         for (double stop = t + 6000; t < stop; t += 5) { turn(t, slow); if (roll_rests(&r) && !rested) rested = (int)(6000 - stop + t); }
         OK(r.top == goal && roll_rests(&r) && rested && rested < 3200 + 8 * slow && roll_next(&r) > 1e17, "slow %d, %d: it rests at %d, where it should: %d, after %d ms", slow, how, r.top, goal, rested);
+        if (how < 2) OK(tiny == 0, "slow %d, %d: a first step of %d", slow, how, tiny);
         OK(lowest >= -far / 6 && highest <= far / 6, "slow %d, %d: he can follow it: steps of %d to %d", slow, how, lowest, highest);
     }
     { /* a paper that is taken away: nothing is due */

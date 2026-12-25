@@ -237,10 +237,12 @@ int store_import(const store *s, const char *dir, const char *own, uint8_t *dots
             break;
         }
         size_t at = strlen(list);
-        if (result || at + strlen(key) + STORE_NAME + 2 >= sizeof list) { result = -1; break; }
-        snprintf(list + at, sizeof list - at, "%s%s\n", key, file_made ? made : "-"); /* a picture that is no drawing of today's Sketch is noted, too, and left alone */
-        if (store_put(s, own, "imported", list, strlen(list))) { result = -1; break; }
-        result = file_made;
+        if (!result && at + strlen(key) + STORE_NAME + 2 < sizeof list) {
+            snprintf(list + at, sizeof list - at, "%s%s\n", key, file_made ? made : "-"); /* a picture that is no drawing of today's Sketch is noted, too, and left alone */
+            if (!store_put(s, own, "imported", list, strlen(list))) { result = file_made; continue; }
+        }
+        if (file_made) snprintf(path, sizeof path, "%s/%s", dir, made), unlink(path); /* not noted, it would be copied again each time */
+        result = -1;
     }
     closedir(d);
     return result;

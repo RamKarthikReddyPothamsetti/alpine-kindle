@@ -4,7 +4,9 @@
  *   swipe X Y FAR a finger that goes so far to the right (or left, -FAR)
  *   runs ROW      the same, but the paper still runs: the app has not heard where it is
  *   type WORDS, key NAME, enter           go ROW     he scrolls there   talk TYPE WORDS     its half on the computer says so (\n: a line end)
- *   ring ID       what the app has told Ink to ring with this number rings now
+ *   ring ID [WHEN]  what the app has told Ink to ring with this number rings now; it was due at WHEN
+ *   told          what the app has said to Ink since the last `told`: rings, shares, questions, words to its half, leaving      fails 0|1   nothing can be handed to Ink
+ *   asked ID      Ink has the question the app handed over, and this is its number
  *   given PATH    the next `show` finds this file waiting               dark 0|1
  *   hide          he leaves; the answer is what Ink keeps of it: ROW PLACE
  *   page FILE     what he sees now, as a PGM picture                    wait MS             timers and what the app watches go on meanwhile
@@ -12,15 +14,22 @@
 #include "app.h"
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
-static struct { char given[1024], opened[256], bad[200]; int bads, papers, shown, runs; } s; /* runs: Ink has the paper there already; 0: where the app thinks */
+static struct { char given[1024], opened[256], bad[200], told[1 << 14]; int bads, papers, shown, runs, fails; } s; /* runs: Ink has the paper there already; 0: where the app thinks */
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void bad(const char *what) { if (!s.bads++) snprintf(s.bad, sizeof s.bad, "%s", what); }
+static void told(const char *how, ...) { /* one thing after the other, on one line */
+    size_t n = strlen(s.told);
+    va_list v;
+    va_start(v, how), vsnprintf(s.told + n, sizeof s.told - n, how, v), va_end(v);
+    for (char *c = s.told + n; *c; c++) if (*c == '\n') *c = ' ';
+}
 /* As app.c: in the other shape the paper and what lay over it are forgotten, and so is all that has a place. */
 static void shape(ink_app *a) {
     int turned = a->can && a->wish;
@@ -93,7 +102,10 @@ static void said(ink_app *a, char *line) {
         if (a->on->thing) a->on->thing(a, a->window.w / 2, a->window.y + a->window.h / 2, a->place + a->window.h / 2);
         a->place = x < 0 ? 0 : x > last(a) ? last(a) : x; if (a->on->moved) a->on->moved(a, a->place);
     }
-    else if (!strcmp(line, "ring")) { if (a->on->rang) a->on->rang(a, x, (long)time(0), ""); }
+    else if (!strcmp(line, "ring")) { if (a->on->rang) a->on->rang(a, x, y ? y : (long)time(0), ""); }
+    else if (!strcmp(line, "asked")) a->on->asked(a, &(wire){.what = WIRE_ASKED, .kind = WIRE_ASK_NUMBER, .id = x});
+    else if (!strcmp(line, "told")) { printf("told:%s\n", s.told), s.told[0] = 0; return; }
+    else if (!strcmp(line, "fails")) s.fails = x;
     else if (!strcmp(line, "runs")) s.runs = x;
     else if (!strcmp(line, "given")) snprintf(s.given, sizeof s.given, "%s", rest);
     else if (!strcmp(line, "dark")) kit_use(x ? KIT_DARK : KIT_DAY), a->on->show(a, "", WIRE_AGAIN);
@@ -167,12 +179,12 @@ void ink_own_esc(ink_app *a, int own) { a->own_esc = own; }
 void ink_look(ink_app *a, int look, box part) { (void)a, (void)look, (void)part; }
 void ink_keys(ink_app *a, int kind, const char *before, const char *after) { (void)before, (void)after, a->keys = kind; }
 int  ink_copy(ink_app *a, const void *clip, int n) { (void)a, (void)clip, (void)n; return 1; }
-int  ink_share(ink_app *a, const void *clip, int n, int more) { (void)a, (void)clip, (void)n, (void)more; return 1; }
-void ink_share_file(ink_app *a, const char *path, const char *name, int more) { (void)a, (void)path, (void)name, (void)more; }
+int  ink_share(ink_app *a, const void *clip, int n, int more) { (void)a, (void)clip, (void)more, told(" [share %d bytes]", n); return !s.fails; }
+void ink_share_file(ink_app *a, const char *path, const char *name, int more) { (void)a, (void)more, told(" [share %s as %s]", path, name); }
 void ink_send(ink_app *a, int id, const ink_seen *seen) { (void)a, (void)id, (void)seen; }
 int  ink_ask(ink_app *a, const void *clip, int n) { (void)a, (void)clip, (void)n; return 1; }
-int  ink_ask_this(ink_app *a, const void *parts, int n) { (void)a, (void)parts, (void)n; return 1; }
-void ink_ring(ink_app *a, int id, long when, const char *text) { (void)a, (void)id, (void)when, (void)text; }
+int  ink_ask_this(ink_app *a, const void *parts, int n) { (void)a, (void)parts, told(" [ask %.*s]", n, (const char *)parts); return !s.fails; }
+void ink_ring(ink_app *a, int id, long when, const char *text) { (void)a, told(" [ring %d %ld %s]", id, when, text); }
 void ink_set(ink_app *a, int what, int value) { (void)a, (void)what, (void)value; }
 int  ink_saver(const ink_app *a) { (void)a; return 0; }
 void ink_film(ink_app *a, int id, box part, int fields) { a->film = part, a->film_id = id, a->fields = fields; }
@@ -182,7 +194,7 @@ void ink_open_app(ink_app *a, const char *name) { (void)a, snprintf(s.opened, si
 int  ink_open_file(ink_app *a, const char *name, const char *path) { (void)path; return ink_open_app(a, name), 1; }
 int  ink_file_given(ink_app *a, char *path, int room) { (void)a; int n = snprintf(path, (size_t)room, "%s", s.given); s.given[0] = 0; return n > 0 && n < room; }
 void ink_system(ink_app *a, int what) { (void)a, (void)what; }
-void ink_talk(ink_app *a, int channel, int type, const char *text) { (void)a, (void)channel, (void)type, (void)text; }
-void ink_leave(ink_app *a) { (void)a, snprintf(s.opened, sizeof s.opened, "(left)"); }
+void ink_talk(ink_app *a, int channel, int type, const char *text) { (void)a, (void)channel, told(" [talk %d %s]", type, text); }
+void ink_leave(ink_app *a) { (void)a, told(" [leave]"), snprintf(s.opened, sizeof s.opened, "(left)"); }
 void ink_timer(ink_app *a, int ms) { a->alarm = ms < 0 ? 0 : now() + ms; }
 void ink_watch(ink_app *a, int fd, int on) { for (int i = 0; i < 4; i++) if (a->watch[i] == (on ? -1 : fd)) { a->watch[i] = on ? fd : -1; return; } }

@@ -364,9 +364,9 @@ static void show(ink_app *a, const char *place, int kind) {
     wifi *n = a->me;
     (void)place, (void)kind;
     ink_can_turn(a, 1);
-    int only_turned = n->here && n->turned != a->turned;
-    n->here = 1, n->turned = a->turned;
-    if (only_turned) { /* he is where he was: what he typed, and a join that goes on, stay */
+    int stays = n->here;
+    n->here = 1;
+    if (stays) { /* turned, or in the other look. He is where he was: what he typed, and a join that goes on, stay */
         int most = wifi_rows(n) - wifi_window(n).h;
         n->over = 0;
         if (n->page == P_LIST) ink_paper(a, wifi_window(n), wifi_rows(n), a->place < most ? a->place : most);

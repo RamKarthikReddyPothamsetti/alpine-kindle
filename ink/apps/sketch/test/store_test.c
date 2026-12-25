@@ -155,6 +155,14 @@ int main(int argc, char **argv) {
     char own[400];
     snprintf(own, sizeof own, "%s/own", dir), mkdir(own, 0755);
     CHECK(store_import(&st, list, own, a, saved) == 0, "no pictures: nothing to copy");
+    uint8_t bmp[14 + 40 + 1024 + CANVAS_W] = {'B', 'M', [10] = 1078 & 255, [11] = 1078 >> 8, [14] = 40, [18] = CANVAS_W & 255, [19] = CANVAS_W >> 8, [22] = 1, [26] = 1, [28] = 8}; /* one row */
+    store_put(&st, list, "canvas.bmp", bmp, sizeof bmp);
+    fault f = {"open", 2, 0, -ENOSPC}; /* the first is the drawing, the second the list of what was copied */
+    st.watch = watch, st.me = &f;
+    int r = store_import(&st, list, own, a, saved);
+    st.watch = 0;
+    CHECK(r == -1 && files_in(list, ".ink") == 5, "a copy that cannot be noted is taken back, or it would be made again each time (%d, %d drawings)", r, files_in(list, ".ink"));
+    CHECK(store_import(&st, list, own, a, saved) == 1 && files_in(list, ".ink") == 6, "and is made when there is room");
     printf("%d checks, %d failed\n", checks, failed);
     char cmd[500];
     snprintf(cmd, sizeof cmd, "chmod -R u+w %s; rm -rf %s", dir, dir);

@@ -179,7 +179,8 @@ int roll_step(roll *r, double now, int *from, int *to) {
     if (r->run.on && can == r->top) r->next = fmax(r->next, now + HOLD_MS); /* nothing new to show yet: it need not look all the time */
     if (r->run.on && r->ends && r->seen && can >= 0) { /* he shall see the whole way: no step is longer than a sixth of the window, however late it comes, and the first one waits until there are rows for it */
         const int step = r->window.h / 6, far = can - r->top;
-        if (abs(far) < step && can != target(r) && r->ask_id) { r->next = fmax(r->next, now + HOLD_MS); return ROLL_STILL; }
+        const int first = r->top == 0 || r->top == last_top(r);
+        if ((abs(far) < step && can != target(r) && r->ask_id) || (first && abs(far) < step / 2)) { r->next = fmax(r->next, now + HOLD_MS); return ROLL_STILL; }
         if (abs(far) > step) can = r->top + (far > 0 ? step : -step), coast_hold(&r->run, now, can), r->at = can;
     }
     if (waits(r, can)) return ROLL_STILL;

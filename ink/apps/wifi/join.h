@@ -14,7 +14,7 @@ typedef struct {
     double patience;        /* ms a join may take before "did not answer"; 0: 30 seconds */
 } join_target;
 typedef struct {
-    wpa *w; int phase, why, id, added, previous, saw_link, moved_on, level;
+    wpa *w; int phase, why, id, added, previous, saw_link, moved_on, level, missed; /* missed: the last question had no answer */
     double began, linked, last_list;
     known before[KNOWN_MOST]; int n_before;
     int secure; double patience;

@@ -36,8 +36,11 @@ static void keeps(int app) {
             vt_open(&vt, &all->s[0], rows, cols, answer, 0), vt_feed(&vt, text, n), all->s[0].id = 1, all->many = 1, news = 1;
             snprintf(all->s[0].name, sizeof all->s[0].name, "garden");
         }
-        if (m.what == SAY_TEXT && vt.vt) vt_feed(&vt, m.text, strlen(m.text)), news = 1;
+        else if (m.what == SAY_NEW) all->s[1] = all->s[0], all->s[1].id = 2, all->order[1] = 1, all->many = 2, news = 1; /* a second one, that looks the same */
+        if (m.what == SAY_TEXT && !strcmp(m.text, "exit")) usleep(300000), all->many = 1, all->s[1].id = 0, news = 1; /* it ends a moment later */
+        else if (m.what == SAY_TEXT && vt.vt) vt_feed(&vt, m.text, strlen(m.text)), news = 1;
         if (m.what == SAY_KEY && vt.vt) vt_feed(&vt, "\r\n$ ", 4), news = 1;
+        if (m.what == SAY_CLOSE || m.what == SAY_NAME) { FILE *f = fopen("done", "a"); if (f) fprintf(f, "%s %d\n", m.what == SAY_CLOSE ? "close" : "name", m.id), fclose(f); }
         if (m.what == SAY_LOOKED) looked = 1;
         if (!news || !looked) continue;
         if (vt.vt) vt_publish(&vt);

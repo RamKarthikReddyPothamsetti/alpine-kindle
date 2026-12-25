@@ -1,5 +1,6 @@
 """An app turned a quarter, and back: python3 turned.py APP PROGRAM. The program is the real app with stand.c in the place of Ink (check.sh builds it).
-For every page of the app: it fills the turned page, nothing lies beside it, his place is kept, and turned back it is dot for dot the page it was."""
+For every page of the app: it fills the turned page, nothing lies beside it, his place is kept, and turned back it is dot for dot the page it was.
+APP_left: what is left when something comes between: a file that cannot be read or written, the dark look, a line that breaks, two things at once."""
 import os, shutil, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '../../..')
 W, H = 1072, 1448
@@ -86,6 +87,20 @@ def notes(program):
     a.do('tap 700 400', 'type Xy'); s = a.state(); ok(s['keys'] and s['y'] + s['high'] == 528, 'he types on the turned page, above the keyboard: %s' % s); a.do('turn 0'); s = a.state(); ok(s['keys'] and s['y'] + s['high'] == 846, 'and goes on upright: %s' % s)
     a.do('turn 1', 'back', 'hold 700 400', 'turn 0', 'turn 1', 'back', 'back', 'show'); ok('Xy' in open(a.dir + '/n/a.txt').read(), 'what he typed is kept'); a.end()
 
+def words(p, y0, y1): return p.dark(0, y0, W, y1) - (y1 - y0) // 48 * p.dark(0, 1368, W, 1416) # more than the squares of the paper, which come every 48 rows; there is nothing else at the end of the page
+def notes_left(program):
+    a = App(program, INK_NOTES='DIR/n', INK_TRASH='DIR/trash', INK_NOTES_OWN='DIR/own'); os.mkdir(a.dir + '/n', 0); a.do('show'); p = a.page(); os.chmod(a.dir + '/n', 0o755)
+    ok(words(p, 216, 264) and not words(p, 312, 888), 'a folder that cannot be read: it does not say that there are no notes'); a.end()
+
+def sketch_left(program):
+    sys.path.insert(0, HERE + '/../sketch/test'); from ink import CW, CH, read_png, write_ink
+    a = App(program, INK_SKETCHES='DIR/sk', INK_TRASH='DIR/trash', INK_SKETCH_OWN='DIR/own'); os.mkdir(a.dir + '/sk', 0); a.do('show'); p = a.page(); os.chmod(a.dir + '/sk', 0o755)
+    ok(words(p, 216, 264) and not words(p, 312, 888), 'a folder that cannot be read: it does not say that there are no drawings')
+    for i in range(2): write_ink(a.dir + '/sk/d%d.ink' % i, bytes([90 * i]) * CW * CH, 1700000000 + i)
+    def share(i): a.do('hold 500 %d' % (306 + 184 * i), 'tap 536 %d' % (488 + 184 * i)); return a.say('told').split('[share ')[1].split(' as ')[0]
+    a.do('show'); a.say('told'); one = share(0); os.utime(one, (time.time() - 2 * 86400,) * 2); two = share(1)
+    ok(os.path.exists(one) and [read_png(f)[2][0] for f in (one, two)] == [90, 0], 'two drawings of one minute, shared while the computer is away for days: both pictures wait for it'); a.end()
+
 part = lambda name, data: '%s %d\n%s' % (name, len(data.encode()), data)
 def sonnet_files(a):
     a.write('own/list', ''.join('talk%02d\t%d\tTalk number %d\n' % (i, 1766000000 - 90000 * i, i) for i in range(30)))
@@ -98,6 +113,16 @@ def sonnet(program):
     a.do('turn 1', 'hold 400 330'); s = a.state(); ok(s['cover'] and not s['keys'], 'marked above the keys of a turned page: they make room for the menu: %s' % s); a.page(); a.do('turn 0'); ok(not a.state()['cover'], 'a menu goes when he turns the page'); a.do('back')
     a.do('turn 1', 'hold 400 500'); q = a.page(); ok(a.state()['cover'] == 1, 'a menu in the turned list'); a.end()
 
+def sonnet_left(program):
+    talk = lambda i: (part('talk', 'talk%02d' % i) + part('title', 'T') + part('me', 'Hi') + part('ai', 'Yes')).replace('\n', '\\n'); menu = lambda y, down=0: ('hold 400 %d' % (270 + down), 'tap 536 %d' % (y + down)); RENAME, SHARE, REMOVE = 418, 510, 602
+    a = App(program, INK_SONNET_OWN='DIR/own'); a.write('own/list', ''.join('talk%02d\t%d\tTalk number %d\n' % (i, 1766000000 - 90000 * i, i) for i in range(70)))
+    a.do('show', 'talk 1 ', 'go %d' % (112 * 55)); a.say('told'); a.do(*menu(SHARE)); got = a.say('told'); a.do('talk 19 ' + talk(55)); ok(got.endswith('[talk 19 talk55]') and '[share' in a.say('told'), 'a talk far down in the list, that is not kept here: it is shared when it has come')
+    a.do(*menu(SHARE)); p = a.page(); a.do('talk 0 '); ok(a.page().row(245) != p.row(245), 'the computer goes before the talk has come: he is told'); a.say('told'); a.do('talk 1 ', 'talk 19 ' + talk(55)); ok('[share' not in a.say('told'), 'and it is not shared behind his back later')
+    a.do('go 0', 'tap 400 270', 'tap 500 1400', 'type One', 'fails 1', 'enter', 'fails 0'); a.say('told'); a.do('enter'); ok('[ask' in a.say('told'), 'a question that could not be handed over can be sent again')
+    a.do('type  Two', 'asked 5', 'enter'); ok('question 3 Two]' in a.say('told'), 'what he types behind a question that is just going stays in the line'); a.end()
+    a = App(program, INK_SONNET_OWN='DIR/own'); sonnet_files(a); a.write('own/wishes', ''.join('20 gone%02d \n' % i for i in range(64))); a.do('show', *menu(RENAME), 'type x', 'enter'); p = a.page(); a.do(*menu(REMOVE, 58), 'tap 425 558')
+    ok(all(a.page().row(y) == p.row(y) for y in range(216, 264)), 'too many changes wait: a talk that cannot be removed is not said to be in the trash'); a.end()
+
 def terminal_files(a): a.write('text', ''.join('%d %s%s\r\n' % (i, 'and some words that make it longer ' * (i % 4 + 1), '.') if i % 25 else '=' * 80 + '\r\n' for i in range(400)) + '$ ')
 def terminal(program):
     a = App(program); terminal_files(a); size = lambda: open(a.dir + '/size').read()
@@ -108,6 +133,12 @@ def terminal(program):
     a.do('turn 0'); a.say('go %d' % (34 * 200 + 7)); turns(a, 'far up'); same_words(a, 'far up', 34 * 100, 34, 0, 34, 24)
     a.do('go %d' % (34 * 200), 'turn 1'); one = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == one, 'to and fro is the same line'); a.say('go %d' % (one + 340)); two = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == two, 'also after he scrolled the turned page')
     a.do('hold 85 600'); ok(a.state()['cover'], 'a menu'); a.page(); a.say('turn 0'); ok(not a.state()['cover'], 'a menu goes when he turns the page'); a.do('turn 1', 'hold 400 50'); ok(a.state()['cover'], 'the menu of the name'); a.page(); a.do('back', 'tap 1390 50'); a.end()
+
+def terminal_left(program):
+    for what, then in (('Close', ('hold 400 50', 'wait 600', 'tap 350 278')), ('a new name', ('hold 400 50', 'tap 350 186', 'type x', 'wait 600', 'enter'))):
+        a = App(program); terminal_files(a); a.do('show', 'wait 300', 'tap 1010 50', 'wait 300', 'type exit', *then); a.say('wait 100'); done = os.path.exists(a.dir + '/done') and open(a.dir + '/done').read()
+        ok(not done, 'the shell ends by itself while he chooses %s for it: the one that takes its place is left alone: %s' % (what, done)); a.end()
+    a = App(program); terminal_files(a); a.do('show', 'wait 300', 'tap 1010 50', 'wait 300', 'hold 400 50', 'tap 350 278', 'wait 100'); ok(open(a.dir + '/done').read() == 'close 2\n', 'one that is still there is closed'); a.end()
 
 def files_files(a):
     [a.write('us/f%02d/x%d.txt' % (i, i), 'x') for i in range(6)]; [a.write('us/n%02d.txt' % i, 'Note %d' % i, 90000 * i) for i in range(20)]
@@ -138,6 +169,11 @@ def wifi(program):
     a.do('tap 100 474'); r = a.page(); ok(r != q, 'Show is above the keyboard'); a.do('turn 0', 'turn 1'); ok(a.page() == r, 'what he typed is still there'); a.do('key Cmd+a', 'key Backspace', 'type a', 'enter'); ok(a.page() != r and a.state()['keys'], 'too short: he hears it'); a.do('back', 'turn 0')
     a.do('tap 950 119'); turns(a, 'the campus page'); a.end()
 
+def wifi_left(program):
+    a = App(program, **WIFI); a.do('show'); quiet = a.page(); a.do('tap 700 119', 'type Attic'); p = a.page(); a.do('dark 1', 'dark 0'); ok(a.state()['keys'] and a.page() == p, 'the dark look while he types a name: what he typed is still there')
+    a.do('enter', 'enter'); p = a.page(); a.do('dark 1', 'dark 0'); ok(p != quiet and a.page() == p, 'the dark look while a network is joined: that goes on')
+    a.write('mute', ''); a.do('wait 1200'); ok(not os.path.exists(a.dir + '/mute') and a.page() == p, 'one answer that is missing does not end it, and leaves nothing half done'); a.end()
+
 CLOCK = dict(INK_CLOCK_FILE='DIR/alarms')
 def clock_files(a): a.write('alarms', 'minutes 99\ntimer 0 0 0\nalarm 1 7 0 1\nalarm 0 12 55 2\nalarm 1 22 30 0\n')
 def clock(program):
@@ -145,6 +181,13 @@ def clock(program):
     a.do('turn 1'); p = a.page(); a.do('tap 1340 370'); ok(a.page() != p, 'the switch of an alarm at the right works'); a.do('tap 1340 370'); ok(a.page() == p, 'and back'); a.do('tap 640 598', 'tap 640 598'); q = a.page(); ok(q == p, '99 minutes are the most'); a.do('tap 150 598'); ok(a.page() != p, 'a minute less'); a.do('tap 640 598')
     a.do('hold 900 370'); q = a.page(); ok(q != p, 'a menu'); a.do('turn 0', 'turn 1'); ok(a.page() == p, 'a menu goes when he turns the page'); a.do('tap 900 670'); q = a.page(); a.do('back'); r = a.page(); ok(q != p and r != p and r.dark(786, 720, H - 56, 770) > 200, 'the fourth alarm is there, and there is room for no more'); a.do('turn 0')
     a.do('tap 400 1010'); turns(a, 'an alarm'); a.do('back', 'ring 1'); turns(a, 'it rings'); a.do('tap 500 760', 'ring 100'); turns(a, 'the timer rings'); a.end()
+
+def clock_left(program):
+    a = App(program, INK_AHEAD='DIR/ahead', **CLOCK); clock_files(a); a.do('show'); now = int(time.time())
+    a.say('ring 1 %d' % now); p = a.page(); a.write('ahead', '200'); a.do('hide', 'show'); ok(a.page() == p, 'he looks at it again after three minutes: it still rang on time')
+    a.say('told'); a.say('ring 100 %d' % (now + 200)); p = a.page(); a.do('tap 500 760'); got, q = a.say('told'), a.page(); ok('[ring 100 0 ]' in got and '[leave]' not in got and q != p, 'the timer ends while an alarm rings: Stop ends the timer, and he sees the alarm that still rings: ' + got)
+    a.do('tap 500 760'); got = a.say('told'); ok('[ring 1 0 ]' in got and '[leave]' in got, 'Stop again ends that one, too: ' + got); a.end()
+    a = App(program, INK_CLOCK_FILE='DIR/none/alarms'); a.do('show'); p = a.page(); a.do('ring 1'); ok(a.page() != p, 'an alarm that Ink knows and the file does not: it rings all the same'); a.end()
 
 BOOKS = dict(INK_BOOKS='DIR/docs', INK_BOOKS_OWN='DIR/own', INK_BOOKS_BEFORE='DIR/reader', INK_TRASH='DIR/trash', INK_BOOKS_WORK='DIR/work', INK_DICTIONARIES='DIR/none')
 def books_files(a):
@@ -164,6 +207,7 @@ def books(program):
 
 if __name__ == '__main__':
     t = time.time()
-    try: globals()[sys.argv[1]](os.path.abspath(sys.argv[2]))
-    except Exception as e: ok(False, ('%s: %r' % (sys.argv[1], e))[:3000])
+    for name in (sys.argv[1], sys.argv[1] + '_left'):
+        try: name in globals() and globals()[name](os.path.abspath(sys.argv[2]))
+        except Exception as e: ok(False, ('%s: %r' % (name, e))[:3000])
     print('turned: %.1f s' % (time.time() - t)); print('%d checks, %d failed' % (checks, failed)); sys.exit(failed > 0)

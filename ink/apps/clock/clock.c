@@ -22,7 +22,7 @@ typedef struct {
     enum page page;
     int turned;                                          /* how the page was at the last `show` */
     int editing, menu;                                   /* the alarm that is edited; the alarm whose menu is open, -1 none */
-    struct { int id; long when; char text[96]; } ringing; /* id 0: nothing */
+    struct ringing { int id, late; long when; char text[96]; } ringing[SLOTS + 1]; /* the alarms, and last the timer: several may ring at once. id 0: this one does not */
     char shown_time[16], shown_left[16];                 /* as painted: only what differs is painted again */
 } face;
 
@@ -36,6 +36,11 @@ static long wall(void) {
     return (long)time(0) + ahead;
 }
 static long timer_left(const face *c) { return c->s.timer == TIMER_RUNNING ? c->s.end - wall() : c->s.timer == TIMER_PAUSED ? c->s.left : 0; }
+static struct ringing *ringing(face *c) { /* the one he sees: the newest. 0: nothing rings */
+    struct ringing *r = 0;
+    for (int i = 0; i <= SLOTS; i++) if (c->ringing[i].id && (!r || c->ringing[i].when > r->when)) r = &c->ringing[i];
+    return r;
+}
 static void alarm_words(const alarm_def *al, char out[96]) { char t[16]; rules_time_text(al->hour, al->minute, t), snprintf(out, 96, "Alarm %s", t); }
 
 /* ---- what Ink keeps ---- */
@@ -160,16 +165,16 @@ static void draw_edit(face *c, paper *p) {
 }
 static void draw_ring(face *c, paper *p) {
     char t[16];
-    int timer = c->ringing.id == TIMER_ID;
-    time_t when = c->ringing.when;
+    const struct ringing *r = ringing(c);
+    time_t when = r->when;
     struct tm tm;
     localtime_r(&when, &tm);
     rules_time_text(tm.tm_hour, tm.tm_min, t);
-    if (timer) big(p, "Timer finished", p->w / 2, 400, 100, KIT_MIDDLE);
+    if (r->id == TIMER_ID) big(p, "Timer finished", p->w / 2, 400, 100, KIT_MIDDLE);
     else big(p, t, p->w / 2, 420, 170, KIT_MIDDLE), words(p, 40, p->w / 2 - kit_width(KIT_PLAIN, 40, "Alarm") / 2, 470, "Alarm");
-    if (wall() - c->ringing.when > LATE_S) {
+    if (r->late) { /* it was off, or an old app had the screen */
         char late[64];
-        snprintf(late, sizeof late, "The Kindle was off at %s.", t);
+        snprintf(late, sizeof late, "It couldn't ring at %s.", t);
         words(p, 34, p->w / 2 - kit_width(KIT_PLAIN, 34, late) / 2, 560, late);
     }
     hit h[HITS];
@@ -217,15 +222,16 @@ static void hide(ink_app *a, char place[WIRE_TEXT]) {
 }
 static void rang(ink_app *a, int id, long when, const char *text) {
     face *c = a->me;
-    int i = (id - 1) % SLOTS;
-    if (id != TIMER_ID) {
-        if (id < 1 || i >= c->s.n) { ink_ring(a, id, 0, ""); return; } /* an alarm that is gone */
+    int i = id == TIMER_ID ? SLOTS : (id - 1) % SLOTS;
+    if (i < 0) return;
+    if (i == SLOTS) c->s.timer = TIMER_IDLE;
+    else if (i < c->s.n) { /* else our file could not be written, and only Ink knows this alarm: it rings all the same */
         alarm_def *al = &c->s.alarm[i];
         if (al->repeat == REPEAT_ONCE) al->on = 0;
         else { long now = wall(); ink_ring(a, id > SLOTS ? id - SLOTS : id + SLOTS, rules_next(al, when > now ? when : now), text); } /* the next one is kept in the other place */
-    } else c->s.timer = TIMER_IDLE;
+    }
     keep(c);
-    c->ringing.id = id, c->ringing.when = when, snprintf(c->ringing.text, sizeof c->ringing.text, "%s", text);
+    c->ringing[i] = (struct ringing){.id = id, .late = wall() - when > LATE_S, .when = when}, snprintf(c->ringing[i].text, sizeof c->ringing[i].text, "%s", text);
     c->page = P_RING, c->menu = -1;
     ink_change(a, ink_all(a)), tick(a);
 }
@@ -254,11 +260,12 @@ static void delete_alarm(face *c, int i) {
     memmove(c->s.alarm + i, c->s.alarm + i + 1, (size_t)(--c->s.n - i) * sizeof *c->s.alarm);
     alarms_set_from(c, i), keep(c);
 }
-static void finish_ring(face *c, int again) { /* Stop, or In 5 minutes: then he is where he was */
+static void finish_ring(face *c, int again) { /* Stop, or In 5 minutes: then he sees what else rings, or is where he was */
     ink_app *a = c->a;
-    if (again) ink_ring(a, c->ringing.id, wall() + SNOOZE_S, c->ringing.text); else ink_ring(a, c->ringing.id, 0, "");
-    c->ringing.id = 0, c->page = P_MAIN;
-    ink_leave(a);
+    struct ringing *r = ringing(c);
+    if (again) ink_ring(a, r->id, wall() + SNOOZE_S, r->text); else ink_ring(a, r->id, 0, "");
+    r->id = 0;
+    if (ringing(c)) ink_change(a, ink_all(a)); else c->page = P_MAIN, ink_leave(a);
 }
 static void tapped(ink_app *a, int x, int y, int row) {
     face *c = a->me;

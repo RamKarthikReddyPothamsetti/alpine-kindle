@@ -9,6 +9,7 @@ void wpa_close(wpa *w) { (void)w; }
 int wpa_ask(wpa *w, const char *cmd, char *reply, size_t room, int ms) {
     int n = 0;
     (void)w, (void)ms, reply[0] = 0;
+    if (!strcmp(cmd, "STATUS") && !remove("mute")) return -1; /* the test wants one answer to be missing */
     if (!strcmp(cmd, "STATUS")) n = snprintf(reply, room, "bssid=02:00:00:00:00:01\nssid=Home\nid=0\nwpa_state=COMPLETED\nip_address=10.0.0.7\n");
     else if (!strcmp(cmd, "LIST_NETWORKS")) n = snprintf(reply, room, "network id / ssid / bssid / flags\n0\tHome\tany\t[CURRENT]\n1\tLibrary\tany\t\n");
     else if (!strcmp(cmd, "SCAN_RESULTS")) {

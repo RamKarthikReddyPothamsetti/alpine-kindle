@@ -28,7 +28,7 @@ typedef struct {
     char dir[200], own[200], own_settings[220], trash[200];             /* the drawings; what is only ours: settings, shared pictures, copies that found no room; the trash of the whole Kindle */
     int page, turned;                                /* LIST or DRAW; the page lay sideways when it was shown last */
     canvas *c; store st; uint8_t *scratch;           /* scratch: the dots of another drawing, for a copy, a picture to share, the old Sketch's pictures */
-    store_item item[MOST]; int many;
+    store_item item[MOST]; int many;                 /* -1: the folder cannot be read */
     char line[120]; double line_until;               /* what he should know; 0: until it is no longer true */
     char gone[STORE_NAME]; double gone_until;        /* the drawing that went to the trash just now, and until when he can get it back */
     int importing;                                   /* pictures of the old Sketch are still to be copied */

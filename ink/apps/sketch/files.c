@@ -57,15 +57,17 @@ int share_picture(sketch *n, const uint8_t *dots, long long when) {
     time_t at = (time_t)when, now = time(0);
     snprintf(folder, sizeof folder, "%s/share", n->own);
     mkdir(n->own, 0755), mkdir(folder, 0755);
-    DIR *d = opendir(folder); /* what was shared long ago is no longer needed */
+    DIR *d = opendir(folder); /* what was shared a month ago is no longer needed. Not sooner: Ink reads the picture only when the computer is there to take it */
     for (struct dirent *e; d && (e = readdir(d));) {
         struct stat st;
         snprintf(path, sizeof path, "%s/%.80s", folder, e->d_name);
-        if (e->d_name[0] != '.' && !stat(path, &st) && st.st_mtime < now - 86400) unlink(path);
+        if (e->d_name[0] != '.' && !stat(path, &st) && st.st_mtime < now - 30 * 86400) unlink(path);
     }
     if (d) closedir(d);
     localtime_r(&at, &t), strftime(stamp, sizeof stamp, "%-d %b %H.%M", &t);
-    snprintf(name, sizeof name, "Drawing %s.png", stamp), snprintf(path, sizeof path, "%s/%s", folder, name);
+    snprintf(name, sizeof name, "Drawing %s.png", stamp);
+    int k = 0;
+    do snprintf(path, sizeof path, "%s/%d %s", folder, k++, name); while (!access(path, F_OK)); /* an earlier one of this name may still wait */
     if (png_write(path, dots, CANVAS_W, CANVAS_H, CANVAS_W)) return 0;
     ink_share_file(n->a, path, name, 0);
     return 1;

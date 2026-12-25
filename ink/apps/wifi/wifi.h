@@ -22,7 +22,7 @@ typedef struct {
     campus_paths cp; campus_conf cc; char cstate[96]; time_t casked;
     wpa w; int up;                                     /* up: the control socket is open */
     enum page page;
-    int here, turned;                                  /* here: he has not left since the last `show`; turned: how the page was then */
+    int here;                                          /* he has not left since the last `show` */
 
     seen net[SEEN_MOST]; int n_net;                    /* what the air shows, strongest first */
     known saved[KNOWN_MOST]; int n_saved;              /* what is saved (not necessarily here) */

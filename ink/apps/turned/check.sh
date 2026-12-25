@@ -1,10 +1,11 @@
 #!/bin/sh
-# check.sh APP: the app is turned, and turned back, and his place is kept (turned.py). The real app, but with stand.c instead of Ink: so it needs no socket, no screen and no
+# check.sh APP: the app is turned, and turned back, and his place is kept; and what is left when something comes between (turned.py). The real app, but with stand.c instead of Ink: so it needs no socket, no screen and no
 # other program, and takes a few seconds. Last line: "N checks, M failed".   check.sh APP build FILE: only builds that program
 cd "$(dirname "$0")" || exit 2
 A=../$1 X=../../text/text.c PUFF=../../../third_party/puff/puff.c
 case "$1" in
 notes) S="$A/*.c $X ../../text/note.c ../../text/draw.c" ;;
+sketch) S="$A/*.c $X ../notes/files.c ../../text/note.c ../../png/png.c" ;;
 sonnet) S="$A/*.c $X ../../text/draw.c ../../text/talk.c" ;;
 terminal) V=$A/third/libvterm; I="-I$V/include" S="$A/terminal.c $A/draw.c $X keeper.c $A/vt.c" ;; # libvterm is somebody else's: it is built by itself, without our warnings
 files) S="$A/*.c $X $PUFF" ;;

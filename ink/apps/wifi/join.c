@@ -69,7 +69,8 @@ int join_step(join *j, double now) {
     if (j->phase != JOIN_WORKING) return j->phase;
     link_status st;
     wpa *w = j->w;
-    if (!status_of(w, &st)) return fail(j, WHY_NOT_RUNNING);
+    if (!status_of(w, &st)) return j->missed++ ? fail(j, WHY_NOT_RUNNING) : JOIN_WORKING; /* one that is only busy answers the next time */
+    j->missed = 0;
     int ours = st.id == j->id;
     if (!strcmp(st.state, "ASSOCIATING") || !strcmp(st.state, "ASSOCIATED") || !strcmp(st.state, "4WAY_HANDSHAKE") || !strcmp(st.state, "GROUP_HANDSHAKE")) j->saw_link = 1;
     if (!strcmp(st.state, "COMPLETED") && ours) {

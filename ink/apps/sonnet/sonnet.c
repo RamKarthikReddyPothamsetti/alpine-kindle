@@ -128,15 +128,17 @@ static void grows(sonnet *s) { /* a bit more of the answer */
 static void tell(sonnet *s, int what, const char *t) { ink_talk(s->a, LINE_ASK, what, t); }
 static void wants_list(sonnet *s, int what, const char *t) { if (s->computer) s->expects++, tell(s, what, t); }
 static void wish_tell(sonnet *s, const wish *w) { char t[WIRE_TEXT]; snprintf(t, sizeof t, w->what == NAMED ? "%s\t%s" : "%s", w->id, w->title), wants_list(s, w->what, t); }
-static void wishes(sonnet *s, int what, const char *id, const char *title) {
-    if (!keep_wish(&s->k, what, id, title)) { say(s, "Too many changes are waiting for your computer.", ""); return; }
+static int wishes(sonnet *s, int what, const char *id, const char *title) { /* 0: he is told that it did not work */
+    if (!keep_wish(&s->k, what, id, title)) { say(s, "Too many changes are waiting for your computer.", ""); return 0; }
     for (int i = 0; i < s->k.wishes; i++) if (s->k.wish[i].what == what && !strcmp(s->k.wish[i].id, id)) wish_tell(s, &s->k.wish[i]);
+    return 1;
 }
 static void connected(sonnet *s) {
     s->expects = 0;
     for (int i = 0; i < s->k.wishes; i++) wish_tell(s, &s->k.wish[i]);
     wants_list(s, SAY_TALKS, "");
     if (s->page != LIST && !s->fresh) tell(s, SAY_TALK, s->id);
+    if (s->share[0]) tell(s, SAY_TALK, s->share);
     for (int i = 0; i < s->k.asks; i++) {
         int before = !strcmp(s->k.ask[i].talk, s->id);
         for (int j = 0; j < i; j++) before |= !strcmp(s->k.ask[j].talk, s->k.ask[i].talk);
@@ -153,7 +155,7 @@ static void ask(sonnet *s) {
     if (s->k.asks == ASKED_MOST) { say(s, "Too many questions are waiting for your computer.", ""); return; }
     memcpy(s->sent_id, s->id, ID), snprintf(s->sent, sizeof s->sent, "%s", q + a); /* it stays in the line until Ink has it: so it is never lost */
     n = part_put(s->work, "talk", s->id), n += part_put(s->work + n, "question", s->sent);
-    ink_ask_this(s->a, s->work, n);
+    if (!ink_ask_this(s->a, s->work, n)) s->sent[0] = 0, say(s, "This couldn't be sent. Please try again.", "");
 }
 
 /* ---- pages ---- */
@@ -266,14 +268,13 @@ static void send_page(ink_app *a, int id) { /* two fingers up: the open talk, wi
     if (!n) n = text_read(t, 0, t->len, s->spare, s->room); /* a talk the computer has not told us yet: as it stands here */
     ink_send(a, id, &(ink_seen){.title = row >= 0 ? s->k.item[row].title : "A talk with Sonnet", .seen = s->work, .seen_n = seen, .text = s->spare, .text_n = n, .missing = left ? "The talk began earlier; all of it is in Sonnet on the computer." : ""});
 }
-static void share_talk(sonnet *s, const char *id) { /* all of it, as a note */
+static void share_talk(sonnet *s, const char *id, const char *doc, int n) { /* all of it, as a note. n 0: it is not here */
     char title[TITLE] = "A talk with Sonnet";
-    int n = keep_load(&s->k, id, s->work, DOC), left = 0, row = keep_find(&s->k, id);
-    s->share[0] = 0;
+    int left = 0, row = keep_find(&s->k, id);
     if (!n && s->computer) { snprintf(s->share, sizeof s->share, "%s", id), tell(s, SAY_TALK, id); return; }
     if (!n) { say(s, "This talk is on your computer. It isn't connected.", ""); return; }
     if (row >= 0) memcpy(title, s->k.item[row].title, TITLE);
-    int out = talk_words(s, s->work, n, &left);
+    int out = talk_words(s, doc, n, &left);
     if (out && clip_set(&s->out, "Sonnet", title, "", time(0), s->spare, out - 2, "", 0, "", 0) && (n = clip_write(&s->out, s->work, s->room)) <= s->room) ink_share(s->a, s->work, n, 0);
 }
 static int marked_clip(sonnet *s) { /* the marked words, and what stands around them */
@@ -304,10 +305,10 @@ static void do_item(sonnet *s, int what) {
     int row = s->row;
     memcpy(id, s->k.item[row].id, ID), menu_away(s);
     if (what == DO_RENAME) rename_begins(s, row);
-    if (what == DO_SHARE_ALL) share_talk(s, id);
+    if (what == DO_SHARE_ALL) share_talk(s, id, s->work, keep_load(&s->k, id, s->work, DOC));
     if (what == DO_REMOVE) {
         kit_fit(KIT_BOLD, 30, s->k.item[row].title, 380, title, sizeof title), snprintf(t, sizeof t, "\u201C%s\u201D is in the trash.", title);
-        wishes(s, GONE, id, ""), page_new(s, INK_STAY), say(s, t, id);
+        if (wishes(s, GONE, id, "")) page_new(s, INK_STAY), say(s, t, id);
     }
 }
 
@@ -429,7 +430,7 @@ static void talk_came(sonnet *s, const char *b, int n) {
     for (int i = 0; i < s->k.asks; i++) waits |= !strcmp(s->k.ask[i].talk, id);
     if (same && !there && !waits && keep_find(&s->k, id) < 0) { list_open(s), say(s, "That talk isn't on your computer any more.", ""); return; }
     if (same && there && !as_before) memcpy(s->doc, b, (size_t)n), s->doc_n = n, s->fresh = 0, refresh(s), ink_change(s->a, says_box(s));
-    if (there && !strcmp(id, s->share)) share_talk(s, id);
+    if (there && !strcmp(id, s->share)) s->share[0] = 0, share_talk(s, id, b, n);
 }
 static void piece(sonnet *s, uint64_t number, int at, const char *t) {
     int n = (int)strnlen(t, WIRE_TEXT);
@@ -445,7 +446,9 @@ static void numbered(sonnet *s, uint64_t number) { /* Ink has the question on it
     if (!s->sent[0]) return;
     if (number) {
         keep_asked(&s->k, number, s->sent_id, s->sent, time(0));
-        if (here) text_set(&s->line, "", 0), typed_new(s), draft_keep(s), s->fresh = 0, s->follow = 0, refresh(s), ink_change(s->a, says_box(s));
+        const char *at = strstr(s->typed, s->sent), *rest = at ? at + strlen(s->sent) : s->typed; /* what he has typed since stays */
+        rest += strspn(rest, " ");
+        if (here) text_set(&s->line, rest, (int)strlen(rest)), typed_new(s), draft_keep(s), s->fresh = 0, s->follow = 0, refresh(s), ink_change(s->a, says_box(s));
         if (here && s->keys) keys_tell(s);
     } else say(s, "This couldn't be sent. Please try again.", "");
     s->sent[0] = 0;
@@ -467,6 +470,7 @@ static void talked(ink_app *a, int type, const char *t, int n) {
     if (type <= 2) {
         s->computer = type > 0;
         if (s->computer) connected(s); else s->expects = 0;
+        if (s->share[0] && !s->computer) s->share[0] = 0, share_talk(s, "", "", 0);
         if (was == s->computer) return;
         if (s->page == LIST) page_new(s, INK_STAY); else refresh(s), ink_change(a, (box){0, 0, ink_all(s->a).w, TOP});
     } else if (n >= DOC) return;

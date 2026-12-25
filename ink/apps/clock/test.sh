@@ -38,7 +38,7 @@ broken "a minute and a second left is shown as one minute" rules.c 's/(seconds +
 broken "an alarm at its own second rings now, not tomorrow" rules.c 's/at <= now ||/at < now ||/' 1
 broken "a once-alarm stays on after it rang" clock.c 's/if (al->repeat == REPEAT_ONCE) al->on = 0;/if (0) {}/' 2
 broken "the next ring of a daily alarm is not kept" clock.c 's/ink_ring(a, id > SLOTS ? id - SLOTS : id + SLOTS, rules_next(al, when > now ? when : now), text);//' 2
-broken "Stop leaves the ring with Ink" clock.c 's/else ink_ring(a, c->ringing.id, 0, "");//' 2
+broken "Stop leaves the ring with Ink" clock.c 's/else ink_ring(a, r->id, 0, "");//' 2
 broken "In 5 minutes is at once" clock.c 's/SNOOZE_S = 300/SNOOZE_S = 0/' 2
 broken "Pause forgets the seconds left" clock.c 's/c->s.left = c->s.end - wall(), //' 2
 broken "a late ring does not say so" clock.c 's/LATE_S = 120/LATE_S = 999999/' 2

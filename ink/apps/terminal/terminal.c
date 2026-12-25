@@ -63,6 +63,7 @@ static void shell_pick(terminal *t) { /* which one he sees: the new one he asked
     t->id = s->s[s->order[at]].id;
     if (at != t->at || s->many != t->many) t->at = at, t->many = s->many, ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
 }
+static void name_ends(terminal *t, int keep);
 static void update(terminal *t) {
     double now = now_ms();
     cell fresh[ROWS_MOST][COLS];
@@ -79,7 +80,7 @@ static void update(terminal *t) {
     int64_t base = v->alt ? v->hist : v->first, hist = v->hist, from = INT64_MAX, to = 0;
     int rows = v->rows > ROWS_MOST ? ROWS_MOST : v->rows, soon = now - t->painted < 4 * FRAME_MS, news = 0;
     int wider = t->seen == t->id && v->cols != t->cols, all = t->seen != t->id || wider || v->alt != t->alt || rows != t->rows || v->cleared != t->cleared || hist < t->hist || base - t->base > SPARE || (v->alt && hist != t->hist);
-    if (t->seen != t->id) t->follow = 1, t->name[0] = 0, ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
+    if (t->seen != t->id) name_ends(t, 0), t->follow = 1, t->name[0] = 0, ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
     if (strcmp(v->name, t->name)) memcpy(t->name, v->name, sizeof t->name), ink_change(t->a, (box){0, 0, ink_all(t->a).w, TOP});
     for (int r = 0; r < rows; r++) memcpy(fresh[r], v->line[(hist + r) % LINES], sizeof fresh[r]);
     if (v->cur_on && v->cur_row < rows) fresh[v->cur_row][v->cur_col].c ^= CELL_INVERSE; /* the cursor */
@@ -265,8 +266,12 @@ static void send_page(ink_app *a, int id) { /* what is on the screen, and all th
 /* ---- the menus ---- */
 
 static void menu_open(terminal *t, box thing, const int *items, int n) { t->thing = thing, t->menu_n = n, memcpy(t->menu, items, (size_t)n * sizeof *items), ink_over(t->a, over_box(t)); }
-static void menu_away(terminal *t) { t->menu_n = t->asks = t->holds = 0, ink_over(t->a, over_box(t)), unmark(t), update(t); }
-static void close_it(terminal *t) { menu_away(t), say_text(t, SAY_CLOSE, 0, ""); }
+static int menu_away(terminal *t) { /* 0: the shell it belonged to has ended meanwhile, and he sees another one */
+    int id = t->id;
+    t->menu_n = t->asks = t->holds = 0, ink_over(t->a, over_box(t)), unmark(t), update(t);
+    return t->id == id;
+}
+static void close_it(terminal *t) { if (menu_away(t)) say_text(t, SAY_CLOSE, 0, ""); }
 static void paste(terminal *t) {
     char name[64];
     snprintf(name, sizeof name, "%s-paste-%d", t->socket, (int)getpid()), unlink(name);
@@ -286,7 +291,7 @@ static void do_item(terminal *t, int item) {
         else if (item == DO_SHARE) ink_share(t->a, t->work, n, 0); /* what became of it, Ink says */
         else if (ink_copy(t->a, t->work, n)) t->word_until = now_ms() + WORD_MS;
     }
-    menu_away(t);
+    if (!menu_away(t)) return;
     if (item == DO_COPY) word_new(t);
     if (item == DO_PASTE) to_newest(t), paste(t);
     if (item == DO_RENAME) name_begins(t);

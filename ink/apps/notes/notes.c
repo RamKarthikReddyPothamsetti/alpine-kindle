@@ -57,11 +57,10 @@ static void word_say(notes *n, const char *says, box where) { /* beside what he 
 static void list_read(notes *n) {
     int had = n->choosing ? n->many : 0;
     for (int i = 0; i < had; i++) n->was[i] = n->chosen[i], memcpy(n->was_file[i], n->item[i].file, NOTE_NAME);
-    int got = note_list(n->dir, n->item, MOST);
-    n->many = got < 0 ? 0 : got, n->swiped = -1, n->count = 0;
+    n->many = note_list(n->dir, n->item, MOST), n->swiped = -1, n->count = 0;
     memset(n->chosen, 0, sizeof n->chosen);
     for (int k = 0; k < had; k++) for (int i = 0; n->was[k] && i < n->many; i++) if (!strcmp(n->was_file[k], n->item[i].file)) { n->chosen[i] = 1, n->count++; break; }
-    if (got < 0) snprintf(n->line, sizeof n->line, "Your notes can't be opened.");
+    if (n->many < 0) snprintf(n->line, sizeof n->line, "Your notes can't be opened.");
 }
 static void list_show(notes *n, int place) {
     int wait = keep_back(n);

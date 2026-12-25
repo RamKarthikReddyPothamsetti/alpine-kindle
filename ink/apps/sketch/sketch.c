@@ -58,9 +58,8 @@ static void line_say(sketch *n, const char *says, double until) {
 
 /* ---- the list ---- */
 static void list_read(sketch *n) {
-    int got = store_list(n->dir, n->item, MOST);
-    n->many = got < 0 ? 0 : got;
-    if (got < 0) snprintf(n->line, sizeof n->line, "Your drawings can't be opened.");
+    n->many = store_list(n->dir, n->item, MOST);
+    if (n->many < 0) snprintf(n->line, sizeof n->line, "Your drawings can't be opened.");
 }
 static void list_show(sketch *n, int place) {
     int wait = spare_back(n);

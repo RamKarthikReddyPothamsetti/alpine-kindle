@@ -27,7 +27,7 @@ typedef struct {
     int page, keys;                                 /* LIST or NOTE; the keyboard is open */
     char line[120]; double line_until;              /* what he should know; 0: until it is no longer true */
 
-    note_item item[MOST]; int many;
+    note_item item[MOST]; int many;                 /* -1: the folder cannot be read */
     uint8_t chosen[MOST]; int choosing, count;
     uint8_t was[MOST]; char was_file[MOST][NOTE_NAME]; const char *gone[MOST]; /* room to work: the list before it was read again; what goes to the trash */
     int swiped;                                     /* the row that shows its tools, -1 */

@@ -191,7 +191,7 @@ def test_missed():
     s = Sim(at=(9, 0, 0), ring=planted); s.until(lambda t: t['front'] == 'clock' and not t['due'], 'the Kindle was off: it rings at the start, and Clock is in front', 10); time.sleep(.8)
     late = s.dump(); png(OUT + '/clock-ring-missed.png', late); s.end()
     s = Sim(at=(6, 30, 20), ring=planted); s.until(lambda t: t['front'] == 'clock' and not t['due'], 'on time it rings too', 10); time.sleep(.8)
-    ok(s.dump() != late and rows(s.dump(), 0, 500) == rows(late, 0, 500), 'but only a late one says that the Kindle was off (and that line is the only difference)'); s.end()
+    ok(s.dump() != late and rows(s.dump(), 0, 500) == rows(late, 0, 500), 'but only a late one says that it could not ring then (and that line is the only difference)'); s.end()
 
 for t in [f for f in (test_pages, test_timer, test_rings, test_alarms, test_once_and_weekdays, test_list, test_missed) if not sys.argv[3:] or f.__name__ in sys.argv[3:]]:
     try: t()
