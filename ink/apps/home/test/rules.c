@@ -4,10 +4,15 @@
 #define HOME_TEST
 #include "../home.c"
 #include <math.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 
 static double steady = 1e6, wall; /* ms */
 static int reads, battery_now = 72, checks, failed, wakes, alarms_off = 1, paints, films, texts;
 static double alarm_at;
+static int cable, linked = 1;
+static room_facts rooms_now = {.notes = 2};
 static int idle;
 static char opened[32];
 static uint8_t glass[WIRE_PAGE];
@@ -23,7 +28,8 @@ static void ok(int good, const char *what, long n) { checks++; if (!good) failed
 double facts_steady(const facts *f) { (void)f; return steady; }
 double facts_clock(const facts *f) { (void)f; return wall; }
 void facts_open(facts *f, const char *root) { (void)root, memset(f, 0, sizeof *f); }
-void facts_read(facts *f, bar_facts *b) { (void)f; reads++, *b = (bar_facts){battery_now, 0, 3, 1}; }
+void facts_read(facts *f, bar_facts *b) { (void)f; reads++, *b = (bar_facts){battery_now, cable, 3, linked}; }
+void facts_rooms(const facts *f, room_facts *r) { (void)f; *r = rooms_now; }
 
 void ink_change(ink_app *x, box b) { (void)x; dirty = box_join(dirty, box_cut(b, ink_all(x))); }
 void ink_timer(ink_app *x, int ms) { (void)x; alarms_off = ms < 0, alarm_at = steady + ms; }
@@ -121,6 +127,58 @@ static void sees(int room) { box b = house_room(&h.house, room); int to = b.y + 
 static void touch(void (*f)(ink_app *, int, int, int), int x, int row) { f(&a, x, row - a.place, row >= HOUSE_BAR + a.place ? row - HOUSE_BAR : -1), paint(); }
 static void press(int room) { sees(room); box b = house_room(&h.house, room); opened[0] = 0, touch(tapped, b.x + b.w / 2, b.y + b.h / 2), glides(); }
 
+/* What facts.c finds in the Kindle's files, with files of our own. */
+void real_rooms(const facts *, room_facts *);
+static void file(const char *root, const char *name, const char *what, long ago) { /* ago: s; what 0: a folder */
+    char at[500];
+    snprintf(at, sizeof at, "%s%s", root, name);
+    if (!what) mkdir(at, 0700);
+    else { FILE *f = fopen(at, "w"); if (f) fputs(what, f), fclose(f); }
+    struct timeval t[2] = {{time(0) - ago, 0}, {time(0) - ago, 0}};
+    ok(!utimes(at, t), name, ago);
+}
+static int finds(const char *root, int notes, int asks, int answer, int new, int sand) {
+    facts f = {.sock = -1};
+    room_facts r;
+    snprintf(f.root, sizeof f.root, "%s", root), real_rooms(&f, &r);
+    if (r.notes == notes && r.asks == asks && r.answer == answer && r.file == new && r.sand == sand) return 1;
+    printf("  notes %d asks %d answer %d file %d sand %d\n", r.notes, r.asks, r.answer, r.file, r.sand);
+    return 0;
+}
+static void real_files(const char *in) {
+    char root[440], line[100];
+    static const char *const folder[] = {"/mnt", "/mnt/us", "/mnt/us/notes", "/root", "/root/chalk", "/root/chalk/places", "/root/chalk/sonnet-own"};
+    snprintf(root, sizeof root, "%s/rooms-XXXXXX", in);
+    if (!mkdtemp(root)) { ok(0, "a folder", 0); return; }
+    ok(finds(root, 0, 0, 0, 0, 0), "nothing there at all", 0);
+    for (int i = 0; i < 7; i++) file(root, folder[i], 0, 0);
+    file(root, "/mnt/us/notes/a.txt", "x", 0), file(root, "/mnt/us/notes/.hidden", "x", 0), file(root, "/mnt/us/documents", 0, 50), file(root, "/root/chalk/places/files", "0", 40), file(root, "/root/chalk/places/sonnet", "0", 40), file(root, "/root/chalk/sonnet-own/asked", "", 50);
+    snprintf(line, sizeof line, "minutes 10\ntimer 1 %ld 0\nwatch 0 0 0\n", (long)time(0) + 590), file(root, "/root/chalk/clock", line, 0);
+    ok(finds(root, 1, 0, 0, 0, 3), "he has seen all; the timer has just begun", 1);
+    file(root, "/mnt/us/notes/b.txt", "x", 0), file(root, "/mnt/us/documents", 0, 30), file(root, "/root/chalk/sonnet-own/asked", "a question", 30), file(root, "/root/chalk/clock", "minutes 10\ntimer 2 0 250\n", 0);
+    ok(finds(root, 2, 1, 0, 1, 2), "a file came; a question waits; the timer stands", 2);
+    file(root, "/mnt/us/notes/c.txt", "x", 0), file(root, "/mnt/us/notes/d.txt", "x", 0), file(root, "/root/chalk/places/files", "0", 20), file(root, "/root/chalk/sonnet-own/asked", "", 30), file(root, "/root/chalk/clock", "minutes 10\ntimer 1 100 0\n", 0);
+    ok(finds(root, 3, 0, 1, 0, 0), "he looked into Files; the answer is there; the timer is long over", 3);
+    file(root, "/root/chalk/places/sonnet", "0", 10), file(root, "/root/chalk/clock", "minutes 10\ntimer 2 0 60\n", 0), ok(finds(root, 3, 0, 0, 0, 1), "he has read it", 4);
+}
+/* Whatever is true: it stands there when he comes, whatever moves then ends in the page at rest, and it goes away again before his eyes. */
+static void what_is_true(void) {
+    static const struct { int cable, linked; room_facts r; unsigned marks; } now[] = {
+        {1, 1, {.notes = 2}, 1u << MARK_BIKE}, {0, 0, {.notes = 3, .asks = 1}, 1u << MARK_SNAIL | 1u << MARK_ASKS | 1u << MARK_THREE}, {0, 1, {.notes = 0, .answer = 1, .sand = 3}, 1u << MARK_DONE | 1u << MARK_NO_NOTE | 4u << MARK_SAND},
+        {1, 0, {.notes = 1, .file = 1, .sand = 1, .asks = 1, .answer = 1}, 1u << MARK_BIKE | 1u << MARK_SNAIL | 1u << MARK_PARCEL | 1u << MARK_SAND | 1u << MARK_ASKS | 1u << MARK_ONE}, {0, 1, {.notes = 2, .file = 1, .sand = 2}, 1u << MARK_PARCEL | 2u << MARK_SAND}, {0, 1, {.notes = 2}, 0}};
+    for (int i = 0; i < (int)(sizeof now / sizeof *now); i++) {
+        go(), a.place = 0, steady += 5000, wall += 5000, cable = now[i].cable, linked = now[i].linked, rooms_now = now[i].r, come(WIRE_AGAIN);
+        ok(h.house.marks == now[i].marks, "what is true", i), ok(same_page == (i ? 0 : 0), "the page he left is no longer right", i), ok(right(), "he sees it", i);
+        pass(30000), quiet(), ok(right() && !h.house.brings && at_rest(), "it rests as it is", i);
+        for (int c = 0; c < HS_CLIPS; c++) if (c != HS_FINDS && c != HS_MARKS && c != HS_RIDE && c != HS_DOTS && c != HS_PORTER && c != HS_BUILDER) {
+            settle(&a, &h, 0), house_play(&h.house, c), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(900), ok(right(), "in the middle of it", c), pass(4500), quiet(), ok(at_rest(), "a movement leaves it as it is", 100 * i + c);
+        }
+        go(), steady += 5000, wall += 5000, come(WIRE_AGAIN), ok(same_page == 1 || (int)(wall / 60000) != (int)((wall - 5000) / 60000), "nothing has changed", i), pass(30000), quiet();
+    }
+    cable = 1, rooms_now = (room_facts){.notes = 3, .file = 1}, pass(12000), ok(h.house.marks == (1u << MARK_BIKE | 1u << MARK_THREE | 1u << MARK_PARCEL), "it comes while he looks", h.house.marks), pass(4000), quiet(), ok(right() && at_rest(), "and is brought", 0);
+    cable = 0, rooms_now = (room_facts){.notes = 2}, pass(12000), quiet(), ok(!h.house.marks && right() && at_rest(), "it goes while he looks", h.house.marks);
+    sees(CLOCK), pass(65000), quiet(), ok(right() && at_rest(), "the true time in the room of the clock", h.minute), lies(0), paint(), pass(1000), quiet();
+}
 /* One way to hold the Kindle, from the first look to the night. */
 static void all_of_it(int turned) {
     static const int at[][2] = {{9, 41}, {9, 49}, {9, 59}, {10, 25}, {12, 59}, {23, 59}, {0, 9}, {7, 0}};
@@ -163,7 +221,7 @@ static void all_of_it(int turned) {
         }
         lies(last()), paint();
     }
-    p = paints, h.next_piece = 1e18, h.active = steady, pass(130000), ok(paints - p <= 1 && right() && at_rest(), "the clock out of sight: the minutes go by quietly", paints - p);
+    p = paints, h.next_piece = 1e18, h.active = steady, pass(130000), ok(paints - p <= (seen(&a, &h, house_room(&h.house, CLOCK)) ? 3 : 1) && right() && at_rest(), "the clock out of sight: the minutes go by quietly", paints - p);
     go(), come(WIRE_AGAIN), ok(a.place == last() && right(), "from another app: he is where he was", a.place);
     come(WIRE_AGAIN), ok(going == 0, "the Home gesture: up to the clock", going), glides(), quiet(), ok(!a.place && right() && at_rest(), "and there it is right", a.place);
     lies(300), paint(), back(&a), ok(going == 0, "Back, too", going), glides(), back(&a), ok(going < 0 && right(), "at the top there is nothing to do", going);
@@ -203,6 +261,7 @@ static void all_of_it(int turned) {
     for (int i = 0; i < 80; i++) { pass(i * 37 % 9000); if (i % 3 == 0) press(i % ROOMS); go(), a.dark = i % 5 == 0, wish = turned ^ (i % 11 == 0), pass(i * 991 % 400000), come(i % 7 ? WIRE_AGAIN : WIRE_NIGHT); if (!right()) ok(0, "in and out, at any moment", i); }
     a.dark = 0, wish = turned, go(), come(WIRE_AGAIN);
     long f = films; saver = 1, go(), come(WIRE_AGAIN), pass(300000), ok(films == f && right() && at_rest(), "the battery saver: nothing moves", films - f), saver = 0;
+    what_is_true();
 }
 int main(int argc, char **argv) {
     char program[400], roll[420];
@@ -213,6 +272,7 @@ int main(int argc, char **argv) {
         for (int k = 0; k < 4; k += 2) wall += 60000, look_at_clock(&h), house_minute(&h.house, (unsigned)k), h.next_step = steady, sleep_until_next(&a, &h, steady), pass(4000);
         press(DIGGER), pass(2000); return 0;
     }
+    real_files(argc > 1 ? argv[1] : ".");
     come(WIRE_NEW), ok(h.house.file && right() && !strcmp(h.date, "Friday 18 December"), "the drawing", h.house.size);
     if (argc < 3 || !argv[2][1] || argv[2][1] == '0') all_of_it(0);
     if (argc < 3 || !argv[2][1] || argv[2][1] == '1') all_of_it(1);

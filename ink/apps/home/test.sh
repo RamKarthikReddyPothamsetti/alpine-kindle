@@ -9,7 +9,7 @@ SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 KIT=$(ls ../../kit/*.c); APP="../../app/app.c ../../app/wire.c $KIT"
 sh home.sh && cp build/home.bin build/home-wide.bin "$T/" || { echo "1 checks, 1 failed"; exit 1; }
 rules() { # folder of the sources, where to, options: the rules with these sources
-    cc $F $3 -Dfacts_steady=real_steady -Dfacts_clock=real_clock -Dfacts_read=real_read -Dfacts_open=real_open -c "$1/facts.c" -o "$2.facts.o" &&
+    cc $F $3 -Dfacts_steady=real_steady -Dfacts_clock=real_clock -Dfacts_read=real_read -Dfacts_open=real_open -Dfacts_rooms=real_rooms -c "$1/facts.c" -o "$2.facts.o" &&
     cc $F $3 -o "$2" "$1/test/rules.c" "$1/house.c" "$1/words.c" $KIT "$2.facts.o" -lm
 }
 rules . "$T/plain" "-O2 $SAFE" && sh ../../core/build.sh mac "$T/bin" > /dev/null && cc $F -O2 -o "$T/bin/home-quick" home.c house.c words.c facts.c $APP || { echo "1 checks, 1 failed"; exit 1; }

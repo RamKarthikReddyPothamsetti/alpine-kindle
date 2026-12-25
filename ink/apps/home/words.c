@@ -41,6 +41,15 @@ box words_seconds(house *h, int second) {
     house_ground(h, b), pen_on(h->page, h->w, h->w, h->h), snprintf(two, sizeof two, "%02d", second), pen_seed(900), pen_write(two, (float)x, (float)foot, 2.1f, 0, 0, 1);
     return b;
 }
+box words_hands(house *h, int hour, int minute) {
+    int x, y, size;
+    box b = house_hands(h, &x, &y, &size);
+    if (box_empty(b)) return b;
+    const float k = size / 1000.f, turn = 6.2831853f, m = turn * minute / 60, o = turn * (hour % 12 * 60 + minute) / 720;
+    pen_on(h->page, h->w, h->w, h->h), pen_seed(800);
+    pen_lines(PEN_P({x, y}, {x + 50 * k * sinf(o), y - 50 * k * cosf(o)}), 8 * k, .3f, 1), pen_lines(PEN_P({x, y}, {x + 66 * k * sinf(m), y - 66 * k * cosf(m)}), 6 * k, .3f, 1), pen_disc(x, y, 8 * k, 1);
+    return b;
+}
 void words_rooms(const house *h, uint8_t *page) {
     static const char *const name[ROOMS] = {"Web", "Claude", "Books", "Notes", "Terminal", "Files", "Settings", "Sketch", "Clock", "Video", "Illusions"};
     pen_on(page, h->w, h->w, h->h), pen_seed(700);

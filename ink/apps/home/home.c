@@ -26,6 +26,7 @@ typedef struct {
     char folder[260], opened[300];      /* where the drawings lie; the one that is open */
     int digs;                           /* so often he has poked the digger since Home was started */
     int here, dark, turned, saver;      /* he sees Home; in which look and shape it was painted; the battery saver was on when he came */
+    int hour, minute;                   /* what the alarm clock in its room shows */
     int day, second, ticking;           /* month * 100 + day; the second that stands there, -1: none; a tap on the time lets them run */
     char date[40];
     unsigned any;                       /* the last random number */
@@ -64,6 +65,7 @@ static void seconds(ink_app *a, home *h, double now, box over) { /* over: painte
 }
 static void words(home *h) {
     house *o = &h->house;
+    words_hands(o, h->hour, h->minute);
     if (!o->file) words_rooms(o, o->page); else words_date(o, o->page, h->date, h->page == PAGE_NIGHT);
     if (h->page != PAGE_NIGHT) words_bar(o->page, o->w, &h->bar); /* asleep it would go stale */
 }
@@ -78,11 +80,11 @@ static void settle(ink_app *a, home *h, int waking) {
 }
 /* 1: the minute is another one; 2: the day, too. */
 static int look_at_clock(home *h) {
-    int hour, minute, second;
+    int second;
     char was[40];
     memcpy(was, h->date, sizeof was);
-    facts_time(facts_clock(&h->facts), &hour, &minute, &h->day, &second, h->date);
-    return house_time(&h->house, hour, minute) | (strcmp(was, h->date) ? 2 : 0);
+    facts_time(facts_clock(&h->facts), &h->hour, &h->minute, &h->day, &second, h->date);
+    return house_time(&h->house, h->hour, h->minute) | (strcmp(was, h->date) ? 2 : 0);
 }
 static int look_at_facts(home *h, double now) {
     bar_facts was = h->bar;
@@ -90,6 +92,27 @@ static int look_at_facts(home *h, double now) {
     facts_read(&h->facts, &h->bar), h->looked = now, h->next_look = now + (h->saver ? SAVER_LOOK_MS : LOOK_MS);
     return memcmp(&was, &h->bar, sizeof was) != 0;
 }
+/* What the rooms show. A new file is carried in before his eyes, if he can see that; else it lies there. */
+static unsigned marks_now(home *h) {
+    room_facts r;
+    facts_rooms(&h->facts, &r);
+    unsigned m = 0;
+    if (!h->bar.computer) m |= 1u << MARK_SNAIL;
+    if (h->bar.charging) m |= 1u << MARK_BIKE;
+    if (r.asks) m |= 1u << MARK_ASKS; else if (r.answer) m |= 1u << MARK_DONE;
+    if (r.file) m |= 1u << MARK_PARCEL;
+    if (r.sand) m |= 1u << (MARK_SAND + r.sand - 1);
+    if (r.notes != 2) m |= 1u << (r.notes == 0 ? MARK_NO_NOTE : r.notes == 1 ? MARK_ONE : MARK_THREE);
+    return m;
+}
+static void look_at_rooms(ink_app *a, home *h, int moves) { /* only while nothing moves */
+    box b[MARKS];
+    unsigned now = marks_now(h);
+    if (now >> MARK_PARCEL & 1 && !(h->house.marks >> MARK_PARCEL & 1)) h->house.brings = moves;
+    if (!(now >> MARK_PARCEL & 1)) h->house.brings = 0;
+    for (int n = house_true(&h->house, now, b), i = 0; i < n; i++) changed(a, h, house_out(&h->house, b[i]));
+}
+static void hands(ink_app *a, home *h) { box b = words_hands(&h->house, h->hour, h->minute); if (!box_empty(b)) changed(a, h, house_out(&h->house, b)); }
 /* One alarm for all: the next picture, or the next minute, piece or look at the facts. */
 static void sleep_until_next(ink_app *a, home *h, double now) {
     if (h->page == PAGE_NIGHT || !a->visible) { ink_timer(a, -1); return; }
@@ -107,6 +130,7 @@ static void step(ink_app *a, home *h) {
     box b[24], all = {0, 0, 0, 0}, film = all;
     int n = house_step(&h->house, b);
     for (int i = 0; i < n; i++) if (!box_empty(box_cut(b[i], house_room(&h->house, SKY)))) { words_date(&h->house, h->house.page, h->date, 0); break; } /* the digits are put there with all that is around them: the date lies in it */
+    for (int i = 0; i < n; i++) if (!box_empty(box_cut(b[i], house_room(&h->house, CLOCK)))) { words_hands(&h->house, h->hour, h->minute); break; }
     for (int i = 0; i < n; i++) {
         box c = house_out(&h->house, b[i]);
         film = box_join(film, c), changed(a, h, c);
@@ -121,7 +145,7 @@ static void comes(ink_app *a, home *h, int waking) {
     h->page = PAGE_DAY, h->ticking = 0, h->active = h->next_step = now;
     int saver = ink_saver(a); /* the battery saver: the house keeps still and the bar is looked at seldom */
     h->saver = saver;
-    look_at_clock(h), right_drawing(a, h), look_at_facts(h, now), settle(a, h, waking && !saver);
+    look_at_clock(h), right_drawing(a, h), look_at_facts(h, now), look_at_rooms(a, h, !saver && a->place < h->house.screen / 4), settle(a, h, waking && !saver);
     if (!saver && a->place < h->house.screen / 4) house_come(&h->house, waking); /* further down he does not see it */
     h->house.told = 0, piece_later(h, now), piece_soon(a, h, now), sleep_until_next(a, h, now);
 }
@@ -149,7 +173,12 @@ static void show(ink_app *a, const char *place, int kind) {
     else comes(a, h, wakes);
 }
 /* A wrong time is worse than a moment of waiting. */
-static int same(ink_app *a) { home *h = a->me; return !look_at_clock(h) || !seen(a, h, house_room(&h->house, SKY)); }
+static int same(ink_app *a) {
+    home *h = a->me;
+    if (look_at_clock(h) && (seen(a, h, house_room(&h->house, SKY)) || seen(a, h, house_room(&h->house, CLOCK)))) return 0;
+    look_at_facts(h, facts_steady(&h->facts));
+    return marks_now(h) == h->house.marks;
+}
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     home *h = a->me;
     (void)place;
@@ -167,9 +196,13 @@ static void timer(ink_app *a) {
         if (!h->house.until) piece_later(h, now), piece_soon(a, h, now);
     } else if (h->page != PAGE_NIGHT) {
         int quiet = now - h->active > STILL_MS || ink_saver(a), new = look_at_clock(h);
-        if (new == 1 && !quiet && seen(a, h, house_room(&h->house, SKY))) house_minute(&h->house, any(h)), h->second = -1, h->next_step = now, piece_later(h, now); /* the new minute is put up before his eyes */
+        if (new == 1 && !quiet && seen(a, h, house_room(&h->house, SKY))) house_minute(&h->house, any(h)), h->second = -1, h->next_step = now, piece_later(h, now), hands(a, h); /* the new minute is put up before his eyes */
         else if (new) settle(a, h, 0);
-        if (now >= h->next_look && look_at_facts(h, now)) words_bar(h->house.page, h->house.w, &h->bar), changed(a, h, house_out(&h->house, (box){0, 0, h->house.w, HOUSE_BAR}));
+        if (now >= h->next_look) {
+            if (look_at_facts(h, now)) words_bar(h->house.page, h->house.w, &h->bar), changed(a, h, house_out(&h->house, (box){0, 0, h->house.w, HOUSE_BAR}));
+            if (!h->house.until) look_at_rooms(a, h, !quiet && seen(a, h, house_room(&h->house, FILES)));
+            if (h->house.brings) house_play(&h->house, HS_DRAWER), h->next_step = now, piece_later(h, now);
+        }
         if (!h->house.until) seconds(a, h, now, (box){0, 0, 0, 0});
         if (now >= h->next_piece) {
             piece_later(h, now);

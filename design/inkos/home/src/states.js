@@ -1,0 +1,6 @@
+// node states.js: the rooms of Home with all that can be true at once, and he who carries the parcel in, in ../out/states.pgm and ../out/porter.pgm
+const { HOUSE, P, W, H, draw } = require('./home.js'), { CARRIES } = require('./status.js'), crop = (name, y, h, list) => { const g = Buffer.alloc(W * h * list.length, 255); list.forEach((o, i) => { draw({ date: '', ...o }); for (let j = 0; j < h; j++) for (let x = 0; x < W; x++) g[(i * h + j) * W + x] = P.grid[(y + j) * W + x] ? 0 : 255; }); P.fs.writeFileSync(P.dir + name + '.pgm', Buffer.concat([Buffer.from(`P5 ${W} ${h * list.length} 255\n`), g])); };
+const top = HOUSE.BOX.Web[1] - 30, foot = HOUSE.BOX.Clock[1] + HOUSE.BOX.Clock[3] + 60;
+crop('states', top, foot - top, [{ bike: 0, parcel: 1, says: 'done!', snail: 1, sheets: 3, glass: 3 }, { bubble: 3, sheets: 1, glass: 1 }]);
+const [fx, fy, fw, fh] = HOUSE.BOX.Files, g = Buffer.alloc((fw + 8) * 4 * (fh + 8) * 3, 255); CARRIES.forEach((c, i) => { draw({ date: '', porter: c }); for (let j = 0; j < fh; j++) for (let x = 0; x < fw; x++) g[((i >> 2) * (fh + 8) + j) * (fw + 8) * 4 + (i & 3) * (fw + 8) + x] = P.grid[(fy + j) * W + fx + x] ? 0 : 255; });
+P.fs.writeFileSync(P.dir + 'porter.pgm', Buffer.concat([Buffer.from(`P5 ${(fw + 8) * 4} ${(fh + 8) * 3} 255\n`), g]));

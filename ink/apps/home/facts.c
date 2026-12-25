@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -75,6 +76,42 @@ void facts_read(facts *f, bar_facts *b) {
     line_of(f, BATTERY "capacity", word, sizeof word), b->battery = atoi(word) < 0 ? 0 : atoi(word) > 100 ? 100 : atoi(word);
     line_of(f, BATTERY "status", word, sizeof word), b->charging = !strcmp(word, "Charging") || !strcmp(word, "Full"); /* full, and the cable is in */
     b->wifi = wifi(f), b->computer = computer(f);
+}
+
+static double changed_at(const facts *f, const char *path, long *size) { /* s; 0: it is not there */
+    char at[300];
+    struct stat st;
+    snprintf(at, sizeof at, "%s%s", f->root, path);
+    if (stat(at, &st)) return 0;
+    if (size) *size = (long)st.st_size;
+#ifdef __APPLE__
+    return (double)st.st_mtimespec.tv_sec + (double)st.st_mtimespec.tv_nsec / 1e9;
+#else
+    return (double)st.st_mtim.tv_sec + (double)st.st_mtim.tv_nsec / 1e9;
+#endif
+}
+/* Ink writes places/NAME each time he leaves an app: what has changed after that he has not seen yet. */
+void facts_rooms(const facts *f, room_facts *r) {
+    char at[300], line[100];
+    long asked = 0, end, left;
+    int timer, minutes = 10;
+    memset(r, 0, sizeof *r);
+    snprintf(at, sizeof at, "%s/mnt/us/notes", f->root);
+    DIR *d = opendir(at);
+    for (struct dirent *e; d && r->notes < 3 && (e = readdir(d));) r->notes += e->d_name[0] != '.';
+    if (d) closedir(d);
+    double when = changed_at(f, "/root/chalk/sonnet-own/asked", &asked);
+    r->asks = asked > 0, r->answer = when > 0 && !asked && when > changed_at(f, "/root/chalk/places/sonnet", 0);
+    r->file = changed_at(f, "/mnt/us/documents", 0) > changed_at(f, "/root/chalk/places/files", 0);
+    snprintf(at, sizeof at, "%s/root/chalk/clock", f->root);
+    FILE *in = fopen(at, "re");
+    while (in && fgets(line, sizeof line, in)) {
+        if (sscanf(line, "minutes %d", &minutes) == 1) continue;
+        if (sscanf(line, "timer %d %ld %ld", &timer, &end, &left) != 3 || !timer) continue;
+        if (timer == 1) left = end - (long)(facts_clock(f) / 1e3); /* it runs; else it was stopped with so much left */
+        if (left > 0) r->sand = left * 3 >= minutes * 120L ? 3 : left * 3 >= minutes * 60L ? 2 : 1;
+    }
+    if (in) fclose(in);
 }
 
 void facts_time(double clock, int *hour, int *minute, int *day_of_year, int *second, char out[40]) {

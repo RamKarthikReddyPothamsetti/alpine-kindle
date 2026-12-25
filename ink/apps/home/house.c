@@ -9,7 +9,7 @@
 
 /* ---- the file ---- */
 
-enum { N_W = 1, N_SCREEN, N_H, N_PAGE, N_DATE = 6, N_SECONDS = 8, N_CLOCK = 11, N_ROOMS = 15, N_ROOM, ROOM_N = 8, DIGIT_N = 9, WHOLE = 9 };
+enum { N_W = 1, N_SCREEN, N_H, N_PAGE, N_DATE = 6, N_SECONDS = 8, N_CLOCK = 11, N_HANDS = 15, N_ROOMS = 18, N_ROOM, ROOM_N = 8, DIGIT_N = 9, WHOLE = 9 };
 
 /* Every box must lie on the page and its dots in the file: only then nothing below has to ask again. */
 static int fits(const house *h, const int32_t *b) {
@@ -21,6 +21,7 @@ static int whole(house *h, int w, int screen) {
     if (n[0] < 512 || (n[0] & 3) || n[0] > h->size || n[N_W] != w || n[N_SCREEN] != screen || n[N_H] < screen || n[N_H] > HOUSE_DOTS / w || n[N_ROOMS] != ROOMS) return 0;
     h->w = w, h->h = n[N_H], h->screen = screen, end = n + (n[0] - 4) / 4;
     if (!fits(h, (int32_t[]){0, 0, w, h->h, n[N_PAGE + PAGE_DAY]}) || !fits(h, (int32_t[]){0, 0, w, screen, n[N_PAGE + PAGE_NIGHT]})) return 0;
+    if (!fits(h, (int32_t[]){(n[N_HANDS] - 72) & ~7, n[N_HANDS + 1] - 72, 144, 144, 0}) || n[N_HANDS + 2] < 100 || n[N_HANDS + 2] > 1000) return 0;
     h->room = p, p += ROOMS * ROOM_N;
     if (p + 1 > end || !fits(h, (int32_t[]){n[N_CLOCK], n[N_CLOCK + 1], n[N_CLOCK + 2], n[N_CLOCK + 3], 0})) return 0;
     h->digits = *p++, h->digit = p;
@@ -39,6 +40,7 @@ static int whole(house *h, int w, int screen) {
             if (end - p < 5 * boxes) return 0;
             for (; boxes > 0; boxes--, p += 5) if (!fits(h, p)) return 0;
         }
+        if (c == HS_MARKS && *h->clip[c] != MARKS) return 0;
     }
     return 1;
 }
@@ -55,7 +57,7 @@ int house_open(house *h, const char *file, int w, int screen) {
         if (m != MAP_FAILED) h->file = m, h->size = (long)st.st_size, h->n = (const int32_t *)(const void *)(h->file + 4);
     }
     close(fd);
-    if (h->file && (memcmp(h->file, "HSE6", 4) || !whole(h, w, screen))) munmap((void *)(uintptr_t)h->file, (size_t)h->size), h->file = 0, h->h = screen;
+    if (h->file && (memcmp(h->file, "HSE7", 4) || !whole(h, w, screen))) munmap((void *)(uintptr_t)h->file, (size_t)h->size), h->file = 0, h->h = screen;
     return h->file ? 0 : -1;
 }
 
@@ -101,6 +103,42 @@ int house_time(house *h, int hour, int minute) { /* 12 hours, no zero in front *
     }
     return new;
 }
+/* ---- what is true ---- */
+
+static const int32_t *picture(const house *h, int what, int k) { /* how many boxes, then the boxes */
+    const int32_t *b = h->clip[what] + 1;
+    for (; k > 0; k--) b += 1 + 5 * *b;
+    return b;
+}
+/* What a movement shows instead of the mark, picture by picture. */
+static unsigned instead(int what) { return what == HS_RIDE ? 1u << MARK_BIKE : what == HS_DOTS ? 1u << MARK_ASKS : what == HS_PORTER ? 1u << MARK_PARCEL : 0; }
+static void marks(house *h, unsigned which) {
+    for (int m = 0; m < MARKS; m++) if (which >> m & 1) { const int32_t *b = picture(h, HS_MARKS, m); for (int j = *b++; j > 0; j--, b += 5) put(h, b, 0); }
+}
+static unsigned seen_marks(const house *h) { return h->marks & ~(h->brings ? 1u << MARK_PARCEL : 0); }
+int house_true(house *h, unsigned now, box *out) {
+    unsigned was = seen_marks(h), is;
+    int n = 0;
+    h->marks = now, is = seen_marks(h);
+    if (!h->file || h->where != PAGE_DAY || was == is) return 0;
+    for (int m = 0; m < MARKS; m++) {
+        if (!((was ^ is) >> m & 1)) continue;
+        box all = {0, 0, 0, 0};
+        const int32_t *b = picture(h, HS_MARKS, m);
+        for (int j = *b++; j > 0; j--, b += 5) { box q = {b[0], b[1], b[2], b[3]}; if (!(is >> m & 1)) ground(h, q); all = box_join(all, q); }
+        out[n++] = all;
+    }
+    return marks(h, is), n;
+}
+box house_hands(house *h, int *x, int *y, int *size) {
+    if (!h->file || h->where != PAGE_DAY) return (box){0, 0, 0, 0};
+    const int32_t *n = h->n + N_HANDS;
+    *x = n[0] + h->shakes / 1000, *y = n[1], *size = n[2];
+    box b = {(n[0] - 72) & ~7, n[1] - 72, 144, 144};
+    if (!h->shakes) ground(h, b); /* while it rings the picture itself has just put the empty face there */
+    return b;
+}
+
 enum { NO_PILE, BOTH, ONLY_PLANKS };
 static void add(box *out, int *n, const house *h, const int32_t *b, int up) {
     if (!b || !b[2] || *n >= 24) return;
@@ -125,11 +163,12 @@ void house_draw(house *h, int page, int clock) {
     box out[24];
     int n = 0;
     house_digit to[4];
-    h->until = h->plans = 0, h->where = page;
+    h->until = h->plans = h->shakes = 0, h->where = page;
     if (!h->file) { memset(h->page, 255, sizeof h->page); return; }
     ground(h, (box){0, 0, h->w, rows(h)});
     if (page != PAGE_DAY) return;
     if (h->found) house_find(h, h->found);
+    marks(h, seen_marks(h));
     if (clock == CLOCK_NONE) return;
     if (clock == CLOCK_PIECES) in_pieces(h, to); else all_stand(h, to);
     h->piled = 0;
@@ -198,10 +237,14 @@ static void rope(house *h, int k, box *out, int *n) {
 static int length(const house *h, int what) { return what < HS_CLIPS ? *h->clip[what] : what == HS_SLEEPER ? 6 : what == HS_BUILD ? 12 : change_takes(h); }
 static void plan(house *h, int what, int at) {
     if (h->plans >= 12) return;
+    if (what == HS_GEARS && h->marks >> MARK_BIKE & 1) what = HS_RIDE;
+    if (what == HS_ROBOT && h->marks >> MARK_ASKS & 1) what = HS_DOTS;
+    if (what == HS_ROBOT && h->marks >> MARK_DONE & 1) what = HS_WAVE; /* he has something to say */
+    if (what == HS_DRAWER && h->brings) what = HS_PORTER, h->brings = 0;
     h->plan[h->plans].what = what, h->plan[h->plans++].at = at;
     if (at + length(h, what) > h->until) h->until = at + length(h, what);
 }
-static void begin(house *h) { h->step = h->until = h->plans = 0; }
+static void begin(house *h) { h->shakes = h->step = h->until = h->plans = 0; }
 void house_play(house *h, int what) { begin(h); if (h->file) plan(h, what, 0); }
 enum { UPPER = 10 }; /* so many lines of alone[] belong to rooms that move by themselves when he comes Home (or never do so at once) */
 static const struct { signed char what, room; } alone[] = {{HS_GLOBE, WEB}, {HS_GEARS, SETTINGS}, {HS_ROBOT, SONNET}, {HS_READER, BOOKS}, {HS_DRAWER, FILES}, {HS_PENCIL, NOTES}, {HS_SCREEN, TERMINAL}, {HS_WAVE, SONNET}, {HS_SLEEPER, SKY}, {HS_DISCO, DIGGER},
@@ -238,11 +281,6 @@ int house_piece(house *h, unsigned any, int top, int foot) {
     h->last = can[any % (unsigned)n], h->told |= 1u << h->last, house_play(h, alone[h->last].what);
     return alone[h->last].what;
 }
-static const int32_t *picture(const house *h, int what, int k) { /* how many boxes, then the boxes */
-    const int32_t *b = h->clip[what] + 1;
-    for (; k > 0; k--) b += 1 + 5 * *b;
-    return b;
-}
 void house_find(house *h, int what) {
     h->found = what;
     if (!h->file || what < 1 || what > FINDS || what > *h->clip[HS_FINDS]) return;
@@ -254,7 +292,9 @@ int house_step(house *h, box *out) {
         {{0, 0, 0, 0, BOTH}, {0, 0, 0, 0, BOTH}, {1, 0, 0, 0, ONLY_PLANKS}, {2, 0, 0, 0, ONLY_PLANKS}, {3, 0, 0, 0, ONLY_PLANKS}, {4, 1, 0, 0, 0}, {5, 2, 0, 0, 0}, {5, 3, 0, 0, 0}, {5, 3, 1, 110, 0}, {5, 3, 1, 0, 0}, {5, 3, 1, 22, 0}, {5, 3, 1, 0, 0}};
     static house_digit new[4];
     int n = 0, step = h->step++;
+    unsigned still = seen_marks(h), drawn = 0; /* the marks that nothing moves now */
     if (!step) memcpy(new, h->at, sizeof new); /* what will stand there in the end */
+    for (int p = 0; p < h->plans; p++) if (step < h->plan[p].at + length(h, h->plan[p].what) && (step >= h->plan[p].at || h->plan[p].what == HS_PORTER)) still &= ~instead(h->plan[p].what);
     for (int p = 0; p < h->plans; p++) {
         int k = step - h->plan[p].at, what = h->plan[p].what;
         house_digit to[4];
@@ -278,11 +318,13 @@ int house_step(house *h, box *out) {
             else if (k == 5) { b = shape_of(h, 0, h->at[0]); if (b) put(h, b, 0), add(out, &n, h, b, 0); }
         } else {
             const int32_t *b = picture(h, what, k);
-            for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, 0), add(out, &n, h, b, 0);
+            for (int j = 0, boxes = *b++; j < boxes; j++, b += 5) put(h, b, 0), add(out, &n, h, b, 0), drawn = 1;
+            if (what == HS_CLOCK) h->shakes = k == length(h, what) - 1 ? 0 : (k % 2 ? 5 : -5) * h->n[N_HANDS + 2];
             if (what == HS_DISCO || what == HS_DIG) house_find(h, h->found); /* the light runs over the whole room, and he stands close to it: what he has found lies there still */
         }
     }
-    if (h->step >= h->until) h->until = h->plans = 0;
+    if (drawn) marks(h, still); /* a movement lies opaque over what stood there */
+    if (h->step >= h->until) h->until = h->plans = h->shakes = 0;
     return n;
 }
 

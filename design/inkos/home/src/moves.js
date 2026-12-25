@@ -11,4 +11,7 @@ const { hill } = require('./below.js'), LOWER = {
   Sketch: [{ at: 66, far: 0 }, { at: 78, far: 0, step: 1 }, ...Array.from({ length: 10 }, (_, i) => { const x = 138 + i * 11.3; return { at: x - 44, far: x, tip: [x, hill(x)], step: i % 2 }; }), { at: 160, far: 300, step: 1 }, { at: 116, far: 300, tip: [150, 130] }, { at: 116, far: 300, tip: [152, 134], sun: 1 }, { at: 116, far: 300, sun: 1 }, { at: 90, far: 300, sun: 1, step: 1 }],
   Clock: Array.from({ length: 12 }, (_, i) => i), Video: Array.from({ length: 18 }, (_, i) => i), Illusions: Array.from({ length: 18 }, (_, i) => (i + 1) % 6 / 3) };
 for (const n in LOWER) LOWER[n] = LOWER[n].map(o => ({ [n]: o }));
-module.exports = { HOME, LOWER, CELLAR, SLEEPER: OLD.sleeper };
+// What the rooms show while it is true (status.js), one picture each, in the order of house.h (MARK_...); and the movements that take the place of the usual ones then: he rides, the three dots come one after the other, the parcel is brought.
+const MARKS = [{ snail: 1 }, { bubble: 3 }, { says: 'done!' }, { parcel: 1 }, { sheets: 0 }, { sheets: 1 }, { sheets: 3 }, { glass: 1 }, { glass: 2 }, { glass: 3 }, { bike: 0 }], TRUE = {
+  ride: [Array.from({ length: 16 }, (_, i) => ({ bike: i / 8 })).slice(1), { bike: 0 }], dots: [[0, 1, 2, 3, 0, 1, 2].map(bubble => ({ bubble })), { bubble: 3 }], porter: [require('./status.js').CARRIES.slice(1).map(porter => ({ porter })), { parcel: 1 }] };
+module.exports = { HOME, LOWER, CELLAR, MARKS, TRUE, SLEEPER: OLD.sleeper };

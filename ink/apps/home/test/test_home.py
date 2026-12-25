@@ -12,10 +12,10 @@ def ok(good, what):
 
 def places(name='home'):
     """The rooms, in the order house.h names them, from the drawing itself: the middle of each in dots of the house; and how far it scrolls."""
-    b = open(ROOT + '/ink/apps/home/build/' + name + '.bin', 'rb').read(); n = struct.unpack_from('<16i', b, 4); count = n[15]
-    at = struct.unpack_from(f'<{count * 8}i', b, 4 + 16 * 4); names = ['web', 'sonnet', 'books', 'notes', 'terminal', 'files', 'settings', 'sketch', 'clock', 'video', 'illusions', 'digger', 'sky', 'date']
-    return {a: (at[i * 8] + at[i * 8 + 2] // 2, at[i * 8 + 1] + at[i * 8 + 3] // 2) for i, a in enumerate(names)}, n[3] - n[2]
-PLACES, FAR = places()
+    b = open(ROOT + '/ink/apps/home/build/' + name + '.bin', 'rb').read(); n = struct.unpack_from('<19i', b, 4); count = n[18]
+    at = struct.unpack_from(f'<{count * 8}i', b, 4 + 19 * 4); names = ['web', 'sonnet', 'books', 'notes', 'terminal', 'files', 'settings', 'sketch', 'clock', 'video', 'illusions', 'digger', 'sky', 'date']
+    return {a: (at[i * 8] + at[i * 8 + 2] // 2, at[i * 8 + 1] + at[i * 8 + 3] // 2) for i, a in enumerate(names)}, n[3] - n[2], n[15:17]
+PLACES, FAR, HANDS = places()
 ROOMS = [a for a in PLACES if a not in ('digger', 'sky', 'date')]
 MIDNIGHT = 1797532200 # Friday 18 December 2026 begins for him
 
@@ -39,6 +39,8 @@ class Sim:
     def clock(self, h, m, s=5, day=0): # and the computer is linked
         t = MIDNIGHT + (day * 24 + h) * 3600 + m * 60 + s; self.put(self.root + '/ahead', '%.3f' % (t - time.time()))
         link = self.root + '/run/own/mac-link'; self.put(link, ''); os.utime(link, (t - 1, t - 1))
+    def beat(self): # the computer is still there: without a beat for 15 s the snail comes
+        link = self.root + '/run/own/mac-link'; t = time.time() + float(open(self.root + '/ahead').read()); os.utime(link, (t - 1, t - 1))
     def pid(self, name='home'): return next((int(l.split()[0]) for l in subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout.splitlines() if l.split()[1:2] == [f'{self.dir}/{name}']), 0)
     def say(self, line): self.p.stdin.write(('at %.3f\n' % (time.monotonic() * 1000) if line[:2] in ('do', 'mo', 'up') else '') + line + '\n')
     def state(self):
@@ -97,9 +99,9 @@ def test_scroll():
     s.home(); s.until(lambda q: q['top'] == '0', 'the Home gesture: up to the clock'); s.rests()
     s.swipe(500, 1200, 500, 500, 60); s.rests(); s.swipe(5, 700, 500, 700); s.until(lambda q: q['top'] == '0', 'Back, too'); ok(s.state()['front'] == 'home', 'and stays at home'); s.end()
 def test_clock():
-    s = Sim(clock=(23, 59)); s.clock(23, 59, 38); s.there('home'); time.sleep(12); a = b = s.picture(); end = time.time() + 15
-    while not dots(a, b, 505, 545) and time.time() < end: time.sleep(.1); b = s.picture()
-    d = dots(a, b, 40); ok(d and all(y < 551 for _, y in d), 'midnight: the clock and the date change, and nothing below: %s' % d[:2])
+    s = Sim(clock=(23, 59)); s.clock(23, 59, 38); s.there('home'); [(time.sleep(1), s.beat()) for _ in range(12)]; a = b = s.picture(); end = time.time() + 15
+    while not dots(a, b, 505, 545) and time.time() < end: time.sleep(.1); s.beat(); b = s.picture()
+    d = dots(a, b, 40); hx, hy = HANDS; ok(d and all(y < 551 or abs(x - hx) < 74 and abs(y - hy) < 74 for x, y in d), 'midnight: the clock, the date and the hands of the alarm clock change, and nothing else: %s' % [q for q in d if q[1] > 550][:2])
     s.tap(*PLACES['web']); s.there('web'); time.sleep(.5); s.clock(1, 5, day=1); pid = s.pid(); time.sleep(.5); u = usage(pid); time.sleep(4); v = usage(pid)
     ok(pid and v['wakes'] - u['wakes'] == 0, f"behind another app it sleeps: {v['wakes'] - u['wakes']} wake-ups in 4 s")
     s.home(); s.there('home'); s.put(s.battery + '/capacity', 11); a = s.picture(); s.until(lambda t: dots(a, s.picture(), 0, 36), 'the bar follows the battery', 13)
