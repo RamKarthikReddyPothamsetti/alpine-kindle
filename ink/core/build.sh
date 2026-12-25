@@ -38,6 +38,7 @@ if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a cop
     $CC -o "$OUT/home" $H/home.c $H/house.c $H/words.c $H/facts.c $APP
     sh $H/home.sh && cp $H/build/home.bin $H/build/home-wide.bin "$OUT/" # its drawings lie beside it
 fi
+[ ! -f ../apps/illusions/illusions.c ] || $CC -o "$OUT/illusions" ../apps/illusions/illusions.c ../apps/illusions/art.c $APP # Illusions: the pictures are rules
 [ ! -f ../apps/clock/clock.c ] || $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c $APP # Clock: the rules of alarms and the page
 [ ! -f ../apps/clock/test/home.c ] || $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
 Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client

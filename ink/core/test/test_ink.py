@@ -23,7 +23,7 @@ def ok(good, what):
         print('FAILED:', what, flush=True)
 
 APPS = ['slow', 'crash', 'hang', 'flood', 'nonsense', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'shows', 'dumb', 'sonnet', 'home', 'wifi', 'comes', 'leaves', 'half', 'clip', 'wide']
-REAL = [a for a in ('home', 'notes', 'books', 'web', 'sonnet', 'files', 'settings', 'clock', 'terminal', 'sketch', 'wifi', 'video') if os.path.exists(BIN + '/' + a)] # those of apps.txt
+REAL = [a for a in ('home', 'notes', 'books', 'web', 'sonnet', 'files', 'settings', 'clock', 'terminal', 'sketch', 'wifi', 'video', 'illusions') if os.path.exists(BIN + '/' + a)] # those of apps.txt
 ICON = ['list', 'slow', 'crash', 'hang', 'flood', 'nonsense', 'old', 'badplace', 'short', 'two', 'plain1', 'plain2', 'plain3', 'plain4', 'plain5', 'typist', 'turner', 'over', 'late', 'pinch', 'scribe', 'comes', 'leaves', 'half', 'wide']
 
 def processes():

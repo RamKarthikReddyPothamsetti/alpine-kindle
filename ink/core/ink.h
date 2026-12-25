@@ -139,7 +139,7 @@ typedef struct ink {
     film film;
     struct { int fd, lost; } half[LINE_CHANNELS]; /* a long message for an app, of which more is to come */
     near near;
-    int night, back_to, home_falls; double night_at, woke, active, memory_at, home_at, warm_at;
+    int night, falls, fell, back_to, home_falls; double night_at, falls_at, woke, /* falls: so many strips of the picture for the night are on the glass */ active, memory_at, home_at, warm_at;
     uint8_t screen[WIRE_PAGE];                    /* what he should see */
     uint8_t on_glass[WIRE_PAGE];                  /* the same as dots of the glass, if it is turned */
     uint8_t held[WIRE_PAGE];                      /* what he saw when he began to pinch */
@@ -204,6 +204,7 @@ void   zoom_rows(const ink *, int y0, int y1, uint8_t *screen);
 #define WHOLE ((box){0, 0, WIRE_H, WIRE_H})       /* all of it, whichever way it lies */
 enum { VIEW_RESTS, VIEW_COMES, VIEW_MOVES, VIEW_PRESS, VIEW_ARROW }; /* COMES: the whole screen, new. What will move on it moves after that */
 void view_show(ink *, box, int how);              /* puts these rows together and hands the box to the glass */
+void view_strip(ink *, int i, int n);             /* strip i of n of a page that comes from the top down */
 void view_again(ink *, box);                      /* the same once more, because the arrow of the mouse has come or gone */
 double view_stands(const ink *, box);             /* when everything the display does here may be done; 0: it is */
 void view_bare(ink *);                            /* `screen` becomes the page without a sheet over it: only for a copy of Ink that ends soon */

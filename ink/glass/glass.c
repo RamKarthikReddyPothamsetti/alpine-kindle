@@ -273,6 +273,13 @@ void glass_flash(glass *g) {
     FOR_CELLS(SCREEN, r, c) g->touched[r][c] = -1e18;
     glass_turn(g);
 }
+void glass_anew(glass *g, box b) {
+    b = box_cut(b, SCREEN);
+    if (box_empty(b)) return;
+    for (int y = b.y; y < b.y + b.h; y++) memset(g->state[y] + b.x, UNKNOWN, b.w);
+    g->unknown = box_join(g->unknown, b);
+    if (overlap(b, g->film.b)) g->film.on = 0;
+}
 /* The driver is told two degrees less than the sensor says, so the ink rather gets a little more than it needs; above
  * 26 nothing gets faster. Without a sensor, or with one that cannot be right: 18, which the driver takes by itself. */
 void glass_warm(glass *g, int degrees) {

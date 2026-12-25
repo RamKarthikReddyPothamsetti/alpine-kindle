@@ -63,6 +63,12 @@ void ink_close(ink *k) {
 
 static void again(ink *k) { if (!k->due) k->due = ink_now(k) + SHOW_MS; } /* the whole screen, as soon as it is complete */
 
+/* The night comes from the top down, in strips that are flashed one after the other: clean at once, and no blink of the whole page. */
+enum { STRIPS = 12, STRIP_MS = 45 };
+static void night_falls(ink *k, double now) {
+    if (k->night != 1 || k->falls >= STRIPS || k->due || now < k->falls_at) return;
+    view_strip(k, k->falls, STRIPS), k->falls++, k->falls_at = now + STRIP_MS, k->fell = 1;
+}
 static void present(ink *k, double now) {
     app *a = front(k);
     int from, to, whole = a && a->page >= 0 && !a->fresh && (!a->paper.window.h || (apps_scrolls(a) && roll_ready(&a->paper))); /* a paper that does not fit the page: he has turned it, and the page for it comes */
@@ -75,7 +81,8 @@ static void present(ink *k, double now) {
     if (a) roll_step(&a->paper, now, &from, &to), a->whole |= whole;
     zoom_off(k), k->due = 0, k->press.at = (box){0, 0, 0, 0}, k->press.id = 0, k->press.until = 0, k->finger.asks = 0, k->came = now;
     double went = a && !k->cards ? k->went : 0, ready = ink_now(k);
-    view_show(k, WHOLE, VIEW_COMES);
+    if (k->night == 1 && whole) k->falls = 0, k->falls_at = now, night_falls(k, now);
+    else view_show(k, WHOLE, VIEW_COMES);
     if (!went) return;
     ink_log(k, whole ? "is ready after ms:" : "is not ready after ms:", a->name, (long)(ready - went)); /* the app's part, and then ours and glass/'s */
     ink_log(k, "is with the display after ms:", a->name, (long)(ink_now(k) - went));
@@ -253,7 +260,7 @@ static void sleep_begins(ink *k, double now) {
     if (k->night || k->old || now - k->woke < WOKE_MS) return;
     int was = k->front, home = -1;
     mouse_gone(k), ink_finger_ends(k);
-    k->night = 1, k->night_at = now + WOKE_MS;
+    k->night = 1, k->night_at = now + WOKE_MS, k->falls = STRIPS, k->fell = 0;
     apps_home(k);
     home = k->front, k->back_to = was == home ? -1 : was;
     if (was == home && home >= 0 && k->apps[home].state == OPEN) k->apps[home].fresh = 1, apps_show(k, home);
@@ -261,7 +268,8 @@ static void sleep_begins(ink *k, double now) {
 }
 static void sleeps(ink *k, double now) {
     gesture unused[8];
-    if (k->night == 1 && (!k->due || now >= k->night_at)) k->night = 2, k->night_at = now + 2 * WOKE_MS, glass_flash(&k->glass);
+    night_falls(k, now);
+    if (k->night == 1 && k->falls >= STRIPS && (!k->due || now >= k->night_at)) { k->night = 2, k->night_at = now + 2 * WOKE_MS; if (!k->fell) glass_flash(&k->glass); }
     if (k->night != 2 || ((apps_unsaved(k) || glass_next(&k->glass) < 1e17) && now < k->night_at)) return;
     ink_log(k, "sleeps", "", 0);
     sync(); /* nothing half-written may wait in memory: the battery may run out */
@@ -458,7 +466,7 @@ static double soonest(ink *k) {
     if (k->finger.asks) t = fmin(t, k->finger.landed + SIDE_WAITS);
     if (k->sheet && k->sheet->next) t = fmin(t, k->sheet->next(k->sheet->me));
     if (a && !k->due && !k->cards) t = fmin(t, fmin(roll_next(&a->paper), zoom_next(k)));
-    if (k->night) t = fmin(t, k->night_at);
+    if (k->night) t = fmin(t, k->night == 1 && !k->due && k->falls < STRIPS ? k->falls_at : k->night_at);
     t = fmin(fmin(t, typing_next(k)), film_next(k, ink_now(k)));
     t = fmin(fmin(t, mouse_next(k)), mouse_holds(k) ? 1e18 : touch_next(&k->touch));
     return fmin(fmin(t, k->active + power_idle(k)), glass_next(&k->glass));

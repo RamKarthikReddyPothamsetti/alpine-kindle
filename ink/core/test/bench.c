@@ -10,6 +10,7 @@
 #include "../ink.h"
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+void glass_anew(glass *g, box b) { (void)g, (void)b; }
 void glass_show_parts(glass *g, const uint8_t *page, int stride, const glass_part *part, int n, int moving) { (void)g, (void)page, (void)stride, (void)part, (void)n, (void)moving; }
 int line_say(line *l, int c, int t, const void *d, int n) { (void)l, (void)c, (void)t, (void)d, (void)n; return 1; }
 void apps_say(ink *k, int i, wire m) { (void)k, (void)i, (void)m; }

@@ -153,6 +153,7 @@ double glass_waits(const glass *, box);         /* a picture for this place coul
 void glass_hold(glass *, box);                  /* his finger is on the page there: what moved is not finished yet, for it may go on */
 /* the whole screen, as soon as everything stands still. Call it after waking, too */
 void glass_flash(glass *);
+void glass_anew(glass *, box);                  /* what is shown there next comes with a flash of its own, wherever it differs or not */
 void glass_warm(glass *, int degrees);          /* what the sensor says; 99: there is no sensor */
 /* say it before the first dark (or light) page: that moves in another way */
 void glass_dark(glass *, int on);

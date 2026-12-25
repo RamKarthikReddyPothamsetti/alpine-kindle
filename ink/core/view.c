@@ -152,6 +152,13 @@ static void out(ink *k, box b, int how) {
     for (int i = 0, n = around_film(k, b, part); i < n; i++) to_glass(k, part[i], how);
     mouse_take(k);
 }
+/* Strip i of n of a page that comes from the top down: each with a flash of its own, while the one above it is still at it. */
+void view_strip(ink *k, int i, int n) {
+    if (k->turned != lies(k)) k->turned = !k->turned, k->cards_page = 0, typing_lies(k);
+    const box all = wire_page(k->turned), b = {0, all.h * i / n, all.w, all.h * (i + 1) / n - all.h * i / n};
+    glass_anew(&k->glass, k->turned ? (box){WIRE_W - b.y - b.h, b.x, b.h, b.w} : b);
+    view_show(k, b, VIEW_COMES);
+}
 void view_again(ink *k, box b) {
     out(k, b, k->mouse.on ? VIEW_ARROW : VIEW_PRESS); /* gone: the page may be finished soon */
     if (!box_empty(box_cut(film_live(k), b))) film_later(k);
