@@ -156,9 +156,9 @@ def files(program):
 
 def settings_files(a): pass
 def settings(program):
-    a = App(program); a.say('show'); turns(a, 'Settings'); a.do('turn 1', 'tap 1400 440'); q = a.page(); a.do('back', 'turn 0', 'tap 500 445'); ok(turns(a, 'Battery') == q, 'a row opens at its right end, too')
+    a = App(program); a.say('show'); turns(a, 'Settings'); a.do('turn 1', 'tap 723 500'); q = a.page(); a.do('back', 'turn 0', 'tap 536 500'); ok(turns(a, 'Battery') == q, 'the things on the board lie where they are seen, both ways')
     a.do('turn 1', 'tap 760 290'); p = a.page(); ok(p.row(290) != q.row(290), 'a switch beside the graph works'); a.do('turn 0', 'back')
-    a.do('tap 500 595'); stays(a, 'This Kindle', 'show'); a.say('go 300'); turns(a, 'This Kindle'); a.do('turn 1', 'go 5000'); q = a.page(); ok(q.reach(W - 300, W)[1] > H - 80, 'its buttons are as wide as the page'); a.end()
+    a.do('tap 864 500'); stays(a, 'This Kindle', 'show'); a.say('go 300'); turns(a, 'This Kindle'); a.do('turn 1', 'go 5000'); q = a.page(); ok(q.reach(W - 300, W)[1] > H - 80, 'its buttons are as wide as the page'); a.end()
 
 WIFI = dict(INK_WIFI_DIR='DIR', INK_WIFI_OFF='DIR/off', INK_WIFI_PROBE='none', INK_CAMPUS_SETTINGS='DIR/campus.conf', INK_CAMPUS_STATE='DIR/campus', INK_CAMPUS_PROGRAM='DIR/none', INK_CAMPUS_LOG='DIR/log')
 def wifi_files(a): a.write('campus', 'badcert ' + 'ab' * 32 + '\n')
@@ -193,10 +193,10 @@ BOOKS = dict(INK_BOOKS='DIR/docs', INK_BOOKS_OWN='DIR/own', INK_BOOKS_BEFORE='DI
 def books_files(a):
     a.write('docs/Letters.pdf', '%PDF letters', 1); a.write('docs/A novel.epub', 'PK novel', 2); [a.write('docs/Another book %02d.pdf' % i, '%%PDF %d' % i, 10 + i) for i in range(18)]; os.makedirs(a.dir + '/own'); os.makedirs(a.dir + '/reader')
 def books(program):
-    a = App(program, **BOOKS); books_files(a); row = lambda i: 306 + 184 * i; wide = lambda: a.state()['turned']
-    a.do('show', 'go 700'); turns(a, 'the shelf'); a.do('go 0', 'turn 1', 'hold 1000 306'); p = a.page(); a.do('turn 0', 'turn 1'); ok(a.page() != p, 'a menu goes when he turns the page'); a.do('tap 1300 306', 'wait 100'); ok(wide(), 'Rotate is one switch: a file lies as the shelf did'); a.do('tap 540 900', 'tap 130 74'); ok(wide(), 'and so does the shelf'); a.say('turn 0')
+    a = App(program, **BOOKS); books_files(a); row = lambda i: (440, 812)[i]; wide = lambda: a.state()['turned']
+    a.do('show', 'go 700'); turns(a, 'the shelf'); a.do('go 0', 'turn 1', 'hold 205 440'); p = a.page(); a.do('turn 0', 'turn 1'); ok(a.page() != p, 'a menu goes when he turns the page'); a.do('tap 205 440', 'wait 100'); ok(wide(), 'Rotate is one switch: a file lies as the shelf did'); a.do('tap 540 900', 'tap 130 74'); ok(wide(), 'and so does the shelf'); a.say('turn 0')
     for name, i in (('a PDF', 0), ('a text', 1)):
-        a.do('tap 400 %d' % row(i), 'wait 200'); turns(a, name + ', page by page', wide=i == 1); a.do('tap 540 900', 'tap 800 314', 'wait 300'); s = a.state(); ok(s['high'] == W + 376, name + ' scrolls: %s' % s)
+        a.do('tap 205 %d' % row(i), 'wait 200'); turns(a, name + ', page by page', wide=i == 1); a.do('tap 540 900', 'tap 800 314', 'wait 300'); s = a.state(); ok(s['high'] == W + 376, name + ' scrolls: %s' % s)
         all_rows = s['rows']; a.do('go 9000', 'wait 300'); q = turns(a, name + ' that scrolls'); a.say('turn 1'); t = a.state(); ok(t['rows'] != all_rows and q.dark(0, 0, H, W) > 20000, name + ' is laid out for the turned page: %d rows, not %d' % (t['rows'], all_rows))
         if i == 0: was, now = all_rows // 30, t['rows'] // 30; page, deep = 9000 // was, 9000 % was; want = page * now + deep * (now - 44) / (was - 44); ok(abs(want - t['place']) < 3 + page, 'the same lines are at the top: %d, about %d' % (t['place'], want))
         one = t['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == one, name + ': to and fro is the same row'); a.do('go %d' % (one + 700), 'wait 200'); two = a.state()['place']; a.do('turn 0', 'turn 1'); ok(a.state()['place'] == two, name + ': also after he scrolled the turned page'); a.do('go 9000', 'wait 200', 'turn 0', 'wait 200')

@@ -11,19 +11,18 @@ static int same(const char *a, const char *b) { return !strcmp(a, b); }
 static const char *is_of(const fact *f, int n, const char *name) { for (int i = 0; i < n; i++) if (f[i].is[0] && !strcmp(f[i].name, name)) return f[i].is; return ""; }
 int main(void) {
     settings s;
-    rows r;
+    char t[THINGS][64];
     box b[2];
     const char *label[2];
     int does[2];
     world_read(&s.w); /* the made-up Kindle */
-    rows_of(&s, P_SETTINGS, &r);
-    check(r.n == 3 && same(r.row[0].name, "Wi-Fi") && same(r.row[1].name, "Battery") && same(r.row[2].name, "This Kindle"), "Settings has Wi-Fi, Battery, This Kindle in this order");
-    check(same(r.row[0].right, "Test network") && same(r.row[1].right, "91 %") && same(r.row[2].right, "1.4 GB free"), "their values");
+    things_of(&s.w, t);
+    check(same(t[0], "Test network") && same(t[1], "91 %") && same(t[2], "1.4 GB free"), "their values");
     s.w.net[0] = 0, s.w.battery = -1, s.w.storage_free = 900;
-    rows_of(&s, P_SETTINGS, &r);
-    check(same(r.row[0].right, "Not connected") && same(r.row[1].right, "? %") && same(r.row[2].right, "900 MB free"), "no network, no battery reading, under a gigabyte");
-    check(buttons(P_SETTINGS, &r, 0, WIRE_W, b, label, does) == 2 && same(label[0], "Restart") && same(label[1], "Power off") && does[0] == INK_RESTART && does[1] == INK_OFF, "Restart and Power off stand under the rows");
-    check(b[0].y > row_y(&r, 3) && b[0].x + b[0].w <= b[1].x && b[1].x + b[1].w <= WIRE_W - KIT.edge, "side by side, inside the edges");
+    things_of(&s.w, t);
+    check(same(t[0], "Not connected") && same(t[1], "? %") && same(t[2], "900 MB free"), "no network, no battery reading, under a gigabyte");
+    check(buttons(P_SETTINGS, 0, WIRE_W, b, label, does) == 2 && same(label[0], "Restart") && same(label[1], "Power off") && does[0] == INK_RESTART && does[1] == INK_OFF, "Restart and Power off stand under the rows");
+    check(b[0].y > thing_box(WIRE_W, 0).y + thing_box(WIRE_W, 0).h && b[0].x + b[0].w <= b[1].x && b[1].x + b[1].w <= WIRE_W - KIT.edge, "side by side, inside the edges");
     world_read(&s.w);
     fact f[ABOUT];
     int n = about_of(&s.w, f), groups = 0;
@@ -36,8 +35,8 @@ int main(void) {
     n = about_of(&s.w, f);
     check(same(IS("Running for"), "3 h 5 min") && !*IS("Charge cycles") && !*IS("Alpine Linux") && !*IS("Signal") && same(IS("Connected to"), "Nothing"), "what is not known has no line");
     int low = about_y(f, n);
-    check(low > 0 && buttons(P_KINDLE, &r, low, WIRE_W, b, label, does) == 2 && same(label[0], "Open the original Kindle screen once") && same(label[1], "Open Inkwell") && does[0] == INK_STOCK && does[1] == INK_INKWELL && b[0].y > low && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle, below the last line");
-    check(buttons(P_BATTERY, &r, 0, WIRE_W, b, label, does) == 0, "the Battery page has no buttons");
+    check(low > 0 && buttons(P_KINDLE, low, WIRE_W, b, label, does) == 2 && same(label[0], "Open the original Kindle screen once") && same(label[1], "Open Inkwell") && does[0] == INK_STOCK && does[1] == INK_INKWELL && b[0].y > low && b[1].y > b[0].y + b[0].h, "the two buttons of This Kindle, below the last line");
+    check(buttons(P_BATTERY, 0, WIRE_W, b, label, does) == 0, "the Battery page has no buttons");
     printf("%d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

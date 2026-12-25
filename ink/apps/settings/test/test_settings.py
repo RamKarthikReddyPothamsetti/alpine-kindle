@@ -72,9 +72,9 @@ class Sim:
 
 def mean(x): return sum(x) / len(x)
 def rows(pic, y0, y1): return pic[y0 * W:y1 * W]
-ROW = [295, 445, 595]            # the middle of the three rows of Settings
+THING = [(208, 500), (536, 500), (864, 500)] # Wi-Fi, the battery and the Kindle on the board of Settings
 BACK = (90, 120)                 # the arrow in the header
-RESTART, OFF = (280, 760), (790, 760)
+RESTART, OFF = (280, 834), (790, 834)
 KIND_BUTTONS = [(536, 1448 - 60 - 88 - 24 - 44), (536, 1448 - 60 - 44)]   # at the end of the paper
 def to_end(s):
     for _ in range(3): s.swipe(800, 1300, 800, 400, 300); time.sleep(.5)
@@ -84,11 +84,11 @@ def test_pages():
     s = Sim(); a = s.start(); png(OUT + '/settings-light.png', a)
     ok(a[:20 * W] != bytes([255]) * 20 * W or True, 'Settings is shown')
     ok(mean(rows(a, 230, 700)) < 250 and mean(a) > 200, 'light: mostly white with the entries on it (mean %.0f)' % mean(a))
-    s.say('down 500 295'); time.sleep(.15); p = s.dump(); ok(p != a and rows(p, 0, 220) == rows(a, 0, 220) and rows(p, 400, 1448) == rows(a, 400, 1448), 'the Wi-Fi row turns dark under the finger, and only it'); s.say('move 500 330'); s.say('move 500 500'); time.sleep(.3); s.say('up'); time.sleep(.6)
+    s.say('down 208 500'); time.sleep(.15); p = s.dump(); ok(p != a and rows(p, 0, 268) == rows(a, 0, 268) and rows(p, 704, 1448) == rows(a, 704, 1448), 'the router turns dark under the finger, and only it'); s.say('move 500 330'); s.say('move 500 500'); time.sleep(.3); s.say('up'); time.sleep(.6)
     ok(s.state()['front'] == 'settings' and not os.path.exists(s.dir + '/wifi-was-started'), 'a finger that moves away opens nothing')
-    s.tap(500, ROW[1]); s.front('settings'); bat = s.settled(); png(OUT + '/battery-light.png', bat); ok(bat != a, 'Battery opens its page')
+    s.tap(*THING[1]); s.front('settings'); bat = s.settled(); png(OUT + '/battery-light.png', bat); ok(bat != a, 'Battery opens its page')
     s.swipe(5, 700, 400, 700); s.front('settings'); ok(s.settled() == a, 'a swipe from the left edge leads back to Settings, as it was')
-    s.tap(500, ROW[2]); s.front('settings'); kin = s.settled(); png(OUT + '/this-kindle-light.png', kin); ok(kin != a and kin != bat, 'This Kindle opens its page')
+    s.tap(*THING[2]); s.front('settings'); kin = s.settled(); png(OUT + '/this-kindle-light.png', kin); ok(kin != a and kin != bat, 'This Kindle opens its page')
     s.tap(*BACK); s.front('settings'); ok(s.settled() == a, 'the arrow in the header leads back to Settings')
     ok(s.state()['front'] == 'settings', 'and not out of the app')
     s.tap(*BACK); s.front('home', 'the arrow on Settings itself leaves the app'); 
@@ -101,7 +101,7 @@ def test_system():
     """Restart and the others: Ink asks first, beside the button, and does it only after "Yes"."""
     for name, page, (x, y), code in (('restart', 0, RESTART, 11), ('power-off', 0, OFF, 12), ('original', 2, KIND_BUTTONS[0], 10), ('inkwell', 2, KIND_BUTTONS[1], 14)):
         s = Sim(); a = s.start()
-        if page: s.tap(500, ROW[page]); s.front('settings'); s.settled(); a = to_end(s)
+        if page: s.tap(*THING[page]); s.front('settings'); s.settled(); a = to_end(s)
         s.say('down %d %d' % (x, y)); time.sleep(.15); q = s.dump(); ok(q != a and rows(q, 0, y - 60) == rows(a, 0, y - 60) and rows(q, y + 60, H) == rows(a, y + 60, H), name + ': the button turns dark under his finger'); s.say('up')
         s.until(lambda t: t['sheet'] and not t['due'], name + ': Ink asks'); time.sleep(.4); q = s.dump(); png(OUT + '/ask-%s.png' % name, q)
         middle = 290 if x < 500 else 782 if x > 600 else 536; top = y + 44 + 34 if y + 44 + 34 + 216 <= H else y - 44 - 34 - 204; no, yes = (middle + 110, top + 137), (middle - 110, top + 137)   # the question of all apps, below its button, or above it
@@ -114,19 +114,19 @@ def test_system():
     ok(inked(a) < 3000, 'on trial Restart is drawn pale (%d dark dots, a free button has twice as many)' % inked(a))
     for (x, y) in (RESTART, OFF):
         s.say('down %d %d' % (x, y)); time.sleep(.15); ok(s.dump() == a, 'a finger on a pale button turns nothing dark'); s.say('up'); time.sleep(.5); ok(s.dump() == a and not s.state()['sheet'], 'and a tap on it asks nothing')
-    s.tap(500, ROW[2]); s.front('settings'); s.settled(); kin = to_end(s)
+    s.tap(*THING[2]); s.front('settings'); s.settled(); kin = to_end(s)
     for (x, y) in KIND_BUTTONS: s.tap(x, y); time.sleep(.3); ok(s.dump() == kin and not s.state()['sheet'], 'the same on This Kindle')
     s.end()
 
 def test_wifi():
-    s = Sim(); s.start(); s.tap(500, 295); end = time.time() + 6
+    s = Sim(); s.start(); s.tap(*THING[0]); end = time.time() + 6
     while time.time() < end and not os.path.exists(s.dir + '/wifi-was-started'): time.sleep(.05)
     ok(os.path.exists(s.dir + '/wifi-was-started'), 'a tap on Wi-Fi starts the Wi-Fi app'); s.until(lambda t: t['old'] == 0 and not t['due'], 'and when it ends Ink is whole again', 8); s.end()
 
 def test_place():
-    s = Sim(); a = s.start(); s.tap(500, ROW[1]); s.front('settings'); s.settled(); s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5)
+    s = Sim(); a = s.start(); s.tap(*THING[1]); s.front('settings'); s.settled(); s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5)
     ok(open(s.dir + '/places/settings').read().split('\n')[1:] == ['1'], 'Battery is page 1 and is written down: %r' % open(s.dir + '/places/settings').read())
-    s.swipe(200, 1435, 700, 1430); s.front('settings'); s.settled(); s.tap(*BACK); s.front('settings'); s.settled(); s.tap(500, ROW[2]); s.front('settings'); kin = s.settled()
+    s.swipe(200, 1435, 700, 1430); s.front('settings'); s.settled(); s.tap(*BACK); s.front('settings'); s.settled(); s.tap(*THING[2]); s.front('settings'); kin = s.settled()
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5)
     ok(open(s.dir + '/places/settings').read().split('\n')[1:] == ['2'], 'the page is written down when he leaves: %r' % open(s.dir + '/places/settings').read())
     s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kin, 'coming back: This Kindle, as it was'); end = to_end(s); png(OUT + '/this-kindle-end.png', end); ok(rows(end, 0, 200) == rows(kin, 0, 200) and rows(end, 300, H) != rows(kin, 300, H), 'the lines move, the header stands')
@@ -135,20 +135,20 @@ def test_place():
     s.end()
 
 def test_dark():
-    s = Sim(panel=True); a = s.start(); s.tap(500, ROW[1]); s.front('settings'); bat = s.settled()
+    s = Sim(panel=True); a = s.start(); s.tap(*THING[1]); s.front('settings'); bat = s.settled()
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3)
     s.tap(640, 372); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.4)
     s.tap(1000, 700); s.until(lambda t: not t['sheet'] and not t['due'] and t['whole'], 'the panel is closed'); time.sleep(.6)
     d = s.dump(); png(OUT + '/battery-dark.png', d); ok(mean(d) < 70 < 200 < mean(bat), 'dark: %.0f, light: %.0f' % (mean(d), mean(bat))); ok(d != bytes(255 - v for v in bat), 'and not just turned over (the chalk is white)') if False else None
     s.tap(*BACK); s.front('settings'); sd = s.settled(); png(OUT + '/settings-dark.png', sd); s.tap(*RESTART); s.until(lambda t: t['sheet'] and not t['due'], 'the question in the dark'); time.sleep(.4); png(OUT + '/ask-dark.png', s.dump()); s.swipe(5, 700, 400, 700); s.until(lambda t: not t['sheet'] and not t['due'], 'Back means no'); time.sleep(.4); ok(s.dump() == sd, 'as before'); ok(mean(sd) < 70, 'Settings in the dark look: %.0f' % mean(sd))
-    s.tap(500, ROW[2]); s.front('settings'); kd = s.settled(); png(OUT + '/this-kindle-dark.png', kd); ok(mean(kd) < 70, 'This Kindle in the dark look: %.0f' % mean(kd))
+    s.tap(*THING[2]); s.front('settings'); kd = s.settled(); png(OUT + '/this-kindle-dark.png', kd); ok(mean(kd) < 70, 'This Kindle in the dark look: %.0f' % mean(kd))
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kd, 'coming back: the same page, still dark')
     s.end()
 
 SWITCH = [(930, 882), (930, 1066), (930, 1250)]   # the three switches of the Battery page: saver, on at 10 %, stop charging at 80 %
 def test_power():
     """The switches of the Battery page reach Ink, which keeps them in its file, and the page shows what Ink has."""
-    s = Sim(); s.start(); s.tap(500, ROW[1]); s.front('settings'); off = s.settled(); png(OUT + '/battery-switches-light.png', off)
+    s = Sim(); s.start(); s.tap(*THING[1]); s.front('settings'); off = s.settled(); png(OUT + '/battery-switches-light.png', off)
     file = lambda: open(s.dir + '/power').read().split()
     flag = lambda: os.path.exists(s.dir + '/saver')
     def until_file(want, what):
@@ -166,19 +166,19 @@ def test_power():
     s.tap(*SWITCH[0]); until_file(['saver=0', 'limit=1', 'at10=1', 'can_limit=1'], 'the saver is off'); ok(not flag(), 'and its sign is gone')
     s.tap(500, 700); time.sleep(.5); ok(file() == ['saver=0', 'limit=1', 'at10=1', 'can_limit=1'], 'a tap beside the switches changes nothing')
     s.end()
-    s = Sim(files=('no-charge-switch',)); s.start(); s.tap(500, ROW[1]); s.front('settings'); no = s.settled(); png(OUT + '/battery-switches-no-limit.png', no)
+    s = Sim(files=('no-charge-switch',)); s.start(); s.tap(*THING[1]); s.front('settings'); no = s.settled(); png(OUT + '/battery-switches-no-limit.png', no)
     ok(no != off and rows(no, 0, 1130) == rows(off, 0, 1130), "a Kindle that can't stop charging shows only another last switch and line")
     s.tap(*SWITCH[2]); time.sleep(.6); ok(file() == ['saver=0', 'limit=0', 'at10=0', 'can_limit=0'] and s.dump() == no, 'its switch is pale: a tap does nothing')
     s.say('down %d %d' % SWITCH[2]); time.sleep(.15); ok(s.dump() == no, 'and a finger on it turns nothing dark'); s.say('up'); time.sleep(.3)
     s.end()
-    s = Sim(trial=True); s.start(); s.tap(500, ROW[1]); s.front('settings'); s.tap(*SWITCH[0]); time.sleep(.5); ok(open(s.dir + '/power').read().startswith('saver=1'), 'on trial the switches work as well'); s.end()
+    s = Sim(trial=True); s.start(); s.tap(*THING[1]); s.front('settings'); s.tap(*SWITCH[0]); time.sleep(.5); ok(open(s.dir + '/power').read().startswith('saver=1'), 'on trial the switches work as well'); s.end()
 
 def test_world():
     s = Sim(); a = s.start(); s.end()
-    s = Sim({'PRETEND_NET': ''}); b = s.start(); ok(b != a and rows(a, 0, 220) == rows(b, 0, 220) and rows(a, 400, 1448) == rows(b, 400, 1448), 'without a network only the Wi-Fi row changes'); png(OUT + '/settings-no-network.png', b); s.end()
-    s = Sim(); s.start(); s.tap(500, ROW[1]); s.front('settings'); full = s.settled(); s.end()
-    s = Sim({'PRETEND_LOG': '0'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); empty = s.settled(); png(OUT + '/battery-no-history.png', empty); ok(empty != full and rows(empty, 0, 440) == rows(full, 0, 440), 'without a history the graph is empty and the rest stays'); s.end()
-    s = Sim({'PRETEND_CHARGING': '1'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); chg = s.settled(); ok(chg != full and rows(chg, 600, 1448) == rows(full, 600, 1448), '"charging" is another word'); s.end()
+    s = Sim({'PRETEND_NET': ''}); b = s.start(); ok(b != a and rows(a, 0, 268) == rows(b, 0, 268) and rows(a, 704, 1448) == rows(b, 704, 1448) and [r[y * W + 380:y * W + W] for r in (a,) for y in range(268, 704)] == [b[y * W + 380:y * W + W] for y in range(268, 704)], 'without a network only the router changes'); png(OUT + '/settings-no-network.png', b); s.end()
+    s = Sim(); s.start(); s.tap(*THING[1]); s.front('settings'); full = s.settled(); s.end()
+    s = Sim({'PRETEND_LOG': '0'}); s.start(); s.tap(*THING[1]); s.front('settings'); empty = s.settled(); png(OUT + '/battery-no-history.png', empty); ok(empty != full and rows(empty, 0, 440) == rows(full, 0, 440), 'without a history the graph is empty and the rest stays'); s.end()
+    s = Sim({'PRETEND_CHARGING': '1'}); s.start(); s.tap(*THING[1]); s.front('settings'); chg = s.settled(); ok(chg != full and rows(chg, 600, 1448) == rows(full, 600, 1448), '"charging" is another word'); s.end()
 
 for t in (test_pages, test_system, test_wifi, test_place, test_dark, test_power, test_world):
     if sys.argv[3:] and t.__name__[5:] not in sys.argv[3:]: continue

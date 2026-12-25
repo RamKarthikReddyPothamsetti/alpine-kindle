@@ -142,6 +142,28 @@ static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int
     if (choosing) choose_mark(p, y + KIT.row_two / 2 + 3, n->chosen[i]);
     for (int k = 0; k < tools; k++) { box b = row_tool(n, i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
 }
+/* A folder is a drawer of the cabinet: they stand right under each other, each with a plate for its name and a handle below it. */
+static void drawer(files *n, paper *whole, int i, int from, const char *name, const char *many) {
+    const box all = row_box(n, i);
+    paper q = *whole, *p = &q;
+    box b = {KIT.edge, all.y - from + (i ? 0 : 8), page_w(n) - 2 * KIT.edge, all.h - (i ? 0 : 8)};
+    const box plate = {b.x + 28, b.y + 26, b.w - 56, 84};
+    const float m = b.x + b.w / 2.f, y = plate.y + plate.h + 32.f;
+    const int choosing = n->choosing, x = choosing ? KIT.words_x : plate.x + 28, wide = kit_width(KIT_PLAIN, KIT.second_px, many), base = plate.y + plate.h / 2 + 14;
+    char fit[300];
+    q.clip = box_cut(q.clip, (box){0, all.y - from, page_w(n), all.h + 8});
+    if (box_empty(q.clip)) return;
+    kit_ground(p, (box){0, all.y - from, page_w(n), all.h}, from);
+    unsigned seed = 7;
+    for (const char *c = name; *c; c++) seed = seed * 31 + (unsigned char)*c;
+    kit_pen k = kit_take(p, seed % 4999 + 1);
+    kit_block(&k, b, 11, KIT.pen_hold, 0);
+    kit_shape(&k, KIT_P({plate.x, plate.y}, {plate.x + plate.w, plate.y}, {plate.x + plate.w, plate.y + plate.h}, {plate.x, plate.y + plate.h}), 3, -1);
+    kit_shape(&k, KIT_P({m - 60, y - 6}, {m + 60, y - 6}, {m + 60, y + 7}, {m - 60, y + 7}), 2, 1);
+    kit_fit(KIT_BOLD, KIT.name_px, name, plate.x + plate.w - 28 - wide - 30 - x, fit, sizeof fit), kit_type(p, KIT_BOLD, KIT.name_px, x, base, fit, kit_now()->text);
+    kit_type(p, KIT_PLAIN, KIT.second_px, plate.x + plate.w - 28 - wide, base - 2, many, kit_now()->text);
+    if (choosing) kit_check(p, KIT.picture_x, plate.y + plate.h / 2, n->chosen[i]);
+}
 static void list_rows(files *n, paper *p, int from, int to) {
     time_t now = time(0);
     if (!rows_of_list(n)) kit_empty(p, (box){0, -from, p->w, 600}, n->moving ? "There are no folders here." : "This folder is empty.", 0);
@@ -160,7 +182,8 @@ static void list_rows(files *n, paper *p, int from, int to) {
             if (it->time) when_words(when, sizeof when, (time_t)it->time, now);
             r.name = name, r.second = second, r.right = when, r.sign = sign_of(it->kind, it->locked), tools = i == n->swiped ? (it->locked ? 1 : 2) : 0; /* what is the system's cannot be deleted: only Share */
         }
-        paint_row(n, p, i, from, &r, tools);
+        if (!trash_row(n, i) && n->item[i].kind == KIND_FOLDER && !n->item[i].locked && !tools) drawer(n, p, i, from, name, second);
+        else paint_row(n, p, i, from, &r, tools);
     }
 }
 static void trash_rows(files *n, paper *p, int from, int to) {
