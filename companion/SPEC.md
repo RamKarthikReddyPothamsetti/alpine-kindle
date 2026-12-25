@@ -48,6 +48,9 @@ A line too long, bytes that are not UTF-8, a frame outside the view or a wrong s
 - Words he chooses (InkOS): `mark X Y` (he holds there) | `mark to X Y` (his finger is there now; one at a time, after the answer) | `mark text` (the words, please) | `mark off`. The Mac answers the first two with
   `marked X Y W H ...` (a box for each line, view dots; `marked same`: as before; `marked` alone: no words there) or `link X Y W H ADDRESS` (he holds a link), and `mark text` with lines `quote words|before|after TEXT`
   (each up to 900 letters, to be put together; `\n` is a new line, `\\` a backslash) and `quote end`. Nothing is chosen in the page itself: the site notices nothing.
+  Before `marked` comes `write X Y W H 0|1` if one can write there (its box; 1: something stands in it that may be copied): in a line or a box to write in no word is marked, and `mark text` gives all of it.
+- Copy and Paste (25 Dec 2026): `paste add TEXT` (a piece, at most about 2000 bytes, with `\n`, `\t` and `\\`) as often as needed, then `paste end`: all of it goes into the field that has the cursor, as a paste
+  (the page hears of it and may take it itself; counts as 1 in `caret N`), or `copy`: onto the computer's clipboard. The Kindle's own clipboard is InkOS's (`/run/ink/clip`, ink/core/share.h).
 - Back: the start page is always the first page of the history; a page that only sent him forward again is left out the next time. A swipe down of at least
   half of the view where nothing scrolls up any more loads the page again.
 - The Kindle multiplies a finger's way before it tells it (1.7 times, not where he has zoomed in), and `drag` may name a place a little ahead of the finger; `swipe` then names the real one.

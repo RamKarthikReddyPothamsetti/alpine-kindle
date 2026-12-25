@@ -863,6 +863,14 @@ class Page:
             done = self.chrome.send("Input.dispatchKeyEvent", {"type": kind, "key": text, **({"text": text, "unmodifiedText": text} if kind == "keyDown" else {})})
         done.get()
 
+    def paste(self, text):
+        """Words he pastes, all at once: into the field that has the cursor, as from a clipboard."""
+        f = self.field()
+        if not f or not text: return
+        where = next((s for s in self.frames if f[0].startswith(s)), "page")
+        rest = self.js("alpine.paste(%s)" % json.dumps(text), where)
+        if rest: self.chrome.call("Input.insertText", {"text": rest})
+
     def key(self, name, mods=""):
         if not self.field(): return
         key, code, text = KEYS[name]

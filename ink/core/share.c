@@ -36,6 +36,9 @@ void share_goes(ink *k, int app, uint64_t id, int x, int y) {
 static void word_begins(ink *k, int app, uint64_t id) { share_goes(k, app, id, k->finger.tapped_x, k->finger.tapped_y); }
 void share_went(ink *k, uint64_t was, uint64_t id) { if (!id) cannot(k); else if (k->share.word.id == was) k->share.word.id = id; }
 
+#ifdef __APPLE__
+#define st_mtim st_mtimespec
+#endif
 /* ---- the clipboard ---- */
 
 char *share_whole(int fd, int most, int *n) { /* a file whole, from its beginning; 0: too long, or not to be read. Yours to free */
@@ -65,9 +68,18 @@ void share_shows(ink *k, int i) {
     else a->clip = k->share.copies;
     close(fd);
 }
+static int other_file(ink *k) { /* is the clipboard another file than the one we know? From now on we know it */
+    struct stat s;
+    if (!k->set.clip || stat(k->set.clip, &s)) return 0;
+    const long long is[2] = {(long long)s.st_ino, (long long)s.st_mtim.tv_sec * 1000000000 + s.st_mtim.tv_nsec};
+    const int other = memcmp(is, k->share.file, sizeof is) != 0;
+    memcpy(k->share.file, is, sizeof is);
+    return other;
+}
+void share_again(ink *k) { if (other_file(k)) k->share.copies++; } /* he copied something in an old app: the others hear of it when he sees them. The computer has it already */
 static int copied(ink *k, int app, const char *b, int n) { /* app: it knows already; -1: it came from the computer */
     if (!put_file(k->set.clip, b, n)) return 0;
-    k->share.copies++;
+    other_file(k), k->share.copies++;
     if (app >= 0) k->apps[app].clip = k->share.copies;
     if (k->front >= 0) share_shows(k, k->front);
     return 1;
@@ -179,7 +191,7 @@ static void happened(void *me, const line_event *e) {
 void share_open(ink *k) {
     share *s = &k->share;
     if (!k->set.clip || !clip_open(&s->clip, TEXT_MOST)) { k->set.clip = 0; return; }
-    s->copies = !access(k->set.clip, R_OK); /* the clipboard of the Ink before this one */
+    s->copies = other_file(k); /* the clipboard of the Ink before this one */
     if (!k->set.line) return;
     s->up = !line_open(&s->line, &(line_rules){.me = k, .got = got, .event = happened, .port = k->set.port, .state = k->set.line, .files = k->set.files}, ink_now(k));
     if (!s->up) ink_log(k, "no line: is another Ink running?", "line", 0);

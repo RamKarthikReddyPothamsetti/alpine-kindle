@@ -956,6 +956,103 @@ def marks():
         check(f"marks: {bad!r} draws nothing", r.view(0) == page_at(0))
 
 
+def clip_of(text, app="Notes"):
+    b = text.encode()
+    return b"kind clip\napp " + app.encode() + b"\ntitle \nfrom \ntime 1\ntext %d\nbefore 0\nafter 0\n\n" % len(b) + b + b"\n\n\n"
+
+
+@test
+def copy_paste():
+    """Copy and Paste (his, 25 Dec 2026): he holds a word, slides on, and a row of tools opens beside it; in a field and in the address line it has Paste."""
+    WORDS, LINE2 = "120 400 160 48", "120 400 480 48 64 460 300 48"
+    def answer(c, l):
+        m = c.mac
+        if l.startswith("mark to"):
+            c.line("marked " + (LINE2 if int(l.split()[3]) > 440 else m.first or "same"))
+        elif l.startswith("mark text"):
+            c.line(*[f"quote words {w}" for w in m.words], "quote before never mind", "quote end")
+        elif l == "mark off":
+            pass
+        elif l.startswith("mark"):
+            for w in m.before:
+                c.line(w)
+            if not any(w.startswith("link") for w in m.before):
+                c.line("marked " + m.first)
+        elif l.startswith("tap") and m.field:
+            c.line("caret 0 300 700 44 90 900 40", "field 1 area")
+        return l.startswith(("mark", "tap", "touch", "paste", "copy", "blur", "type", "key"))
+    def go(name, script, first=WORDS, words=("The fox",), before=(), field=0, clip=None, files=None):
+        mac = FakeMac(answer)
+        mac.first, mac.words, mac.before, mac.field = first, words, before, field
+        root = tempfile.mkdtemp(prefix="sim-web-")
+        path = os.path.join(root, "clip")
+        if clip is not None:
+            with open(path, "wb") as f:
+                f.write(clip_of(clip))
+        r = Run("copy, " + name, "wait 1500\n" + script, mac, root=root, env={"INK_CLIP": path})
+        said = [l for l in mac.lines() if not l.startswith("shown")]
+        got = open(path, "rb").read() if os.path.exists(path) else b""
+        mac.stop()
+        shutil.rmtree(root, ignore_errors=True)
+        return said, got, r
+    grey = lambda r, i: black(r.view(i), 120, 400, 160, 48)
+    HOLD = "down 200 460\nwait 700\n"
+    row = lambda r, i: sum(r.shots[i][2].count(v) for v in (0x55, 0xAA))
+    # 1. a word: marked while he holds it, the row when he lets go, gone with a tap beside it
+    said, got, r = go("a word", "dump\n" + HOLD + "dump\nup\nwait 500\ndump\ntap 500 1200\nwait 600\ndump")
+    check("copy: held for a moment, the word is marked, one dot in four", .2 < grey(r, 1) - grey(r, 0) < .3, None, (grey(r, 0), grey(r, 1)))
+    check("copy: the row of tools comes with the lift", not row(r, 1) and row(r, 2) > 100, None, (row(r, 1), row(r, 2)))
+    check("copy: a tap beside it takes all of it away", r.view(3) == r.view(0))
+    same("copy: what the computer hears of it", said, ["mark 200 420", "mark text", "mark off"])
+    same("copy: nothing was copied", got, b"")
+    # 2. he slides on, and copies
+    said, got, r = go("slides on", HOLD + "move 300 480\nwait 40\nmove 400 510\nwait 400\ndump\nup\nwait 500\ndump\n", words=("The fox", " and\\\\ more\\nof it"))
+    check("copy: two lines are marked", .2 < black(r.view(0), 304, 404, 8, 40) + .0001 and black(r.view(0), 64, 460, 296, 48) > .2, None, None)
+    check("copy: he slid on", "mark to 400 470" in said, None, said)
+    x, y = row_spot(r, 1)
+    said, got, r = go("copies", HOLD + f"up\nwait 500\ntap {x} {y}\nwait 500\ndump", first="120 400 480 48 64 460 300 48", words=("The fox", " and\\\\ more\\nof it"))
+    same("copy: the clipboard of all apps has the words", got.split(b"\n\n", 1)[1:], [b"The fox and\\ more\nof it\n\n\n"])
+    same("copy: and the computer gets them", said[-3:], ["paste add The fox and\\\\ more\\nof it", "copy", "mark off"])
+    # 3. a link has its address, too
+    said, got, r = go("a link", HOLD + "up\nwait 500\ndump", before=("link 100 390 300 60 https://a.test/b",))
+    same("copy: a link: its word is asked for", said[:3], ["mark 200 420", "mark to 200 420", "mark text"])
+    # 4. nothing there: a long tap is a tap
+    said, got, r = go("nothing", HOLD + "up\nwait 500", first="", words=())
+    same("copy: nothing to copy: a tap as ever", said, ["mark 200 420", "mark off", "tap 200 420"])
+    # 5. it moves on at once: a swipe is a swipe
+    said, got, r = go("a swipe", "down 500 900\nwait 60\nmove 500 860\nwait 30\nmove 500 700\nwait 900\nup\nwait 400")
+    check("copy: a finger that moves marks nothing", not any(l.startswith("mark") for l in said), None, said)
+    # 6. a field of the page, nobody has tapped it yet
+    said, got, r = go("a field", HOLD + "up\nwait 500\ndump", first="", words=(), before=("write 100 380 800 100 0",), field=1, clip="from Notes\nline 2 \\ \u00e9")
+    x, y = row_spot(r, 0)
+    said, got, r = go("pastes", HOLD + f"up\nwait 500\ntap {x} {y}\nwait 1500\ndump", first="", words=(), before=("write 100 380 800 100 0",), field=1, clip="from Notes\nline 2 \\ \u00e9")
+    same("paste: the field gets the cursor, then the words", said, ["mark 200 420", "mark text", "mark off", "tap 200 420", "paste add from Notes\\nline 2 \\\\ \u00e9", "paste end"])
+    said, got, r = go("an empty clipboard", HOLD + "up\nwait 500\ndump", first="", words=(), before=("write 100 380 800 100 0",), field=1)
+    check("paste: nothing to paste: no row", not row(r, 0), None, row(r, 0))
+    # 7. a long text goes in pieces, and none is lost
+    long_ = "".join(f"line {i} \u4eca\u65e5 \\ end\n" for i in range(1500))
+    said, got, r = go("a long text", HOLD + f"up\nwait 500\ntap {x} {y}\nwait 2500", first="", words=(), before=("write 100 380 800 100 0",), field=1, clip=long_)
+    whole = "".join(l[10:] for l in said if l.startswith("paste add ")).replace("\\\\", "\0").replace("\\n", "\n").replace("\0", "\\")
+    check("paste: a long text arrives whole", whole == long_ and said[-1] == "paste end" and max(len(l) for l in said) < 2100, None, (len(whole), len(long_), said[-1][:40]))
+    # 8. our own address line
+    line_at = line_rows()[0] + 40
+    said, got, r = go("the address line", f"{ADDRESS}\nwait 1500\ndown 300 {line_at}\nwait 700\nup\nwait 300\ndump", clip=" https://a.test/x \n")
+    check("paste: the address line has its row, too", row(r, 0) > 100, None, row(r, 0))
+    x, y = row_spot(r, 0)
+    said, got, r = go("an address", f"{ADDRESS}\nwait 1500\ndown 300 {line_at}\nwait 700\nup\nwait 300\ntap {x} {y}\nwait 400\ndump\n" + tap_key("go") + "wait 600", clip=" https://a.test/x \n")
+    check("paste: an address goes there without its spaces", "go https://a.test/x" in said, None, said)
+
+
+def row_spot(r, i):
+    """The middle of the last tool of the row in dump i: the row is the only thing with four greys above the keys."""
+    w, h, px = SW, SH, r.shots[i][2]
+    at = [(x, y) for y in range(BAR, row_top() - 100) for x in range(0, w, 1) if px[y * w + x] in (0x55, 0xAA)]
+    if not at:
+        return 0, 0
+    x1, y0, y1 = max(p[0] for p in at), min(p[1] for p in at), max(p[1] for p in at)
+    return x1 - 60, (y0 + y1) // 2
+
+
 @test
 def flick():
     """A slow swipe says how long the finger was down, a quick one 300: the Mac adds nothing to it."""

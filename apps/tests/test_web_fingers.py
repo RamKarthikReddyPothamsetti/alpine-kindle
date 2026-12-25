@@ -195,7 +195,7 @@ def t_touch_mark(S):
     root = new_root()
     try:
         d = [os.path.join(root, 'dumps', f'm{i}.pgm') for i in range(4)]
-        script = (f'wait 1000\ndown 500 500\nwait 200\ndump {d[0]}\nwait 1400\ndump {d[1]}\n'
+        script = (f'wait 1000\ndown 500 500\nwait 200\ndump {d[0]}\nwait 100\ndump {d[1]}\n'
                   f'wait 100\nup\nwait 300\ndump {d[2]}\nwait 1400\ndump {d[3]}\nwait 100\n')
         lines = []
         def srv(listener, rootp, res, stop):
@@ -208,7 +208,7 @@ def t_touch_mark(S):
             pump(c, stop, lines, on)
         x = run_sim(script, srv, root=root)
         S.check('touch reports the landing in view coordinates', lines[:1] == [b'touch 500 460'], lines[:3])
-        S.check('mark is a black box while the finger is down (even over 1 s)',
+        S.check('mark is a black box while the finger is down (after 450 ms he marks words: selftest_web.py copy_paste)',
                 os.path.exists(d[0]) and view_px(d[0]) == pixels_of(marked) and
                 view_px(d[1]) == pixels_of(marked))
         S.check('mark stays after lift, then returns about a second later',

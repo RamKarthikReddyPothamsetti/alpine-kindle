@@ -35,7 +35,7 @@ class Sim:
         self.dir = folder or tempfile.mkdtemp(prefix='ink')
         if not folder:
             old = self.dir + '/old.sh'
-            with open(old, 'w') as f: f.write('#!/bin/sh\nsleep 0.6\nexit $(cat %s/code)\n' % self.dir)
+            with open(old, 'w') as f: f.write('#!/bin/sh\nsleep 0.6\n[ ! -f %s/copies ] || mv %s/copies %s/clip\nexit $(cat %s/code)\n' % ((self.dir,) * 4))
             os.chmod(old, 0o755)
             self.old_code(0)
             for name in plain: open(self.dir + '/' + name, 'w').close()
@@ -715,6 +715,15 @@ def test_begin():
     d = tempfile.mkdtemp()
     for name, does in (('begin', 'sleep .2; echo . >> %s/began' % d), ('prog', 'echo . >> %s/runs; [ $(grep -c . %s/runs) = 3 ]' % (d, d))): open(d + '/' + name, 'w').write('#!/bin/sh\n%s\n' % does); os.chmod(d + '/' + name, 0o755)
     ok(subprocess.run([BIN + '/starter', d + '/prog'], stderr=subprocess.DEVNULL, timeout=9).returncode == 0, 'the program ends well the third time'); time.sleep(.5); ok(open(d + '/began').read() == '.\n', 'what runs beside Ink began once'); shutil.rmtree(d)
+
+def test_old_copies():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../line/test')); from computer import Computer, free_port
+    port = 21000 + os.getpid() % 9000; s = Sim(port=port); c = Computer(port); s.at_home(); s.open('typist'); s.shown('typist'); time.sleep(.4)
+    s.say('text First words'); time.sleep(.3); s.tap(700, 60); wait_for(lambda: c.board == b'First words', 'he copies in one of our apps'); before = c.board
+    with open(s.dir + '/copies', 'wb') as f: f.write(b'kind clip\napp Web\ntitle\nfrom\ntime 1766400000\ntext 11\nbefore 0\nafter 0\n\nfrom an old\n\n\n')
+    s.tap(500, 100); s.until(lambda t: t['old'], 'an old app'); s.until(lambda t: not t['old'], 'in which he copies'); s.shown('typist'); time.sleep(.4)
+    s.tap(900, 60); time.sleep(.4); s.home(); s.at_home(); time.sleep(.2); got = open(s.dir + '/places/typist').read(); ok(got.split('\n', 1)[-1].strip() == 'from an old', 'it can be pasted in ours: %r' % got)
+    ok(c.board == before, 'the computer had it from the old app itself: it does not get it twice'); c.end(); s.end()
 
 def test_old():
     s = Sim(); s.at_home(); s.open('old'); s.until(lambda t: t['old'], 'the old app has the screen'); s.swipe(900, 30, 900, 400); ok(not s.state()['sheet'], 'no sheet comes over it'); s.tap(100, 960, 0); s.until(lambda t: not t['old'], 'it has ended'); s.at_home('and Home is back'); time.sleep(.3); ok(s.state()['open'] == [], 'fingers of the old app mean nothing to Ink')

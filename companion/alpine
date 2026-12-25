@@ -105,7 +105,10 @@ def run():
     def share_page(page):
         import share
         share.deposit_web(os.path.expanduser("~"), page)
-    serv = service.Service(SOCK, PROFILE, STATE, log, lambda name, data: lk.save(name, data), signing_in, changed, films=films, flags=flags, share=share_page)
+    def copy(text):
+        import share
+        share.clipboard(text)
+    serv = service.Service(SOCK, PROFILE, STATE, log, lambda name, data: lk.save(name, data), signing_in, changed, films=films, flags=flags, share=share_page, copy=copy)
     lk = link.Link(SOCK, lambda: serv.client is not None, log, changed)
     serv.start()
     lv = link.Link(serv.live.sock, lambda: serv.live.app is not None, log, port=live.PORT)

@@ -14,6 +14,7 @@ struct ink;
 typedef struct {
     line line; int up;                      /* up: there is a line at all */
     text_clip clip; int copies;             /* copies: how often the clipboard changed, 0: it is empty */
+    long long file[2];                      /* which file it is: the old Web puts another one there */
     struct { uint64_t id; int app, x, y; double since, until; char says[48]; } word; /* id: what was shared last. says: the word beside his finger, until then */
     char note[LINE_SMALL];
 } share;
@@ -26,6 +27,7 @@ void   share_hears(struct ink *, int app, const wire *, int fd); /* COPY, SHARE.
 void   share_line(char *out, size_t room, const char *); /* as much of it as there is room for: one line, whole letters */
 char  *share_whole(int fd, int most, int *n); /* a file from its beginning, yours to free. 0: longer than that, or not to be read */
 int    share_reads(text_clip *, int fd);    /* a clip that an app has handed over. 0: it is none, or too long */
+void   share_again(struct ink *);         /* an old app has ended: did he copy something there? */
 void   share_copy(struct ink *, const char *app, const char *title, const char *from, const char *text, int n); /* Ink itself copies this, and says so */
 void   share_note(struct ink *, const char *app, const char *title, const char *from, const char *text, int n); /* the same as "Share" */
 void   share_goes(struct ink *, int app, uint64_t id, int x, int y); /* it is on its way: the word at this place. id 0: it is not */

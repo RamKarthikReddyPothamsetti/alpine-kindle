@@ -12,6 +12,7 @@
 #include "kbd.h"
 #include "web/link.h"
 #include "web/inkkeys.h"
+#include "web/inkwords.h"
 #include "web/inkpanel.h"
 #include "coast.h"
 #include "web/favs.h"
@@ -89,7 +90,7 @@ static double clear_until, line_busy;
 static double last_try, next_try, heard, looked, asked; /* looked: an answer to "look" (or to our hello) is due; asked: to a touch */
 static int slept;
 
-enum { Z_NONE, Z_VIEW, Z_FILM, Z_TOOLS, Z_KEYS, Z_OFFLINE };
+enum { Z_NONE, Z_VIEW, Z_FILM, Z_TOOLS, Z_KEYS, Z_OFFLINE, Z_WORDS, Z_ROW }; /* WORDS: he marks words; ROW: on the tools beside them */
 static int zone, screens, zone_screen; /* where the finger landed, and on which screen: what it meant is gone with that screen */
 static film_hand eye = {.rate = 100};
 static int controls, on_controls;
@@ -100,8 +101,24 @@ static void film_cancel(void) {
     if (zone == Z_FILM) zone = Z_NONE;
     fh_forget(&eye), rate_pending = 0, film_hide(1);
 }
-static int land_x, land_y;
-static double land_at;
+static int land_x, land_y, land_moved;
+static double land_at, land_since; /* since: by the panel's clock, when it came down */
+/* Words he has marked, or a field he holds (Copy and Paste, below). Boxes are the view's, row is the screen's. */
+enum { SEL_BOXES = 80 };
+static struct {
+    int is, x, y, due, goes;                   /* where his finger is; an answer is due; he has moved since */
+    rect box[SEL_BOXES], want[SEL_BOXES];      /* a box for each line: as drawn, as told last */
+    int n, wants, news;
+    int write, full, line;                     /* one can write there; something stands there; it is our own line over the keys */
+    rect field, link_box, row;
+    char link[LINK_LINE], *words;
+    int len, doing[3], dark, lift, bar, keys;
+    double since, free;
+} sel;
+static void sel_off(void);
+static void sel_drop(void);
+static void sel_row(void);
+static void sel_over(int x, int y, int w, int h);
 static int stopped; /* the finger that is down has stopped a gliding page: it is no tap */
 /* How long the finger was down. Our own clock also counts what we drew in between, so the panel's is better. */
 static int held_ms(void) { double ms = ink_on ? ink_held_ms : now_ms() - land_at; return ms < 0 ? 0 : ms > 99999 ? 99999 : (int)ms; }
@@ -156,7 +173,7 @@ static void side_reset(void) { if (side) side = 0, view_shape(); side_wait = 0; 
 static rect on_glass(rect r) { return ink_lies && r.w ? (rect){H - r.y - r.h, r.x, r.h, r.w} : r; }
 static rect on_page(rect r) { return ink_lies && r.w ? (rect){r.y, H - r.x - r.w, r.h, r.w} : r; }
 
-static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), owed.r.w = 0, screens++, screen_when = sh_dev_wall_ms(); }
+static void screen_new(void) { press_forget(), memset(&drag, 0, sizeof drag), coast_stop(&run.c), carry = 0, memset(&mark, 0, sizeof mark), inkkeys_drop(), owed.r.w = 0, screens++, screen_when = sh_dev_wall_ms(), sel_drop(); }
 
 /* ---- drawing --------------------------------------------------------------------------------------------------- */
 
@@ -185,6 +202,7 @@ static int land_vx, land_vy; /* the landing, in the view */
 __attribute__((format(printf, 1, 2))) static void tell(const char *fmt, ...);
 static unsigned view_marker;
 static double view_busy; /* the panel needs until then for the view's last refresh */
+static int sel_covers(rect v) { return sel.row.w && v.x < sel.row.x + sel.row.w && v.x + v.w > sel.row.x && v.y - lift < sel.row.y - VIEW_Y + sel.row.h && v.y - lift + v.h > sel.row.y - VIEW_Y; }
 static double view_free(void) { return fmax(view_busy, ink_finish_until); }
 static int playing(void) { return live_place.w && !live_rests; }
 static void busy_rest(void) { if (playing()) view_busy = fmax(view_busy, now_ms() + live_rest()); }
@@ -199,7 +217,7 @@ static void video_close(void) {
     film_cancel(), eye = (film_hand){.rate = 100}, controls = 0, rate_due = 0;
 }
 static int video_fits(void) {
-    return vid.w && have && !offline && !drag.on && !drag.left && !ink_pinch.on && !ink_pinch.ended && !mark.on &&
+    return vid.w && have && !offline && !drag.on && !drag.left && !ink_pinch.on && !ink_pinch.ended && !mark.on && !sel_covers(vid) &&
         !sh_sheet_up() && (!sh_peek_until || vid.y - lift + VIEW_Y >= INK_BAR) && vid.y - lift >= view_top() && vid.y + vid.h <= view_end() + lift &&
         (!keys || boxed || spot.y >= vid.y + vid.h || spot.y + spot.h <= vid.y);
 }
@@ -359,11 +377,29 @@ static void dots_draw(unsigned char *d, const unsigned char *s, int from, int to
 /* The view's dots inside the box (x and w in whole bytes), as far as nothing lies over them. */
 static void view_draw(int x, int y, int w, int h) {
     rect b = on_page(live_hole);
-    int under = b.w && x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y;
+    int under = b.w && x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y, y0 = y, h0 = h;
     for (int end = view_end() + lift; h > 0 && y < end && y < link_h; h--, y++) if (y - lift >= view_top()) dots_draw(fb + (y - lift + VIEW_Y) * PITCH + x, page_dots() + y * (link_w / 8), x / 8, (x + w) / 8);
+    if (sel.is) sel_over(x, y0, w, h0);
     if (under) film_put();
     again.due = again.on; /* its grey is no part of the page: sign_turn puts it back */
     if (!have) ink_center(&f_ui, 36, W / 2, VIEW_Y + link_h / 3, "Waiting for the first picture from the Mac", BLACK, 0);
+}
+/* What lies over the page's dots there: the marker (one dot in four, under the words), and the row of tools. */
+static void sel_marker(int x, int y, int w, int h) {
+    for (int i = 0; i < sel.n; i++) {
+        const rect b = sel.box[i];
+        const int l = max(x, b.x), r = min(x + w, b.x + b.w), t = max(max(y, b.y), lift + view_top()), end = min(min(y + h, b.y + b.h), view_end() + lift);
+        int black = 0, all = 1;
+        for (int j = b.y; j < b.y + b.h; j += 3) for (int k = b.x; k < b.x + b.w; k += 5) all++, black += !!(page_dots()[(size_t)j * (link_w / 8) + k / 8] & 0x80 >> (k & 7));
+        for (int j = (t + 1) & ~1; j < end; j += 2) { unsigned char *d = fb + (size_t)(j - lift + VIEW_Y) * PITCH; for (int k = (l + 1) & ~1; k < r; k += 2) d[k] = black * 2 > all ? WHITE : BLACK; }
+    }
+}
+static void sel_over(int x, int y, int w, int h) {
+    const rect r = {sel.row.x, sel.row.y - VIEW_Y + lift, sel.row.w, sel.row.h};
+    sel_marker(x, y, w, h);
+    if (!r.w || x >= r.x + r.w || x + w <= r.x || y >= r.y + r.h || y + h <= r.y) return;
+    for (int j = r.y; j < r.y + r.h && j < link_h; j++) dots_draw(fb + (size_t)(j - lift + VIEW_Y) * PITCH + r.x, page_dots() + (size_t)j * (link_w / 8), r.x / 8, (r.x + r.w) / 8);
+    sel_marker(r.x, r.y, r.w, r.h), inkwords_draw(fb, PITCH);
 }
 static void view_clear(void) { fill(0, view_top(), W, view_end() - view_top(), WHITE); } /* what of the screen is the page's */
 /* While a finger drags: every row the Mac has sent, at its place in the page, so that a row stays there when the next picture begins further on.
@@ -1143,7 +1179,7 @@ static void board_text(void) {
 }
 static void keys_open(int which) {
     if (side) return;
-    film_cancel();
+    film_cancel(), sel_off();
     int bar = bar_on, whole = apart();
     busy_rest(), screen_new(), pinched = 0;
     keys = which, secret = which == KEYS_FIELD && focus_secret, area = which == KEYS_FIELD && focus_area;
@@ -1162,7 +1198,7 @@ static void keys_open(int which) {
 }
 static void keys_gone(void) { keys = KEYS_OFF, lift = ndue = echo.w = 0, boxed = 1, line_clear(), line_dirty = 0, board_new.w = 0, inkkeys_hide(), ink_keyboard(0, 0); }
 static void keys_close(void) {
-    busy_rest(), screen_new();
+    sel_off(), busy_rest(), screen_new();
     keys_gone();
     page_draw();
     view_refresh(0, 0, W, H, WF_GC16, 1); /* a full flash: the keys' greys would stay behind A2 pictures */
@@ -1202,6 +1238,188 @@ static void line_enter(void) {
     tell("key enter\n"), key_sent(0, 1);
     line_clear(); /* a new line, or the page has taken it */
 }
+/* ---- Copy and Paste (his, 25 Dec 2026) ------------------------------------------------------------------------------
+ * He holds a word, slides on, and lets go: beside the words a row of tools opens. Where one can write, and in our own line over the keys, it has Paste. The computer
+ * knows the words (`mark`, companion/SPEC.md section 2); nothing is marked in the page itself. The clipboard is InkOS's, the same in every app, and what he copies goes to the computer's, too. */
+enum { SEL_OFF, SEL_HOLDS, SEL_ASKS, SEL_ROW };  /* his finger lies there; it has lifted, and the words are on their way; the row is open */
+enum { SEL_MS = 450, SEL_LATE = 3000, SEL_ROOM = 80000 }; /* ms: as long as in all of InkOS; ms; bytes */
+enum { DO_COPY, DO_COPY_ALL, DO_COPY_LINK, DO_PASTE };
+static double sel_when(void) { /* when the finger that is down will have lain still long enough */
+    const int line = zone == Z_KEYS && boxed && land_y >= board_top() - LINE_H && land_y < board_top();
+    const int page_ = zone == Z_VIEW && keys != KEYS_ADDRESS && have && !favs_on && !on_controls && !stopped && !drag.on && !drag.left && !pinched;
+    int fingers = 0;
+    for (int i = 0; i < SH_SLOTS; i++) fingers += !!sh_fingers.f[i].down;
+    if (!t_down || sel.is || land_moved || fingers > 1 || !(line || page_) || side || side_wait || offline || link_st != LINK_ON || sh_sheet_up() || ink_pinch.on || ink_pinch.two || !ink_on) return 1e18;
+    return land_since + SEL_MS;
+}
+static void sel_drop(void) { free(sel.words), memset(&sel, 0, sizeof sel); if (zone == Z_WORDS || zone == Z_ROW) zone = Z_NONE; }
+static rect sel_all(const rect *b, int n) {
+    rect r = {0};
+    for (int i = 0; i < n; i++) {
+        if (!r.w) { r = b[i]; continue; }
+        const int right = max(r.x + r.w, b[i].x + b[i].w), low = max(r.y + r.h, b[i].y + b[i].h);
+        r.x = min(r.x, b[i].x), r.y = min(r.y, b[i].y), r.w = right - r.x, r.h = low - r.y;
+    }
+    return r;
+}
+static void sel_paint(rect r, int wf) { /* of the view */
+    const int x = r.x & ~7;
+    int y = r.y, h = r.h, w = min((r.x + r.w + 7) & ~7, link_w) - x;
+    if (!r.w || w <= 0 || offline || !have || side_wait || apart()) return;
+    ink_before_draw(), view_draw(x, y, w, h);
+    if (lifted(&y, &h)) view_refresh(x, y, w, h, wf, 0);
+}
+static void sel_off(void) {
+    const rect b = sel_all(sel.box, sel.n), row = {sel.row.x, sel.row.y - VIEW_Y + lift, sel.row.w, sel.row.h};
+    const int was = sel.is, line = sel.line;
+    if (!was) return;
+    press_forget(), sel_drop();
+    if (!line) tell("mark off\n");
+    sel_paint(b, WF_A2), sel_paint(row, WF_DU);
+}
+static void sel_new(const rect *b, int n) { /* these are marked now: only what is another than before is drawn */
+    rect was[SEL_BOXES], other = {0};
+    const int had = sel.n;
+    memcpy(was, sel.box, sizeof was), memcpy(sel.box, b, n * sizeof *b), sel.n = n;
+    for (int i = 0; i < max(had, n); i++) {
+        if (i < had && i < n && !memcmp(&was[i], &b[i], sizeof *b)) continue;
+        rect two[3] = {other}; int k = !!other.w;
+        if (i < had) two[k++] = was[i];
+        if (i < n) two[k++] = b[i];
+        other = sel_all(two, k);
+    }
+    sel_paint(other, WF_A2), sel.free = now_ms() + A2_MS;
+}
+static void sel_begin(double now) {
+    const int line = zone == Z_KEYS;
+    mark_off(1), press_off();
+    sel_drop(), sel.is = SEL_HOLDS, sel.lift = lift, sel.bar = bar_on, sel.keys = keys, sel.since = now;
+    sel.x = clamp(land_x, link_w), sel.y = clamp(land_y + lift - VIEW_Y, link_h);
+    if (line) { sel.line = 1, inkkeys_drop(), zone = Z_NONE, sel_row(); return; }
+    zone = Z_WORDS, sel.due = 1, tell("mark %d %d\n", sel.x, sel.y);
+}
+static void sel_to(int x, int y) {
+    x = clamp(x, link_w), y = clamp(y + lift - VIEW_Y, link_h);
+    if (abs(x - sel.x) + abs(y - sel.y) >= 6) sel.x = x, sel.y = y, sel.goes = 1;
+}
+static void sel_goes(void) { if (sel.goes && !sel.due && sel.n) sel.goes = 0, sel.due = 1, tell("mark to %d %d\n", sel.x, sel.y); }
+/* 0: nothing lies there that can be copied or written into: a long tap is a tap. */
+static int sel_lift(void) {
+    if (!sel.due && !sel.n && !sel.wants && !sel.write && !sel.link[0]) { sel_off(); return 0; }
+    if (sel.goes && !(sel.write && !sel.n)) tell("mark to %d %d\n", sel.x, sel.y); /* where he is in the end; what it says to `mark text` comes after all of that */
+    sel.goes = 0, sel.is = SEL_ASKS, sel.since = now_ms(), sel.len = 0, tell("mark text\n");
+    return 1;
+}
+/* What the computer says to it. */
+static void sel_marked(const char *t) {
+    rect b[SEL_BOXES];
+    int n = 0, used;
+    if (sel.is != SEL_HOLDS && sel.is != SEL_ASKS) return;
+    sel.due = 0;
+    if (!strcmp(t, "same")) { if (!sel.link[0] || sel.n || sel.wants) return; b[n++] = sel.link_box; } /* a link without words: a picture */
+    else for (rect r; n < SEL_BOXES && sscanf(t, "%d %d %d %d%n", &r.x, &r.y, &r.w, &r.h, &used) == 4; t += used)
+        if (r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0 && r.x <= link_w - r.w && r.y <= link_h - r.h) b[n++] = r;
+    memcpy(sel.want, b, sizeof *b * n), sel.wants = n, sel.news = 1;
+}
+static void sel_write(const char *t) { rect r; int full; if (sel.is == SEL_HOLDS && sscanf(t, "%d %d %d %d %d", &r.x, &r.y, &r.w, &r.h, &full) == 5) sel.write = 1, sel.full = full, sel.field = r; }
+static void sel_link(const char *t) {
+    rect r; int used;
+    if (sel.is == SEL_OFF || sel.is == SEL_ROW || sscanf(t, "%d %d %d %d %n", &r.x, &r.y, &r.w, &r.h, &used) != 4) return;
+    keep(sel.link, sizeof sel.link, t + used), sel.link_box = r;
+    r.x = clamp(r.x, link_w), r.y = clamp(r.y, link_h), r.w = min(r.w, link_w - r.x), r.h = min(r.h, link_h - r.y), sel.link_box = r;
+    sel.due = 1, tell("mark to %d %d\n", sel.x, sel.y); /* and which word of it */
+}
+static void sel_quote(const char *t) {
+    if (sel.is != SEL_ASKS) return;
+    if (!strcmp(t, "end")) { sel_row(); return; }
+    if (strncmp(t, "words ", 6)) return;
+    if (!sel.words && !(sel.words = malloc(SEL_ROOM))) return;
+    for (t += 6; *t && sel.len < SEL_ROOM - 1; t++) sel.words[sel.len++] = *t != '\\' ? *t : *++t == 'n' ? '\n' : *t ? *t : *--t;
+    sel.words[sel.len] = 0;
+}
+/* The row of tools beside it. */
+static void sel_row(void) {
+    static const char *const name[] = {[DO_COPY] = "Copy", [DO_COPY_ALL] = "Copy all", [DO_COPY_LINK] = "Copy link", [DO_PASTE] = "Paste"};
+    const char *tool[INKWORDS_TOOLS];
+    const int top = view_top(), low = view_end() + VIEW_Y, need = 180;
+    int n = 0, all[4];
+    if (sel.news) sel.news = 0, sel_new(sel.want, sel.wants);
+    if (sel.line ? typed[0] && !secret : sel.len > 0) sel.doing[n++] = sel.line || (sel.write && !sel.n) ? DO_COPY_ALL : DO_COPY;
+    if (sel.link[0]) sel.doing[n++] = DO_COPY_LINK;
+    if (sel.line || sel.write) { char *there = inkwords_read(0); if (there) free(there), sel.doing[n++] = DO_PASTE; }
+    if (!n) { sel_off(); return; }
+    for (int i = 0; i < n; i++) tool[i] = name[sel.doing[i]];
+    rect t = sel_all(sel.box, sel.n), last = sel.n ? sel.box[sel.n - 1] : t;
+    t.y += VIEW_Y - lift, last.y += VIEW_Y - lift;
+    if (t.y < top) t.h -= top - t.y, t.y = top;
+    if (t.y + t.h > low) t.h = low - t.y;
+    int where = 0;
+    if (sel.line) t = (rect){sel.x - 2, low, 4, 60}, where = sel.x;
+    else if (!sel.n || t.h <= 0) t = (rect){sel.x - 2, sel.y + VIEW_Y - lift - 30, 4, 60}, where = sel.x;
+    else if (t.y - top < need && t.y + t.h + need > low) t = last; /* no room beside all of it: beside its last line */
+    inkwords_row(W, low, top, (int[4]){t.x, t.y, t.w, t.h}, where, tool, n, all);
+    const int x = all[0] & ~7;
+    sel.row = (rect){x, all[1], min((all[0] + all[2] + 7) & ~7, W) - x, all[3]}, sel.is = SEL_ROW;
+    if (vid.w) busy_rest();
+    sel_paint((rect){sel.row.x, sel.row.y - VIEW_Y + lift, sel.row.w, sel.row.h}, WF_DU4);
+}
+/* Words of any length to the computer: in pieces, as fast as the line takes them, and then what shall happen with them. */
+static struct { char *text; int at; const char *end; } pour;
+static void pour_on(void) {
+    while (pour.text && link_st == LINK_ON && link_out_n < 8000) {
+        char s[2100];
+        int k = 0;
+        const char *t = pour.text + pour.at;
+        if (!*t) { const char *end = pour.end; free(pour.text), memset(&pour, 0, sizeof pour), tell("%s\n", end); return; }
+        while (*t && k < 2000) {
+            const unsigned char c = (unsigned char)*t++;
+            if (c == '\\' || c == '\n' || c == '\t') s[k++] = '\\', s[k++] = c == '\n' ? 'n' : c == '\t' ? 't' : '\\';
+            else if (c >= 32 && c != 127) s[k++] = (char)c;
+            if (k >= 1990 && ((unsigned char)*t & 0xC0) != 0x80) break; /* never inside a letter */
+        }
+        s[k] = 0, pour.at = (int)(t - pour.text);
+        if (k) tell("paste add %s\n", s);
+    }
+    if (pour.text && link_st != LINK_ON) free(pour.text), memset(&pour, 0, sizeof pour);
+}
+static void pour_out(const char *text, const char *end) { free(pour.text), pour.text = strdup(text), pour.at = 0, pour.end = end, pour_on(); }
+static void sel_paste(void) {
+    const int line = sel.line, x = sel.x, y = sel.y, there = keys == KEYS_FIELD && spot.ok && spot.x >= sel.field.x - 8 && spot.x <= sel.field.x + sel.field.w + 8 && spot.y + spot.h > sel.field.y && spot.y < sel.field.y + sel.field.h;
+    char *text = inkwords_read(line && keys == KEYS_ADDRESS);
+    sel_off();
+    if (!text) return;
+    if (line && keys == KEYS_ADDRESS) { line_put(0, text), free(text); return; }
+    if (!line && !there) tell("tap %d %d\n", x, y); /* the field gets the cursor first */
+    if (keys == KEYS_FIELD) { /* the keyboard hears what stands before the cursor now */
+        const int n = (int)strlen(text);
+        int from = n > 200 ? n - 200 : 0;
+        while (from < n && ((unsigned char)text[from] & 0xC0) == 0x80) from++;
+        if (line || there) for (line_clear(); from < n; from++) if ((unsigned char)text[from] >= 32) kbd_put(typed, sizeof typed, &cur, secret ? '*' : text[from]);
+        key_sent(0, 1);
+    } else keys_sent++;
+    pour_out(text, "paste end"), free(text);
+}
+static void sel_act(int what) {
+    if (what == DO_PASTE) { sel_paste(); return; }
+    const char *text = what == DO_COPY_LINK ? sel.link : sel.line ? typed : sel.words;
+    if (text && *text) inkwords_keep(title, url, text), pour_out(text, "copy");
+    sel_off(), say_show("Copied");
+}
+static void sel_turn(double now) {
+    pour_on();
+    if (sel.is && !sh_sheet_up() && (link_st != LINK_ON || offline || side || side_wait || favs_on || apart() || lift != sel.lift || bar_on != sel.bar || (int)keys != sel.keys)) sel_off();
+    if (now >= sel_when()) sel_begin(now);
+    if (sel.news && now >= sel.free && (sel.is == SEL_HOLDS || sel.is == SEL_ASKS)) sel.news = 0, sel_new(sel.want, sel.wants);
+    if (sel.is == SEL_HOLDS) sel_goes();
+    if (sel.is == SEL_ASKS && now >= sel.since + SEL_LATE) sel_off();
+}
+static double sel_next(double now) {
+    double t = sel_when();
+    if (sel.news) t = fmin(t, sel.free);
+    if (sel.is == SEL_ASKS) t = fmin(t, sel.since + SEL_LATE);
+    return pour.text && link_st == LINK_ON && link_out_n < 8000 ? now : t;
+}
+
 /* The space bar moved by n characters, or by n lines. */
 static void cursor_by(int n, int horizontal) {
     if (!n) return;
@@ -1601,6 +1819,10 @@ static void mac_says(const char *s) {
         int x, y, w, h;
         if (mark.down && !mark.w && sscanf(t, "%d %d %d %d", &x, &y, &w, &h) == 4 && x >= 0 && y >= 0 && w > 0 && h > 0 && x <= link_w - w && y <= link_h - h && y + h > view_top()) mark.x = x, mark.y = y > view_top() ? y : view_top(), mark.w = w, mark.h = y + h - mark.y;
     }
+    else if ((t = after(s, "marked"))) sel_marked(t);
+    else if ((t = after(s, "write"))) sel_write(t);
+    else if ((t = after(s, "link"))) sel_link(t);
+    else if ((t = after(s, "quote"))) sel_quote(t);
     else if ((t = after(s, "url"))) {
         if (strcmp(url, t)) {
             if (!swiped) {
@@ -1950,6 +2172,8 @@ static void offline_lift(const event *e) {
 /* The shell's edge and two-finger gestures (desk/SPEC-shell2.md, 5 and 6). */
 static int web_gesture(const event *e) {
     film_cancel();
+    if (zone == Z_WORDS) { if (e->type == EV_BACK || e->type == EV_NEXT) sel_lift(), zone = Z_NONE; else sel_off(); return 1; } /* he slid over words from the edge */
+    sel_off();
     if (e->type == EV_BACK) { go_back(); return 1; }
     if (e->type == EV_NEXT) { web_forward(); return 1; }
     if (e->type == EV_SEND) { if (favs_on) return 0; web_send_to_mac(); return 1; } /* the favourites are drawn here, the Mac has no picture of them: the shell sends the screen */
@@ -1970,7 +2194,14 @@ static void on_event(const event *e) {
         carry = drag.glide ? coast_speed(&run.c, now_ms()) * run.ud : 0;
         if (drag.glide) coast_stop(&run.c), drag_lift(drag.shown, drag.ashown);
         stopped = stops;
-        zone_screen = screens, land_x = e->x, land_y = e->y, land_at = now_ms();
+        zone_screen = screens, land_x = e->x, land_y = e->y, land_at = now_ms(), land_moved = 0;
+        const double lay = ink_on ? sh_dev_wall_ms() - sh_at.when : 0;
+        land_since = land_at - (lay > 0 && lay < 3000 ? lay : 0);
+        if (sel.is == SEL_ROW && zone != Z_NONE) {
+            int d[4], i = inkwords_hit(e->x, e->y, d);
+            if (i >= 0) { zone = Z_ROW, sel.dark = i, press_on((rect){d[0], d[1], d[2], d[3]}); return; }
+        }
+        if (sel.is) sel_off(), stopped = 1; /* beside it: only the row goes. He can move the page with this finger */
         mark_off(1);
         on_controls = 0;
         if (zone == Z_VIEW && !keys && !bar_on && !favs_on && !side_wait && !sh_sheet_up() && have && link_st == LINK_ON && !stopped && fh_in(&eye, land_x, land_y)) {
@@ -2019,6 +2250,24 @@ static void on_event(const event *e) {
         }
         /* Keep the landing and this move for the ordinary drag, even if the lift is already here. */
         fh_forget(&eye), zone = Z_VIEW, stopped = 1;
+    }
+    if (e->type == EV_MOVE && (abs(e->ux - land_x) >= GEST_DEAD || abs(e->uy - land_y) >= GEST_DEAD)) land_moved = 1;
+    if (zone == Z_WORDS) {
+        if (e->type != EV_MOVE && e->type != EV_TAP) return;
+        if (e->x < 0) { sel_off(); return; }
+        sel_to(e->ux, e->uy);
+        if (e->type == EV_MOVE) { sel_goes(); return; }
+        zone = Z_NONE;
+        if (!sel_lift() && !gest_moved(e)) view_lift(e);
+        return;
+    }
+    if (zone == Z_ROW) {
+        if (e->type == EV_MOVE && land_moved) press_off();
+        if (e->type != EV_TAP) return;
+        const int i = sel.dark, good = e->x >= 0 && !land_moved && !gest_moved(e);
+        press_forget(), zone = Z_NONE;
+        if (good) sel_act(sel.doing[i]); else sel_off();
+        return;
     }
     if (e->type == EV_MOVE) {
         if (zone == Z_KEYS) board_finger(e);
@@ -2231,6 +2480,7 @@ static void turn(void) {
     if (mark.on && !mark.down) wait = sooner(wait, mark.off, now);
     if (say[0]) wait = sooner(wait, say_until, now);
     if (hold_since) wait = sooner(wait, hold_since + HOLD_MS, now);
+    wait = sooner(wait, sel_next(now), now);
     if (wheel.on) wait = sooner(wait, wheel.last + WHEEL_END, now);
     /* A possible second tap has already landed while the shell checks for a second finger. */
     int hand_wait = ink_start.n && eye.waits ? -1 : fh_wait(&eye, now);
@@ -2279,7 +2529,7 @@ static void turn(void) {
     if (frame_waits && (drag.on || now >= view_busy)) frame_show(); /* on the way it only goes into the rows */
     else if (now >= owed_when()) owed_show();
     else if (now >= clean_when()) clean_show(); /* a new picture goes first: it can be the answer to a touch */
-    drag_turn(now), pinch_turn(now), hold_turn(now), mark_turn(now), sign_turn(now);
+    drag_turn(now), pinch_turn(now), hold_turn(now), mark_turn(now), sign_turn(now), sel_turn(now);
     line_seen();
     board_turn(now);
     if (clear_at >= 0 && now >= clear_until) letter_hide();

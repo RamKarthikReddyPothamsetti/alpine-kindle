@@ -606,7 +606,13 @@ globalThis.alpine ??= (() => {
     }
     return null;
   };
-  let first = null, chosen = null;
+  let first = null, chosen = null, line = null;   // line: he holds a line to write in; its letters are in no text of the page
+  // What one can write into at this place: also under a hint that lies over it, and the field that has the cursor counts wherever its box is.
+  const writes = (x, y) => {
+    for (const u of upward(under(x, y))) if (u.nodeType === 1 && kind(u)) { let e = u; while (e.isContentEditable && e.parentElement?.isContentEditable) e = e.parentElement; return e; }
+    const e = active(), r = e?.tagName !== 'IFRAME' && kind(e) && e.getBoundingClientRect();
+    return r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? e : null;
+  };
   const pieces = r => {   // the parts of its text, one for each text node
     const out = [], w = texts(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer);
     w.currentNode = r.startContainer;
@@ -632,7 +638,10 @@ globalThis.alpine ??= (() => {
   const words = {
     start: (x, y, z) => {
       const p = press(x, y), a = p && under(...p)?.closest?.('a[href]'), r = [...a?.getClientRects() ?? []].find(c => beside(c, x, y)), v = visualViewport, k = v.scale * z;
-      chosen = first = wordAt(x, y);
+      const into = writes(x, y), typed = into && !into.isContentEditable, b = into?.getBoundingClientRect();
+      const write = into && { write: [Math.max(0, b.left - v.offsetLeft), Math.max(0, b.top - v.offsetTop), b.width, b.height].map(n => Math.round(n * k)), full: !!typed && kind(into) !== 'password' && !!into.value };
+      line = typed ? into : null; chosen = first = typed ? null : wordAt(x, y);
+      if (write) return { ...write, boxes: chosen ? lines(chosen, z) : [] };
       if (r && /^(https?|mailto):/.test(a.href)) return { link: a.href, box: [r.left - v.offsetLeft, r.top - v.offsetTop, r.width, r.height].map(n => Math.max(0, Math.round(n * k))) };
       return { boxes: chosen ? lines(chosen, z) : [] };
     },
@@ -645,6 +654,7 @@ globalThis.alpine ??= (() => {
       return { boxes: lines(chosen, z) };
     },
     text: most => {   // with the words before and after it, from the same page
+      if (line?.isConnected) return { words: line.value.slice(0, 16000), before: '', after: '' };
       if (!chosen?.startContainer.isConnected) return null;
       const own = pieces(chosen), root = chosen.startContainer.getRootNode(), body = root === document ? document.body : root, side = way => {
         const w = texts(body), edge = own[way < 0 ? 0 : own.length - 1], out = [way < 0 ? [edge[0], 0, edge[1]] : [edge[0], edge[2], edge[0].length]];
@@ -654,7 +664,16 @@ globalThis.alpine ??= (() => {
       };
       return { words: say(own).trim().slice(0, 16000), before: side(-1).slice(-most), after: side(1).slice(0, most) };
     },
-    off: () => { first = chosen = null; },
+    off: () => { first = chosen = line = null; },
+  };
+  // Words he pastes into the field that has the cursor. The page hears of it as of any other paste, and may take them itself. null: they are in; else what is still to be typed there.
+  const paste = text => {
+    const e = active();
+    if (!kind(e)) return text;
+    if (e.tagName === 'INPUT') text = text.trim().replace(/\s*\n\s*/g, ' ');
+    const d = new DataTransfer(); d.setData('text/plain', text);
+    if (!e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true, composed: true }))) return null;
+    return e.isContentEditable && e.ownerDocument.execCommand('insertText', false, text) ? null : text;
   };
 
   // ---- the article of a page: the smallest element that holds most of its running text ----
@@ -1094,7 +1113,7 @@ globalThis.alpine ??= (() => {
       try { const [, at] = laneTo(y), b = lane ? around(lane, z) : bars(z); unseen(true); return { at, pictures: pictures(z, false), signs: live ? [] : signs(z, () => b), bars: b }; }
       catch (e) { quiet = performance.now() + 150, apart = false; throw e; } },
     laneBack: y => { try { unseen(false); return laneTo(y); } finally { quiet = performance.now() + 150, apart = false; } },
-    words: { ...words, start: here(words.start), to: here(words.to) },
+    words: { ...words, start: here(words.start), to: here(words.to) }, paste,
     to: y => { scrollTo({ top: y, behavior: 'instant' }); return Math.abs(scrollY - y) < 2; },
     blur: () => active()?.blur?.(),
     // Another letter size, or a page turned on its side, moves everything: remember which spot of the text was on top, and put it there again. The spot lies in the innermost

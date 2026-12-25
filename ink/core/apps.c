@@ -435,6 +435,7 @@ static void old_ends(ink *k, int code) { /* -1: it crashed, or could not be star
     k->old = 0;
     ink_log(k, "old app has ended", "", code);
     if ((code >= 10 && code <= 12) || code == 14) { k->code = code; return; } /* stock Kindle, restart, off, Inkwell's Home: own-init knows these */
+    share_again(k);
     if (k->h.take(k->h.me, &k->out)) { k->code = 1; return; }
     const int was_dark = k->dark;
     /* he may have used the same two switches in its Control Panel */

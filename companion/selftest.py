@@ -69,6 +69,7 @@ class Kindle:
                     b = [int(n) for n in text.split()]; self.check(len(b) == 4 and b[0] >= 0 <= b[1] and b[2] > 0 < b[3] and b[0] + b[2] <= W and b[1] + b[3] <= H, line)
                 elif word == "at": self.check(re.fullmatch(r"(end [01]|-?\d{1,4} [01]( -?\d{1,4})?)", text), line)
                 elif word == "marked": self.check(text == "same" or re.fullmatch(r"(\d+ \d+ \d+ \d+( |$))*", text), line)
+                elif word == "write": self.check(re.fullmatch(r"\d+ \d+ \d+ \d+ [01]", text), line)
                 elif word == "link": self.check(re.fullmatch(r"\d+ \d+ \d+ \d+ \S+", text), line)
                 elif word == "quote": self.check(re.fullmatch(r"(words|before|after) .*|end", text), line)
                 elif word == "leave": self.check(line == "leave", "leave with something after it: " + line)
@@ -1684,7 +1685,45 @@ def rows():
         ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
     finally: k.close(); mac.stop()
 
-SUITES = {"rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "bares": bares, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "wide": wide, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
+PAGES["https://paste.test/"] = VIEW + """<title>Paste</title><style>body{margin:0;font:24px/40px Georgia}input,textarea,div{display:block;box-sizing:border-box;width:480px;height:80px;margin:10px 20px;border:2px solid;font:24px/30px Georgia}</style>
+<p id=p style="margin:20px">Plain <a id=a href="https://words.test/next">linked</a> words</p><input id=i value="old"><textarea id=t></textarea><div id=e contenteditable>Rich words</div><div id=h contenteditable></div><input id=s type=password value=secret><input id=r readonly value=fixed>
+<script>addEventListener("input", e => document.body.dataset.heard = (document.body.dataset.heard ?? "") + e.target.id); h.addEventListener("paste", e => { e.preventDefault(); h.textContent = "[" + e.clipboardData.getData("text/plain") + "]"; });</script>"""
+
+def paste():
+    """Copy and Paste (his, 25 Dec 2026): words, links and fields he holds, and what he pastes into them."""
+    copied = []; mac = Mac(copy=copied.append); k = Kindle(mac.sock)
+    def ask(line, *words):
+        for w in ("write", "link", "marked"): k.last.pop(w, None)
+        k.say(line); until(lambda: any(w in k.last for w in words), 3); return {w: k.last[w] for w in ("write", "link", "marked") if w in k.last}
+    def text():
+        n = len(k.lines); k.say("mark text"); until(lambda: k.lines[-1][1] == "quote end", 3)
+        return "".join(l.split(" ", 2)[2] for _, l in k.lines[n:] if l.startswith("quote words "))
+    def pastes(place, *pieces):
+        x, y = spot(mac, place); k.say("tap %d %d" % (x, y))
+        for p in pieces: k.say("paste add " + p)
+        k.say("paste end"); time.sleep(.3)
+    try:
+        ok("the page is there", go(mac, k, "https://paste.test/", "Paste"), k.last)
+        x, y = spot(mac, "#p"); got = ask("mark 60 %d" % y, "marked"); ok("a word in the page is no field", "write" not in got and text() == "Plain", got)
+        k.say("paste add Pla"); k.say("paste add in\\n2"); k.say("copy"); ok("Copy: onto this computer's clipboard, too", until(lambda: copied == ["Plain\n2"], 3), copied)
+        x, y = spot(mac, "#a"); got = ask("mark %d %d" % (x, y), "link"); ask("mark to %d %d" % (x, y), "marked"); ok("a link: where it goes, and its word", got.get("link", "").endswith(" https://words.test/next") and text() == "linked", got)
+        k.say("mark off")
+        for place, full, words in (("#i", "1", "old"), ("#t", "0", ""), ("#s", "0", None)):
+            x, y = spot(mac, place); got = ask("mark %d %d" % (x, y), "marked"); ok("a line to write in: " + place, got.get("write", "").split()[4:] == [full] and got.get("marked") == "", got)
+            if words is not None: ok("all of it: " + place, text() == words, None)
+        x, y = spot(mac, "#e"); left = mac.js("e.getBoundingClientRect().x * 2"); got = ask("mark %d %d" % (left + 40, y - 40), "marked"); ok("a page's own editor: its word, and one can write there", "write" in got and text() == "Rich", got)
+        x, y = spot(mac, "#r"); ok("what cannot be changed is no field", "write" not in ask("mark %d %d" % (x, y), "marked"), k.last)
+        value = lambda e: mac.js("%s.value ?? %s.innerText" % (e, e))
+        pastes("#i", "one\\ntwo", " three"); ok("one line: the new line is a space", "one two three" in value("i") and "old" in value("i"), value("i"))
+        pastes("#t", "one\\ntwo\\ta \\\\ b \u4eca \u00e9"); ok("many lines, as they are", value("t") == "one\ntwo\ta \\ b \u4eca \u00e9", value("t"))
+        pastes("#e", "in "); ok("the page's own editor", "in " in value("e").replace("\xa0", " ") and "ords" in value("e"), value("e"))
+        pastes("#h", "mine\\nx"); own = mac.js("h.textContent"); ok("a page that takes them itself gets them once", own == "[mine\nx]", own)
+        heard = mac.js("document.body.dataset.heard"); ok("and the page hears of it", set(heard) == set("ite"), heard)
+        n = value("t"); k.say("blur"); time.sleep(.2); k.say("paste add nobody"); k.say("paste end"); time.sleep(.3); ok("without a field nothing happens", value("t") == n and "nobody" not in value("i"), value("t"))
+        ok("everything the Kindle got was as agreed", not k.wrong, k.wrong)
+    finally: k.close(); mac.stop()
+
+SUITES = {"paste": paste, "rows": rows, "sides": sides, "pieces": pieces, "ahead": ahead, "gif": gif, "dark": dark, "bares": bares, "strips": strips, "lightahead": lightahead, "autofilm": autofilm, "caret": caret, "film": film, "edges": edges, "surf": surf, "steps": steps, "follow": follow, "pinch": pinch, "wide": wide, "marks": marks, "typing": typing, "reading": reading, "formats": formats, "trouble": trouble, "broken": broken, "links": links, "sharing": sharing, "reading_style": reading_style, "reading_back": reading_back, "reading_back_reload": reading_back_reload, "editkeys": editkeys}
 
 def main(names):
     if names:

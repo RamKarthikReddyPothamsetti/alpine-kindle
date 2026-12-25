@@ -15,7 +15,7 @@ SIZES = {"2.0": browser.USUAL, "2.5": browser.USUAL * 1.25}   # what the app cal
 MOVES = ("scroll", "swipe", "drag", "pinch", "page", "go", "back", "forward", "reader", "zoom", "wide")
 KINDS = {"tap": r"tap (\d{1,4}) (\d{1,4})", "touch": r"touch (\d{1,4}) (\d{1,4})", "swipe": r"swipe (\d{1,4}) (\d{1,4}) (-?\d{1,5}) (-?\d{1,5})(?: (\d{1,6}))?", "drag": r"drag (\d{1,4}) (\d{1,4}) (-?\d{1,4})(?: (-?\d{1,4}))?", "pinch": r"pinch (\d{1,4}) (\d{1,4}) (\d{1,5}) (-?\d{1,4}) (-?\d{1,4})", "page": r"page (down|up)(?: (\d{1,4}) (\d{1,4}))?",
          "back": "back", "forward": "forward", "go": r"go (.+)", "type": r"type (.+)", "key": "key (%s)(?: (a|m))?" % "|".join(browser.KEYS), "blur": "blur",
-         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "wide": "wide ([01])", "turn": r"turn ([01])", "dark": r"dark ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "live": "live 1",
+         "reader": "reader ([01])", "zoom": r"zoom (2\.0|2\.5)", "wide": "wide ([01])", "turn": r"turn ([01])", "dark": r"dark ([01])", "save": "save", "share": "share", "stop": "stop", "look": "look", "shown": r"shown (\d{1,9})", "ahead": "ahead ([12])", "rows": "rows 1", "scroll": r"scroll (\d{1,9}) (\d{1,9})", "mark": r"mark(?: (to))? (\d{1,4}) (\d{1,4})|mark (text|off)", "paste": r"paste add (.+)|paste end", "copy": "copy", "live": "live 1",
          "film": r"film (jump -?10|toggle|speed (?:25|50|75|100|125|150|175|200|225|250|275|300)|controls)"}
 KINDS = {k: re.compile(v) for k, v in KINDS.items()}
 
@@ -25,6 +25,9 @@ def understand(line):
     word = line.split(" ", 1)[0]
     m = KINDS[word].fullmatch(line) if word in KINDS else None
     return (word, m.groups()) if m else None
+
+PASTE_MOST = 100000   # letters
+def plain(text): return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m[1], m[1]), text)   # `\n`, `\t` and `\\` in what comes in one line
 
 def line_of(word, text=""):
     """One line for the Kindle: no control characters, never too long."""
@@ -53,6 +56,7 @@ class Client:
         self.place_want, self.placed = None, None            # the `place` for the picture that goes next, and the one it was told last
         self.keys, self.spot, self.spotted = 0, None, None   # how many `type` and `key` lines are done; the `caret` line for the picture that goes next, and the last one it was told
         self.strips = []                                     # (V, bytes): rows for later, sent when nothing else waits
+        self.pasted = ""                                     # what he pastes, until all of it is there
         threading.Thread(target=self.sender, daemon=True).start()
 
     def line(self, word, text="", once=False):
@@ -164,7 +168,8 @@ class Client:
 
 class Service:
     """save(name, data) puts a file on the Kindle and gives its name. make_page(...) is browser.Page, or a test's own."""
-    def __init__(self, sock, profile, state, log=print, save=None, signing_in=lambda: False, changed=lambda: None, page=browser.Page, films=None, share=None, **more):
+    def __init__(self, sock, profile, state, log=print, save=None, signing_in=lambda: False, changed=lambda: None, page=browser.Page, films=None, share=None, copy=None, **more):
+        self.copy = copy                                      # copy(text): onto the clipboard of this computer
         self.sock, self.profile, self.state, self.log, self.save, self.signing_in, self.changed = sock, profile, state, log, save, signing_in, changed
         self.make_page, self.more, self.share, self.sharing = page, more, share, threading.Lock()
         self.visit, self.wanted = None, 0                     # the video whose page he is on; when he last did something that can lead to one
@@ -450,6 +455,13 @@ class Service:
             if box: client.line("mark", "%d %d %d %d" % box)
             return
         if word == "mark": self.words(page, client, n); return
+        if word == "paste" and parts[0] is not None:   # the words come in pieces; `paste end` puts them in, all at once, and `copy` onto this computer's clipboard
+            if len(client.pasted) < PASTE_MOST: client.pasted += plain(parts[0])
+            return
+        if word == "copy":
+            text, client.pasted = client.pasted, ""
+            if text and self.copy: threading.Thread(target=self.copies, args=(text,), daemon=True).start()   # another program does it: nothing here waits for that
+            return
         self.acted = time.time()
         if word in MOVES: self.stands, self.after = self.acted, None   # where the film ended is something else now
         page.moving.touched()
@@ -495,6 +507,7 @@ class Service:
             else: self.open(text)
         elif word == "type": client.keys += 1; page.type(parts[0])
         elif word == "key": client.keys += 1; page.key(parts[0], parts[1] or "")
+        elif word == "paste": client.keys += 1; text, client.pasted = client.pasted, ""; page.paste(text)
         elif word == "blur": page.blur()
         elif word == "reader":
             if not page.reader(parts[0] == "1", self.steps) and parts[0] == "1": self.say("No article was found on this page")
@@ -795,7 +808,8 @@ class Service:
         return b"still %d %d %d %d\n" % (t, b, l, r) + boxes(b"floats") + boxes(b"hides")   # hides: where they were a moment ago, too: no part of the page
 
     def words(self, page, client, n):
-        """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`. The answers: `marked X Y W H ...`, a box for each line; `link X Y W H ADDRESS`; `quote`."""
+        """He chooses words with a finger: `mark X Y`, `mark to X Y`, `mark text`, `mark off`.
+        The answers: `marked X Y W H ...`, a box for each line; before it `write X Y W H 0|1`, if one can write there (1: something stands in it, and `mark text` gives all of it); `link X Y W H ADDRESS`; `quote`."""
         to, x, y, what = n
         if what == "off": page.words("off"); return
         if what == "text":
@@ -808,7 +822,13 @@ class Service:
         got = page.words("to" if to else "start", x, y)
         if got is None: client.line("marked", "same")
         elif got.get("link"): client.line("link", "%d %d %d %d " % tuple(got["box"]) + got["link"])
-        else: client.line("marked", " ".join("%d %d %d %d" % tuple(b) for b in got["boxes"]))
+        else:
+            if got.get("write"): client.line("write", "%d %d %d %d " % tuple(got["write"]) + ("1" if got["full"] else "0"))
+            client.line("marked", " ".join("%d %d %d %d" % tuple(b) for b in got["boxes"]))
+
+    def copies(self, text):
+        try: self.copy(text)
+        except Exception as e: self.log("copying failed: %s" % type(e).__name__)   # never the words
 
     def next_ahead(self):
         """When the next step of read ahead may run, or None: not now. It has to wait for everything that is more urgent, and for the page to settle.
