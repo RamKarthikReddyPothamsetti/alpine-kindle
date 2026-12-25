@@ -9,7 +9,7 @@ static const char *const tool_name[DOS] = {"Copy", "Ask", "Share", "Rename", "Sh
 
 /* ---- where things are ---- */
 
-static int has_line(const sonnet *s) { return s->page != LIST || s->says[0]; }
+static int has_line(const sonnet *s) { return s->page == RENAME || s->says[0]; } /* a talk has no title: it would say its first question once more (his, 25 Dec 2026) */
 box says_box(const sonnet *s) { return (box){0, TOP, ink_all(s->a).w, LINE_H}; }
 static box undo_box(const sonnet *s) { return (box){ink_all(s->a).w - KIT.edge - UNDO_W, TOP + 2, UNDO_W, LINE_H - 4}; }
 box window_box(const sonnet *s) {

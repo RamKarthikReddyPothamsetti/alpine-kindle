@@ -11,7 +11,7 @@
 #include "../../text/talk.h"
 #include "keep.h"
 
-enum { TOP = 216, LINE_H = 58,                 /* the paper begins under the feet of the person on the header's line; a line that tells him something, or the name of the talk */
+enum { TOP = 216, LINE_H = 58,                 /* the paper begins under the feet of the person on the header's line; a line that tells him something, or the old name while he types a new one */
        TALK_LESS = 8,                          /* a talk is so much narrower than the line he types in (v1.0) */
        PAD = 24,                               /* PAD: over the first row of a talk, for the bubble that reaches out of it */
        TYPE_H = 84, TYPE_ROOM = 104,           /* the line to type in, and the room it takes with what is around it */

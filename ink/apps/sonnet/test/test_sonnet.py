@@ -27,7 +27,7 @@ def over(s, *others):
     code, err = s.end(); ok(code == 0 and not err, 'it ends well: %s %s' % (code, err)); [c.end() for c in others]
 
 def ink_in(p, y0, y1, x0=0, x1=1050): return sum(v < 128 for y in range(y0, y1) for v in p[y * W + x0:y * W + x1])
-def greys(p, y0=TOP + NAME, y1=1340): return 16 * sum(p[y * W:y * W + W].count(b'\0\xff' * 4) for y in range(y0, y1)) # one dot in four
+def greys(p, y0=TOP, y1=1340): return 16 * sum(p[y * W:y * W + W].count(b'\0\xff' * 4) for y in range(y0, y1)) # one dot in four
 def own(s, name): return open(s.own + '/' + name).read()
 def last(c, id): return c.talks.load(id)['turns'][-1]
 def there(s, c): until(lambda: 'here' in [t[0] for t in c.told] and s.log().count('the computer is here'), 'the computer is there'); s.rests()
@@ -91,15 +91,20 @@ def test_two():
     s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('First be slow'); s.ask('Then be quick', keys=True); until(lambda: len(c.asked()) == 1, 'two questions, one after the other'); same(own(s, 'asked').count('\nThen be quick\n'), 1, 'the second waits, and is written down'); until(lambda: c.answers() == 2, 'both are answered', 25); s.rests(still=.6)
     same([t['text'][:14] for t in c.talks.load('one')['turns'][2:]], ['First be slow', 'word0 word1 wo', 'Then be quick', '# A short answ'], 'in their order'); ok('word59' in c.asked()[1]['text'], 'the second knows the first answer'); ok(not os.path.exists(s.own + '/asked'), 'nothing waits any more'); over(s, c)
 
+def test_title():
+    s, c, w = started(('t', 'A name for it', 'Hello', '\n'.join('Line number %d' % i for i in range(60)))); s.tap(400, s.row(0)); a = s.page(); ok(ink_in(a, TOP + 2, TOP + NAME, 0, 700) == 0 and ink_in(a, TOP + PAD, TOP + PAD + ROW) > 100, 'a talk begins with his question, no title over it')
+    s.swipe(500, 1200, 500, 700, 60); s.rests(still=.6); a = s.page(); rows = lambda p: [p[y * W:y * W + 1030] for y in range(TOP + NAME, 1300)]; c.types(paste='words ' * 900); until(lambda: s.page()[TOP * W:(TOP + NAME) * W] != a[TOP * W:(TOP + NAME) * W], 'a line tells him that it is too much'); s.rests(); ok(rows(s.page()) == rows(a), 'and what he reads stays where it is')
+    until(lambda: s.page()[TOP * W:1300 * W] == a[TOP * W:1300 * W], 'the line goes: as before', 20); over(s, c)
+
 def test_marking():
-    s, c, w = started(('w', 'Words', 'Hello', 'Every spring the ferry carried bread.\nNobody rowed it but Orla.')); s.tap(400, s.row(0)); a = s.page(); y = TOP + NAME + PAD + 2 * ROW + 24
+    s, c, w = started(('w', 'Words', 'Hello', 'Every spring the ferry carried bread.\nNobody rowed it but Orla.')); s.tap(400, s.row(0)); a = s.page(); y = TOP + PAD + 2 * ROW + 24
     s.swipe(180, y, 420, y + 4, 200, hold=.75); m = s.page(); ok(greys(m) > 3000 and m != a, 'chosen words are grey, with a menu'); s.tap(500, 1250); alike(s.page(), a, 'a tap beside it: as before'); s.hold(180, y); s.back(); alike(s.page(), a, 'and back as well')
     s.hold(200, y); tool(s, 'Copy', y); until(lambda: c.board == b'spring', 'Copy: %r' % c.board); time.sleep(1.8); s.rests(); alike(s.page(), a, '"Copied" goes by itself')
     s.swipe(200, y, 420, y + 4, 200, hold=.75); tool(s, 'Share', y, 300); until(lambda: any('spring the ferry' in t and '# Words' in t for t in c.notes().values()), 'Share: %r' % c.notes()); time.sleep(1.8); s.rests()
     s.hold(200, y); tool(s, 'Ask', y); s.rests(); same(s.state()['sheet'], '1', 'Ask: the sheet, as everywhere'); s.tap(210, 290); until(lambda: c.answers() == 1, 'and it answers'); ok('<passage>\nspring\n</passage>' in c.asked()[0]['text'] and 'Nobody rowed it' in c.asked()[0]['text'], 'with what stands around: %r' % c.asked()[0]['text']); s.rests(still=.6); s.tap(500, 1300); alike(s.page(), a, 'beside the sheet: the same page'); s.ask('Be slow'); time.sleep(1.2); s.tap(*TOOL); until(lambda: c.answers() == 2, "stopped"); over(s, c)
 
 def test_marking_while_written():
-    s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('Be slow'); time.sleep(1); s.back(); time.sleep(.2); y = TOP + NAME + PAD + 2 * ROW + 24; s.say('down 100 %d' % y); time.sleep(.75); s.say('up'); time.sleep(.5); m = s.page(); ok(greys(m) > 1500, 'he chooses words while more comes'); time.sleep(1); alike(s.page(), m, 'and nothing runs away'); s.back(); time.sleep(.6); ok(s.page() != m, 'then the rest is there'); s.tap(*TOOL); until(lambda: c.answers() == 1, "stopped"); over(s, c)
+    s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('Be slow'); time.sleep(1); s.back(); time.sleep(.2); y = TOP + PAD + 2 * ROW + 24; s.say('down 100 %d' % y); time.sleep(.75); s.say('up'); time.sleep(.5); m = s.page(); ok(greys(m) > 1500, 'he chooses words while more comes'); time.sleep(1); alike(s.page(), m, 'and nothing runs away'); s.back(); time.sleep(.6); ok(s.page() != m, 'then the rest is there'); s.tap(*TOOL); until(lambda: c.answers() == 1, "stopped"); over(s, c)
 
 # ---- the line goes, and comes ----
 
@@ -203,13 +208,13 @@ def test_beside():
     s, c, w = started(ONE, TWO, ('three', 'The third', 'a', 'b')); s.tap(400, s.row(0)); a = s.page(); s.swipe(800, 700, 300, 700); s.rests(still=.5); b = s.page(); ok(a != b, 'a swipe sideways is the next talk'); s.swipe(1069, 700, 700, 700); s.rests(still=.5); ok(s.page() not in (a, b), 'also from the right edge'); s.swipe(300, 700, 800, 700); s.rests(); alike(s.page(), b, 'the other way the one before'); s.swipe(500, 600, 530, 1000); s.back(); ok(s.page() != b, 'back is the list, not the talk before'); over(s, c)
 
 def test_dark():
-    s, c, w = started(TWO, open=False); s.open(); s.tap(400, s.row(0)); a = s.page(); s.dark(); s.rests(); d = s.page(); ok(d.count(0) > d.count(255) * 5, 'white on black'); words = lambda p, ink: [y for y in range(280, 580) if ink in p[y * W + 60:y * W + 400]]; same(words(d, 255), words(a, 0), 'the same words in the same rows'); s.hold(120, 537); ok(s.page() != d, 'a menu'); s.back(); alike(s.page(), d, 'also after a menu'); s.ask('More'); until(lambda: c.answers() == 1, 'and it answers'); s.dark(); s.rests(still=.5); ok(s.page().count(255) > 900000, 'and light again'); over(s, c)
+    s, c, w = started(TWO, open=False); s.open(); s.tap(400, s.row(0)); a = s.page(); s.dark(); s.rests(); d = s.page(); ok(d.count(0) > d.count(255) * 5, 'white on black'); words = lambda p, ink: [y for y in range(TOP + 6, TOP + PAD + 5 * ROW + 12) if ink in p[y * W + 60:y * W + 400]]; same(words(d, 255), words(a, 0), 'the same words in the same rows'); s.hold(120, 537 - NAME); ok(s.page() != d, 'a menu'); s.back(); alike(s.page(), d, 'also after a menu'); s.ask('More'); until(lambda: c.answers() == 1, 'and it answers'); s.dark(); s.rests(still=.5); ok(s.page().count(255) > 900000, 'and light again'); over(s, c)
 
 def test_turned():
     s, c, w = started(TWO); s.tap(400, s.row(0)); s.rests(); a = s.page(); s.swipe(900, 30, 900, 400); s.tap(880, 372); s.rests(still=.5); same(s.state()['turned'], '1', 'a talk lies sideways'); s.say('rotate'); s.rests(still=.5); same((s.state()['turned'], s.page() == a), ('0', True), 'and upright again as it was'); over(s, c)
 
 def test_keys():
-    s, c, w = started(('k', 'Rows', 'Count', '\n'.join('Line number %d' % i for i in range(60)))); s.tap(400, s.row(0)); [(s.swipe(500, 1200, 500, 400, 60), s.rests(still=.6)) for _ in range(2)]; a, top = s.page(), int(s.state()['top']); s.tap(*TYPE); b = s.page(); same(int(s.state()['top']), top + 602, 'the keyboard comes: what stood over the line still does'); ok(all(b[y * W:y * W + 1030] == a[(y + 602) * W:(y + 602) * W + 1030] for y in range(TOP + NAME, TOP + NAME + 300)), 'to the dot')
+    s, c, w = started(('k', 'Rows', 'Count', '\n'.join('Line number %d' % i for i in range(60)))); s.tap(400, s.row(0)); [(s.swipe(500, 1200, 500, 400, 60), s.rests(still=.6)) for _ in range(2)]; a, top = s.page(), int(s.state()['top']); s.tap(*TYPE); b = s.page(); same(int(s.state()['top']), top + 602, 'the keyboard comes: what stood over the line still does'); ok(all(b[y * W:y * W + 1030] == a[(y + 602) * W:(y + 602) * W + 1030] for y in range(TOP, TOP + 300)), 'to the dot')
     s.tap(400, 500); b = s.page(); same(int(s.state()['top']), top, 'a tap on the talk closes it: the same row'); ok(sum(x != y for x, y in zip(a, b)) < 12, 'and as before'); s.tap(*TYPE); s.type('half a question'); s.back(); s.back(); s.tap(400, s.row(0)); s.tap(*TYPE); s.tap(*ENTER); until(lambda: c.asked() and c.asked()[0]['text'].endswith('Me: half a question'), 'what he typed and left is still there'); over(s, c)
 
 def test_computer_keys():

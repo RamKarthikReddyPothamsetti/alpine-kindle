@@ -43,15 +43,16 @@ static void page_new(sonnet *s, int place) {
     if (s->page == RENAME) ink_paper(s->a, (box){0, 0, 0, 0}, 0, 0); else paper_new(s, place);
     ink_change(s->a, ink_all(s->a));
 }
+static void line_new(sonnet *s, int by) { page_new(s, s->page == LIST ? INK_STAY : inside(s->a->place + by, s->rows)); } /* the line comes or goes: what he reads in a talk stays where it is */
 static void says_away(sonnet *s) {
     if (!s->says[0]) return;
     s->says[0] = s->undo[0] = 0, s->says_until = 0;
-    if (s->page == LIST) page_new(s, INK_STAY); else ink_change(s->a, says_box(s));
+    if (s->page == RENAME) ink_change(s->a, says_box(s)); else line_new(s, -LINE_H);
 }
 static void say(sonnet *s, const char *t, const char *undo) { /* undo: the talk that Undo brings back, or "" */
-    int came = s->page == LIST && !s->says[0];
+    int came = s->page != RENAME && !s->says[0];
     snprintf(s->says, sizeof s->says, "%s", t), snprintf(s->undo, sizeof s->undo, "%s", undo), s->says_until = now_ms() + LINE_MS, alarm_set(s);
-    if (came) page_new(s, INK_STAY); else ink_change(s->a, says_box(s));
+    if (came) line_new(s, LINE_H); else ink_change(s->a, says_box(s));
 }
 
 /* ---- a talk as a text: what the computer said, then what waits, and the answer that is being written behind its question ---- */
@@ -454,7 +455,7 @@ static void talk_came(sonnet *s, const char *b, int n) {
     int waits = 0;
     for (int i = 0; i < s->k.asks; i++) waits |= !strcmp(s->k.ask[i].talk, id);
     if (same && !there && !waits && keep_find(&s->k, id) < 0) { list_open(s), say(s, "That talk isn't on your computer any more.", ""); return; }
-    if (same && there && !as_before) memcpy(s->doc, b, (size_t)n), s->doc_n = n, s->fresh = 0, refresh(s), ink_change(s->a, says_box(s));
+    if (same && there && !as_before) memcpy(s->doc, b, (size_t)n), s->doc_n = n, s->fresh = 0, refresh(s);
     if (there && !strcmp(id, s->share)) s->share[0] = 0, share_talk(s, id, b, n);
 }
 static void piece(sonnet *s, uint64_t number, int at, const char *t) {
@@ -473,7 +474,7 @@ static void numbered(sonnet *s, uint64_t number) { /* Ink has the question on it
         keep_asked(&s->k, number, s->sent_id, s->sent, time(0));
         const char *at = strstr(s->typed, s->sent), *rest = at ? at + strlen(s->sent) : s->typed; /* what he has typed since stays */
         rest += strspn(rest, " ");
-        if (here) text_set(&s->line, rest, (int)strlen(rest)), typed_new(s), draft_keep(s), s->fresh = 0, s->follow = 0, refresh(s), ink_change(s->a, says_box(s));
+        if (here) text_set(&s->line, rest, (int)strlen(rest)), typed_new(s), draft_keep(s), s->fresh = 0, s->follow = 0, refresh(s);
         if (here && s->keys) keys_tell(s);
     } else say(s, "This couldn't be sent. Please try again.", "");
     s->sent[0] = 0;
@@ -504,7 +505,7 @@ static void talked(ink_app *a, int type, const char *t, int n) {
         if (!s->expects) keep_granted(&s->k);
         if (s->menu_n && s->row >= 0) menu_away(s); /* its row may be somewhere else now */
         keep_list(&s->k, t, n);
-        if (s->page == LIST) paper_new(s, INK_STAY); else ink_change(a, says_box(s));
+        if (s->page == LIST) paper_new(s, INK_STAY); else if (s->page == RENAME) ink_change(a, says_box(s));
     } else if (type == SAY_TALK) talk_came(s, t, n);
 }
 static int take(int fd, char *to, int room) { int n = 0; for (ssize_t r; fd >= 0 && n < room && (r = pread(fd, to + n, (size_t)(room - n), n)) > 0;) n += (int)r; return n; }

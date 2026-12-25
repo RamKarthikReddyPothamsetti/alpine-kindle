@@ -13,7 +13,7 @@ broken() { # what is broken, the file, the sed command, the test that must notic
         sed "$3" "$2" > "$D/src/$2"
         if cmp -s "$2" "$D/src/$2"; then echo "FAILED: nothing was broken: $1"; exit; fi
         sed -i.was 's|"\.\./\.\./|"|' "$D"/src/*.[ch]
-        cc -std=c11 -D_GNU_SOURCE= -w -O1 -I../.. -I../../app -I../../kit -I../../text -o "$D/bin/sonnet" "$D"/src/*.c ../../text/text.c ../../text/draw.c ../../text/talk.c ../../app/app.c ../../app/wire.c ../../kit/*.c -lm > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
+        cc -std=c11 -D_GNU_SOURCE= -w -O1 -I../.. -I../../app -I../../kit -I../../text -o "$D/bin/sonnet" "$D"/src/*.c ../../text/text.c ../../text/draw.c ../../text/talk.c ../../crab/crab.c ../../app/app.c ../../app/wire.c ../../kit/*.c -lm > "$D/log" 2>&1 || { echo "FAILED: does not build: $1"; exit; }
         python3 test/test_sonnet.py "$D/bin" "$4" > "$D/log" 2>&1 && echo "FAILED: not noticed: $1" || echo "noticed: $1"
     ) > "$T/broken$N" 2>&1 &
     [ $((N % 4)) != 0 ] || wait
@@ -22,6 +22,8 @@ python3 test/test_sonnet.py "$T/bin" > "$T/all" 2>&1
 sh ../turned/check.sh sonnet > "$T/turned" 2>&1
 broken "a new talk never gets its answer" sonnet.c 's/s->fresh = 0, s->follow = 0,/s->follow = 0,/' none
 broken "a question is not written down" keep.c 's/^int keep_asked(.*$/&\n    return 1;/' offline
+broken "the title is back over a talk" draw.c 's/return s->page == RENAME ||/return s->page != LIST ||/' title
+broken "a line pushes the talk down" sonnet.c 's/inside(s->a->place + by, s->rows)/INK_STAY/' title
 broken "he is taken to the end of an answer" sonnet.c 's/s->follow >= 0 ? s->follow : place/s->follow >= 0 ? 1 << 20 : place/' long
 broken "Remove does not ask" sonnet.c 's/what == DO_REMOVE \&\& !s->asks/0/' remove
 broken "the crab does not greet" sonnet.c 's/wave(s, 1), alarm_set(s)/alarm_set(s)/' wave
