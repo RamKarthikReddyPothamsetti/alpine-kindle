@@ -17,6 +17,7 @@ static const char *const scene_tools[] = {"Send to Mac", "Rename", "Delete"};
 static const kit_menu scene_menu = {{34, 962, 1004, 184}, scene_tools, 3, 0, 760, 0, 0};
 static const kit_ask scene_ask = {.thing = {56, 1500, 460, 96}};
 static const kit_panel scene_panel = {"9:41", "Tue 22 Dec", "Attic 5G", 80, 0, 9, {KIT_ON, 0, KIT_NOT}, 2, 1}, scene_panel_2 = {"21:05", "Tue 22 Dec", 0, 30, 1, 0, {0, KIT_ON}, 3, 0};
+static const kit_card scene_cards[] = {{"Kindle ideas", "Pages should open in one tap, not in three. Ask the computer for big pictures.", "today, 21:10", 0, 0}, {"Back to campus: what I must not forget", "Pack the charger and the spare cable.", "yesterday", 2, 0}, {"Groceries", "Milk, bread", 0, 0, 1}, {"https://example.org/a/very/long/address/without/spaces", "", "14 Dec", 1, 0}};
 static const kit_field scene_fields[] = {
     {{560, 1780, 456, 76}, "somebody who waters the plants every day", 0, 40, 0, 0}, {{560, 1866, 456, 56}, "", "Search", -1, 0, 0}, {{56, 1880, 456, 120}, "secret", 0, 6, 1, 0}};
 static inline void scene(paper *p) {

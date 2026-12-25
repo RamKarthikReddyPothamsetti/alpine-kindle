@@ -191,18 +191,21 @@ static void lists(void) {
         int k = atoi(l[i].file + 5);
         good &= l[i].time == 1700000499 - i && k * 37 % 500 == 499 - i;
         snprintf(s, sizeof s, "Title %d", k), good &= !strcmp(l[i].title, s);
-        snprintf(s, sizeof s, "first line %d", k), good &= !strcmp(l[i].line, s);
+        snprintf(s, sizeof s, "first line %d", k), good &= !strncmp(l[i].lines, s, strlen(s));
     }
     OK(good);
     OK(note_list(dir, l, 40) == 40);
     for (int i = 0; i < 40; i++) OK(l[i].time == 1700000499 - i); /* more than there is room for: the newest stay */
     OK(note_list(dir, l, 0) == 0);
     folder("list2"), mkdir(dir, 0755);
-    put("a.txt", "", 0), OK(note_list(dir, l, 9) == 1 && !l[0].title[0] && !l[0].line[0]);
-    put("a.txt", "\nhi\r\n", 5), OK(note_list(dir, l, 9) == 1 && !l[0].title[0] && !strcmp(l[0].line, "hi"));
-    put("a.txt", "\xEF\xBB\xBFTi\ttle\r\nx\xFF", 14), OK(note_list(dir, l, 9) == 1 && !strcmp(l[0].title, "Ti tle") && !strcmp(l[0].line, "x\xEF\xBF\xBD"));
+    put("a.txt", "", 0), OK(note_list(dir, l, 9) == 1 && !l[0].title[0] && !l[0].lines[0]);
+    put("a.txt", "\nhi\r\n", 5), OK(note_list(dir, l, 9) == 1 && !l[0].title[0] && !strcmp(l[0].lines, "hi"));
+    put("a.txt", "\xEF\xBB\xBFTi\ttle\r\nx\xFF", 14), OK(note_list(dir, l, 9) == 1 && !strcmp(l[0].title, "Ti tle") && !strcmp(l[0].lines, "x\xEF\xBF\xBD"));
     for (int i = 0; i < 660; i += 3) memcpy(s + i, "\xE0\xB0\x95", 3);
-    put("a.txt", s, 660), OK(note_list(dir, l, 9) == 1 && !l[0].title[0] && strlen(l[0].line) == 162);
+    put("a.txt", s, 660), OK(note_list(dir, l, 9) == 1 && !l[0].title[0] && strlen(l[0].lines) == 258);
+    put("a.txt", "Shop\n\nmilk\r\n  bread \n\n\nfour\nfive\nsix\nseven", 45), OK(note_list(dir, l, 9) == 1 && !strcmp(l[0].title, "Shop") && !strcmp(l[0].lines, "milk\nbread\nfour\nfive\nsix"));
+    for (int i = 0; i < 640; i++) s[i] = i % 100 == 99 ? '\n' : 'x';
+    put("a.txt", s, 640), OK(note_list(dir, l, 9) == 1 && strlen(l[0].lines) < sizeof l[0].lines); /* long lines: as many as there is room for */
 }
 static void clips(void) {
     static char work[9000];

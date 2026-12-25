@@ -9,7 +9,8 @@
 enum { MOST = 2000,                                 /* notes in the list; of more the oldest are missing */
        TOP = 216,                                   /* the paper begins under the feet of the person on the header's line, on a line of the squares */
        LINE_H = 58,                                 /* a line that tells him something, between the header and the paper */
-       LIST_PAD = -2, PAD = 4,                      /* v1.0: the first row at 214, a note at 220 */
+       PAD = 4,                                     /* a note begins at 220 */
+       WALL_PAD = 14, SHEET_H = 296, SHEET_GAP = 24, /* the notes are sheets on a wall: two beside each other, three on a turned page */
        TEXT_PX = 40, TEXT_ROW = 54, TITLE_PX = 54, TITLE_ROW = 70, TITLE_GAP = 14,
        TAIL = 3 * TEXT_ROW,                         /* free rows under the text, so that he never writes on the very last one */
        SAVE_MS = 2000, AGAIN_MS = 10000, WORD_MS = 1500, LINE_MS = 8000 };

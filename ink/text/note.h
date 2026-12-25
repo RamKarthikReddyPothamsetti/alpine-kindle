@@ -30,7 +30,8 @@ int  note_save(note *, const text *);                                   /* call 
 int  note_keep(note *, const text *, const char *dir);                  /* the drive takes nothing any more: a copy into another folder (on the Kindle: the system's disk) */
 int  note_bring_back(note *, const char *from, const char *to);         /* at the next start: such copies become notes again. Gives how many. `note` is only for its watch */
 
-typedef struct { char file[NOTE_NAME], title[164], line[164]; long long time; } note_item; /* title: "" when it has none; line: the first line of the text */
+enum { NOTE_LINES = 5 };
+typedef struct { char file[NOTE_NAME], title[164], lines[260]; long long time; } note_item; /* title: "" when it has none; lines: how the text begins, up to NOTE_LINES lines that are not empty, with \n between them */
 int  note_list(const char *dir, note_item *, int most);                 /* newest first; with more than `most` the oldest are missing. -1: the folder cannot be read */
 
 /* The clipboard as a file. */

@@ -101,6 +101,10 @@ static void boxes(void) {
             kit_menu m = {.thing = {34, y, 1380, 166}, .tool = five, .n = 5, .top = 1000};
             CHECK(within(kit_menu_box(&turned, &m), (box){0, 1000, 1448, 856}));
         }
+        for (int i = 0; i < 4; i++) for (int wide = 340; wide < 480; wide += 64) { /* a sheet on the wall: nothing beside it, and its two buttons lie on it, not over each other */
+            const box b = {100, 300, wide, 296}, one = kit_card_tool(b, 0), two = kit_card_tool(b, 1);
+            STAYS(kit_card_draw(&p, b, 0, &scene_cards[i]), b), CHECK(within(one, b) && within(two, b) && one.x + one.w < two.x);
+        }
         box w = nowhere;
         for (int i = 0; i < 4; i++) STAYS(w = kit_words(&p, "Copied", i & 1 ? 1072 : 0, i & 2 ? 1448 : 0), w);
         for (int i = 0; i < 3; i++) { kit_field f = scene_fields[i]; f.at.y -= 900, f.cursor = 3; STAYS(kit_field_draw(&p, &f), f.at); }

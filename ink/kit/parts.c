@@ -236,6 +236,55 @@ void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
         k = kit_take(p, 630), kit_shape(&k, f, steps(X, Y, X + W, Y + H, 9, f), KIT.pen_button, -1);
     }
 }
+
+/* ---- a sheet on the wall ---- */
+
+/* The next line of these words, not wider than room; the last one that is allowed ends in dots if there is more. Gives what is left. */
+static const char *line_of(int font, int px, const char *t, int room, int last, char *out, size_t size) {
+    size_t n = 0, good = 0;
+    while (*t == ' ') t++;
+    if (last || kit_width(font, px, t) <= room) { kit_fit(font, px, t, room, out, size); return t + strlen(t); }
+    for (size_t i = 0;; i++) { /* word by word */
+        if (t[i] && t[i] != ' ') continue;
+        if (i >= size) break;
+        memcpy(out, t, i), out[i] = 0;
+        if (kit_width(font, px, out) > room) break;
+        good = i;
+        if (!t[i]) break;
+    }
+    if (!good) { /* one word that is wider than the sheet */
+        for (n = 1; n < size - 1 && t[n]; n++) { if (((unsigned char)t[n] & 0xC0) == 0x80) continue; memcpy(out, t, n), out[n] = 0; if (kit_width(font, px, out) > room) break; good = n; }
+        if (!good) good = n;
+    }
+    return memcpy(out, t, good), out[good] = 0, t + good;
+}
+enum { CARD_PAD = 28, CARD_PIN = 10, CARD_TITLE = 36, CARD_TEXT = 28 };
+box kit_card_tool(box b, int which) { const int w = (b.w - 2 * CARD_PAD - 16) / 2; return (box){b.x + CARD_PAD + which * (w + 16), b.y + b.h - 112, w, 82}; }
+void kit_card_draw(paper *whole, box b, long from, const kit_card *c) {
+    const kit_look *look = kit_now();
+    paper q = *whole, *p = &q;
+    q.clip = box_cut(kit_clip(whole), b);
+    if (box_empty(q.clip)) return;
+    char line[200];
+    const int x = b.x + CARD_PAD, room = b.w - 2 * CARD_PAD, foot = b.y + b.h - (c->tools ? 128 : 34);
+    int y = b.y + 72;
+    kit_ground(p, b, from);
+    kit_pen k = kit_take(p, seed_of(c->title));
+    kit_block(&k, b, kit_deep(b.h), KIT.pen_hold, 0);
+    kit_disc(&k, b.x + b.w / 2.f, b.y + 24.f, CARD_PIN, 1);
+    const char *t = c->title;
+    for (int i = 0; i < 2 && *t; i++, y += 44) t = line_of(KIT_BOLD, CARD_TITLE, t, room - (c->check && !i ? 60 : 0), i || c->tools, line, sizeof line), kit_type(p, KIT_BOLD, CARD_TITLE, x, y, line, look->text);
+    y += 4;
+    const int most = foot - (c->tools ? 0 : 46); /* the last baseline of the text */
+    for (const char *next = c->text ? c->text : ""; *next && y <= most;) { /* each line of the text begins on a line of its own */
+        char part[300];
+        const size_t n = strcspn(next, "\n");
+        snprintf(part, sizeof part, "%.*s", (int)n, next), next += n + (next[n] == '\n');
+        for (t = part; *t && y <= most; y += 40) t = line_of(KIT_PLAIN, CARD_TEXT, t, room, y + 40 > most, line, sizeof line), kit_type(p, KIT_PLAIN, CARD_TEXT, x, y, line, look->text);
+    }
+    if (!c->tools && c->foot) kit_type(p, KIT_PLAIN, 24, x, foot, c->foot, look->text);
+    if (c->check) kit_check(p, b.x + b.w - 52, b.y + 58, c->check == 2);
+}
 int kit_row_hit(const paper *p, int y, const kit_row *r, int x, int at_y, box *dark) {
     const box all = row_all(p, y, r);
     if (!box_has(all, x, at_y) || r->state == KIT_NOT) return -1;

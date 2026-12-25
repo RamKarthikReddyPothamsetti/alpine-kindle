@@ -377,7 +377,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
         turns_back(n, hit == HIT_REDO);
         break;
     case HIT_ROW: if (n->choosing) choose(n, which); else note_open(n, n->item[which].file); break;
-    case HIT_DELETE: { box b = row_box(n, which); b.y += notes_window(n).y - a->place, ask(n, kit_row_face(b), which); break; }
+    case HIT_DELETE: { box b = row_box(n, which); b.y += notes_window(n).y - a->place, ask(n, b, which); break; }
     case HIT_MENU: do_item(n, n->menu[which]); break;
     case HIT_WORDS: into_words(n, x, row); break;
     default: break;
@@ -406,19 +406,19 @@ static void held(ink_app *a, int x, int y, int row) {
         settle(n, 0);
     }
 }
-static void swiped(notes *n, int row) {
+static void swiped(notes *n, int x, int row) {
     box dark;
     int which;
     if (n->page != LIST || n->choosing || n->asks || row < 0) return;
     swipe_away(n);
-    if (notes_hit(n, 400, 0, row, &dark, &which) == HIT_ROW) n->swiped = which, row_new(n, which);
+    if (notes_hit(n, x, 0, row, &dark, &which) == HIT_ROW) n->swiped = which, row_new(n, which);
 }
 static void other(ink_app *a, const wire *m) {
     notes *n = a->me;
     int row = m->at.y - notes_window(n).y + a->place, ends = m->kind == WIRE_DRAG_END || m->kind == WIRE_CANCEL; /* row: under the finger now */
     if (n->asks) return;
     if (n->page == LIST) {
-        if (m->kind == WIRE_FORWARD || (m->kind == WIRE_DRAG_END && m->at.w <= -80 && -m->at.w > 2 * abs(m->at.h))) swiped(n, m->value); /* FORWARD: it began at the right edge. No list has a page after it */
+        if (m->kind == WIRE_FORWARD || (m->kind == WIRE_DRAG_END && m->at.w <= -80 && -m->at.w > 2 * abs(m->at.h))) swiped(n, m->kind == WIRE_FORWARD ? ink_all(a).w - 1 : m->at.x - m->at.w, m->value); /* FORWARD: it began at the right edge. No list has a page after it */
         else if (m->kind == WIRE_DRAG_END && m->at.w >= 80) swipe_away(n);
         return;
     }

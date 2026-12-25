@@ -91,7 +91,7 @@ static int put(note *n, const char *dir, char file[NOTE_NAME], const piece *p, i
     int fd = -1, dfd;
     if (stop(n, "mkdir", 0) || (mkdir(dir, 0755) && errno != EEXIST)) return -1;
     /* A hidden file that is there already is left alone, never written over or deleted: after a power cut in the middle of a rename on FAT it and the note can be the same place on the
-     * disk (Linux 3.0, fs/fat/namei_vfat.c, vfat_rename), and to empty the one would destroy the other. */
+     * disk (Linux 3.0, fs/fat/namei_vfat.c, vffullrename), and to empty the one would destroy the other. */
     for (int k = 1; k < 1000 && fd < 0; k++) {
         snprintf(hidden, sizeof hidden, ".saving-%d.tmp", k);
         if (!join(tmp, dir, hidden)) { errno = ENAMETOOLONG; return -1; }
@@ -308,9 +308,14 @@ int note_list(const char *dir, note_item *out, int most) {
         note_item *t = &out[at];
         t->time = st.st_mtime, t->title[0] = 0, snprintf(t->file, sizeof t->file, "%s", e->d_name);
         if (line) show(t->title, sizeof t->title, buf + i, end - i), i = end;
-        while (i < n && (unsigned char)buf[i] <= ' ') i++;
-        for (end = i; end < n && buf[end] != '\n';) end++;
-        show(t->line, sizeof t->line, buf + i, end - i);
+        t->lines[0] = 0;
+        for (int k = 0, full = 0; k < NOTE_LINES; k++) {
+            while (i < n && (unsigned char)buf[i] <= ' ') i++;
+            if (i >= n || full > (int)sizeof t->lines - 8) break;
+            for (end = i; end < n && buf[end] != '\n';) end++;
+            if (k) t->lines[full++] = '\n';
+            show(t->lines + full, (int)sizeof t->lines - full, buf + i, end - i), i = end, full += (int)strlen(t->lines + full);
+        }
     }
     closedir(d);
     qsort(out, (size_t)many, sizeof *out, newer);

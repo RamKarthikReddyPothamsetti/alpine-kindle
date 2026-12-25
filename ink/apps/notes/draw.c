@@ -15,8 +15,9 @@ int letter_wide(void *me, uint32_t c) { return me ? text_letter(KIT_BOLD, TITLE_
 
 box notes_window(const notes *n) { int y = TOP + (n->line[0] ? LINE_H : 0); box free = ink_free(n->a); return (box){0, y, free.w, free.h - y}; }
 int body_top(const notes *n) { return PAD + text_rows(&n->title) * TITLE_ROW + TITLE_GAP; }
+static int across(const notes *n) { return ink_all(n->a).w > 1200 ? 3 : 2; }
 int notes_rows(const notes *n) {
-    int h = notes_window(n).h, rows = n->page == NOTE ? body_top(n) + text_rows(&n->body) * TEXT_ROW + TAIL : LIST_PAD + n->many * KIT.row_two;
+    int h = notes_window(n).h, rows = n->page == NOTE ? body_top(n) + text_rows(&n->body) * TEXT_ROW + TAIL : WALL_PAD + (n->many + across(n) - 1) / across(n) * (SHEET_H + SHEET_GAP);
     return rows > h ? rows : h;
 }
 box cursor_box(notes *n) {
@@ -26,9 +27,11 @@ box cursor_box(notes *n) {
 }
 box signs_box(void) { return (box){UNDO_X - 40, SIGN_Y - 40, REDO_X - UNDO_X + 80, 80}; }
 static box sign_box(int redo) { return (box){(redo ? REDO_X : UNDO_X) - 40, SIGN_Y - 40, 80, 80}; }
-box row_box(const notes *n, int i) { return (box){0, LIST_PAD + i * KIT.row_two, ink_all(n->a).w, KIT.row_two}; }
-/* The buttons of a swiped row end where every row ends, as in Files. */
-static box row_tool(const notes *n, int i, int delete) { return (box){ink_all(n->a).w - KIT.right - (delete ? 190 : 394), LIST_PAD + i * KIT.row_two + KIT.row_two / 2 - 42, 190, 90}; }
+box row_box(const notes *n, int i) { /* the sheet of this note, in rows of the paper */
+    const int m = across(n), w = (ink_all(n->a).w - 2 * KIT.edge - (m - 1) * SHEET_GAP) / m;
+    return (box){KIT.edge + i % m * (w + SHEET_GAP), WALL_PAD + i / m * (SHEET_H + SHEET_GAP), w, SHEET_H};
+}
+static box row_tool(const notes *n, int i, int delete) { return kit_card_tool(row_box(n, i), delete); }
 
 static kit_head head(const notes *n, char title[40]) {
     const int w = ink_all(n->a).w;
@@ -72,7 +75,7 @@ int notes_hit(notes *n, int x, int y, int row, box *dark, int *which) {
         if (n->menu_n && (*which = menu_hit(n, x, row, dark)) >= 0) return HIT_MENU;
         return HIT_WORDS;
     }
-    int i = (row - LIST_PAD) / KIT.row_two;
+    const int m = across(n), side = x * m / ink_all(n->a).w, i = (row < WALL_PAD ? 0 : (row - WALL_PAD) / (SHEET_H + SHEET_GAP)) * m + (side < 0 ? 0 : side >= m ? m - 1 : side);
     if (i >= n->many) return HIT_NONE;
     *which = i;
     if (i == n->swiped) {
@@ -104,22 +107,18 @@ static void when_words(char *out, size_t room, time_t t, time_t now) {
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, "%-d %b", &a);
 }
-static void choose_mark(paper *p, int y, int on) { kit_check(p, KIT.picture_x, y, on); }
 static void list_rows(const notes *n, paper *p, int from, int to) {
-    static const uint8_t nothing[2];
-    static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
     time_t now = time(0);
     if (!n->many) kit_empty(p, (box){0, -from, p->w, 600}, "No notes yet. Tap + New note to write one.", WHO_X);
-    for (int i = (from - LIST_PAD) / KIT.row_two; i < n->many && row_box(n, i).y < to; i++) {
+    for (int i = 0; i < n->many && row_box(n, i).y < to; i++) {
         const note_item *t = &n->item[i];
-        char when[40], title[180], line[180];
-        int y = row_box(n, i).y - from, tools = i == n->swiped;
-        when_words(when, sizeof when, (time_t)t->time, now);
-        kit_row r = {.name = t->title[0] ? t->title : "Untitled", .second = t->line, .right = when, .last = i == n->many - 1, .pic = n->choosing ? &no_pic : 0};
-        if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, row_tool(n, i, 0).x - KIT.edge - 28 - 24, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, row_tool(n, i, 0).x - KIT.edge - 28 - 24, line, sizeof line), r.name = title, r.second = line, r.right = 0;
-        kit_row_draw(p, y, from, &r);
-        if (n->choosing) choose_mark(p, y + KIT.row_two / 2 + 3, n->chosen[i]);
-        for (int k = 0; tools && k < 2; k++) { box b = row_tool(n, i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
+        const int tools = i == n->swiped;
+        char when[40];
+        box b = row_box(n, i);
+        if (b.y + b.h <= from) continue;
+        b.y -= from, when_words(when, sizeof when, (time_t)t->time, now);
+        kit_card_draw(p, b, from, &(kit_card){.title = t->title[0] ? t->title : "Untitled", .text = t->lines, .foot = when, .check = n->choosing ? 1 + (n->chosen[i] != 0) : 0, .tools = tools});
+        for (int k = 0; tools && k < 2; k++) kit_button(p, kit_card_tool(b, k), k ? "Delete" : "Share", KIT_FREE);
     }
 }
 
