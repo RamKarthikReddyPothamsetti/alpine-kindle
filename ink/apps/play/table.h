@@ -26,11 +26,13 @@ typedef struct {
     box  (*thing)(table *, int x, int y);
     void (*tapped)(table *, int x, int y);
     void (*rests)(void);                                /* nothing is chosen any more: another game, or a move was made */
+    int  (*moves)(table *, int first);                  /* 0: nothing moves on the page. first: a move was just made (1), or the page came up (2); else the next picture. Gives so many ms until the
+                                                         * next one, 0: it rests. Less than 0: the same, but he may go on meanwhile */
 } play;
 struct table {
     ink_app *a;
     const play *is;
-    int page, opt[T_GROUPS], new_opt[T_GROUPS], n, waits;
+    int page, opt[T_GROUPS], new_opt[T_GROUPS], n, waits, busy; /* busy: something moves, 1: and he has to wait for it */
     int did[T_MOVES];
     char file[200];
 };

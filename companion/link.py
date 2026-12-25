@@ -5,17 +5,19 @@ HOSTS = tuple(os.environ.get("ALPINE_WAYS", "kindle-usb kindle kindle-ts").split
 ADDRESS = os.path.join(os.environ.get("ALPINE_DIR") or os.path.dirname(os.path.abspath(__file__)), "run", "wifi-address")   # the router gives the Kindle a new address now and then: the last one it told us
 PORT = 18080
 WAITS = (0.5, 1, 1)                             # seconds before another try; short, so a link is back within 1.5 s of the Kindle waking; the last one again and again
-BEAT, CABLE = 1, 10                             # seconds between heartbeats, and between looks for a better way: the cable, or Wi-Fi without Tailscale (full-screen video over Tailscale comes up to 0.5 s late)
+REST, CALM = 10, 20                             # seconds between heartbeats while no app is connected, and so long after the last one went. Each heartbeat wakes the Kindle's radio: five links that beat
+                                                # every second, each at its own moment, took 30 of 133 mA, more than the light (measured 25 Dec 2026). All links beat at the same moment of the clock now
+BEAT, CABLE = 1, 10                             # seconds between heartbeats while one is, and between looks for a better way: the cable, or Wi-Fi without Tailscale (full-screen video over Tailscale comes up to 0.5 s late)
 LATE = 1.5                                      # seconds without the answer to a heartbeat: then another way is made ready. If it is ready before the answer comes, we go there (measured 24 Dec 2026: 12 to 15 s of standstill before)
 GRACE, LOOK = 0.3, 1.0                          # seconds a worse way waits for a better one, and the look at one way
 OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=8",
-           "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "-o", "LogLevel=ERROR"]   # 5 s x 2 = 10 s: notices sooner than 15 s, still outlasts an 8 s weak Wi-Fi stall
+           "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=2", "-o", "LogLevel=ERROR"]   # ssh's own sign of life: only for a line without our heartbeat, which notices much sooner
 # On the Kindle: answer each heartbeat. "mine": end the ssh session that had this port before (its number is in the file) and note ours: so a new way is
-# logged in while the old one still works, and a dead one does not keep the port. After 12 s without a heartbeat (an 8 s weak Wi-Fi stall and some more), or
+# logged in while the old one still works, and a dead one does not keep the port. "rest": the next one comes late. After 12 s without a heartbeat (an 8 s weak Wi-Fi stall and some more; 30 s after "rest"), or
 # when we close the line, end this ssh session (the shell's parent). Never the main dropbear, or nobody could log in any more.
 # `: >` instead of `touch`: no program is started for it, five links a second on a small processor (measured 25 Dec 2026).
 HEART = ("f=/run/own/link-%d; m=0; read m < /run/dropbear.pid; ends() { [ \"$1\" -gt 1 ] && [ \"$1\" != \"$m\" ] && kill $1; }; "
-         "echo up $(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \\([0-9.]*\\).*/\\1/p'); while read -t 12 x; do "
+         "echo up $(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \\([0-9.]*\\).*/\\1/p'); t=12; while read -t $t x; do t=12; [ \"$x\" = rest ] && t=30; "
          "if [ \"$x\" = mine ]; then o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] || ends $o; echo $PPID > $f; fi; : > /run/own/mac-link; echo; done; "
          "o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] && rm -f $f; ends $PPID")
 # Saving: first under another name, so that nothing half-written is ever seen as a book; never over an existing file.
@@ -407,14 +409,19 @@ class Link(threading.Thread):
                 q = self._enter(*got, cancel)
                 if q: box.append(q); return
                 skip.add(got)   # it can be reached, but it is not the Kindle
-        now = time.monotonic(); beat, sent, heard, looked = 0, now, now, now
+        now = time.monotonic(); beat, sent, heard, looked, used = 0, now, now, now, now
         try:
             while p.poll() is None and not self.ending.is_set():
                 now = time.monotonic()
+                if self.busy():
+                    if now - used > CALM: beat = 0   # an app has come: is this line still good?
+                    used = now
                 if now >= beat:
-                    try: p.stdin.write(b"\n"); p.stdin.flush()
+                    rests = now - used > CALM
+                    try: p.stdin.write(b"rest\n" if rests else b"\n"); p.stdin.flush()
                     except (OSError, ValueError): break
-                    beat = now + BEAT
+                    each = REST if rests else BEAT
+                    beat = now + each - time.time() % each if each >= 1 else now + each
                     if heard >= sent: sent = now   # the oldest one without an answer counts
                 try:
                     if select.select([p.stdout], [], [], 0.05)[0]:

@@ -11,6 +11,7 @@ import door, keep, road
 
 VERSION = OLDEST = 1
 CONTROL, KEYS, STATE, CLIP, ASK, PAGE, FILM, FILE = range(8)
+def asks(c, type): return c == KEYS and type in (4, 5)      # "does the page take keys?" and its answer: nobody uses the line for that, it may rest
 HELLO, REFUSE, SEEN, GIVE, PING, CALM, MORE = 1, 2, 3, 4, 5, 6, 128
 PIECE, STOP, TALK = 16, 17, 19                  # on ASK
 RINGS = 3                                       # on STATE: a timer or an alarm rings; the text
@@ -41,6 +42,7 @@ class Conn:
         self.vt, self.vt_now, self.begun = [0] * 8, 0, {}
         self.in_all = self.in_other = self.in_told = self.out_all = self.seen_all = 0
         self.window, self.calm, self.base, self.last, self.grew, self.cut, self.limited = 4 * FLOOR, False, -1, [9e9] * 3, -9e9, -9e9, False
+        self.beat = 2                                                    # the pause until the next PING, as the Kindle was told
         self.rest = False                                                # the Kindle saves its battery: look in seldom
         self.marks, self.heard, self.spoke, self.used, self.born, self.rtt = collections.deque(), now, now, now, now, 0
         p = struct.pack("<4sHHQI16I4s", b"CHLK", VERSION, OLDEST, me, int(take_over), *[credit(c) for c in range(16)], b"\0" * 4)
@@ -66,8 +68,7 @@ class Conn:
         for c in range(1, 16):
             if self.taken[c] + credit(c) >= self.told[c] + credit(c) // 4: self.told[c] = self.taken[c] + credit(c); self.control(GIVE, struct.pack("<BQ", c, self.told[c])); asks = True
         beat = 30 if self.rest else 10 if now - self.used > 60 else 2        # nobody uses it, or the Kindle saves power: let its radio rest
-        if now - self.spoke >= beat: self.control(PING, struct.pack("<I", beat * 1000)); self.spoke = now; asks = True
-        self.beat = beat
+        if now - self.spoke >= min(beat, self.beat): self.control(PING, struct.pack("<I", beat * 1000)); self.spoke = now; self.beat = beat; asks = True   # a longer pause is said before it is made
         while len(self.out) < OUT:
             best = 0
             for c in range(1, 8):
@@ -246,12 +247,11 @@ class Line:
                     if c in THINGS and type < 16: self.keeper.hear(c, type, d)
                     elif c == ASK: self.about(type, d)
                     elif c < 8: self.got(c, type, d)
-                    if c in (KEYS, PAGE, FILM): self.last = now
-                    l.used = now
+                    if not asks(c, type): l.used = now; self.last = now if c in (KEYS, PAGE, FILM) else self.last
                 with self.mutex: mine, self.outside = self.outside, collections.deque()
                 for c, type, d in mine:
-                    l.say(c, type, d); l.used = now
-                    if c in (KEYS, PAGE, FILM): self.last = now
+                    l.say(c, type, d)
+                    if not asks(c, type): l.used = now; self.last = now if c in (KEYS, PAGE, FILM) else self.last
                 for _ in range(8):
                     if not self.keeper.work(): break
                     l.used = now

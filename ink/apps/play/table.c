@@ -13,7 +13,7 @@ double table_dice(void) { return drand48(); }
 /* ---- the game ---- */
 static int asked(const table *t, const int *opt, int g) { return t->is->group[g].n && (!t->is->asks || t->is->asks(opt, g)); }
 int table_last(const table *t) { return t->n ? t->did[t->n - 1] : -2; }
-int table_may(const table *t) { return t->page == GAME && !t->is->over() && t->is->turn() == TURN_HIS; }
+int table_may(const table *t) { return t->page == GAME && t->busy != 1 && !t->is->over() && t->is->turn() == TURN_HIS; }
 static void keep(const table *t) {
     char fresh[220];
     snprintf(fresh, sizeof fresh, "%s.new", t->file);
@@ -51,23 +51,29 @@ static void soon(table *t) {
     t->waits = t->page == GAME && !t->is->over() && t->is->turn() == TURN_OURS && t->n < T_MOVES;
     ink_timer(t->a, t->waits ? t->is->soon : -1);
 }
+static void goes(table *t, int first) { /* what moves on the page; when it rests, it is the computer's turn, if it is */
+    const int ms = t->is->moves && t->page == GAME ? t->is->moves(t, first) : 0;
+    t->busy = ms > 0 ? 1 : ms < 0 ? 2 : 0;
+    if (ms) t->waits = 0, ink_timer(t->a, abs(ms)); else soon(t);
+}
 void table_all(table *t) { ink_change(t->a, ink_all(t->a)); }
 int table_does(table *t, int move) {
     if (!makes(t, move)) return 0;
-    keep(t), table_all(t), soon(t);
+    keep(t), table_all(t), goes(t, 1);
     return 1;
 }
 static void timer(ink_app *a) {
     table *t = a->me;
+    if (t->busy) { goes(t, 0); return; }
     if (!t->waits || t->page != GAME || t->is->over() || t->is->turn() != TURN_OURS) return;
-    if (makes(t, t->is->thinks(ink_saver(a) != 0))) keep(t), table_all(t), soon(t);
+    if (makes(t, t->is->thinks(ink_saver(a) != 0))) keep(t), table_all(t), goes(t, 1);
     else t->waits = 0, fprintf(stderr, "%s: the computer's move is not allowed\n", t->is->file);
 }
 static void begins(table *t) {
     memcpy(t->opt, t->new_opt, sizeof t->opt), t->n = 0, t->page = GAME, t->is->start(t->opt);
     if (t->is->rests) t->is->rests();
     if (!t->is->over() && t->is->turn() == TURN_OURS) makes(t, t->is->thinks(1)); /* a secret number: he need not wait for it */
-    keep(t), table_all(t), soon(t);
+    keep(t), table_all(t), goes(t, 2);
 }
 static void takes_back(table *t) { /* to his own last move: what came after it goes, too */
     int all[T_MOVES], n = t->n, to = -1;
@@ -78,7 +84,7 @@ static void takes_back(table *t) { /* to his own last move: what came after it g
     t->is->start(t->opt), t->n = 0;
     while (t->n < to && t->is->does(all[t->n])) t->n++;
     if (t->is->rests) t->is->rests();
-    keep(t), table_all(t), soon(t);
+    keep(t), table_all(t), goes(t, 2);
 }
 
 /* ---- the page New: a row of buttons for each thing he can choose ---- */
@@ -164,7 +170,7 @@ static box thing(ink_app *a, int x, int y, int row) {
 static int back(ink_app *a) {
     table *t = a->me;
     if (t->page != NEW || access(t->file, F_OK)) return 0;
-    t->page = GAME, table_all(t), soon(t);
+    t->page = GAME, table_all(t), goes(t, 2);
     return 1;
 }
 static void tapped(ink_app *a, int x, int y, int row) {
@@ -175,7 +181,8 @@ static void tapped(ink_app *a, int x, int y, int row) {
     if (can_back(t) && !kit_hit(back_box(t), x, y)) { takes_back(t); return; }
     if (tool == 0) { if (!back(a)) ink_leave(a); return; }
     if (t->page == GAME) {
-        if (tool == 3) memcpy(t->new_opt, t->opt, sizeof t->opt), t->page = NEW, t->waits = 0, ink_timer(a, -1), table_all(t);
+        if (tool == 3) memcpy(t->new_opt, t->opt, sizeof t->opt), t->page = NEW, t->waits = t->busy = 0, ink_timer(a, -1), t->is->rests ? t->is->rests() : (void)0, table_all(t);
+        else if (tool < 0 && t->busy == 1) t->is->rests(), table_all(t), goes(t, 2); /* he does not want to wait for the end of a movement */
         else if (tool < 0) t->is->tapped(t, x, y);
         return;
     }
@@ -190,9 +197,9 @@ static void show(ink_app *a, const char *where, int kind) {
     ink_can_turn(a, 1);
     if (kind == WIRE_NEW) t->page = !finds(t) || *where == 'n' ? NEW : GAME, memcpy(t->new_opt, t->opt, sizeof t->opt);
     if (t->is->rests) t->is->rests();
-    table_all(t), soon(t);
+    table_all(t), goes(t, 2);
 }
-static void hide(ink_app *a, char where[WIRE_TEXT]) { table *t = a->me; t->waits = 0, ink_timer(a, -1), where[0] = t->page == NEW ? 'n' : 0, where[1] = 0; }
+static void hide(ink_app *a, char where[WIRE_TEXT]) { table *t = a->me; t->waits = t->busy = 0, ink_timer(a, -1), where[0] = t->page == NEW ? 'n' : 0, where[1] = 0; }
 int table_run(const play *is) {
     static ink_app app;
     static table t;

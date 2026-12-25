@@ -83,7 +83,7 @@ try:
                 a.close(); continue
             for x, y in ((a, b), (b, a)):
                 threading.Thread(target=join, args=(x, y), daemon=True).start()
-    m = re.search(r"read -t (\d+)", args[-1])
+    m = re.search(r"\bt=(\d+)", args[-1])
     timeout = float(m.group(1)) if m else 20.0; last = time.time()
     while time.time() - last < timeout:
         if os.path.exists(way + ".ask"):
@@ -379,9 +379,10 @@ def test_wake(env, echoes):
         s = re.search(r"ServerAliveInterval=(\d+)", " ".join(link.OPTIONS))
         c = re.search(r"ServerAliveCountMax=(\d+)", " ".join(link.OPTIONS))
         keepalive = int(s.group(1)) * int(c.group(1))
-        ok("ssh keepalive keeps a weak Wi-Fi alive for 8 s, notices sooner than 15 s", 8 < keepalive < 15, keepalive)
-        h = int(re.search(r"read -t (\d+)", link.HEART).group(1))
+        ok("ssh's own keepalive outlasts the longest pause between two heartbeats and 8 s of weak Wi-Fi", keepalive > link.REST + 8, keepalive)
+        h, late = (int(x) for x in re.findall(r"\bt=(\d+)", link.HEART)[-2:])
         ok("heartbeat timeout covers 8 s weak Wi-Fi and frees the port before 20 s", h > link.BEAT + 8 and h < 20, h)
+        ok("after \"rest\" it covers the long pause as well", link.REST + 8 < late <= 30, late)
         ok("retry waits bring the link back within 1.5 s after waking", max(link.WAITS) <= 1.0, link.WAITS)
         sock = echoes[0].path; p = free_ports(1)[0]; lk = start(sock, p)
         ok("link up before sleep", until(lambda: lk.host == "kindle-ts", 2.5))
@@ -576,7 +577,7 @@ sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)
 
 def test_heartbeat():
     # Exercise only the remote read loop, with a private path and no ssh.
-    whole = link.HEART % 5; loop = whole[whole.index("while read"):whole.index("; o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] && rm")]
+    whole = link.HEART % 5; loop = whole[whole.index("t=12; while read"):whole.index("; o=0; [ -f $f ] && read o < $f; [ $o = $PPID ] && rm")]
     with tempfile.TemporaryDirectory(dir=TMP) as d:
         script = 'f=holder; ends() { echo "$1" >> ended; }; ' + loop.replace("/run/own/mac-link", "mac-link")
         with open(os.path.join(d, "holder"), "w") as f: f.write("77\n")

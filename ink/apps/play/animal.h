@@ -1,4 +1,4 @@
-/* animal.h: the heads of the cow and the buffalo, for Cows and Buffalos and its picture in Games. x, y: the middle; s: half as wide as the horns */
+/* animal.h: the heads of the cow and the buffalo, for the picture of Cows and Buffalos in Games. x, y: the middle; s: half as wide as the horns */
 #ifndef PLAY_ANIMAL_H
 #define PLAY_ANIMAL_H
 #include "kit.h"

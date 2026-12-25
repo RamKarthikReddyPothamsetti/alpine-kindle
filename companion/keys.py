@@ -22,9 +22,10 @@ RUN = os.path.join(BASE, "run")
 SWIFT = os.path.join(HERE, "keys", "mackeys.swift")
 SSH = "ssh"
 LOCK = os.path.join(RUN, "keys.lock")
-FAST = ["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2"]  # before link's 5 x 3: a dead Wi-Fi shows in ~5 s, not 20
+FAST = ["-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]  # before link's 15 x 2. While the keyboard is in use the questions below notice a dead Wi-Fi within 5 s
 BEAT = 1.0   # idle newline
 PROBE = 0.5  # between two questions to the app ("are you reading?")
+REST, CALM = 10, 20   # the same while nobody has used the keyboard on the Kindle for so long: each question wakes its radio, twice a second all day long (measured 25 Dec 2026)
 ALIVE = 0.2  # between two signs to mackeys that all is well (it gives up by itself 0.6 s after the last)
 FIRST = 1.0  # the first answer of an app
 QUIET = 5.0  # once linked: so long may the app say nothing, or ssh take nothing
@@ -190,7 +191,7 @@ def run_once(host, mx, ending, say=None):
     probes, answered, told = [], time.monotonic(), 0   # questions without an answer; the last answer; the last sign to mackeys
     deadline = stop_deadline = None
     next_probe = 0
-    last_data = time.monotonic()
+    last_data = used = time.monotonic()   # the last line to the Kindle; the last one that came from the keyboard or the mouse
     result = "ended"
     try:
         while True:
@@ -205,14 +206,14 @@ def run_once(host, mx, ending, say=None):
             if linked and now - told >= ALIVE: told = now; tell(mx, "alive")
             if ready and now >= next_probe and not stopping and not mx_done:   # also while one is open: an app that opens throws away what was in the pipe
                 probe = b"? " + os.urandom(8).hex().encode()
-                if not probes and not linked: answered = now
+                if not probes: answered = answered if linked and now - answered < limit else now   # after a rest the time for an answer begins with the question
                 probes = probes[-19:] + [probe]
                 if not outbuf: deadline = now + limit
-                if linked and not outbuf and not partial and now - last_data >= BEAT:
+                if linked and now - used <= CALM and not outbuf and not partial and now - last_data >= BEAT:
                     outbuf.extend(b"\n")
                     last_data = now
                 outbuf.extend(probe + b"\n")
-                next_probe = now + PROBE
+                next_probe = now + (REST - time.time() % REST if linked and now - used > CALM else PROBE)
             reads = [s_out]
             if not mx_done and len(outbuf) < 4096: reads.append(mfd)
             try: r, w, _ = select.select(reads, [sfd] if outbuf else [], [], 0.015)
@@ -230,6 +231,9 @@ def run_once(host, mx, ending, say=None):
                     if sep:
                         if not outbuf: deadline = now + limit
                         merge_into(outbuf, full + sep, mid)
+                        if full.strip():
+                            if now - used > CALM: next_probe = now   # he comes back: ask at once
+                            used = now
                         last_data = now
                 elif data == b"":
                     mx_done = True

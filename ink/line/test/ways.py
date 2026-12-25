@@ -16,6 +16,7 @@ class Road:                                      # answers at once with the best
     def ask(self, limit, skip=()): self.asking = True; self.found = next(((w, None, None) for w in (CABLE, WIFI, FAR) if w not in skip), None)
 
 
+Conn = line.Conn
 line.Conn = lambda way, *a: types.SimpleNamespace(way=way, refused=0, close=lambda: None)
 l = line.Line.__new__(line.Line)
 l.road, l.live = Road(), types.SimpleNamespace(way=CABLE, late=lambda now: True)
@@ -46,4 +47,18 @@ line.Line.mutex, line.Line.outside, line.Line.event = threading.Lock(), (), lamb
 got = [silent(None, False), silent(Old(True), False), silent(None, True), silent(Old(False), False)]
 soon = got[0] < 5 and got[1] < 5 and got[2] > 10 and got[3] > 10
 if not soon: print("FAILED: a silent way is given up after", got)
-print("2 checks, %d failed" % ((not good) + (not soon)))
+
+# The pauses between two signs of life: each one is told to the Kindle before it is made, or it believes that nobody is there (it did, 25 Dec 2026).
+import socket, struct, time
+def pauses(what):                                # what(conn, second) for 200 seconds; the longest pause, and by how much one was longer than told
+    a, b = socket.socketpair(); c = Conn(CABLE, a, None, 1, 0.); c.ready = True; last, told, longest, late = 0, 2, 0, 0
+    for i in range(2000):
+        now = i / 10; what(c, now); c.out.clear(); c.fill(now); d = bytes(c.out)
+        while d:
+            n, _, type = line.HEAD.unpack_from(d); body, d = d[line.HEAD.size:line.HEAD.size + n], d[line.HEAD.size + n:]
+            if type == line.PING: longest, late, last, told = max(longest, now - last), max(late, now - last - told), now, struct.unpack("<I", body)[0] / 1000
+    a.close(); b.close(); return longest, late
+rests = [pauses(lambda c, s: None), pauses(lambda c, s: setattr(c, "rest", 50 < s < 120)), pauses(lambda c, s: setattr(c, "used", s if s < 10 or s > 100 else c.used))]
+calm = rests[0][0] > 9 and rests[1][0] > 29 and rests[2][0] > 9 and all(late < .3 for _, late in rests)
+if not calm: print("FAILED: a longer pause is told before it is made:", rests)
+print("3 checks, %d failed" % ((not good) + (not soon) + (not calm)))

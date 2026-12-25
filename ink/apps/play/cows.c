@@ -1,7 +1,6 @@
-/* cows.c: Cows and Buffalos (his name for it, 25 Dec 2026). A secret number, all its digits different. Each guess is answered: a buffalo for every right digit in its right place, a cow for
- * every right digit in another place. He guesses the Kindle's number; or the Kindle guesses his at the same time, and the first one wins; or two people play each other. */
+/* cows.c: Cows and Buffalos (his name for it, 25 Dec 2026). A secret number, all its digits different. Each guess is answered: a cow for every right digit in its right place, a buffalo
+ * for every right digit in another place, written "1c 2b" (his, the same day: no pictures). He guesses the Kindle's number; or the Kindle guesses his at the same time, and the first one wins; or two people play each other. */
 #include "table.h"
-#include "animal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +19,7 @@ static int fair(int v) { /* no digit twice */
     for (int i = 0; i < S.n; i++) { if (seen & 1 << d[i]) return 0; seen |= 1 << d[i]; }
     return 1;
 }
-static int answer(int guess, int secret) { /* 10 * buffalos + cows */
+static int answer(int guess, int secret) { /* 10 * cows + buffalos */
     int g[5], s[5], in = 0, r = 0;
     digits(guess, g), digits(secret, s);
     for (int i = 0; i < S.n; i++) in |= 1 << s[i];
@@ -89,23 +88,21 @@ static void tile(paper *p, box b, int digit) { /* a digit on its block; -1: an e
     k.calm = 1, kit_block(&k, b, deep, b.w > 60 ? 3.4f : 2.6f, 0);
     kit_write(&k, t, (float)f.x + (float)f.w / 2, (float)f.y + (float)f.h * .5f + (float)f.h * .26f, (float)f.h * .52f, KIT_MIDDLE, 0, 1);
 }
-typedef struct { int x, y, w, step, rows, cell, head; } column;
+typedef struct { int x, y, w, step, rows, cell; } column;
 static column list_at(const table *t, int i) { /* one list of guesses, or two beside each other; alone he has both columns for his own */
     const int s = t->a->turned, wide = s ? 470 : 536, five = S.n == 5;
-    column c = {56 + i * (s ? 456 : 500), s ? 330 : 388, wide - 60, s ? 72 : 76, 10, five ? 50 : 62, five ? 16 : 20};
+    column c = {56 + i * (s ? 456 : 500), s ? 330 : 388, wide - 60, s ? 72 : 76, 10, five ? 58 : 70};
     if (S.who == ONLY_HE) c.y -= s ? 0 : 28;
     return c;
 }
 static void guess_draw(paper *p, const column *c, int row, int v, int secret, int number) {
     int d[5];
     const int y = c->y + row * c->step, a = answer(v, secret), side = c->step - 14;
-    float x = (float)(c->x + S.n * c->cell + 26);
+    const float x = (float)(c->x + S.n * c->cell + 18);
     (void)number;
     digits(v, d);
     for (int i = 0; i < S.n; i++) tile(p, (box){c->x + i * c->cell, y, c->cell - 6, side}, d[i]);
-    for (int i = 0; i < a / 10; i++) animal_draw(p, x + (float)c->head, (float)y + (float)side / 2, (float)c->head, 1), x += (float)c->head * 2 + 5;
-    for (int i = 0; i < a % 10; i++) animal_draw(p, x + (float)c->head, (float)y + (float)side / 2, (float)c->head, 0), x += (float)c->head * 2 + 5;
-    if (!a) kit_hand(p, "none", x, (float)y + (float)side * .5f + 14, 26, KIT_LEFT);
+    for (int i = 0; i < 2; i++) { const char worth[3] = {(char)('0' + (i ? a % 10 : a / 10)), i ? 'b' : 'c', 0}; kit_hand(p, worth, x + 74 * (float)i, (float)y + (float)side * .5f + 19, 34, KIT_LEFT); }
 }
 static void list_draw(table *t, paper *p, int i, const char *name) {
     const int n = S.count[i];
@@ -148,10 +145,10 @@ static void draw(table *t, paper *p) {
         const float x = s ? 80 : 130, y = s ? 440 : 560, h = s ? 34 : 42;
         const int px = 32;
         if (secrets()) {
-            animal_draw(p, x + h, y, h, 1), kit_type(p, KIT_PLAIN, px, (int)(x + 2 * h) + 40, (int)y + 11, "right digit, right place", kit_now()->text);
-            animal_draw(p, x + h, y + 3 * h, h, 0), kit_type(p, KIT_PLAIN, px, (int)(x + 2 * h) + 40, (int)(y + 3 * h) + 11, "right digit, wrong place", kit_now()->text);
+            kit_hand(p, "1c", x, y + 12, 40, KIT_LEFT), kit_type(p, KIT_PLAIN, px, (int)x + 100, (int)y + 11, "a cow: right digit, right place", kit_now()->text);
+            kit_hand(p, "1b", x, y + 2.2f * h + 12, 40, KIT_LEFT), kit_type(p, KIT_PLAIN, px, (int)x + 100, (int)(y + 2.2f * h) + 11, "a buffalo: right digit, wrong place", kit_now()->text);
         } else kit_type(p, KIT_PLAIN, px, (int)x, (int)y, S.who == PEOPLE ? "The other one looks away. All digits are different." : "The Kindle has to guess it. All digits are different.", kit_now()->text);
-        if (secrets()) kit_type(p, KIT_PLAIN, px, (int)x, (int)(y + 5.4f * h), "All digits are different.", kit_now()->text);
+        if (secrets()) kit_type(p, KIT_PLAIN, px, (int)x, (int)(y + 4.4f * h) + 11, "All digits are different.", kit_now()->text);
     }
     if (over()) return;
     if (gives()) kit_button(p, button(t, GIVE_UP), "Give up", state(t, GIVE_UP));

@@ -1035,7 +1035,7 @@ sys.exit(keys.main())
     check(ctrl_z.returncode == 0, "Ctrl-Z stops the relay instead of suspending it")
     argv = keys.ssh_argv("kindle-ts")
     check(argv[0] == keys.SSH and argv[1:-2] == keys.FAST + list(keys.link.OPTIONS), "ssh uses link.py options after its own quick-keepalive ones")
-    check(argv.index("ServerAliveInterval=2") < argv.index("ServerAliveInterval=5"), "...which come first (ssh takes the first value)")
+    check(argv.index("ServerAliveInterval=10") < argv.index("ServerAliveInterval=15"), "...which come first (ssh takes the first value)")
     check(argv[-2] == "kindle-ts" and argv[-1] == keys.REMOTE, "ssh names the host and the remote script")
     for bit in ("umask 077", "chmod 700 /run/alpine", "mkfifo -m 600 /run/alpine/keys", "exec 3>/run/alpine/keys", "echo ready", "cat >&3", "keys.pid", "trap cleanup EXIT HUP INT TERM"):
         check(bit in keys.REMOTE, "remote script has %s" % bit)
