@@ -313,12 +313,12 @@ def test_sheet():
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'], 'again'); s.tap(50, 300); ok(s.p.wait(4) == 11, '"restart" goes to own-init'); s.gone()
 
 def test_soft():
-    """What moved in black and white gets its soft greys back when it rests (25 Dec 2026: Home stayed hard after its first ten seconds)."""
+    """What moved is on the display as it is on the page when it rests. Home scrolls, and what scrolls is pure black and white."""
     s = Sim(real=True); s.at_home(); end, still = time.time() + 60, 0
     while still < 5 and time.time() < end: still = 0 if s.state()['cells'] else still + 1; time.sleep(.4)
     glass, page = s.dump('glass'), s.dump('page')
     hard = sum(1 for a, b in zip(page, glass) if a != b and abs(a - b) > 40)
-    ok(sum(1 for b in page if 60 < b < 200) > 5000, 'Home has soft edges'); ok(not hard, 'and so has the display after the show: %d dots are hard' % hard)
+    ok(not any(60 < b < 200 for b in page) and sum(b < 60 for b in page) > 50000, 'Home is there, in pure black and white'); ok(not hard, 'and so has the display after the show: %d dots are hard' % hard)
     s.quit() if hasattr(s, 'quit') else (s.p.kill(), s.gone())
 def test_panel():
     """The real Control Panel, and the dark look."""
