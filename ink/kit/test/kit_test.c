@@ -69,7 +69,7 @@ static void boxes(void) {
         for (int s = 0; s < 3; s++) {
             box b = {400, 500, 200 + 60 * s, 60 + 20 * s};
             STAYS(kit_button(&p, b, "Label", s), b), STAYS(kit_symbol(&p, (box){500, 500, 100, 100}, SIGN_ROTATE, s), ((box){496, 496, 108, 108}));
-            STAYS(kit_switch(&p, 500, 500, "Wi-Fi", s), kit_switch_box(500, 500, "Wi-Fi"));
+            STAYS(kit_switch(&p, 300, 500, s % 2 * 400, "Wi-Fi", s), kit_switch_box(300, 500, s % 2 * 400, "Wi-Fi"));
         }
         for (int y = 0; y < 1400; y += 280) {
             kit_menu m = {{34, y, 1004, 120}, scene_tools, 3, 0, 40 + y / 2, 0};
@@ -99,7 +99,7 @@ static void not_available(void) {
         kit_use(look), kit_fill(&a, all(&a), 85), kit_symbol(&a, (box){500, 500, 100, 100}, SIGN_ROTATE, KIT_NOT);
         int behind = 0, pale = 0, other = 0;
         const int grey = look == KIT_DAY ? 170 : 85;
-        for (int y = 506; y < 594; y++) for (int x = 507; x < 593; x++) { int q = a.px[y * 1072 + x]; pale += q == grey, behind += q == 85 && grey != 85, other += q != grey && q != kit_now()->inside && q != 85; }
+        for (int y = 506; y < 594; y++) for (int x = 507; x < 593; x++) if (abs(y - 550) < 32 || abs(x - 550) < 32) { int q = a.px[y * 1072 + x]; pale += q == grey, behind += q == 85 && grey != 85, other += q != grey && q != kit_now()->inside && q != 85; }
         CHECK(!behind), CHECK(!other), CHECK(pale > 400);
     }
     free(a.px);
@@ -174,7 +174,7 @@ static void hits(void) {
     CHECK(two.x + two.w == 1016 && two.x - one.x - one.w == KIT.gap), CHECK(kit_header_hit(&h, one.x + one.w + 11, one.y, 0) == 1 && kit_header_hit(&h, two.x - 11, one.y, 0) == 2);
     h.state[1] = KIT_NOT, d = none, CHECK(kit_header_hit(&h, two.x + 9, two.y + 9, &d) == -1 && d.x == 1), CHECK(kit_header_hit(&h, 500, 130, &d) == -1 && d.x == 1);
     const kit_row *r = &scene_rows[1];
-    CHECK(kit_row_hit(&p, 300, r, 100, 350, &d) == 1 && d.y == 300 && d.h == 184 && d.w == 1072), CHECK(kit_row_hit(&p, 300, r, 500, 483, 0) == 0), CHECK(kit_row_hit(&p, 300, r, 990, 350, 0) == 2), CHECK(kit_row_hit(&p, 300, r, 500, 484, 0) == -1 && kit_row_hit(&p, 300, r, 500, 299, 0) == -1), CHECK(kit_row_hit(&p, 300, &scene_rows[3], 500, 350, 0) == -1);
+    CHECK(kit_row_hit(&p, 300, r, 100, 350, &d) == 1 && !memcmp(&d, &(box){18, 307, 1038, 170}, sizeof d)), CHECK(kit_row_hit(&p, 300, r, 500, 483, 0) == 0), CHECK(kit_row_hit(&p, 300, r, 990, 350, 0) == 2), CHECK(kit_row_hit(&p, 300, r, 500, 484, 0) == -1 && kit_row_hit(&p, 300, r, 500, 299, 0) == -1), CHECK(kit_row_hit(&p, 300, &scene_rows[3], 500, 350, 0) == -1);
     for (int suns = 0; suns < 2; suns++) {
         kit_slide s = {{60, 132, 952, 88}, 0, 10, suns};
         int last = 0, seen = 0, back = 0;
@@ -189,7 +189,8 @@ static void hits(void) {
     int yes = 0, no = 0;
     for (int x = 0; x < 1072; x += 4) for (int y = 0; y < 1448; y += 4) { int n = kit_ask_hit(&p, &(kit_ask){.thing = {56, 500, 460, 96}}, x, y, &d); yes += n == 1, no += n == 0; }
     CHECK(yes > 800 && abs(yes - no) < 200);
-    for (int i = 0; i < 8; i++) CHECK(kit_panel_hit(&scene_panel, 110 + 122 * i, 290, &d) == (i == 2 ? PANEL_SHEET : i) && (i == 2 || (d.w == 100 && box_has(d, 110 + 122 * i, 290))));
+    static const int sign_x[] = {290, 640, 880, 134, 282, 430, 786, 934};
+    for (int i = 0; i < 8; i++) { int y = i < 3 ? 370 : 540; CHECK(kit_panel_hit(&scene_panel, sign_x[i], y, &d) == (i == 2 ? PANEL_SHEET : i) && (i == 2 || (d.w == (i ? i < 3 ? 220 : 124 : 436) && box_has(d, sign_x[i], y)))); }
     { /* a signal that trembles by 1 dB, anywhere, changes its sign at most once; a better one never shows less; a clear change always shows */
         for (int d = -110; d < -20; d++) {
             int now = kit_signal(0, d), changes = 0;
@@ -205,7 +206,7 @@ static void hits(void) {
         for (int i = 0; i < 5; i++) {
             kit_fill(&w, (box){0, 0, 1072, 1448}, 255);
             s.state[0] = i == 4 ? KIT_FREE : KIT_ON, s.wifi = i == 3 ? 0 : 3 - i % 3, s.computer = 0, kit_panel_draw(&w, &s);
-            for (int y = 240; y < 340; y++) for (int x = 60; x < 160; x++) sum[i] += 255 - w.px[y * w.stride + x];
+            for (int y = 300; y < 440; y++) for (int x = 80; x < 210; x++) sum[i] += 255 - w.px[y * w.stride + x];
         }
         CHECK(sum[0] != sum[1] && sum[1] != sum[2] && sum[0] != sum[2] && sum[3] == sum[0] && sum[4] != sum[0]); /* strong, middle, weak; unknown counts as strong */
         for (int i = 0; i < 2; i++) {
@@ -214,7 +215,7 @@ static void hits(void) {
         }
         CHECK(at != 0);
     }
-    CHECK(kit_panel_hit(&scene_panel, 500, 176, 0) == PANEL_LIGHT), CHECK(kit_panel_hit(&scene_panel, 500, 900, 0) == -1), CHECK(kit_panel_hit(&scene_panel, 500, 100, 0) == PANEL_SHEET);
+    CHECK(kit_panel_hit(&scene_panel, 500, 202, 0) == PANEL_LIGHT), CHECK(kit_panel_hit(&scene_panel, 500, 900, 0) == -1), CHECK(kit_panel_hit(&scene_panel, 500, 100, 0) == PANEL_SHEET);
     /* a finger on the cursor's place means the cursor's byte, in every field and at every place that shows */
     static const char *const t[] = {"caf\xC3\xA9 on the hill, and a long way down to the river again", "short", ""};
     paper q = sheet(1072, 200);

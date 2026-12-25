@@ -98,11 +98,11 @@ static void rolls(ink *k, double now) {
     /* And never while the dots of the last step still move. Those that turned black then have to end first, and go white only a whole step later: he would see the
      * old lines and the new ones, both dark. The display reads a picture READS_MS after it was asked to. */
     if (r->seen) r->next = fmax(r->next, view_stands(k, r->window) - READS_MS);
-    int from, to, id, first = r->ends && !r->seen, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
+    int from, to, id, step = k->due || k->cards || k->zoom.is ? ROLL_STILL : roll_step(r, now, &from, &to), top = r->window.y;
     /* While he moves it, and until it has been still for a moment, all goes in the fast mode, also the last step and the rows that come late: a clean refresh would
      * hold up his next swipe. The display finishes it by itself. */
     const int how = r->hand || now - k->glass.moved < GLASS_REST_A2 ? VIEW_MOVES : VIEW_RESTS;
-    if (step == ROLL_MOVED && !first) view_show(k, r->window, how);
+    if (step == ROLL_MOVED) view_show(k, r->window, how);
     if (step == ROLL_ROWS) {
         box b = {0, top + from - r->top, r->window.w, to - from};
         b = ink_answered(k, b);
@@ -130,7 +130,7 @@ void ink_pressed(ink *k, const app *a, const wire *m) {
     box b = m->at;
     if (a != front(k) || m->id != k->press.id || !k->press.id || k->due || k->sheet || k->cards) return;
     if (m->value) b.y += a->paper.window.y - a->paper.top, b = box_cut(b, a->paper.window);
-    k->press.at = box_cut(b, WHOLE), k->press.since = ink_now(k);
+    k->press.at = k->press.last = box_cut(b, WHOLE), k->press.since = ink_now(k);
     view_show(k, k->press.at, VIEW_PRESS);
 }
 static void press_off(ink *k) {
@@ -219,7 +219,9 @@ void ink_sheet_typed(ink *k, const wire *m) { box b = {0, 0, 0, 0}; int says = k
 void ink_asks(ink *k, int system) {
     static const int code[] = {[WIRE_RESTART] = SHEET_RESTART, [WIRE_OFF] = SHEET_OFF, [WIRE_STOCK] = SHEET_STOCK, [WIRE_INKWELL] = SHEET_INKWELL};
     if (k->set.no_power || k->sheet || k->cards || k->night || k->old || system < WIRE_RESTART || system > WIRE_INKWELL) return;
-    k->question = ask_sheet(&k->ask, code[system], k->finger.tapped_x - view_aside(k), k->finger.tapped_y, wire_page(k->turned).h);
+    const int x = k->finger.tapped_x - view_aside(k), y = k->finger.tapped_y;
+    const box last = k->press.last, thing = box_has((box){last.x - 14, last.y - 14, last.w + 28, last.h + 28}, x, y) ? last : (box){x - 60, y - 40, 120, 80};
+    k->question = ask_sheet(&k->ask, code[system], thing, wire_page(k->turned));
     sheet_comes(k, &k->question, ink_now(k));
 }
 
@@ -389,11 +391,6 @@ void ink_gesture(ink *k, const gesture *g) {
     case DRAG:
         if (k->finger.waits && ink_rolls(a, g->x0, g->y0)) { /* from here on, without a jump */
             k->finger.waits = 0, k->finger.rolls = 1, k->finger.at_top = !r->top, tell(k, WIRE_CANCEL, g), roll_drag(r, g->y, 1);
-            return;
-        }
-        if (!k->finger.rolls && !k->finger.holds && r->ends && r->seen && ink_rolls(a, g->x0, g->y0)) { /* the app has just laid two pages under his finger: it takes them from here */
-            k->finger.rolls = 1, a->told = -1, roll_drag(r, g->y, 1);
-            apps_say(k, k->front, (wire){.what = WIRE_TOUCH, .kind = WIRE_CANCEL, .value = -1, .more = -1});
             return;
         }
         if (k->finger.rolls) roll_drag(r, g->y, 0); else if (!mouse_waits(k, g)) tell(k, WIRE_DRAG, g); return;

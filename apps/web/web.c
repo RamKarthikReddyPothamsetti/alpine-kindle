@@ -782,7 +782,7 @@ static int claude; /* `web @claude`: not a page but the Claude app's window on t
 static int tool_id(int at) { return claude ? tools_claude[at] : tools_web[at]; } /* the at-th from the left */
 /* The browser bar's edges: Back, Forward, Address, Reload, Save, Zoom (Aa), To Mac. The address takes what a wider page has more. */
 #define WIDER (W - 1072)
-static int tools_x(int i) { static const int x[] = {0, 92, 184, 700, 792, 884, 976, 1072}; return x[i] + (i > 2 ? WIDER : 0); }
+static int tools_x(int i) { static const int x[] = {0, 120, 200, 676, 776, 862, 946, 1072}; return x[i] + (i > 2 ? WIDER : 0); }
 static int tool_at(int x) {
     x = clamp(x, W);
     if (claude) return tool_id(x * TOOLS / W);
@@ -892,13 +892,13 @@ static void sign_turn(double now) {
     ink_before_draw(), sign_draw(), view_refresh(b.x, b.y, b.w, b.h, WF_GC16, 0);
 }
 static void tools_draw(void) {
-    int loading = tool_can(T_ADDRESS) && page.loading, top = tools_y(), cy = top + 32;
+    int loading = tool_can(T_ADDRESS) && page.loading, top = tools_y(), cy = top + 28; /* the first begins 56 from the left edge, the last ends 56 from the right one, and 32 lie between any two */
     tools_drawn = tools_look();
     hand_quiet++;
     fill(0, 0, W, BAR_H, WHITE);
     hand_quiet--;
     hand_on(), pen_seed(20);
-    pen_line(PEN_P({W / 2 - 28.f, 27}, {W / 2.f, 13}, {W / 2.f, 13}, {W / 2 + 28.f, 26}), 5, 1.0f, 1); /* a tap up here folds it away */
+    pen_line(PEN_P({W / 2 - 28.f, 22}, {W / 2.f, 8}, {W / 2.f, 8}, {W / 2 + 28.f, 21}), 4, 1.0f, 1); /* a tap up here folds it away */
     if (claude) {
         for (int at = 0; at < TOOLS; at++) {
             int i = tool_id(at);
@@ -911,39 +911,39 @@ static void tools_draw(void) {
         }
     } else {
         hand_on(), pen_seed(21);
-        hand_put(&icon_Back, 46, cy);
-        if (!tool_can(T_BACK)) pale_rect(0, top, 92, TOOL_H);
+        hand_put(&icon_Back, 80, cy);
+        if (!tool_can(T_BACK)) pale_rect(0, top, 120, TOOL_H);
         hand_on(), pen_seed(22);
-        hand_put(&icon_Forward, 138, cy);
-        if (!tool_can(T_FORWARD)) pale_rect(92, top, 92, TOOL_H);
+        hand_put(&icon_Forward, 160, cy);
+        if (!tool_can(T_FORWARD)) pale_rect(120, top, 80, TOOL_H);
         hand_on(), pen_seed(62);
-        hand_box(194, top + 8, 590 + WIDER, 48, 4, 0);
+        hand_box(216, top + 4, 544 + WIDER, 48, 3, 0);
         char host[128], fit[128];
         site_name(host, sizeof host);
-        text_fit(&f_ui, 28, host, 418 + WIDER, fit, sizeof fit);
-        if (link_st == LINK_ON) hand_on(), pen_seed(52), way_sign(212, top + 19);
-        kbd_ink(&f_ui, 28, 272, top + 16, fit, BLACK, !tool_can(T_ADDRESS));
+        text_fit(&f_ui, 28, host, 400 + WIDER, fit, sizeof fit);
+        if (link_st == LINK_ON) hand_on(), pen_seed(52), way_sign(234, top + 15);
+        kbd_ink(&f_ui, 28, 294, top + 12, fit, BLACK, !tool_can(T_ADDRESS));
         hand_on(), pen_seed(63);
-        reload_icon(742 + WIDER, cy);
-        if (!tool_can(T_ADDRESS)) pale_rect(194, top + 4, 590 + WIDER, 56);
+        reload_icon(722 + WIDER, cy);
+        if (!tool_can(T_ADDRESS)) pale_rect(216, top, 544 + WIDER, 56);
         hand_on(), pen_seed(23);
-        hand_put(&icon_Save, 838 + WIDER, cy);
-        if (!tool_can(T_SAVE)) pale_rect(792 + WIDER, top, 92, TOOL_H);
+        hand_put(&icon_Save, 819 + WIDER, cy);
+        if (!tool_can(T_SAVE)) pale_rect(776 + WIDER, top, 86, TOOL_H);
         rect zr = tool_rect(T_ZOOM);
         if (tool_on(T_ZOOM)) {
-            hand_quiet++, fill(zr.x, zr.y, zr.w, zr.h, BLACK), hand_quiet--;
+            hand_quiet++, fill(zr.x, zr.y, zr.w, 56, BLACK), hand_quiet--;
             hand_on(), pen_seed(24);
-            hand_write("Aa", zr.x + zr.w / 2, top + 47, 2.3f, 1, 0);
+            hand_write("Aa", zr.x + zr.w / 2, top + 45, 2.3f, 1, 0);
         } else {
             hand_on(), pen_seed(24);
-            hand_write("Aa", zr.x + zr.w / 2, top + 47, 2.3f, 1, 1);
+            hand_write("Aa", zr.x + zr.w / 2, top + 45, 2.3f, 1, 1);
             if (!tool_can(T_ZOOM)) pale_rect(zr.x, zr.y, zr.w, zr.h);
         }
         hand_on(), pen_seed(25);
-        hand_put(&icon_ToMac, 1024 + WIDER, cy);
-        if (!tool_can(T_MAC)) pale_rect(976 + WIDER, top, 96, TOOL_H);
+        hand_put(&icon_ToMac, 989 + WIDER, cy);
+        if (!tool_can(T_MAC)) pale_rect(946 + WIDER, top, 126, TOOL_H);
     }
-    bar_rule(0, W, 4.5f); /* the line under the buttons */
+    bar_rule(0, W, 3.6f); /* the line under the buttons */
     if (loading) bar_rule(0, W / 3, 9.0f); /* while the page loads, a thick part grows from the left */
 }
 static void tools_show(void) {

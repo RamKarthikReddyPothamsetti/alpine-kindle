@@ -36,7 +36,7 @@ static void app_rows(const ink *k, const app *a, int y0, int y1, paper *screen) 
     for (int y = over.y; y < over.y + over.h; y++) dots_from(a->memory, page + y * stride + over.x, p.px + y * stride + over.x, (size_t)over.w);
     if (!apps_scrolls(a)) return;
     p.clip = box_cut(p.clip, r->window);
-    if (!r->ends) look_where(&p, r->window, r->top, r->rows); /* last: the page knows nothing of it */
+    look_where(&p, r->window, r->top, r->rows); /* last: the page knows nothing of it */
 }
 
 /* ---- the open apps ---- */
@@ -183,7 +183,10 @@ void view_show(ink *k, box b, int how) {
     together(k, b.y, b.y + b.h);
     paper p = ink_paper(k, k->screen);
     p.clip = b;
-    if (!box_empty(k->press.at) && !k->sheet && !k->cards) look_pressed(&p, k->press.at);
+    if (!box_empty(k->press.at) && !k->sheet && !k->cards) {
+        if (!memcmp(&b, &k->press.at, sizeof b)) k->press.block = kit_is_block(&p, b) ? 1 : kit_is_block(&p, kit_row_face(b)) ? 2 : 0; /* now all of it is as the app painted it */
+        look_pressed(&p, k->press.at, k->press.block);
+    }
     out(k, b, how);
     if (!box_empty(box_cut(film_live(k), b))) film_again(k);
 }

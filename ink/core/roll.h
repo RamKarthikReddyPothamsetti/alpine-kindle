@@ -33,7 +33,6 @@ typedef struct roll {
     double anchor, next;       /* paper place + finger's y; when the next step may be shown */
     double stuck;              /* since when a run waits for rows; 0: it does not */
     coast run;
-    int ends;                  /* it rests only where it begins and where it ends, as two pages one below the other */
     double carry, landed;      /* the speed a landing finger stopped, and when */
 } roll;
 

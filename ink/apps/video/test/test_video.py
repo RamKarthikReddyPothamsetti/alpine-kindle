@@ -14,7 +14,7 @@ def ms_until(r, good, word='film', seconds=3):
     while not good(r.state(word)):
         if time.monotonic() - t > seconds: return 1e6
     return (time.monotonic() - t) * 1000
-def panel(r, symbol): r.swipe(900, 30, 900, 400); r.until(lambda s: s['sheet'], 'the panel is there'); r.tap(110 + 122 * symbol, 330); time.sleep(.2)
+def panel(r, symbol): r.swipe(900, 30, 900, 400); r.until(lambda s: s['sheet'], 'the panel is there'); r.tap((290, 640, 880, 134, 282, 430, 786, 934)[symbol], 372 if symbol < 3 else 540); time.sleep(.2)
 def panel_away(r): r.tap(900, 1400); r.until(lambda s: not s['sheet'] and not s['due'], 'the panel is away')
 def same(r, what, turned=False):
     """The glass shows what the page says, dot for dot, and black and white only where the film is."""

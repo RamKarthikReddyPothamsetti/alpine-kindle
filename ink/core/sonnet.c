@@ -106,7 +106,7 @@ static void draws(void *me, paper *on, box now) {
     const char *const *name, *t = s->clip.text;
     char line[400], room[SONNET_LINE + 1], from[1400];
     (void)now;
-    kit_shadow(on, frame(k)), kit_sheet(on, frame(k));
+    kit_sheet(on, frame(k));
     int i = 0;
     for (; i < 2 && *t; i++) { /* the words he chose, as many as two rows take; a line end in them is a blank */
         int n = snprintf(line, sizeof line, "%s%s", i ? "" : "\u201C", t), w;

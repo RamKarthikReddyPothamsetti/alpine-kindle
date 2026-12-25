@@ -46,7 +46,7 @@ static void across(end e, float more, int j, float *a, float *b) { /* the part o
 static void piece(const kit_pen *k, const path *l, box c, end p, end q, int v) {
     enum { EDGE = 3 };
     static const float more[EDGE] = {1 / 3.f, 0, -1 / 3.f};
-    const uint8_t pale = kit_shade(1, 1), full = kit_shade(3, v);
+    const uint8_t pale = kit_shade(k->turned ? 2 : 1, 1), full = kit_shade(3, v);
     const float R = fmaxf(p.r, q.r) + more[0], length = hypotf(q.x - p.x, q.y - p.y), nx = length > 0 ? (p.y - q.y) / length : 0, ny = length > 0 ? (q.x - p.x) / length : 0;
     if (!(fmaxf(p.x, q.x) + R >= c.x && fminf(p.x, q.x) - R < c.x + c.w && fmaxf(p.y, q.y) + R >= c.y && fminf(p.y, q.y) - R < c.y + c.h)) return;
     int y0 = (int)ceilf(fminf(p.y, q.y) - R), y1 = (int)floorf(fmaxf(p.y, q.y) + R);
@@ -66,7 +66,7 @@ static void piece(const kit_pen *k, const path *l, box c, end p, end q, int v) {
             }
             a[s] = lo > hi ? c.x + c.w : lo < c.x ? c.x : (int)ceilf(lo), b[s] = lo > hi ? c.x - 1 : hi >= c.x + c.w ? c.x + c.w - 1 : (int)floorf(hi);
         }
-        if (k->pale && v) { if (b[1] >= a[1]) memset(row + a[1], pale, (size_t)(b[1] - a[1] + 1)); continue; } /* never what lies behind the thing */
+        if (k->pale && (v || k->turned)) { if (b[1] >= a[1]) memset(row + a[1], pale, (size_t)(b[1] - a[1] + 1)); continue; } /* never what lies behind the thing */
         for (int i = a[0]; i <= b[0]; i++) {
             if (i == a[2] && b[2] >= a[2]) { memset(row + a[2], full, (size_t)(b[2] - a[2] + 1)), i = b[2]; continue; }
             kit_nearer(row + i, 1 + (i >= a[1] && i <= b[1]), v);

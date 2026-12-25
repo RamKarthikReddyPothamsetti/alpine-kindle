@@ -1,6 +1,6 @@
 // InkOS drawing kit: one uneven pen, hatching, our own handwriting and the stick people. Page 1072 x 1448, 1 = black. No outside pictures or fonts.
 const fs = require('fs'), cp = require('child_process'), path = require('path');
-const WIDE = process.env.INK_WIDE === '1', W = WIDE ? 1448 : 1072, H = WIDE ? 1072 : 1448; // INK_WIDE=1: the Kindle on its side (Home, design/inkos/home)
+const WIDE = process.env.INK_WIDE === '1', W = WIDE ? 1448 : 1072, H = +process.env.INK_TALL || (WIDE ? 1072 : 1448); // INK_WIDE=1: the Kindle on its side (Home, design/inkos/home); INK_TALL: a page that is longer than the screen
 let G = new Uint8Array(W * H), INK = 1;
 const h2 = (a, b) => { let n = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) & 65535) / 65535; };
 const n1 = (x, s) => { const i = Math.floor(x); let u = x - i; u = u * u * (3 - 2 * u); return (h2(i, s) * (1 - u) + h2(i + 1, s) * u) * 2 - 1; };

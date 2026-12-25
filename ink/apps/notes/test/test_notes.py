@@ -193,7 +193,7 @@ def test_follow():
     s.tap(400, ROW(0)); s.tap(900, 250); s.type('er'); t = s.read(); s.swipe(490, 1266, 490, 1330, 300, hold=.6, rest=.2); s.type('DOWN'); s.back(); s.back(); a = s.read('a.txt'); ok('DOWN' in a and 'DOWN' not in a.split('\n')[0], 'the space bar leads from the title down into the text: %r' % a[:60]); over(s)
 
 def test_dark():
-    s = Sim(BIN, THREE); s.open(); s.tap(400, ROW(0)); s.tap(900, 420); s.swipe(180, 325, 260, 330, 200, hold=.75); a = s.page(); s.dark(); p = s.page(); ok(sum(p) < sum(a) / 3, 'dark'); ok(bytes([85]) * 30 in p[303 * W:306 * W], 'what is marked stays marked'); ok(s.on_glass(), 'and the display has just that')
+    s = Sim(BIN, THREE); s.open(); s.tap(400, ROW(0)); s.tap(900, 420); s.swipe(180, 325, 260, 330, 200, hold=.75); a = s.page(); s.dark(); p = s.page(); ok(sum(p) < sum(a) / 3, 'dark'); ok(sum(25 < p[y * W + 140:y * W + 270].count(255) < 100 for y in range(300, 360)) > 20, 'what is marked stays marked'); ok(s.on_glass(), 'and the display has just that')
     s.dark(); time.sleep(.3); ok(s.page() == a, 'light again: as it was'); over(s)
 
 def test_many():

@@ -90,9 +90,10 @@ static const struct { const char *name, *url; void (*icon)(float x, float y); } 
 };
 enum { FAVS = sizeof fav_all / sizeof *fav_all, FAV_X = 56, FAV_Y = 160, FAV_H = 302, FAV_LEAST = 320 };
 #define FAV_COLS ((W - 2 * FAV_X) / FAV_LEAST) /* 3 upright, 4 sideways */
-#define FAV_W ((W - 2 * FAV_X) / FAV_COLS)
+#define FAV_GAP 48 /* between two of them; the first begins and the last ends at the edges of the page */
+#define FAV_W ((W - 2 * FAV_X + FAV_GAP) / FAV_COLS)
 /* The place of the i-th on the page: a tap anywhere in it opens it. */
-static rect fav_cell(int i) { return (rect){FAV_X + i % FAV_COLS * FAV_W, FAV_Y + i / FAV_COLS * FAV_H, FAV_W, FAV_H}; }
+static rect fav_cell(int i) { return (rect){FAV_X + i % FAV_COLS * FAV_W, FAV_Y + i / FAV_COLS * FAV_H, FAV_W - FAV_GAP, FAV_H}; }
 static int fav_at(int x, int y) {
     for (int i = 0; i < FAVS; i++) if (hit(fav_cell(i), x, y)) return i;
     return -1;
@@ -101,23 +102,29 @@ static int fav_at(int x, int y) {
 static void fav_name(const char *name, int cx, int y) {
     char a[64];
     const char *cut = strrchr(name, ' ');
-    if (!cut || hand_width(name, 2.5f) <= FAV_W - 24) { hand_write(name, cx, y, 2.5f, 1, 1); return; }
+    if (!cut || hand_width(name, 2.5f) <= FAV_W - FAV_GAP) { hand_write(name, cx, y, 2.5f, 1, 1); return; }
     snprintf(a, sizeof a, "%.*s", (int)(cut - name), name);
     hand_write(a, cx, y, 2.5f, 1, 1), hand_write(cut + 1, cx, y + 46, 2.5f, 1, 1);
 }
 /* His computer makes the pages: a laptop (the offline browser shows a snail there; his, 24 Dec 2026). x, y: its corner. */
 static void way_sign(float x, float y) { pen_box(x + 6, y, 28, 18, 3, 0), pen_lines(PEN_P({x, y + 25}, {x + 40, y + 25}), 3.6f, .6f, 1); }
+/* A block as InkOS builds them (kit_block in ink/kit/parts.c): a white front, one small square missing at each corner, a black side at the right and above. */
+static void fav_block(float x, float y, float w, float h) {
+    const float d = 8, u = 4, n = 8, x1 = x + w - d, y0 = y + u, y1 = y + h;
+    pen_shape(PEN_P({x + n, y0}, {x + n + d, y0 - u}, {x1 - n + d, y0 - u}, {x1 - n + d, y0 + n - u}, {x1 + d, y0 + n - u}, {x1 + d, y1 - n - u}, {x1 - n + d, y1 - n - u}, {x1 - n + d, y1 - u}, {x1 - n, y1}), 2, 1);
+    pen_shape(PEN_P({x + n, y0}, {x1 - n, y0}, {x1 - n, y0 + n}, {x1, y0 + n}, {x1, y1 - n}, {x1 - n, y1 - n}, {x1 - n, y1}, {x + n, y1}, {x + n, y1 - n}, {x, y1 - n}, {x, y0 + n}, {x + n, y0 + n}), 3.6f, 0);
+}
 /* The page into fb, which is W wide and H high: the caller sees to that. */
 static void fav_draw(void) {
     hand_page("Favourites");
     hand_put(&who_Web, W - 172, HEADER_H - 5);
-    way_sign(560, 100);
+    way_sign(568, 88);
     for (int i = 0; i < FAVS; i++) {
         rect r = fav_cell(i);
-        hand_quiet++, fill(r.x + r.w / 2 - 84, r.y + 20, 168, 168, WHITE), hand_quiet--; /* no squares behind an icon */
         hand_on(), pen_seed(700 + i * 40);
-        fav_all[i].icon(r.x + r.w / 2.f, r.y + 104.f);
-        fav_name(fav_all[i].name, r.x + r.w / 2, r.y + 238);
+        fav_block(r.x, r.y + 10, r.w, 188); /* each one stands on a block of its own */
+        fav_all[i].icon(r.x + r.w / 2.f - 4, r.y + 106.f);
+        fav_name(fav_all[i].name, r.x + r.w / 2, r.y + 250);
     }
     hand_paper = 0;
 }

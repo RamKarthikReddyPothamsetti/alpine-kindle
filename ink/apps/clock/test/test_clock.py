@@ -82,23 +82,24 @@ class Sim:
 
 def rows(pic, y0, y1): return pic[y0 * W:y1 * W]
 def mean(x): return sum(x) / len(x)
-LESS, MORE = (171, 598), (901, 598)
-QUICK = [(208, 712), (536, 712), (864, 712)]
-GO, STOP_RIGHT = (536, 820), (782, 820)
-PAUSE = (290, 820)
-def alarm_row(i): return 1010 + 100 * i
+LESS, MORE = (160, 730), (910, 730)
+QUICK = [(146, 848), (346, 848), (546, 848)]
+GO, STOP_RIGHT = (840, 848), (782, 848)
+PAUSE = (290, 848)
+NEW = (900, 120)                          # "+ New alarm" in the header
+def alarm_row(i): return 1056 + 112 * i
 BACK = (90, 120)
-HOUR = [(290, 604), (782, 604)]
-MINUTE = [(167, 774), (413, 774), (659, 774), (905, 774)]
-REPEAT = [(208, 944), (536, 944), (864, 944)]
+HOUR = [(290, 648), (782, 648)]
+MINUTE = [(167, 852), (413, 852), (659, 852), (905, 852)]
+REPEAT = [(208, 1056), (536, 1056), (864, 1056)]
 RING_STOP, RING_SNOOZE = (536, 760), (536, 920)
 
 def test_pages():
     s = Sim(at=(6, 49, 54)); a = s.open_clock(); png(OUT + '/clock-light.png', a)
-    ok(mean(rows(a, 226, 440)) < 253 and mean(a) > 200, 'light: the time is on white paper (mean %.0f)' % mean(a))
+    ok(mean(rows(a, 226, 540)) < 253 and mean(a) > 200, 'light: the time is on white paper (mean %.0f)' % mean(a))
     end = time.time() + 12; b = a
     while b == a and time.time() < end: time.sleep(.3); b = s.dump()
-    ok(b != a and rows(a, 0, 226) == rows(b, 0, 226) and rows(a, 450, H) == rows(b, 450, H), 'the next minute changes the time by itself, and only the time (the rest of the page stays quiet)')
+    ok(b != a and rows(a, 0, 226) == rows(b, 0, 226) and rows(a, 550, H) == rows(b, 550, H), 'the next minute changes the time by itself, and only the time (the rest of the page stays quiet)')
     s.tap(*BACK); s.front('home', 'the arrow leads out of Clock'); s.tap(500, 700); s.front('clock'); ok(s.settled() != a, 'coming back: it shows the new time')
     old = rows(s.dump(), 226, 440); s.tap(*BACK); s.front('home'); s.ahead(8, 15); time.sleep(.45); s.say('down 500 700'); time.sleep(.07); s.say('up'); seen = []; end = time.time() + 1.2
     while time.time() < end: seen.append(rows(s.dump(), 226, 440))
@@ -106,14 +107,14 @@ def test_pages():
     s.end()
     s = Sim(panel=True); s.open_clock()
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3)
-    s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.4)
+    s.tap(640, 372); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.4)
     s.tap(1000, 700); s.until(lambda t: not t['sheet'] and not t['due'] and t['whole'], 'the panel is closed'); time.sleep(.7)
     d = s.dump(); png(OUT + '/clock-dark.png', d); ok(mean(d) < 70, 'dark: white on black (mean %.0f)' % mean(d))
     s.end()
 
 def test_timer():
     s = Sim(); a = s.open_clock()
-    s.tap(*MORE); m = s.settled(); ok(m != a and rows(m, 0, 520) == rows(a, 0, 520) and rows(m, 760, H) == rows(a, 760, H), '+1 min makes it 11 minutes: only the number and the chosen quick button change')
+    s.tap(*MORE); m = s.settled(); ok(m != a and rows(m, 0, 630) == rows(a, 0, 630) and rows(m, 890, H) == rows(a, 890, H), '+1 min makes it 11 minutes: only the number and the chosen quick button change')
     s.tap(*LESS); s.tap(*LESS); ok(s.settled() != m, '- makes it shorter'); s.tap(*QUICK[0]); five = s.settled(); png(OUT + '/clock-timer-5.png', five)
     s.tap(*GO); s.until(lambda t: not t['due'], 'Start'); running = s.settled(); png(OUT + '/clock-timer-running.png', running)
     ok(running != five and s.data()[1].startswith('timer 1 '), 'it runs, and the file says so: ' + s.data()[1])
@@ -121,7 +122,7 @@ def test_timer():
     s.tap(*PAUSE); paused = s.settled(); ok(paused != running and s.data()[1].startswith('timer 2 ') and s.ring_file() == [], 'Pause: Ink has nothing due, the seconds left are kept: ' + s.data()[1])
     s.ahead(6, 50, 0, day=(2026, 12, 24)); time.sleep(2); ok(s.rings() == [], 'a paused timer never rings')
     s.tap(*PAUSE); s.until(lambda t: not t['due'], 'Continue'); end = int(s.ring_file()[0][0]); ok(abs(end - (s.now() + 300)) <= 3, 'it goes on with the same time that was left')
-    s.tap(*STOP_RIGHT); ok(s.ring_file() == [] and s.data()[1].startswith('timer 0 '), 'Stop: nothing is due, no timer'); ok(rows(s.settled(), 440, H) == rows(five, 440, H), 'and the page is as before Start')
+    s.tap(*STOP_RIGHT); ok(s.ring_file() == [] and s.data()[1].startswith('timer 0 '), 'Stop: nothing is due, no timer'); ok(rows(s.settled(), 600, H) == rows(five, 600, H), 'and the page is as before Start')
     for _ in range(4): s.tap(*LESS)
     s.tap(*GO); s.until(lambda t: not t['due'], 'a timer of one minute'); time.sleep(.5); sec1 = s.dump(); time.sleep(3.3); sec2 = s.dump(); time.sleep(1.5); sec3 = s.dump()
     ok(sec1 != sec2 and sec2 != sec3, 'in the last minute the seconds run')
@@ -136,14 +137,14 @@ def test_rings():
     s.until(lambda t: t['flashes'] >= fl + 3, 'the screen flashes three times', 9)
     ok(s.light()[:1] == ['shine'], 'the light goes up')
     s.until(lambda t: True, 'a moment', 1); time.sleep(4.2); ok(s.light() == ['shine', 'back'], 'and comes down again: ' + str(s.light()))
-    ok(ring != home and mean(rows(ring, 330, 420)) < 250, 'the page says that the timer is finished')
+    ok(ring != home and mean(rows(ring, 220, 300)) < 250, 'the page says that the timer is finished')
     s.tap(*RING_STOP); s.front('home', 'Stop: one tap, and he is back where he was'); ok(s.ring_file() == [] and s.data()[1].startswith('timer 0 '), 'nothing is due any more, the timer is over')
     ok(s.state()['flashes'] <= fl + 3 + 1, 'and the flashing stops')
     s.end()
 
 def test_alarms():
     s = Sim(at=(6, 50, 0)); a = s.open_clock()
-    s.tap(300, alarm_row(0)); s.front('clock'); e = s.settled(); png(OUT + '/clock-edit.png', e); ok(e != a, 'New alarm opens the page of an alarm')
+    s.tap(*NEW); s.front('clock'); e = s.settled(); png(OUT + '/clock-edit.png', e); ok(e != a, 'New alarm opens the page of an alarm')
     ok(len(s.ring_file()) == 1 and s.ring_file()[0][:3] == [str(epoch(*WED, 7, 0)), '1', 'clock'] and s.ring_file()[0][3] == 'Alarm 7:00 AM', 'it is 7:00 AM, once, and Ink keeps it at once: ' + str(s.ring_file()))
     s.tap(*HOUR[1]); s.tap(*MINUTE[3]); s.tap(*MINUTE[3]); s.tap(*MINUTE[1]); ok(s.ring_file()[0][0] == str(epoch(*WED, 8, 9)), '+1 hour, +10 minutes, -1 minute: 8:09')
     s.tap(*HOUR[0]); s.tap(*MINUTE[0])
@@ -164,23 +165,23 @@ def test_alarms():
     s.end()
 
 def test_once_and_weekdays():
-    s = Sim(at=(6, 50, 0)); s.open_clock(); s.tap(300, alarm_row(0)); s.front('clock'); s.tap(*REPEAT[0]); s.tap(*BACK); s.front('clock'); s.settled()
+    s = Sim(at=(6, 50, 0)); s.open_clock(); s.tap(*NEW); s.front('clock'); s.tap(*REPEAT[0]); s.tap(*BACK); s.front('clock'); s.settled()
     s.ahead(7, 0, 5); s.until(lambda t: t['front'] == 'clock' and len(s.rings()) == 1, 'a once-alarm rings', 12); time.sleep(.8)
     ok(s.data()[-2].startswith('alarm 0 7 0 0') and [x[1] for x in s.ring_file()] == ['1'], 'and turns itself off while it rings, nothing is kept for tomorrow: ' + str(s.data()[-2:]) + str(s.ring_file()))
     s.tap(*RING_STOP); s.front('home'); ok(s.ring_file() == [], 'Stop: nothing is due'); s.end()
-    s = Sim(at=(20, 0, 0), day=(2026, 12, 25)); s.open_clock(); s.tap(300, alarm_row(0)); s.front('clock'); s.tap(*REPEAT[2])
+    s = Sim(at=(20, 0, 0), day=(2026, 12, 25)); s.open_clock(); s.tap(*NEW); s.front('clock'); s.tap(*REPEAT[2])
     ok(s.ring_file()[0][0] == str(epoch(2026, 12, 28, 7, 0)), 'weekdays: on a Friday evening the next ring is Monday at 7:00'); s.end()
 
 def test_list():
     s = Sim(); s.open_clock()
     for i in range(4):
-        s.tap(300, alarm_row(i)); s.front('clock'); s.tap(*HOUR[1]); s.tap(*BACK); s.front('clock'); s.settled()
+        s.tap(*NEW); s.front('clock'); s.tap(*HOUR[1]); s.tap(*BACK); s.front('clock'); s.settled()
     full = s.settled(); png(OUT + '/clock-four.png', full); ok(len(s.ring_file()) == 4, 'four alarms are kept by Ink')
-    s.tap(300, alarm_row(4)); time.sleep(.4); ok(s.dump() == full and len(s.ring_file()) == 4, 'there is no fifth one: a tap where it would be does nothing')
+    s.tap(*NEW); time.sleep(.4); ok(s.dump() == full and len(s.ring_file()) == 4, 'there is no fifth one: the button for it is pale and does nothing')
     s.hold(300, alarm_row(1)); s.front('clock'); time.sleep(.5); menu = s.dump(); png(OUT + '/clock-delete.png', menu); ok(menu != full, 'holding an alarm opens a menu beside it')
     s.tap(100, 700); time.sleep(.5); ok(s.dump() == full and len(s.ring_file()) == 4, 'a tap beside the menu closes it, nothing is deleted')
     s.hold(300, alarm_row(1)); time.sleep(.5)
-    s.tap(536, 1250); time.sleep(.6); ok(len(s.ring_file()) == 3 and sum(l.startswith('alarm') for l in s.data()) == 3, 'Delete removes it, and Ink forgets its ring: ' + str(s.ring_file()))
+    s.tap(536, alarm_row(1) + 150); time.sleep(.6); ok(len(s.ring_file()) == 3 and sum(l.startswith('alarm') for l in s.data()) == 3, 'Delete removes it, and Ink forgets its ring: ' + str(s.ring_file()))
     s.end()
 
 def planted(me): # an alarm at 6:30, and what Ink holds for it

@@ -65,8 +65,10 @@ static void when_words(char *out, size_t room, time_t t) {
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, a.tm_year == b.tm_year ? "%-d %b" : "%-d %b %Y", &a);
 }
+int hunts(const sonnet *s) { return s->page == LIST && !s->k.many && !s->k.raw_n && !s->computer; }
 static void list_rows(const sonnet *s, paper *p, int from, int to) {
     if (!s->k.many) kit_empty(p, (box){0, -from, p->w, 600}, s->computer || s->k.raw_n ? "No talks yet. Tap + New talk to begin one." : "Your talks are on your computer. It isn't connected.", CRAB_X);
+    if (hunts(s)) act_draw(p, ACT_WIFI, s->hunt.picture, p->w / 2, HUNT_FOOT - from, HUNT_DOT);
     for (int i = from / KIT.row_one; i < s->k.many && row_box(s, i).y < to; i++) {
         const talk_item *t = &s->k.item[i];
         char when[40];
@@ -90,14 +92,15 @@ static void talk_strip(sonnet *s, paper *p, int from, int to) {
 
 /* ---- both ---- */
 
-void sonnet_strip(ink_app *a, paper *p, int from, int to) { sonnet *s = a->me; if (s->page == LIST) list_rows(s, p, from, to); else if (s->page == TALK) talk_strip(s, p, from, to); }
+void sonnet_strip(ink_app *a, paper *p, int from, int to) { sonnet *s = a->me; if (s->page == LIST) { list_rows(s, p, from, to); if (hunts(s) && s->hunt.act) { box b = act_box(ACT_WIFI, p->w / 2, HUNT_FOOT, HUNT_DOT); ink_look(a, INK_FILM, (box){b.x, b.y - from, b.w, b.h}); } } else if (s->page == TALK) talk_strip(s, p, from, to); }
 void sonnet_draw(ink_app *a, paper *p, box part) {
     sonnet *s = a->me;
     char fit[400];
     if (part.y < TOP) {
         kit_head h = head(s);
         kit_header(p, &h);
-        if (s->page != RENAME) crab_draw(p, s->waves - 1);
+        if (s->act.act) act_draw(p, s->act.act - 1, s->act.picture, CRAB_X, crab_feet(), ACT_DOT), ink_look(a, INK_FILM, act_box(s->act.act - 1, CRAB_X, crab_feet(), ACT_DOT));
+        else if (s->page != RENAME) crab_draw(p, s->waves - 1);
         if (s->waves) ink_look(a, INK_FILM, crab_box());
     }
     if (has_line(s) && part.y < TOP + LINE_H && part.y + part.h > TOP) {
@@ -127,6 +130,7 @@ int sonnet_hit(sonnet *s, int x, int y, int row, box *dark, int *which) {
     kit_field f = type_field(s);
     if (s->page != LIST && (*which = kit_field_hit(&f, x, y)) >= 0) return HIT_TYPE;
     kit_head h = head(s);
+    if (s->page != RENAME && box_has(crab_box(), x, y)) return HIT_CRAB;
     int part = y < TOP ? kit_header_hit(&h, x, y, dark) : -1;
     if (part < 1) return part ? HIT_NONE : HIT_BACK;
     if (s->page == RENAME) return part == 2 ? HIT_CANCEL : HIT_SAVE;

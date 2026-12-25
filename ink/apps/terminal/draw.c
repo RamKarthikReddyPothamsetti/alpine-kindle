@@ -53,7 +53,8 @@ static void line_draw(paper *p, int y, const cell *l, int cols, int mark_a, int 
         uint8_t ink = style & CELL_PALE ? k->hint : k->text, ground = style & CELL_FILL ? k->mark : k->board;
         if (style & CELL_INVERSE) { uint8_t t = ink; ink = style & CELL_FILL ? k->text : ground, ground = style & CELL_FILL ? k->mark : t; } /* on grey both ways round look the same: black on grey can be read, grey on black hardly */
         if (marked) ink = k->text, ground = k->mark;
-        if (ground != k->board) kit_fill(p, b, ground);
+        if (marked) kit_mark(p, b); /* one dot in four: the words on it can be read */
+        else if (ground != k->board) kit_fill(p, b, ground);
         if (alone) {
             box one = {b.x, y, wide * CELL_W, LINE_H};
             if (!drawn(p, c, one, ink)) {
@@ -81,26 +82,42 @@ static void line_draw(paper *p, int y, const cell *l, int cols, int mark_a, int 
 
 box window_box(const terminal *t) { return (box){0, TOP, ink_all(t->a).w, t->rows * LINE_H}; }
 static const box back_box = {16, 6, 120, 96};
-enum { NAME_X = 152, NAME_ENDS = 372, DOTS = 242 }; /* the last two: so far from the right edge */
-static box new_box(const terminal *t) { return (box){ink_all(t->a).w - 112, 6, 100, 96}; }
-box name_box(const terminal *t) { return (box){NAME_X - 14, 12, ink_all(t->a).w - DOTS + 118 - NAME_X, 84}; }
-static kit_field field_of(const terminal *t) { return (kit_field){.at = {NAME_X - 14, 12, ink_all(t->a).w - 292, 82}, .text = t->field.b ? t->work : "", .hint = "Name", .cursor = t->field.cur}; }
+/* The Terminal is a monitor, seen from the same corner as everything else: the page is its glass, and the name and the plus stand on it as blocks. It costs no letter: 80 still fit in a line. */
+enum { TAB_X = 150, TAB_ENDS = 132, TAB_Y = 14, TAB_H = 90, SIDE = 8, CUBE = 44 }; /* TAB_ENDS: so far from the right edge */
+static box new_box(const terminal *t) { return (box){ink_all(t->a).w - 112, TAB_Y, 90, TAB_H}; }
+box name_box(const terminal *t) { return (box){TAB_X, TAB_Y, ink_all(t->a).w - TAB_ENDS - TAB_X, TAB_H}; }
+static kit_field field_of(const terminal *t) { return (kit_field){.at = {TAB_X, TAB_Y, ink_all(t->a).w - TAB_ENDS - TAB_X, TAB_H - 4}, .text = t->field.b ? t->work : "", .hint = "Name", .cursor = t->field.cur}; }
+static void sides(paper *p, int y, int h) { /* the two edges of the monitor beside the lines: straight, so that nothing shows where one strip ends */
+    const uint8_t ink = kit_now()->line;
+    kit_fill(p, (box){3, y, 4, h}, ink), kit_fill(p, (box){p->w - 2 - SIDE, y, SIDE, h}, ink);
+}
 static void header(terminal *t, paper *p) {
-    char name[SHELL_NAME + 8];
     kit_pen k = kit_take(p, 90);
-    float x = 50, y = 54;
-    kit_bare(p, (box){0, 0, p->w, TOP});
-    kit_lines(&k, KIT_P({x + 38, y - 33}, {x, y}, {x + 40, y + 32}), 7, 1.3f, 1), kit_line(&k, KIT_P({x + 2, y}, {x + 74, y - 3}), 7, 1.3f, 1);
-    k = kit_take(p, 95), kit_lines(&k, KIT_P({0, HEAD_LINE}, {400, HEAD_LINE - 2}, {(float)p->w, HEAD_LINE}), KIT.pen_carry, 1.3f, 1);
+    const float r = p->w - 2.f - SIDE, end = p->w - 2.f;
+    kit_bare(p, (box){0, 0, p->w, TOP}), kit_back(p, 40, 60);
+    k = kit_take(p, 95);
+    kit_shape(&k, KIT_P({12, 113}, {26, 104}, {end - 9, 104}, {end - 9, 110}, {end - 1, 110}, {end - 1, TOP + 4}, {r + 1, TOP + 4}, {r + 1, 118}, {r - 6, 118}, {r - 6, 113}), 1.5f, 1); /* its top */
+    kit_lines(&k, KIT_P({r - 6, 113}, {12, 113}, {12, 118}, {5, 118}, {5, TOP + 4}), 4, .5f, 1);
     if (t->naming) { text_read(&t->field, 0, t->field.len, t->work, t->work_room); kit_field f = field_of(t); kit_field_draw(p, &f); return; }
-    kit_hand_fit(t->name[0] ? t->name : "Terminal", 42, p->w - NAME_ENDS - NAME_X, name, sizeof name), kit_hand(p, name, NAME_X, 75, 42, KIT_LEFT);
-    kit_dots(p, p->w - DOTS, 54, t->many, t->at);
-    if (t->many < SHELLS) k = kit_take(p, 97), kit_sign(&k, SIGN_PLUS, new_box(t).x + 50, 54);
+    const box tab = name_box(t), f = kit_front(tab, kit_deep(tab.h));
+    const int cubes = t->many > 1 ? t->many * CUBE : 0;
+    k = kit_take(p, 96), kit_block(&k, tab, kit_deep(tab.h), KIT.pen_button * .9f, 0);
+    kit_title(p, t->name[0] ? t->name : "Terminal", f.x + 26, f.y + f.h / 2 + 17, 42, f.w - 60 - cubes, KIT_LEFT);
+    kit_dots(p, f.x + f.w - 22 - cubes / 2, f.y + f.h / 2, t->many, t->at);
+    if (t->many < SHELLS) kit_symbol(p, new_box(t), SIGN_PLUS, KIT_FREE);
+}
+static void foot(paper *p, int y, int end) { /* below the last line */
+    kit_pen k = kit_take(p, 97);
+    const float r = p->w - 2.f - SIDE, out = p->w - 3.f, a = y - 2.f, b = end - y >= 30 ? end - 7.f : y + 9.f;
+    kit_shape(&k, KIT_P({r + 1, a}, {out, a}, {out, b - 15}, {out - 8, b - 15}, {out - 8, b - 8}, {r - 6, b}, {r - 6, b - 7}, {r + 1, b - 7}), 1.5f, 1);
+    kit_lines(&k, KIT_P({5, a}, {5, b - 7}, {12, b - 7}, {12, b}, {r - 6, b}, {r - 6, b - 7}, {r + 1, b - 7}), 4, .5f, 1);
+    if (end - y < 30) return;
+    kit_lines(&k, KIT_P({7, y + 4.f}, {r, y + 4.f}), 3, .5f, 1), kit_fill(p, (box){p->w - 70, y + 13, 24, 8}, kit_now()->line); /* its chin, and the button in it */
 }
 static const char *const says[DOS] = {"Copy", "Ask", "Share", "Paste", "Rename", "Close"};
 static kit_menu menu_of(const terminal *t, const char *tool[DOS]) {
     for (int i = 0; i < t->menu_n; i++) tool[i] = says[t->menu[i]];
-    return (kit_menu){.thing = t->thing, .tool = tool, .n = t->menu_n, .w = 330, .where = t->thing.y < TOP ? NAME_X + 40 : 0};
+    return (kit_menu){.thing = t->thing, .tool = tool, .n = t->menu_n, .w = 330, .where = t->thing.y < TOP ? TAB_X + 60 : 0};
 }
 static kit_ask ask_of(const terminal *t) { return (kit_ask){.thing = t->thing, .question = "End what is running?", .yes = "Close"}; }
 static paper glass(const terminal *t) { paper p = page_paper(t->a, ink_free(t->a).h); return p.clip = ink_all(t->a), p; }
@@ -134,7 +151,7 @@ const cell *line_at(const terminal *t, int64_t n) {
 }
 void terminal_strip(ink_app *a, paper *p, int from, int to) {
     terminal *t = a->me;
-    kit_bare(p, p->clip);
+    kit_bare(p, p->clip), sides(p, 0, to - from);
     for (int r = from / LINE_H; r * LINE_H < to; r++) {
         int64_t n = t->base + r, start = n * t->cols;
         if (n >= line_end(t)) break;
@@ -154,6 +171,7 @@ void terminal_draw(ink_app *a, paper *p, box part) {
     int end = w.y + w.h;
     kit_bare(p, box_cut(part, (box){0, end, p->w, p->h - end})); /* in between is the paper */
     if (part.y < TOP) header(t, p);
+    if (t->rows) foot(p, end, ink_free(a).h);
     if (!t->share || t->sock < 0) kit_empty(p, (box){0, 260, p->w, 600}, "Nothing is running here. Tap to start a new terminal.", 0);
     over(t, p);
 }

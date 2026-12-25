@@ -29,9 +29,9 @@ def test_shell():
     s = Term(BIN); s.open(); s.line('stty size > size; echo "$TERM $PATH $HOME" > env; tty > tty')
     same(s.file('size'), '21 80\n', 'lines and columns above the keyboard'); e = s.file('env'); ok(e.startswith('xterm-256color /') and '/usr/local/bin' in e and e.strip().endswith('/h'), 'its surroundings: ' + e); ok('/dev/' in s.file('tty'), 'a real terminal')
     s.line('printf "\\033[1;31mbold\\033[0m \\342\\224\\214\\342\\224\\200\\342\\224\\220 \\346\\261\\211 e\\314\\201\\n"'); whole(s, 'letters, frames and wide ones'); a = s.page()
-    s.back(); ok(s.state()['front'] == 'terminal', 'back closes the keyboard'); s.quiet(); b = s.page(); ok(ink_in(b, 0, 860, W, 1440) < 2000, 'and it is gone')
-    s.tap(500, 1000); s.quiet(); ok(ink_in(s.page(), 0, 860, W, 1440) < 2000, 'a tap on the text does not open it'); s.tap(500, 1300); s.quiet(); s.line('stty size > size3'); same(s.file('size3'), '21 80\n', 'a tap in the lowest rows opens it')
-    s.tap(500, 400); s.quiet(); ok(ink_in(s.page(), 0, 860, W, 1440) < 2000, 'a tap on the text closes it'); s.tap(500, 1300); s.quiet(); ok(ink_in(s.page(), 780, 1230, 1040, 1300) > 9000, 'and the lowest rows open it again')
+    s.back(); ok(s.state()['front'] == 'terminal', 'back closes the keyboard'); s.quiet(); b = s.page(); ok(ink_in(b, 20, 860, 1040, 1410) < 2000, 'and it is gone')
+    s.tap(500, 1000); s.quiet(); ok(ink_in(s.page(), 20, 860, 1040, 1410) < 2000, 'a tap on the text does not open it'); s.tap(500, 1300); s.quiet(); s.line('stty size > size3'); same(s.file('size3'), '21 80\n', 'a tap in the lowest rows opens it')
+    s.tap(500, 400); s.quiet(); ok(ink_in(s.page(), 20, 860, 1040, 1410) < 2000, 'a tap on the text closes it'); s.tap(500, 1300); s.quiet(); ok(ink_in(s.page(), 780, 1230, 1040, 1300) > 9000, 'and the lowest rows open it again')
     s.tap(500, 835); s.quiet(); ok(ink_in(s.page(), 780, 1230, 1040, 1300) > 9000, 'a tap just above the keys is a missed key, not a closing'); s.back(); s.quiet(); s.back(); same(s.state()['front'], 'home', 'the next one leaves'); over(s)
 
 def test_keys():
@@ -84,7 +84,7 @@ def test_whole_screen():
 def test_copy():
     sys.path.insert(0, ink.INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port)
     s = Term(BIN, env={'INK_LINE_PORT': str(port)}); s.open(); s.line('PS1=": "; clear; echo /usr/share/some-thing.txt and more words; echo below'); s.quiet(1); a = s.page()
-    s.hold(*at(8, 0)); m = s.page(); ok(m != a and bytes([170]) * 100 in band(m, TOP, TOP + LINE), 'a held word is marked, with a menu'); whole(s, 'with a menu'); s.back(); s.quiet(); same_page(a, s.page(), 'back takes both away')
+    s.hold(*at(8, 0)); m = s.page(); ok(m != a and 40 < band(m, TOP + 2, TOP + 3)[14:334].count(0) + band(m, TOP + 3, TOP + 4)[14:334].count(0) < 200, 'a held word is marked, with a menu'); whole(s, 'with a menu'); s.back(); s.quiet(); same_page(a, s.page(), 'back takes both away')
     s.hold(*at(8, 0)); s.tap(330, 235); until(lambda: c.board == b'/usr/share/some-thing.txt', 'a path is one word: %r' % c.board); s.quiet(2); same_page(a, s.page(), '"Copied" goes away by itself')
     s.swipe(*at(27, 0), *at(2, 1), 300, hold=.75); s.tap(540, 480); until(lambda: any('and more words\nbelow' in v for v in c.notes().values()), 'marked over two lines, shared: %r' % c.notes()); s.quiet(2)
     s.line('cat > pasted'); s.hold(*at(60, 6)); s.tap(800, 410); s.key(ENTER); until(lambda: s.file('pasted', .1) == 'and more words\nbelow\n', 'pasted: %r' % s.file('pasted')); s.key(CTRL, C)

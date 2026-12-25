@@ -2,30 +2,96 @@
  * Panel he said yes to (design/kit/round4/panel.c); only the pen and the ground come from the look. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "inside.h"
 
 const kit_measures KIT = {
     .edge = 56, .top = 40, .header = 220, .row_one = 112, .row_hand = 150, .row_two = 184,
-    .name_px = 40, .second_px = 31, .time_px = 28, .title = 59, .label = 34,
-    .picture_x = 104, .words_x = 180, .right = 60,
+    .name_px = 40, .second_px = 31, .time_px = 28, .title = 59, .heading = 46, .label = 34,
+    .picture_x = 126, .words_x = 204, .right = 84, /* one edge for everything on a page, 56 at both sides; what lies in a row begins 28 further in (his, 25 Dec 2026: "alignment in the menus is messed up") */
     .button = 78, .gap = 24, .miss = 12,
     .menu_w = 480, .menu_row = 92, .menu_pad = 10, .menu_away = 34,
-    .symbol = 100, .symbol_step = 122,
-    .pen_part = 2.6f, .pen_hold = 4, .pen_button = 5, .pen_carry = 5.5f, .pen_sheet = 6,
+    
+    .pen_part = 2.4f, .pen_hold = 3, .pen_button = 3.8f, .pen_carry = 4, .pen_sheet = 4.6f, /* thinner since 25 Dec 2026: "its too heavy everywhere" */
 };
 static unsigned seed_of(const char *t) { unsigned s = 7; while (t && *t) s = s * 31 + (unsigned char)*t++; return s % 4999 + 1; }
 static box grown(box b, int by) { return (box){b.x - by, b.y - by, b.w + 2 * by, b.h + 2 * by}; }
 static void tell(box *dark, box b) { if (dark) *dark = b; }
 /* Type on the ground of a page: the squares keep away from it. base: its baseline. */
-static void words(paper *p, int font, int px, int x, int base, const char *t, uint8_t ink) {
+void kit_type(paper *p, int font, int px, int x, int base, const char *t, uint8_t ink) {
     int top = base - kit_above(font, px);
     kit_bare(p, (box){x - 7, top + px / 8 - 7, kit_width(font, px, t) + 14, px + 14});
     kit_text(p, font, px, x, top, t, ink);
 }
-static void hand_box(kit_pen *k, box b, float w, int in) {
-    float x = b.x, y = b.y;
-    kit_shape(k, KIT_P({x, y + 3}, {x + b.w, y}, {x + b.w - 2, y + b.h}, {x + 3, y + b.h - 2}), w, in);
+
+/* Where a line stands whose capitals have their middle at y: the type, and the hand. Everything beside each other in a row or a button has one middle. */
+static int type_at(float y, int px) { return (int)lroundf(y + .364f * px); }
+static float hand_at(float y, float size) { return y + .52f * size; }
+void kit_says(paper *p, box b, const char *line, int room) {
+    char fit[300];
+    kit_ground(p, b, 0), kit_fit(KIT_BOLD, 30, line, room, fit, sizeof fit);
+    kit_type(p, KIT_BOLD, 30, b.x + KIT.edge, type_at(b.y + b.h / 2.f, 30), fit, kit_now()->text);
+}
+
+/* ---- blocks and hollows: how the house of Home is built (his wish of 25 Dec 2026: everywhere) ----
+ * What he can press sticks out: a white front, one small square missing at each corner, a black side at the right. What can be filled is a hollow: its black side is
+ * inside, at the left. All of it lies inside the box. */
+static int notch(int deep) { return deep >= 8 ? 8 : deep >= 6 ? 6 : 5; }
+static int steps(float x0, float y0, float x1, float y1, float n, kit_pt p[12]) { /* a box with a square missing at each corner, from the upper left on, with the clock */
+    const kit_pt q[12] = {{x0 + n, y0}, {x1 - n, y0}, {x1 - n, y0 + n}, {x1, y0 + n}, {x1, y1 - n}, {x1 - n, y1 - n}, {x1 - n, y1}, {x0 + n, y1}, {x0 + n, y1 - n}, {x0, y1 - n}, {x0, y0 + n}, {x0 + n, y0 + n}};
+    return memcpy(p, q, sizeof q), 12;
+}
+box kit_front(box b, int deep) { return (box){b.x, b.y + deep / 2, b.w - deep, b.h - deep / 2}; }
+void kit_block(kit_pen *k, box b, int deep, float w, int in) { /* in: it is on, or under his finger. Then it is the negative of itself: a black front, and a white side with a line around it (his, 25 Dec 2026: black on black was no block any more) */
+    const float d = deep, u = deep / 2, n = notch(deep), e = w / 2 + .5f, x0 = b.x + e, y0 = b.y + u + e, x1 = b.x + b.w - d - e, y1 = b.y + b.h - e;
+    const int was = k->turned;
+    kit_pt f[12];
+    k->turned = 0;
+    kit_shape(k, KIT_P({x0 + n, y0}, {x0 + n + d, y0 - u}, {x1 - n + d, y0 - u}, {x1 - n + d, y0 + n - u}, {x1 + d, y0 + n - u}, {x1 + d, y1 - n - u}, {x1 - n + d, y1 - n - u}, {x1 - n + d, y1 - u}, {x1 - n, y1}), w * .8f, !in);
+    kit_shape(k, f, steps(x0, y0, x1, y1, n, f), w, in);
+    k->turned = was;
+}
+void kit_solid(kit_pen *k, const kit_pt *p, int n, float deep, float w, int in) { /* any outline as a body, seen from the same corner as the blocks: right and top black, or white with a line when it is `in` */
+    const float d = deep, u = deep / 2;
+    const int was = k->turned;
+    kit_pt far[64];
+    if (n > 64) return;
+    for (int i = 0; i < n; i++) far[i] = (kit_pt){p[i].x + d, p[i].y - u};
+    k->turned = 0;
+    for (int pass = in ? 1 : 0; pass >= 0; pass--) { /* in: first all of it as wide as its lines, then without them */
+        kit_shape(k, far, n, pass ? w : in ? 0 : w * .6f, !(in && !pass));
+        for (int i = 0; i < n; i++) { const int j = (i + 1) % n; kit_shape(k, KIT_P({p[i].x, p[i].y}, {p[j].x, p[j].y}, {far[j].x, far[j].y}, {far[i].x, far[i].y}), pass ? w : in ? 0 : w * .6f, !(in && !pass)); }
+    }
+    kit_shape(k, p, n, w, in), k->turned = was;
+}
+int kit_deep(int high) { return high >= 140 ? 8 : high >= 60 ? 6 : 4; }
+int kit_block_row(box b, int y, int *from, int *to) { /* the shape of a button in this box: which dots of row y are its own. 0: none */
+    const int d = kit_deep(b.h), u = d / 2, n = (int)notch(d), i = y - b.y, low = b.y + b.h - y; /* low: 1 in the last row */
+    if (i < 0 || low < 1) return 0;
+    *from = b.x + (i < u ? n + d * (u - i) / u : i < u + n || low <= n ? n : 0);
+    *to = b.x + b.w - (low <= u ? n + d * (u + 1 - low) / u : i < n || low <= u + n ? n : 0);
+    return *to > *from;
+}
+static int inked(const paper *p, int x0, int x1, int y0, int y1) { /* some dot of the pen in here */
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (abs(p->px[(long)y * p->stride + x] - kit_now()->board) > 120) return 1;
+    return 0;
+}
+int kit_is_block(const paper *p, box b) { /* does a button lie in just this box? Its outer lines are there, and beside its cut corners there is nothing */
+    const int d = kit_deep(b.h), n = (int)notch(d), r = b.x + b.w, end = b.y + b.h;
+    if (b.w < 40 || b.h < 40 || b.x < 0 || b.y < 0 || r > p->w || end > p->h) return 0;
+    for (int i = 1; i < 8; i++) {
+        const int x = b.x + n + d + (b.w - 2 * n - 2 * d) * i / 8, y = b.y + n + d + (b.h - 2 * n - 2 * d) * i / 8;
+        if (!inked(p, x, x + 1, b.y, b.y + 7) || !inked(p, x, x + 1, end - 7, end) || !inked(p, b.x, b.x + 7, y, y + 1) || !inked(p, r - 7, r, y, y + 1)) return 0;
+    }
+    return !inked(p, b.x, b.x + n + d / 3, b.y, b.y + 2) && !inked(p, r - n - d / 3, r, end - 2, end);
+}
+void kit_hollow(kit_pen *k, box b, int deep, float w) {
+    const float n = notch(deep), e = w / 2 + .5f, x0 = b.x + e, y0 = b.y + e, x1 = b.x + b.w - e, y1 = b.y + b.h - e, d = deep, u = deep / 2;
+    kit_pt f[12];
+    kit_shape(k, f, steps(x0, y0, x1, y1, n, f), w, 0);
+    kit_shape(k, KIT_P({x0, y0 + n}, {x0 + n, y0 + n}, {x0 + n, y0}, {x0 + d, y0}, {x0 + d, y1 - u}, {x0 + n, y1 - 1}, {x0 + n, y1 - n}, {x0, y1 - n}), 1.5f, 1); /* its side */
+    kit_lines(k, KIT_P({x0 + d, y1 - u}, {x1 - 1, y1 - u}), w * .5f, .5f, 1); /* and its floor */
 }
 
 /* ---- buttons ---- */
@@ -43,28 +109,45 @@ int kit_nearest(const box *b, int n, int x, int y) {
 void kit_button(paper *p, box b, const char *label, int state) {
     char fit[96];
     float size = b.h > 90 ? 38.4f : b.h >= 60 ? KIT.label : 27.2f;
-    while (size > 25.6f && kit_hand_width(label, size) > b.w - 26) size -= 1.6f;
-    kit_hand_fit(label, size, b.w - 20, fit, sizeof fit);
+    while (size > 25.6f && kit_hand_width(label, size) > b.w - 36) size -= 1.6f;
+    kit_hand_fit(label, size, b.w - 30, fit, sizeof fit);
     kit_pen k = kit_take(p, seed_of(label));
     k.pale = state == KIT_NOT;
-    hand_box(&k, (box){b.x + 4, b.y + 4, b.w - 8, b.h - 8}, KIT.pen_button, state == KIT_ON), k.turned = state == KIT_ON;
-    kit_write(&k, fit, b.x + b.w / 2.f, b.y + b.h / 2.f + size * .4125f, size, KIT_MIDDLE, 0, 1);
+    const int deep = kit_deep(b.h);
+    kit_block(&k, (box){b.x + 1, b.y + 1, b.w - 3, b.h - 2}, deep, KIT.pen_button * .9f, state == KIT_ON), k.turned = state == KIT_ON; /* the pen shakes by a dot */
+    kit_write(&k, fit, b.x + (b.w - deep) / 2.f + 1, b.y + (b.h + deep / 2) / 2.f + size * .4125f - 1, size, KIT_MIDDLE, 0, 1);
 }
 void kit_symbol(paper *p, box b, int sign, int state) {
     float x = b.x, y = b.y, w = b.w, h = b.h;
     kit_pen k = kit_take(p, 200 + (unsigned)sign);
     k.pale = state == KIT_NOT;
-    kit_shape(&k, KIT_P({x, y + 1}, {x + w - 1, y}, {x + w, y + h - 1}, {x + 1, y + h}), KIT.pen_button, state == KIT_ON), k.turned = state == KIT_ON;
-    kit_sign(&k, sign, x + w / 2, y + h / 2);
+    const int deep = kit_deep(b.h);
+    kit_block(&k, b, deep, KIT.pen_button * .9f, state == KIT_ON), k.turned = state == KIT_ON;
+    k.k = h >= 110 ? 1.15f : 1, k.x = x + (w - deep) / 2, k.y = y + (h + deep / 2) / 2, kit_sign(&k, sign, 0, 0);
 }
-box kit_switch_box(int x, int y, const char *name) { return (box){x - 5, y - 32, 108 + (name && *name ? 20 + (int)ceilf(kit_hand_width(name, KIT.label)) : 0), 64}; }
-void kit_switch(paper *p, int x, int y, const char *name, int state) {
-    float X = x, Y = y;
+void kit_check(paper *p, int x, int y, int on) { /* x, y: its middle. A small hollow; what is chosen has a tick in it */
+    kit_pen k = kit_take(p, 210 + (unsigned)on);
+    kit_hollow(&k, (box){x - 26, y - 26, 52, 52}, 5, KIT.pen_hold);
+    if (on) kit_lines(&k, KIT_P({x - 10.f, y - 1.f}, {x + 1.f, y + 10.f}, {x + 16.f, y - 13.f}), 6.5f, .8f, 1);
+}
+void kit_frame(paper *p, box b) { /* around a picture that lies in this box: 5 dots more on each side, and its black side 10 more at the right and above */
+    kit_pen k = kit_take(p, 31);
+    const float x0 = b.x - 3, y0 = b.y - 3, x1 = b.x + b.w + 2, y1 = b.y + b.h + 2;
+    kit_shape(&k, KIT_P({x0, y0}, {x0 + 6, y0 - 3}, {x1 + 6, y0 - 3}, {x1, y0}), 1.5f, 1), kit_shape(&k, KIT_P({x1, y0}, {x1 + 6, y0 - 3}, {x1 + 6, y1 - 3}, {x1, y1}), 1.5f, 1);
+    kit_shape(&k, KIT_P({x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}), KIT.pen_hold, -1);
+}
+enum { SWITCH = 104 };
+box kit_switch_box(int x, int y, int w, const char *name) { return (box){x - 8, y - 32, (w ? w : SWITCH + (name && *name ? 24 + (int)ceilf(kit_hand_width(name, KIT.label)) : 0)) + 9, 66}; }
+void kit_switch(paper *p, int x, int y, int w, const char *name, int state) {
+    const box all = kit_switch_box(x, y, w, name);
+    const int at = all.x + all.w - 1 - SWITCH;
+    const float X = at, Y = y;
     kit_pen k = kit_take(p, seed_of(name));
     k.pale = state == KIT_NOT;
-    kit_shape(&k, KIT_P({X, Y - 25}, {X + 96, Y - 27}, {X + 97, Y + 25}, {X + 1, Y + 27}), KIT.pen_button, state == KIT_ON);
-    if (state == KIT_ON) kit_disc(&k, X + 70, Y, 17, 0); else kit_disc(&k, X + 27, Y, 16, 1);
-    if (name && *name) kit_write(&k, name, X + 118, Y + 16, KIT.label, KIT_LEFT, 0, 1);
+    kit_hollow(&k, (box){at - 2, y - 20, SWITCH, 44}, 5, KIT.pen_hold);
+    if (state == KIT_ON) kit_shape(&k, KIT_P({X + 6, Y - 12}, {X + 48, Y - 12}, {X + 48, Y + 15}, {X + 6, Y + 15}), 2, 1);
+    kit_block(&k, (box){at + (state == KIT_ON ? 44 : -5), y - 31, 60, 62}, 6, KIT.pen_button * .9f, 0); /* a block that slides from one end of the hollow to the other */
+    if (name && *name) kit_write(&k, name, (float)x, hand_at(Y + 2, KIT.label), KIT.label, KIT_LEFT, 0, 1);
 }
 
 /* ---- header ---- */
@@ -80,23 +163,34 @@ box kit_header_box(const kit_head *h, int part) {
     }
     return (box){0, 0, 0, 0};
 }
+/* A heading, in the pen's handwriting ("the blocky style doesn't transfer well to text", 25 Dec 2026), and the arrow back beside it. */
+void kit_title(paper *p, const char *t, float x, float foot, float size, int room, int align) {
+    char fit[200];
+    kit_pen k = kit_take(p, seed_of(t));
+    kit_hand_fit(t, size, room, fit, sizeof fit), kit_write(&k, fit, x, foot, size, align, 0, 1);
+}
+void kit_back(paper *p, float x, float y) {
+    kit_pen k = kit_take(p, 90);
+    kit_line(&k, KIT_P({x + 38, y - 33}, {x, y}, {x, y}, {x + 40, y + 32}), 6, 1.3f, 1), kit_line(&k, KIT_P({x + 2, y}, {x + 74, y - 3}), 6, 1.3f, 1);
+}
 void kit_header(paper *whole, const kit_head *told) {
     kit_head on = *told, *h = &on; /* what is painted is as wide as its paper */
     on.w = whole->w;
-    char fit[200];
     paper q = *whole, *p = &q;
     int t = KIT.top, room = p->w - 60;
     q.clip = box_cut(kit_clip(whole), (box){0, 0, p->w, KIT.header}), kit_ground(p, q.clip, 0);
     for (int i = 0; i < 3; i++) if (h->tool[i]) { int x = kit_header_box(h, i + 1).x; if (x < room) room = x; }
     if (h->who && h->who_x + h->who->x < room) room = h->who_x + h->who->x;
-    kit_pen k = kit_take(p, 90);
-    float x = 50, y = t + 84;
-    kit_line(&k, KIT_P({x + 38, y - 33}, {x, y}, {x, y}, {x + 40, y + 32}), 7, 1.3f, 1), kit_line(&k, KIT_P({x + 2, y}, {x + 74, y - 3}), 7, 1.3f, 1);
-    k.seed = seed_of(h->title), kit_hand_fit(h->title, KIT.title, room - 24 - 152, fit, sizeof fit), kit_write(&k, fit, 152, t + 110, KIT.title, KIT_LEFT, 0, 1);
-    k = kit_take(p, 95);
-    kit_lines(&k, KIT_P({0, t + 149.f}, {400, t + 147.f}, {(float)p->w, t + 149.f}), KIT.pen_carry, 1.3f, 1);
+    if (h->end && h->end < room) room = h->end;
+    kit_back(p, 59, t + 84), kit_title(p, h->title, KIT_TITLE_X, t + 110, KIT.title, room - 24 - KIT_TITLE_X, KIT_LEFT);
+    kit_floor(p, t + 148);
     for (int i = 0; i < 3; i++) if (h->tool[i]) kit_button(p, kit_header_box(h, i + 1), h->tool[i], h->state[i]);
     if (h->who) kit_put(p, h->who, h->who_x, t + 145);
+}
+void kit_floor(paper *p, int y) { /* a beam, as those of the house: whoever lives in the header sits on it */
+    kit_pen k = kit_take(p, 95);
+    kit_lines(&k, KIT_P({-9, y + 7.f}, {p->w + 9.f, y + 7.f}), 14, 0, 0);
+    kit_lines(&k, KIT_P({-9, (float)y}, {p->w + 9.f, (float)y}), KIT.pen_carry, 1.3f, 1), kit_lines(&k, KIT_P({-9, y + 12.f}, {p->w + 9.f, y + 12.f}), 2.4f, 1, 1);
 }
 int kit_header_hit(const kit_head *h, int x, int y, box *dark) {
     box b[4];
@@ -108,42 +202,47 @@ int kit_header_hit(const kit_head *h, int x, int y, box *dark) {
 }
 
 /* ---- rows ---- */
+box kit_row_face(box row) { return (box){row.x + KIT.edge, row.y + 7, row.w - 2 * KIT.edge, row.h - 14}; }
 int kit_row_height(const kit_row *r) { return r->second ? KIT.row_two : r->by_hand ? KIT.row_hand : KIT.row_one; }
-static int right_end(const paper *p, const kit_row *r) { return p->w - KIT.right - (r->more ? 42 : 0); }
+static box row_all(const paper *p, int y, const kit_row *r) { return (box){r->x, y, r->w ? r->w : p->w - r->x, kit_row_height(r)}; }
+static int right_end(box all, const kit_row *r) { return all.x + all.w - KIT.right - (r->more ? 42 : 0) - (r->toggle ? SWITCH + 32 : 0); }
 static int right_wide(const kit_row *r) { return r->right && *r->right ? kit_width(KIT_PLAIN, KIT.time_px, r->right) : 0; }
 void kit_row_draw(paper *whole, int y, long from, const kit_row *r) {
     const kit_look *look = kit_now();
     paper q = *whole, *p = &q;
-    int h = kit_row_height(r);
-    box all = {0, y, whole->w, h};
+    const box all = row_all(whole, y, r), face = kit_row_face(all); /* each row is a block, as the rooms of the house */
     q.clip = box_cut(kit_clip(whole), all);
     if (box_empty(q.clip)) return;
     char fit[300];
-    int x = r->sign || r->pic ? KIT.words_x : KIT.edge + 4, rw = right_wide(r), end = right_end(p, r), room = end - x - (rw ? rw + 30 : 0), not = r->state == KIT_NOT;
+    const float mid = y + all.h / 2.f + 3; /* of its front: what stands beside each other has its middle there */
+    const int picture = r->sign || r->pic, x = all.x + (picture ? KIT.words_x : KIT.edge + 28), rw = right_wide(r), end = right_end(all, r), room = end - x - (rw ? rw + 30 : 0), not = r->state == KIT_NOT;
+    const int base = r->by_hand ? (int)(r->second ? mid - 6 : hand_at(mid, 43)) : type_at(r->second ? mid - 30 : mid, KIT.name_px); /* of its name; one line or two, they stand in the middle */
     uint8_t ink = not ? look->hint : look->text;
     kit_ground(p, all, from);
     kit_pen k = kit_take(p, seed_of(r->name));
+    kit_block(&k, face, kit_deep(face.h), KIT.pen_hold, 0);
     k.pale = not;
-    if (r->pic) kit_put(p, r->pic, KIT.picture_x, y + h / 2 - 3);
-    else if (r->sign) { kit_bare(p, (box){KIT.picture_x - 42, y + h / 2 - 42, 84, 78}), kit_sign(&k, r->sign, KIT.picture_x, y + h / 2 - 3); }
-    if (r->by_hand) kit_hand_fit(r->name, 43, room, fit, sizeof fit), kit_write(&k, fit, x, y + 93, 43, KIT_LEFT, 0, 1);
-    else kit_fit(KIT_BOLD, KIT.name_px, r->name, room, fit, sizeof fit), words(p, KIT_BOLD, KIT.name_px, x, y + (r->second ? 68 : 69), fit, ink);
-    if (rw) words(p, KIT_PLAIN, KIT.time_px, end - rw, y + (r->second ? 66 : r->by_hand ? 87 : 67), r->right, ink);
-    if (r->second) kit_fit(KIT_PLAIN, KIT.second_px, r->second, end - x, fit, sizeof fit), words(p, KIT_PLAIN, KIT.second_px, x, y + 124, fit, ink);
-    if (r->more) k.seed = 40, kit_sign(&k, SIGN_MORE, p->w - KIT.right - 12, y + h / 2.f);
-    if (!r->last) k = kit_take(p, seed_of(r->name) + 77), kit_line(&k, KIT_P({(float)KIT.edge, y + h - 6.f}, {p->w / 2.f, y + h - 4.f}, {(float)p->w - KIT.edge, y + h - 7.f}), KIT.pen_part, 1.3f, 1);
+    if (r->pic) kit_put(p, r->pic, all.x + KIT.picture_x, (int)mid);
+    else if (r->sign) kit_sign(&k, r->sign, all.x + KIT.picture_x, mid);
+    if (r->by_hand) kit_hand_fit(r->name, 43, room, fit, sizeof fit), kit_write(&k, fit, x, base, 43, KIT_LEFT, 0, 1);
+    else kit_fit(KIT_BOLD, KIT.name_px, r->name, room, fit, sizeof fit), kit_type(p, KIT_BOLD, KIT.name_px, x, base, fit, ink);
+    if (rw) kit_type(p, KIT_PLAIN, KIT.time_px, end - rw, r->second ? base : type_at(mid, KIT.time_px), r->right, ink); /* beside two lines it stands on the first one */
+    if (r->second) kit_fit(KIT_PLAIN, KIT.second_px, r->second, end - x, fit, sizeof fit), kit_type(p, KIT_PLAIN, KIT.second_px, x, base + 56, fit, ink);
+    if (r->more) k.seed = 40, kit_sign(&k, SIGN_MORE, all.x + all.w - KIT.right - 12, mid);
+    if (r->toggle) kit_switch(p, all.x + all.w - KIT.right - SWITCH, (int)mid - 2, 0, "", r->toggle - 1);
     if (r->marked) {
-        float X = 34, Y = y + 5, W = p->w - 68, H = h - 18;
-        k = kit_take(p, 630), kit_shape(&k, KIT_P({X, Y + 2}, {X + W, Y}, {X + W - 2, Y + H}, {X + 2, Y + H + 1}), KIT.pen_button, -1);
+        float X = face.x + 2, Y = face.y + 2, W = face.w - 5, H = face.h - 5;
+        kit_pt f[12];
+        k = kit_take(p, 630), kit_shape(&k, f, steps(X, Y, X + W, Y + H, 9, f), KIT.pen_button, -1);
     }
 }
 int kit_row_hit(const paper *p, int y, const kit_row *r, int x, int at_y, box *dark) {
-    box all = {0, y, p->w, kit_row_height(r)};
+    const box all = row_all(p, y, r);
     if (!box_has(all, x, at_y) || r->state == KIT_NOT) return -1;
-    tell(dark, all);
-    if ((r->sign || r->pic) && x < KIT.words_x - 20) return 1;
+    tell(dark, kit_row_face(all));
+    if ((r->sign || r->pic) && x < all.x + KIT.words_x - 20) return 1;
     int rw = right_wide(r);
-    return (rw || r->more) && x >= right_end(p, r) - rw - 24 ? 2 : 0;
+    return (rw || r->more || r->toggle) && x >= right_end(all, r) - (r->toggle ? 0 : rw + 24) ? 2 : 0;
 }
 
 /* ---- slider ---- */
@@ -157,13 +256,14 @@ void kit_slider(paper *p, const kit_slide *s) {
     if (!s->suns) {
         kit_line(&k, KIT_P({a, y}, {(a + b) / 2, y + 2}, {b, y - 1}), KIT.pen_hold, 1.3f, 1);
         if (l) kit_line(&k, KIT_P({a, y}, {(a + x) / 2, y + 1}, {x, y}), 11, 1.3f, 1);
-        kit_oval(&k, x, y - 1, 22, 22, 5.5f, 0);
+        kit_block(&k, (box){(int)x - 20, (int)y - 28, 46, 54}, 6, 3.6f, 0);
         return;
     }
     kit_sign(&k, SIGN_SUN, s->at.x + 34, y);
     big.k = 1.417f, big.x = s->at.x + s->at.w - 46, big.y = y, kit_sign(&big, SIGN_SUN, 0, 0), k.seed = 120;
-    if (l) kit_shape(&k, KIT_P({a - 6, y - 9}, {x, y - 10}, {x, y + 10}, {a - 7, y + 8}), 4, 1);
-    kit_line(&k, KIT_P({x, y}, {(x + b + 6) / 2, y + 2}, {b + 8, y}), 5, 1.3f, 1), kit_oval(&k, x, y, 30, 31, 6, 0);
+    kit_hollow(&k, (box){(int)a - 14, (int)y - 13, (int)(b - a) + 28, 28}, 5, 3);
+    if (l) kit_shape(&k, KIT_P({a - 8, y - 7}, {x, y - 7}, {x, y + 8}, {a - 8, y + 8}), 2, 1);
+    kit_block(&k, (box){(int)x - 27, (int)y - 37, 62, 70}, 7, 3.8f, 0);
 }
 int kit_slider_level(const kit_slide *s, int x) {
     float a, b, y;
@@ -177,7 +277,8 @@ int kit_slider_hit(const kit_slide *s, int x, int y) { return kit_hit(s->at, x, 
 void kit_sheet(paper *p, box b) {
     float x = b.x, y = b.y, r = b.x + b.w, d = b.y + b.h;
     kit_pen k = kit_take(p, 90);
-    kit_shape(&k, KIT_P({x + 7, y + 8}, {r - 8, y + 6}, {r - 6, d - 8}, {x + 6, d - 6}), KIT.pen_sheet, 0);
+    (void)x, (void)y, (void)r, (void)d;
+    kit_block(&k, (box){b.x + 3, b.y + 2, b.w - 5, b.h - 5}, 9, KIT.pen_sheet * .9f, 0);
 }
 enum { SHADOW = 16, NEAR = 6 }; /* so far the shadow reaches below the sheet, and so far it is dark */
 box kit_shadow_box(box b) { b.h += SHADOW - 6; return b; } /* its lower line lies 6 above the end of its box */
@@ -192,21 +293,28 @@ void kit_shadow(paper *p, box b) { /* so that he sees where the sheet ends. What
 }
 /* His rule: the tools for one thing open right beside that thing: below it, above it without room. Only where neither has room (many tools on a turned page) they lie at the end of the page. */
 static box beside(const paper *p, box thing, int rows, int w, int where, int top) {
-    int h = rows * KIT.menu_row + 2 * KIT.menu_pad, below = thing.y + thing.h + KIT.menu_away + h + 12 <= p->h, x = where - w / 2;
-    if (x + w > p->w - 24) x = p->w - 24 - w;
-    if (x < 24) x = 24;
-    int above = thing.y - KIT.menu_away - h, y = below ? thing.y + thing.h + KIT.menu_away : above >= top + 8 ? above : p->h - h - 12;
+    /* What belongs to a button of the header begins below the feet of whoever sits on it, in every app (his, 25 Dec 2026). */
+    const int under = thing.y == KIT.top + 40 && thing.h == KIT.button ? KIT.header + 16 : thing.y + thing.h + KIT.menu_away;
+    int h = rows * KIT.menu_row + 2 * KIT.menu_pad, below = under + h + 12 <= p->h, x = where - w / 2;
+    if (x + w > p->w - KIT.edge) x = p->w - KIT.edge - w;
+    if (x < KIT.edge) x = w > p->w - 2 * KIT.edge ? (p->w - w) / 2 : KIT.edge;
+    int above = thing.y - KIT.menu_away - h, y = below ? under : above >= top + 8 ? above : p->h - h - 12;
     return (box){x, y < top + 8 ? top + 8 : y, w, h};
 }
 /* The thing gets a ring, the box a tip that points at it. */
+enum { DEEP_MENU = 7 };
 static void bubble(paper *p, box b, box thing, int where) {
-    float x = b.x, y = b.y, w = b.w, h = b.h, e = 22, t = where < b.x + 50 ? b.x + 50 : where > b.x + b.w - 50 ? b.x + b.w - 50 : where, X = thing.x, Y = thing.y, W = thing.w, H = thing.h;
+    const float t = where < b.x + 60 ? b.x + 60 : where > b.x + b.w - 70 ? b.x + b.w - 70 : where, e = 22;
+    kit_pt f[12];
     kit_pen k = kit_take(p, 630);
-    kit_shape(&k, KIT_P({X + 4, Y + 6}, {X + W - 4, Y + 4}, {X + W - 6, Y + H - 6}, {X + 6, Y + H - 5}), KIT.pen_button, -1);
-    kit_bare(p, grown(b, 12)), k.seed = 640;
-    if (!box_empty(box_cut(b, thing))) kit_shape(&k, KIT_P({x, y + 2}, {x + w, y}, {x + w - 2, y + h}, {x + 2, y + h - 1}), KIT.pen_sheet, 0); /* it lies on the thing: the ring alone says whose it is */
-    else if (b.y >= thing.y + thing.h) kit_shape(&k, KIT_P({x, y + 2}, {t - e, y}, {(float)where, Y + H + 2}, {t + e, y + 1}, {x + w, y}, {x + w - 2, y + h}, {x + 2, y + h - 1}), KIT.pen_sheet, 0);
-    else kit_shape(&k, KIT_P({x, y + 2}, {x + w, y}, {x + w - 2, y + h}, {t + e, y + h}, {(float)where, Y - 2}, {t - e, y + h - 1}, {x + 2, y + h - 1}), KIT.pen_sheet, 0);
+    kit_shape(&k, f, steps(thing.x + 5, thing.y + 5, thing.x + thing.w - 5, thing.y + thing.h - 5, 9, f), KIT.pen_button, -1);
+    kit_bare(p, grown(b, 12)), k.seed = 640, kit_block(&k, b, DEEP_MENU, KIT.pen_sheet * .9f, 0);
+    if (!box_empty(box_cut(b, thing))) return; /* it lies on the thing: the ring alone says whose it is */
+    const int below = b.y >= thing.y + thing.h;
+    const float y = below ? b.y + DEEP_MENU / 2 + 3 : b.y + b.h - 3, far = below ? thing.y + thing.h + 2 : thing.y - 2, in = below ? 5 : -5;
+    kit_shape(&k, KIT_P({t - e, y + in}, {t - e, y}, {(float)where, far}, {t + e, y}, {t + e, y + in}), 0, 0);
+    if (below) kit_shape(&k, KIT_P({t + e, y}, {(float)where, far}, {t + e + 10, y - 4}), 2, 1);
+    kit_lines(&k, KIT_P({t - e, y}, {(float)where, far}, {t + e, y}), KIT.pen_sheet * .9f, 1, 1);
 }
 static int points_at(int where, box thing) { return where ? where : thing.x + thing.w / 2; }
 box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, m->n, m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing), m->top); }
@@ -230,14 +338,15 @@ int kit_menu_hit(const paper *p, const kit_menu *m, int x, int y, box *dark) {
     tell(dark, (box){b.x + 8, b.y + KIT.menu_pad + i * KIT.menu_row + 5, b.w - 16, KIT.menu_row - 7});
     return i;
 }
-static box ask_box(const paper *p, const kit_ask *a) { return beside(p, a->thing, 2, KIT.menu_w, points_at(0, a->thing), a->top); }
+static const char *asks(const kit_ask *a) { return a->question ? a->question : "Are you sure?"; }
+static box ask_box(const paper *p, const kit_ask *a) { const int need = kit_width(KIT_BOLD, 34, asks(a)) + 72; return beside(p, a->thing, 2, need > KIT.menu_w ? need : KIT.menu_w, points_at(0, a->thing), a->top); }
 static void ask_buttons(box b, box two[2]) { int w = (b.w - 68) / 2; two[0] = (box){b.x + 26, b.y + 96, w, 82}, two[1] = (box){b.x + 42 + w, b.y + 96, w, 82}; }
 box kit_ask_changed(const paper *p, const kit_ask *a) { return changed(p, ask_box(p, a), a->thing); }
 void kit_ask_draw(paper *p, const kit_ask *a) {
     box b = ask_box(p, a), two[2];
     char fit[200];
     ask_buttons(b, two), bubble(p, b, a->thing, points_at(0, a->thing));
-    kit_fit(KIT_BOLD, 34, a->question ? a->question : "Are you sure?", b.w - 52, fit, sizeof fit);
+    kit_fit(KIT_BOLD, 34, asks(a), b.w - 52, fit, sizeof fit);
     kit_text(p, KIT_BOLD, 34, b.x + (b.w - kit_width(KIT_BOLD, 34, fit)) / 2, b.y + 28, fit, kit_now()->text);
     kit_button(p, two[0], a->yes ? a->yes : "Remove", KIT_FREE), kit_button(p, two[1], a->no ? a->no : "Cancel", KIT_FREE);
 }
@@ -290,7 +399,7 @@ void kit_field_draw(paper *p, const kit_field *f) {
     char fit[200];
     kit_pen k = kit_take(p, 62);
     k.pale = f->state == KIT_NOT;
-    field_show(f, &s), hand_box(&k, (box){f->at.x + 4, f->at.y + 4, f->at.w - 8, f->at.h - 8}, KIT.pen_hold, 0);
+    field_show(f, &s), kit_hollow(&k, (box){f->at.x + 2, f->at.y + 2, f->at.w - 4, f->at.h - 4}, f->at.h >= 64 ? 6 : 5, KIT.pen_hold);
     if (s.t[0]) kit_text(p, KIT_PLAIN, s.px, s.x, s.top, s.t, f->state == KIT_NOT ? look->hint : look->text);
     else if (f->hint) kit_fit(KIT_PLAIN, s.px, f->hint, f->at.w - 2 * (s.x - f->at.x), fit, sizeof fit), kit_text(p, KIT_PLAIN, s.px, s.x + 6, s.top, fit, look->hint);
     if (s.cursor >= 0) kit_fill(p, (box){s.cursor + 1, s.top - 2, 4, s.px + 6}, look->text);
@@ -323,48 +432,33 @@ box kit_words(paper *p, const char *t, int x, int y) {
     if (b.y + b.h > p->h - 8) b.y = p->h - 8 - b.h;
     if (b.y < 8) b.y = 8;
     kit_pen k = kit_take(p, seed_of(t));
-    hand_box(&k, (box){b.x + 5, b.y + 5, b.w - 10, b.h - 10}, KIT.pen_hold, 1), k.turned = 1;
+    kit_pt f[12];
+    kit_shape(&k, f, steps(b.x + 5, b.y + 5, b.x + b.w - 5, b.y + b.h - 5, 7, f), KIT.pen_hold, 1), k.turned = 1;
     kit_write(&k, fit, b.x + b.w / 2.f, b.y + 40 + KIT.label * .4125f, KIT.label, KIT_MIDDLE, 0, 1);
     return b;
 }
 void kit_dots(paper *p, int x, int y, int pages, int page) {
     for (int i = 0; pages > 1 && i < pages; i++) {
         kit_pen k = kit_take(p, 300 + (unsigned)i);
-        float X = x + (i - (pages - 1) / 2.f) * 40;
-        if (i == page) kit_disc(&k, X, y, 10, 1); else kit_oval(&k, X, y, 8, 8, 3, 0);
+        const float X = x + (i - (pages - 1) / 2.f) * 44 - 4, Y = y + 3;
+        kit_solid(&k, KIT_P({X - 10, Y - 10}, {X + 10, Y - 10}, {X + 10, Y + 10}, {X - 10, Y + 10}), 6, 2.6f, i == page); /* small cubes; the one he is in is the negative */
     }
 }
 void kit_waits(paper *p, box b, const char *line) {
     char fit[200];
     kit_fit(KIT_PLAIN, KIT.name_px, line, b.w - 2 * KIT.edge, fit, sizeof fit);
-    words(p, KIT_PLAIN, KIT.name_px, b.x + (b.w - kit_width(KIT_PLAIN, KIT.name_px, fit)) / 2, b.y + 100, fit, kit_now()->hint);
+    kit_type(p, KIT_PLAIN, KIT.name_px, b.x + (b.w - kit_width(KIT_PLAIN, KIT.name_px, fit)) / 2, b.y + 100, fit, kit_now()->hint);
 }
-/* d dots along the outline of a box with round corners, from the left end of its upper side on, with the clock. */
-static kit_pt round_at(box b, float r, float d) {
-    static const float along[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}; /* so runs each side */
-    const float quarter = (float)M_PI / 2 * r;
-    for (int side = 0;; side = (side + 1) % 4) {
-        const float *go = along[side], out[2] = {go[1], -go[0]}, length = (side % 2 ? b.h : b.w) - 2 * r;
-        const int right = side == 1 || side == 2, low = side >= 2;
-        float x = right ? b.x + b.w - r : b.x + r, y = low ? b.y + b.h - r : b.y + r; /* the middle of the corner where it begins */
-        if (d < length) return (kit_pt){x + r * out[0] + d * go[0], y + r * out[1] + d * go[1]};
-        d -= length, x += length * go[0], y += length * go[1];
-        if (d < quarter) return (kit_pt){x + r * (out[0] * cosf(d / r) + go[0] * sinf(d / r)), y + r * (out[1] * cosf(d / r) + go[1] * sinf(d / r))};
-        d -= quarter;
-    }
-}
-/* What somebody says: a box with very round corners, drawn once round from one side of its tip to the other. */
+/* What somebody says: a block, and its tip. */
 static void speech(paper *p, box b, float tip_x, float tip_y) {
-    enum { N = 28, ROUND = 74, GAP = 26 };
-    const float r = fminf(ROUND, b.h / 2.f), w = b.w - 2 * r, h = b.h - 2 * r, quarter = (float)M_PI / 2 * r, all = 2 * (w + h) + 4 * quarter;
-    const float at = fminf(fmaxf(tip_x - b.x - r, GAP + 14), w - GAP - 14), from = tip_y < b.y ? at : w + quarter + h + quarter + w - at; /* where the tip leaves it */
-    kit_pt c[N];
-    for (int i = 0; i < N; i++) c[i] = round_at(b, r, from + GAP + (all - 2 * GAP) * i / (N - 1));
-    kit_bare(p, grown(b, 12));
-    const kit_pt tip = {tip_x, tip_y}, one = c[N - 1], two = c[0];
+    enum { GAP = 24, DEEP = 9 };
+    const int above = tip_y < b.y;
+    const float at = fminf(fmaxf(tip_x, b.x + GAP + 30), b.x + b.w - DEEP - GAP - 30), y = above ? b.y + DEEP / 2 + 3 : b.y + b.h - 3, in = above ? 6 : -6;
     kit_pen k = kit_take(p, 641);
-    kit_shape(&k, KIT_P(one, tip, two), 0, 0), kit_line(&k, c, N, KIT.pen_sheet, 1.3f, 1);
-    kit_line(&k, KIT_P(one, {tip.x + (one.x - tip.x) * .45f, tip.y + (one.y - tip.y) * .3f}, tip, tip, {tip.x + (two.x - tip.x) * .55f, tip.y + (two.y - tip.y) * .4f}, two), KIT.pen_sheet, .6f, 1);
+    kit_bare(p, grown(b, 12)), kit_block(&k, b, DEEP, KIT.pen_sheet * .9f, 0);
+    kit_shape(&k, KIT_P({at - GAP, y + in}, {at - GAP, y}, {tip_x, tip_y}, {at + GAP, y}, {at + GAP, y + in}), 0, 0);
+    if (above) kit_shape(&k, KIT_P({at + GAP, y}, {tip_x, tip_y}, {at + GAP + 12, y - 5}), 2, 1);
+    kit_lines(&k, KIT_P({at - GAP, y}, {tip_x, tip_y}, {at + GAP, y}), KIT.pen_sheet * .9f, 1, 1);
 }
 /* The line as large as it fits; what follows its first full stop stands below, smaller. */
 void kit_empty(paper *p, box b, const char *line, int speaker_x) {
@@ -380,7 +474,7 @@ void kit_empty(paper *p, box b, const char *line, int speaker_x) {
         kit_hand_fit(t[i], size[i], room, fit[i], sizeof fit[i]), wide = fmaxf(wide, kit_hand_width(fit[i], size[i]));
     }
     const int w = (int)fmaxf(wide + 2 * PAD, 420), h = second[0] ? 220 : 164, y = b.y + (speaker_x ? UP : 60), last = b.x + b.w - KIT.edge - w;
-    int x = b.x + (b.w - w) / 2 + (speaker_x ? 0 : 84), man = b.x + b.w / 2 - MAN;
+    int x = b.x + (b.w - w) / 2, man = b.x + b.w / 2 - MAN;
     x = x > last ? last : x;
     if (speaker_x) speech(p, (box){x, y, w, h}, speaker_x, b.y + 14);
     else {
@@ -395,15 +489,15 @@ void kit_bar(paper *p, box w, long top, long all) {
     long bar = (long)((long long)w.h * w.h / all), last = all - w.h;
     if (bar < 60) bar = w.h < 60 ? w.h : 60;
     top = top < 0 ? 0 : top > last ? last : top;
-    kit_fill(p, (box){w.x + w.w - 18, w.y + (int)((long long)(w.h - bar) * top / last), 6, (int)bar}, kit_now()->line);
+    kit_fill(p, (box){w.x + w.w - 9, w.y + (int)((long long)(w.h - bar) * top / last), 6, (int)bar}, kit_now()->line);
 }
 
 /* ---- the Control Panel ---- */
 static const uint8_t panel_sign[8] = {SIGN_WIFI, SIGN_DARK, SIGN_ROTATE, SIGN_SHOT, SIGN_CLEAN, SIGN_SLEEP, SIGN_RESTART, SIGN_POWER};
-static const box panel_at = {24, 64, 1024, 308};
+static const box panel_at = {24, 44, 1024, 580}; /* what he uses often is big and says its name, the rest small; what switches the Kindle off stands apart (his, 25 Dec 2026) */
+static const box symbol_at[8] = {{72, 296, 436, 152}, {532, 296, 220, 152}, {776, 296, 220, 152}, {72, 494, 124, 92}, {220, 494, 124, 92}, {368, 494, 124, 92}, {724, 494, 124, 92}, {872, 494, 124, 92}};
 box kit_panel_box(void) { return kit_shadow_box(panel_at); }
-kit_slide kit_panel_light(const kit_panel *s) { return (kit_slide){{60, 132, 952, 88}, s->level, 10, 1}; }
-static box symbol_box(int i) { return (box){60 + KIT.symbol_step * i, 240, KIT.symbol, KIT.symbol}; }
+kit_slide kit_panel_light(const kit_panel *s) { return (kit_slide){{64, 158, 936, 88}, s->level, 10, 1}; }
 static void linked(paper *p, float x, float y) { /* the computer is there: a laptop, as in Home's bar */
     kit_pen k = kit_take(p, 52);
     kit_shape(&k, KIT_P({x + 5, y}, {x + 30, y}, {x + 30, y + 16}, {x + 5, y + 16}), 3, 0), kit_lines(&k, KIT_P({x - 1, y + 22}, {x + 35, y + 22}), 3.6f, .6f, 1);
@@ -415,31 +509,40 @@ static void battery(paper *p, float x, float y, int percent, int charging) {
     if (w >= 1) kit_shape(&k, KIT_P({x + 4, y + 4}, {x + 4 + w, y + 4}, {x + 4 + w, y + 14}, {x + 4, y + 14}), 3, 1);
     for (int v = 0; v < 2 && charging; v++) kit_lines(&k, KIT_P({x + 21, y - 6}, {x + 13, y + 9}, {x + 22, y + 7}, {x + 14, y + 23}), v ? 3.6f : 9, .4f, v); /* a bolt with a free edge */
 }
-void kit_panel_draw(paper *p, const kit_panel *s) {
+static void tile(paper *p, box b, int sign, int state, const char *name, const char *more) { /* more: a second line, and all of it beside the sign instead of below it */
     char fit[64];
-    kit_shadow(p, panel_at), kit_sheet(p, panel_at);
+    kit_pen k = kit_take(p, 200 + (unsigned)sign);
+    const int deep = kit_deep(b.h);
+    const box f = kit_front(b, deep);
+    const float mx = f.x + f.w / 2.f, my = f.y + f.h / 2.f;
+    k.pale = state == KIT_NOT, kit_block(&k, b, deep, KIT.pen_button, state == KIT_ON), k.turned = state == KIT_ON;
+    k.k = more ? 1.5f : 1.25f, k.x = more ? f.x + 76.f : mx, k.y = more ? my : my - 20, kit_sign(&k, sign, 0, 0), k.k = 1, k.x = k.y = 0;
+    if (!more) { kit_write(&k, name, mx, f.y + f.h - 20.f, 25.6f, KIT_MIDDLE, 0, 1); return; }
+    kit_write(&k, name, f.x + 148.f, my - 6, 30.4f, KIT_LEFT, 0, 1), kit_hand_fit(more, 24, f.w - 170, fit, sizeof fit), kit_write(&k, fit, f.x + 148.f, my + 36, 24, KIT_LEFT, 0, 1);
+}
+void kit_panel_draw(paper *p, const kit_panel *s) {
+    kit_sheet(p, panel_at);
     kit_pen k = kit_take(p, 91);
-    float x = s->time ? kit_write(&k, s->time, 60, 116, 24, KIT_LEFT, 0, 1) + 14 : 60;
-    if (x < 160) x = 160;
-    if (s->date) x = kit_write(&k, s->date, x, 116, 20.8f, KIT_LEFT, 0, 1);
-    battery(p, 974, 92, s->battery, s->charging);
+    float x = s->time ? kit_write(&k, s->time, 72, 124, 24, KIT_LEFT, 0, 1) + 14 : 72;
+    if (x < 172) x = 172;
+    if (s->date) kit_write(&k, s->date, x, 124, 20.8f, KIT_LEFT, 0, 1);
+    battery(p, 950, 100, s->battery, s->charging);
     char percent[8];
     snprintf(percent, sizeof percent, "%d%%", s->battery < 0 ? 0 : s->battery > 100 ? 100 : s->battery);
-    kit_hand(p, percent, 962, 116, 20.8f, KIT_RIGHT);
-    int end = 962 - (int)ceilf(kit_hand_width(percent, 20.8f)) - 24;
-    if (s->computer) linked(p, (float)end - 34, 94), end -= 34 + 24;
-    if (s->net) kit_hand_fit(s->net, 20.8f, end - (int)x - 40, fit, sizeof fit), kit_hand(p, fit, (float)end, 116, 20.8f, KIT_RIGHT);
+    kit_hand(p, percent, 938, 124, 20.8f, KIT_RIGHT);
+    int end = 938 - (int)ceilf(kit_hand_width(percent, 20.8f)) - 24;
+    if (s->computer) linked(p, (float)end - 34, 102);
     kit_slide l = kit_panel_light(s);
     kit_slider(p, &l);
     int wifi = s->state[0] != KIT_ON ? SIGN_NO_WIFI : s->wifi == 1 ? SIGN_WIFI_1 : s->wifi == 2 ? SIGN_WIFI_2 : SIGN_WIFI;
-    for (int i = 0; i < 8; i++) kit_symbol(p, symbol_box(i), i ? panel_sign[i] : wifi, s->state[i]);
+    tile(p, symbol_at[0], wifi, s->state[0], "Wi-Fi", s->net ? s->net : s->state[0] == KIT_ON ? "Not connected" : "Off");
+    tile(p, symbol_at[1], SIGN_DARK, s->state[1], "Dark", 0), tile(p, symbol_at[2], SIGN_ROTATE, s->state[2], "Rotate", 0);
+    for (int i = 3; i < 8; i++) kit_symbol(p, symbol_at[i], panel_sign[i], s->state[i]);
 }
 int kit_panel_hit(const kit_panel *s, int x, int y, box *dark) {
-    box b[8];
     if (!box_has(panel_at, x, y)) return -1;
-    for (int i = 0; i < 8; i++) b[i] = symbol_box(i);
-    int n = kit_nearest(b, 8, x, y);
+    int n = kit_nearest(symbol_at, 8, x, y);
     if (n < 0 || s->state[n] == KIT_NOT) return n < 0 && box_has(kit_panel_light(s).at, x, y) ? PANEL_LIGHT : PANEL_SHEET;
-    tell(dark, b[n]);
+    tell(dark, symbol_at[n]);
     return n;
 }

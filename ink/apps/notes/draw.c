@@ -31,7 +31,7 @@ static box row_tool(const notes *n, int i, int delete) { return (box){ink_all(n-
 
 static kit_head head(const notes *n, char title[40]) {
     const int w = ink_all(n->a).w;
-    if (n->page == NOTE) return (kit_head){.title = "Note", .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, KIT_FREE, KIT_FREE}, .w = w};
+    if (n->page == NOTE) return (kit_head){.title = "Note", .end = UNDO_X - 24, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, KIT_FREE, KIT_FREE}, .w = w};
     if (!n->choosing) return (kit_head){.title = "Notes", .who = &who, .who_x = WHO_X, .tool = {0, 0, "+ New note"}, .w = w};
     snprintf(title, 40, "%d selected", n->count);
     return (kit_head){.title = title, .who = &who, .who_x = 560, .tool = {0, "Share", "Delete"}, .state = {0, n->count ? KIT_FREE : KIT_NOT, n->count ? KIT_FREE : KIT_NOT}, .w = w};
@@ -115,12 +115,7 @@ static void when_words(char *out, size_t room, time_t t, time_t now) {
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, "%-d %b", &a);
 }
-static void choose_mark(paper *p, int y, int on) {
-    float x = KIT.picture_x;
-    kit_pen k = kit_take(p, 77);
-    kit_shape(&k, KIT_P({x - 23, y - 22.f}, {x + 24, y - 23.f}, {x + 23, y + 23.f}, {x - 24, y + 22.f}), KIT.pen_hold, on);
-    if (on) kit_lines(&k, KIT_P({x - 12, y + 1.f}, {x - 3, y + 11.f}, {x + 13, y - 11.f}), 5.5f, .8f, 0);
-}
+static void choose_mark(paper *p, int y, int on) { kit_check(p, KIT.picture_x, y, on); }
 static void list_rows(const notes *n, paper *p, int from, int to) {
     static const uint8_t nothing[2];
     static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
@@ -134,7 +129,7 @@ static void list_rows(const notes *n, paper *p, int from, int to) {
         kit_row r = {.name = t->title[0] ? t->title : "Untitled", .second = t->line, .right = when, .last = i == n->many - 1, .pic = n->choosing ? &no_pic : 0};
         if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, p->w - TOOLS_W - 74, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, p->w - TOOLS_W - 74, line, sizeof line), r.name = title, r.second = line, r.right = 0;
         kit_row_draw(p, y, from, &r);
-        if (n->choosing) choose_mark(p, y + 86, n->chosen[i]);
+        if (n->choosing) choose_mark(p, y + KIT.row_two / 2 + 3, n->chosen[i]);
         for (int k = 0; tools && k < 2; k++) { box b = row_tool(n, i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
     }
 }
@@ -197,6 +192,6 @@ void notes_draw(ink_app *a, paper *p, box part) {
         if (!few) kit_header(p, &h);
         if (n->page == NOTE) signs(n, p);
     }
-    if (n->line[0] && part.y < w.y && part.y + part.h > TOP) kit_bare(p, (box){0, TOP, p->w, LINE_H}), kit_text(p, KIT_BOLD, 30, KIT.edge, TOP + 10, n->line, kit_now()->text);
+    if (n->line[0] && part.y < w.y && part.y + part.h > TOP) kit_says(p, (box){0, TOP, p->w, LINE_H}, n->line, p->w - 2 * KIT.edge);
     if (n->asks) kit_ask_draw(p, &(kit_ask){.thing = n->ask_at});
 }

@@ -7,7 +7,7 @@
 #include "../../text/text.h"
 
 enum { PX = 28, CELL_W = 13, LINE_H = 34, LEFT = 12, /* the letters of v1.0 */
-       TOP = 118, HEAD_LINE = 107,                   /* the header is lower than that of other apps: every line counts here */
+       TOP = 118,                                    /* the header is lower than that of other apps: every line counts here */
        FRAME_MS = 100, REST_MS = 350,                /* while text runs it is painted 10 times a second at most; so long after that once more, in full */
        TURN_MS = 300,                                /* so long the page may wait for the lines of its new width: else he sees it empty for a moment */
        MANY = 3,                                     /* so many lines changed at once, soon after the last time: text runs */

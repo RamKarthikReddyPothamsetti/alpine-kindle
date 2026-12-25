@@ -7,7 +7,8 @@ static float feet(void) { return (float)KIT.top + 143; }
 static const struct { float duck, arm; int smiles; } POSE[CRAB_PICTURES] = { /* arm: how far it is up, in radians */
     {.5f, 0, 0}, {1, 0, 0}, {.7f, 0, 0}, {0, .35f, 1}, {0, .9f, 1}, {0, 1.05f, 1}, {0, .45f, 1}, {0, 1.05f, 1}, {0, .45f, 1}, {0, 1.05f, 1}, {0, .45f, 1}, {0, 1.05f, 1}, {0, .9f, 1}, {0, .35f, 1}, {.6f, 0, 1}, {.3f, 0, 0}};
 
-box crab_box(void) { return (box){CRAB_X - 80, KIT.top + 37, 160, 110}; }
+int crab_feet(void) { return KIT.top + 145; }
+box crab_box(void) { return (box){CRAB_X - 80, KIT.top + 28, 160, 119}; }
 void crab_draw(paper *p, int picture) {
     int moves = picture >= 0 && picture < CRAB_PICTURES;
     float duck = moves ? POSE[picture].duck : 0, arm = moves ? POSE[picture].arm : 0, up = arm > 0 ? 4 : 0;
@@ -21,7 +22,7 @@ void crab_draw(paper *p, int picture) {
     for (int i = 0; i < N; i++) q[i].y *= 1 - .2f * duck;
     kit_pen k = kit_take(p, 1105);
     k.k = .7f, k.x = CRAB_X, k.y = feet() - up;
-    kit_shape(&k, q, N, 4.5f, 0);
+    kit_solid(&k, q, N, 14, 3.8f, 0);
     for (int d = -1; d <= 1; d += 2) {
         float x = (float)d, low = 1 - .2f * duck;
         if (moves && POSE[picture].smiles) kit_lines(&k, KIT_P({x * 43 - 10, -82}, {x * 43, -98}, {x * 43 + 10, -82}), 5, .5f, 1);

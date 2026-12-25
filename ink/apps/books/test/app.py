@@ -64,7 +64,7 @@ class Books(Sim):
     def rotate(self):
         """With Rotate in the Control Panel, which is pulled down from the right end of the upper edge."""
         self.side = self.state()['turned'] == '1'; wide = H if self.side else W
-        self.swipe(wide - 150, 20, wide - 150, 400); self.tap(354 + (wide - W) // 2, 330); self.side = self.state()['turned'] == '1'; return self.settled(.3) # the panel goes by itself
+        self.swipe(wide - 150, 20, wide - 150, 400); self.tap(880 + (wide - W) // 2, 372); self.side = self.state()['turned'] == '1'; return self.settled(.3) # the panel goes by itself
     def next(self): self.tap(900, 700); return self.settled(.3)
     def prev(self): self.tap(100, 700); return self.settled(.3)
     def saved(self, name): time.sleep(2.3); return self.kept(name) # a new place is written two seconds after the last turn

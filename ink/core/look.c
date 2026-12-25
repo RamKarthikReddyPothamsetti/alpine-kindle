@@ -17,7 +17,14 @@ void look_where(paper *p, box w, int top, int rows) {
 }
 void look_starts(paper *p, const char *name) { kit_hand(p, name, p->w / 2.f, p->h * .48f, 48, KIT_MIDDLE); }
 
-void look_pressed(paper *p, box b) {
+void look_pressed(paper *p, box b, int block) { /* block: a button lies in it. Then only its own shape turns, and it stays a block */
+    const box all = block == 2 ? kit_row_face(b) : b;
     b = box_cut(b, p->clip);
-    for (int y = b.y; y < b.y + b.h; y++) for (int x = b.x; x < b.x + b.w; x++) p->px[(long)y * p->stride + x] ^= 255;
+    for (int y = b.y; y < b.y + b.h; y++) {
+        int from = b.x, to = b.x + b.w;
+        if (block && !kit_block_row(all, y, &from, &to)) continue;
+        if (from < b.x) from = b.x;
+        if (to > b.x + b.w) to = b.x + b.w;
+        for (int x = from; x < to; x++) p->px[(long)y * p->stride + x] ^= 255;
+    }
 }

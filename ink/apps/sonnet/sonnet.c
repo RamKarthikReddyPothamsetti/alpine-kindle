@@ -12,12 +12,21 @@ enum { NO = 0x15, PIECE = 16, STOP, SAY_TALKS, SAY_TALK }; /* line/PROTOCOL.md: 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static const char *from_env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
 static void alarm_set(sonnet *s) {
-    double t = 0, all[] = {s->due, s->says_until, s->word_until, s->wave_at}, now = now_ms();
-    for (int i = 0; i < 4; i++) if (all[i] && (!t || all[i] < t)) t = all[i];
+    double t = 0, all[] = {s->due, s->says_until, s->word_until, s->wave_at, s->act.at, s->hunt.at}, now = now_ms();
+    for (int i = 0; i < 6; i++) if (all[i] && (!t || all[i] < t)) t = all[i];
     ink_timer(s->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
 }
 
 static void wave(sonnet *s, int picture) { s->waves = picture > CRAB_PICTURES ? 0 : picture, s->wave_at = s->waves ? now_ms() + CRAB_MS : 0, ink_change(s->a, crab_box()); }
+
+static void act_change(sonnet *s, int act) { ink_change(s->a, act_box(act, CRAB_X, crab_feet(), ACT_DOT)); }
+static void hunt_change(sonnet *s) { const box b = act_box(ACT_WIFI, 0, HUNT_FOOT, HUNT_DOT); ink_rows(s->a, b.y, b.y + b.h); }
+static void crab_acts(sonnet *s) { /* each tap: another act, never the same twice in a row */
+    if (s->act.act) act_change(s, s->act.act - 1);
+    if (s->waves) s->waves = 0, s->wave_at = 0;
+    act_begin(&s->act, s->next_act, now_ms()), act_change(s, s->next_act), ink_change(s->a, crab_box()), s->next_act = (s->next_act + 1) % ACTS_OF_HIS;
+    alarm_set(s);
+}
 
 /* ---- the paper ---- */
 
@@ -357,6 +366,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     switch (hit) {
     case HIT_BACK: if (s->page == TALK && !s->from_outside) list_open(s); else if (s->page == RENAME) rename_ends(s, 0); else ink_leave(a); break;
     case HIT_NEW: talk_new(s); break;
+    case HIT_CRAB: crab_acts(s); break;
     case HIT_STOP: snprintf(id, sizeof id, "%016llx", (unsigned long long)s->answering), tell(s, STOP, id); break;
     case HIT_CANCEL: case HIT_SAVE: rename_ends(s, hit == HIT_SAVE); break;
     case HIT_ROW: talk_opens(s, s->k.item[which].id, 0); break;
@@ -376,7 +386,7 @@ static void held(ink_app *a, int x, int y, int row) {
     int which, hit = sonnet_hit(s, x, y, row, &dark, &which), a_, b_, c_;
     if (s->menu_n || s->holds) return;
     word_away(s);
-    if (hit == HIT_ROW) { menu_open(s, box_cut((box){34, dark.y + w.y - a->place + 3, dark.w - 68, dark.h - 6}, w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
+    if (hit == HIT_ROW) { menu_open(s, box_cut((box){KIT.edge, dark.y + w.y - a->place + 3, dark.w - 2 * KIT.edge, dark.h - 6}, w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
     if (hit != HIT_PAPER || !s->said.t.len) return;
     text_news(&s->said.t, &a_, &b_, &c_), spot(s, &x, &row); /* what is old news is on the paper already */
     if (row >= 0 && text_hold(&s->said.t, x, row)) s->holds = 1, marks_new(s);
@@ -490,7 +500,7 @@ static void clip(ink_app *a, int fd) { sonnet *s = a->me; int n = take(fd, s->wo
 /* "talk LIST_PLACE KEYS OUTSIDE ID", or "list" */
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     sonnet *s = a->me;
-    s->here = s->waves = 0, s->wave_at = 0, draft_keep(s);
+    s->here = s->waves = 0, s->wave_at = 0, s->act = s->hunt = (act_play){0}, draft_keep(s);
     if (s->page == TALK && (!s->fresh || s->line.len || s->k.asks)) snprintf(place, WIRE_TEXT, "talk %d %d %d %s", s->list_place, s->keys, s->from_outside, s->id);
     else snprintf(place, WIRE_TEXT, "list");
 }
@@ -517,7 +527,7 @@ static void show(ink_app *a, const char *place, int kind) {
         if (here != s->went) s->follow = -1, page_new(s, here);
     } else if (kind == WIRE_NEW) page_new(s, here);
     else if (s->keys) keys_tell(s);
-    if (!s->here && !ink_saver(a)) wave(s, 1), alarm_set(s);
+    if (!s->here && !ink_saver(a)) { wave(s, 1); if (hunts(s)) act_begin(&s->hunt, ACT_WIFI, now_ms()); alarm_set(s); }
     s->here = 1;
     ink_talk(a, LINE_ASK, 0, ""); /* the answer says whether the computer is there, and then we ask it for all that may have changed */
 }
@@ -525,6 +535,9 @@ static void timer(ink_app *a) {
     sonnet *s = a->me;
     double now = now_ms();
     if (s->wave_at && now >= s->wave_at) wave(s, s->waves + 1);
+    const int act = s->act.act - 1;
+    if (act_goes(&s->act, now)) { act_change(s, act); if (!s->act.act) ink_change(a, crab_box()); }
+    if (act_goes(&s->hunt, now)) hunt_change(s);
     if (s->word_until && now >= s->word_until) word_away(s);
     if (s->says_until && now >= s->says_until) says_away(s);
     if (s->due && now >= s->due) grows(s);

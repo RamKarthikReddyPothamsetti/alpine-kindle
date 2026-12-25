@@ -17,10 +17,10 @@ static void way_sign(paper *p, float x, float y, int computer) {
     kit_lines(&k, KIT_P({x + 41, y + 9}, {x + 36, y}), 2.6f, .2f, 1), kit_lines(&k, KIT_P({x + 41, y + 9}, {x + 47, y + 1}), 2.6f, .2f, 1);
 }
 static box try_button(const web *w) { return (box){ink_all(w->a).w - MARGIN - 250, 262, 250, 84}; }
-/* The bar: where each tool begins, and what it looks like. */
-static const struct { int hit, x, end, sign; } tools[] = {{HIT_BACK, 0, 92, SIGN_BACK}, {HIT_FORWARD, 92, 184, SIGN_FORWARD}, {HIT_ADDRESS, 184, 700, SIGN_NONE}, {HIT_RELOAD, 700, 792, SIGN_RELOAD}, {HIT_SAVE, 792, 884, SIGN_SAVE},
-    {HIT_ZOOM, 884, 976, SIGN_NONE}, {HIT_COMPUTER, 976, WIRE_W, SIGN_SEND}};
-enum { TOOLS = sizeof tools / sizeof *tools, ADDRESS_X = 190, ADDRESS_END = 788, WIDE_X = 104, WIDE_END = 1048 };
+/* The bar: where a finger finds each tool, its middle, and what it looks like. The first begins 56 from the left edge, the last ends 56 from the right one, and 32 lie between any two. */
+static const struct { int hit, x, end, at, sign; } tools[] = {{HIT_BACK, 0, 120, 80, SIGN_BACK}, {HIT_FORWARD, 120, 200, 160, SIGN_FORWARD}, {HIT_ADDRESS, 200, 676, 0, SIGN_NONE}, {HIT_RELOAD, 676, 776, 722, SIGN_RELOAD},
+    {HIT_SAVE, 776, 862, 819, SIGN_SAVE}, {HIT_ZOOM, 862, 946, 904, SIGN_NONE}, {HIT_COMPUTER, 946, WIRE_W, 989, SIGN_SEND}};
+enum { TOOLS = sizeof tools / sizeof *tools, ADDRESS_X = 216, ADDRESS_END = 760, WIDE_X = 136, WIDE_END = 1016 };
 
 static int can(const web *w, int hit) {
     if (hit == HIT_BACK) return 1; /* with nothing left to go back to it leaves the app */
@@ -107,7 +107,7 @@ static void host_of(const web *w, char *out, int room) { /* the site's name; wit
 }
 kit_field address_field(const web *w) {
     int types = w->keys == KEYS_ADDRESS;
-    return (kit_field){.at = types ? (box){WIDE_X, STRIP + 4, WIDE_END - WIDE_X, 56} : (box){ADDRESS_X, STRIP + 4, ADDRESS_END - ADDRESS_X, 56}, .text = types ? w->typed : "", .hint = types ? w->shows == PAGE && w->url[0] ? w->url : "Address or search" : 0,
+    return (kit_field){.at = types ? (box){WIDE_X, STRIP, WIDE_END - WIDE_X, 56} : (box){ADDRESS_X, STRIP, ADDRESS_END - ADDRESS_X, 56}, .text = types ? w->typed : "", .hint = types ? w->shows == PAGE && w->url[0] ? w->url : "Address or search" : 0,
                        .cursor = types ? w->address.cur : -1, .state = can(w, HIT_ADDRESS) || types ? KIT_FREE : KIT_NOT};
 }
 /* The line under the bar, under the title of the favourites, or at the top of the glass gets thick from the left while a page comes. */
@@ -118,30 +118,30 @@ static void loading_draw(const web *w, paper *p) {
 }
 static void bar_draw(web *w, paper *whole) {
     paper q = *whole, *p = &q;
-    float cy = STRIP + 32;
+    float cy = STRIP + 28;
     q.clip = box_cut(whole->clip, (box){0, 0, p->w, BAR_H});
     if (box_empty(q.clip)) return;
     kit_bare(p, (box){0, 0, p->w, BAR_H});
     kit_pen k = kit_take(p, 20);
-    kit_line(&k, KIT_P({508, 27}, {536, 13}, {536, 13}, {564, 26}), 5, 1, 1); /* a tap up here folds it away */
+    kit_line(&k, KIT_P({508, 22}, {536, 8}, {536, 8}, {564, 21}), 4, 1, 1); /* a tap up here folds it away */
     kit_field f = address_field(w);
     kit_field_draw(p, &f);
     for (int i = 0; i < TOOLS; i++) {
-        int x = (tools[i].x + tools[i].end) / 2;
+        int x = tools[i].at;
         if (w->keys == KEYS_ADDRESS && tools[i].hit != HIT_BACK) continue;
         k.seed = 21 + (unsigned)i, k.pale = !can(w, tools[i].hit);
-        if (tools[i].sign) kit_sign(&k, tools[i].sign, tools[i].hit == HIT_RELOAD ? 748 : (float)x, cy);
+        if (tools[i].sign) kit_sign(&k, tools[i].sign, (float)x, cy);
         else if (tools[i].hit == HIT_ZOOM) {
             int on = w->size > 200 && !k.pale;
-            if (on) kit_shape(&k, KIT_P({x - 38.f, STRIP + 6}, {x + 38.f, STRIP + 5}, {x + 39.f, BAR_H - 8}, {x - 39.f, BAR_H - 8}), 4, 1);
-            k.turned = on, kit_write(&k, "Aa", (float)x, STRIP + 47, 32, KIT_MIDDLE, 0, 1), k.turned = 0;
+            if (on) kit_shape(&k, KIT_P({x - 38.f, STRIP + 2}, {x + 38.f, STRIP + 2}, {x + 38.f, STRIP + 54}, {x - 38.f, STRIP + 54}), 4, 1);
+            k.turned = on, kit_write(&k, "Aa", (float)x, STRIP + 44, 32, KIT_MIDDLE, 0, 1), k.turned = 0;
         }
     }
     if (w->keys != KEYS_ADDRESS) {
         char host[200], fit[200];
-        host_of(w, host, sizeof host), kit_fit(KIT_PLAIN, 28, host[0] ? host : "Address or search", 448, fit, sizeof fit);
-        way_sign(p, ADDRESS_X + 20, STRIP + 19, w->there && !w->alone);
-        kit_text(p, KIT_PLAIN, 28, ADDRESS_X + 80, STRIP + 17, fit, host[0] && can(w, HIT_ADDRESS) ? kit_now()->text : kit_now()->hint);
+        host_of(w, host, sizeof host), kit_fit(KIT_PLAIN, 28, host[0] ? host : "Address or search", 400, fit, sizeof fit);
+        way_sign(p, ADDRESS_X + 20, STRIP + 15, w->there && !w->alone);
+        kit_text(p, KIT_PLAIN, 28, ADDRESS_X + 80, STRIP + 13, fit, host[0] && can(w, HIT_ADDRESS) ? kit_now()->text : kit_now()->hint);
     }
     kit_rule(p, 0, p->w, BAR_H - 3, 4.5f, 31), loading_draw(w, p);
 }

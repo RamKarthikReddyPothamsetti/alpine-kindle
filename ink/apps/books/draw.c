@@ -34,23 +34,28 @@ static int lines(paper *p, int px, box at, int row, const char *text, int from) 
 
 box rows_window(const books *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, page_w(n), ink_all(n->a).h - y}; }
 int row_high(const books *n) { return n->where == CHAPTERS ? KIT.row_one : KIT.row_two; }
-box row_on_page(const books *n, int i) { return (box){34, i * KIT.row_two + 5 + rows_window(n).y - n->a->place, page_w(n) - 68, KIT.row_two - 18}; }
+box row_on_page(const books *n, int i) { return kit_row_face((box){0, i * KIT.row_two + rows_window(n).y - n->a->place, page_w(n), KIT.row_two}); }
 box ask_box(const books *n) { paper p = page_size(n); return kit_ask_changed(&p, &(kit_ask){.thing = n->thing}); }
 box menu_box(const books *n) { paper p = page_size(n); return kit_menu_changed(&p, &n->menu); }
+/* Its three signs: all of them as high as each other (SIGN_TOP to SIGN_FOOT), 44 between them, and the last one ends at the edge of the page. The answer: the middle of one. */
+enum { SIGN_TOP = 47, SIGN_FOOT = 102, SIGN_AWAY = 44, BOOK_W = 46, RIBBON_W = 36, AA = 54 };
+static int sign_x(const books *n, int hit) {
+    const int end = page_w(n) - KIT.edge, aa = (int)kit_hand_width("Aa", AA);
+    return hit == HIT_RIBBON ? end - RIBBON_W / 2 : hit == HIT_LETTERS ? end - RIBBON_W - SIGN_AWAY - aa / 2 : end - RIBBON_W - 2 * SIGN_AWAY - aa - BOOK_W / 2;
+}
+enum { SCROLL_W = 260 }; /* the switch ends at the edge */
+static int scroll_x(const books *n) { return page_w(n) - KIT.edge - SCROLL_W; }
 static box top_box(const books *n, int hit) { /* the tools of the menu at the top */
-    int w = ink_all(n->a).w;
     switch (hit) {
     case HIT_BACK: return (box){16, 18, 120, 104};
-    case HIT_DICTIONARY: return (box){w - 330, 18, 100, 104};
-    case HIT_LETTERS: return (box){w - 226, 18, 100, 104};
-    case HIT_RIBBON: return (box){w - 122, 18, 100, 104};
+    case HIT_DICTIONARY: case HIT_LETTERS: case HIT_RIBBON: return (box){sign_x(n, hit) - 48, 24, 96, 100};
     case HIT_CHAPTERS: return (box){44, 214, 700, 52};
-    case HIT_FIND: return (box){260, 272, 190, 84};
-    case HIT_SCROLL: return kit_switch_box(w - 290, 314, "Scroll");
-    default: return (box){52, 272, 190, 84}; /* HIT_MARKS */
+    case HIT_FIND: return (box){270, 272, 190, 84};
+    case HIT_SCROLL: return kit_switch_box(scroll_x(n), 314, SCROLL_W, "Scroll");
+    default: return (box){KIT.edge, 272, 190, 84}; /* HIT_MARKS */
     }
 }
-kit_slide slider(const books *n) { return (kit_slide){.at = {34, 134, ink_all(n->a).w - 68, 88}, .level = n->slides_to >= 0 ? n->slides_to : n->b.page, .levels = n->b.pages > 1 ? n->b.pages - 1 : 1}; }
+kit_slide slider(const books *n) { return (kit_slide){.at = {KIT.edge - 26, 134, ink_all(n->a).w - 2 * KIT.edge + 52, 88}, .level = n->slides_to >= 0 ? n->slides_to : n->b.page, .levels = n->b.pages > 1 ? n->b.pages - 1 : 1}; }
 /* "Letters": a row for each thing that can be changed in this file, five at most. */
 int letters_rows(const books *n, int row[ROWS]) {
     int many = 0, columns = n->k.h.look.columns;
@@ -67,7 +72,7 @@ static const char *letters_says(int row, int v, char out[16]) {
     return snprintf(out, 16, "%d", v + SIZE_USUAL + 1), out;
 }
 static int letters_h(const books *n) { int row[ROWS]; return LETTERS_TOP + letters_rows(n, row) * LETTERS_ROW + 14; }
-static box step_box(int i, int more) { return (box){more ? 880 : 480, LETTERS_TOP + i * LETTERS_ROW + 14, 110, 84}; }
+static box step_box(const books *n, int i, int more) { return (box){page_w(n) - KIT.edge - (more ? 110 : 510), LETTERS_TOP + i * LETTERS_ROW + 14, 110, 84}; }
 static box card_box(const books *n) {
     box all = ink_all(n->a);
     int w = all.w - 48 < 1100 ? all.w - 48 : 1100, h = all.h * 45 / 100;
@@ -109,7 +114,7 @@ static int reading_hit(books *n, int x, int y, box *dark, int *which) {
         int row[ROWS], least;
         for (int i = 0, many = letters_rows(n, row); i < many; i++) for (int more = 0; more < 2; more++) {
             int most = letters_most(n, row[i], &least), v = letters_value(n, row[i]);
-            if ((more ? v < most : v > least) && (hit = hit_box(step_box(i, more), x, y, more ? HIT_MORE : HIT_LESS, dark))) return *which = row[i], hit;
+            if ((more ? v < most : v > least) && (hit = hit_box(step_box(n, i, more), x, y, more ? HIT_MORE : HIT_LESS, dark))) return *which = row[i], hit;
         }
         if (y < LETTERS_TOP && x < 150) return hit_box(top_box(n, HIT_BACK), x, y, HIT_BACK, dark);
         return y < letters_h(n) + 6 ? HIT_INSIDE : HIT_NONE;
@@ -149,24 +154,26 @@ int books_hit(books *n, int x, int y, int row, box *dark, int *which) {
 
 static const uint8_t no_ink[2];
 static const kit_pic no_pic = {0, 0, 0, 0, no_ink}; /* moves the words aside: the place is for the book */
-static void cover(paper *p, int y, const char *title) { /* a book keeps its cover: lines, hatched or a circle, with a white or a black back */
+enum { COVER_X = 88 };
+static void cover(paper *p, int y, const char *title) { /* a book keeps its cover: a line, hatched or a circle, with a white or a black back. y: its upper edge */
     unsigned kind = 0;
     while (*title) kind = kind * 31 + (unsigned char)*title++;
     kind %= 6;
-    float back = 64 + (18 + kind % 3 * 8) * .6f, Y = y;
+    const float x = COVER_X, Y = y, r = x + 78, d = Y + 122, back = x + 14 + kind % 3 * 5;
     kit_pen k = kit_take(p, 40 + kind * 20);
-    kit_shape(&k, KIT_P({64, Y + 22}, {134, Y + 18}, {136, Y + 128}, {66, Y + 132}), 5, 0);
-    kit_shape(&k, KIT_P({64, Y + 22}, {back, Y + 21}, {back + 1, Y + 131}, {66, Y + 132}), 3.6f, kind / 3);
-    if (kind % 3 == 0) kit_line(&k, KIT_P({92, Y + 48}, {118, Y + 47}), 4, 1.3f, 1);
-    if (kind % 3 == 1) for (int i = 0; i < 3; i++) kit_line(&k, KIT_P({86 + 10.f * i, Y + 70}, {103 + 11.f * i, Y + 41}), 3.2f, 1, 1);
-    if (kind % 3 == 2) kit_oval(&k, 106, Y + 60, 12, 12, 3.4f, -1);
+    kit_solid(&k, KIT_P({x, Y}, {r, Y}, {r, d}, {x, d}), 8, 3.6f, 0); /* it stands in the middle of its row */
+    if (kind / 3) kit_shape(&k, KIT_P({x, Y}, {back, Y}, {back, d}, {x, d}), 2, 1); else kit_lines(&k, KIT_P({back, Y}, {back, d}), 3.2f, .6f, 1);
+    const float m = (back + r) / 2;
+    if (kind % 3 == 0) kit_lines(&k, KIT_P({m - 13, Y + 34}, {m + 13, Y + 34}), 4, .6f, 1);
+    if (kind % 3 == 1) for (int i = 0; i < 3; i++) kit_lines(&k, KIT_P({m - 20 + 12.f * i, Y + 50}, {m - 4 + 12.f * i, Y + 24}), 3.2f, .6f, 1);
+    if (kind % 3 == 2) kit_oval(&k, m, Y + 38, 12, 12, 3.4f, -1);
 }
 static void progress(paper *p, int y, long from, int page, int pages) {
-    float x1 = p->w - 68.f, x0 = x1 - 314, Y = y, at = x0 + (x1 - x0) * (page + 1) / pages;
+    float x1 = p->w - KIT.right - 4.f, x0 = x1 - 314, Y = y, at = x0 + (x1 - x0) * (page + 1) / pages;
     kit_pen k = kit_take(p, 900 + (unsigned)(from + y) % 97);
-    kit_bare(p, (box){p->w - 392, y - 12, 334, 24});
-    kit_line(&k, KIT_P({x0, Y}, {(x0 + x1) / 2, Y + 1}, {x1, Y - 1}), KIT.pen_part, 1.3f, 1);
-    kit_line(&k, KIT_P({x0, Y}, {(x0 + at) / 2, Y + 1.5f}, {at, Y}), 9, 1.3f, 1);
+    kit_bare(p, (box){(int)x0 - 10, y - 12, 334, 24});
+    kit_hollow(&k, (box){(int)x0 - 4, y - 10, (int)(x1 - x0) + 8, 20}, 4, 2.6f);
+    kit_shape(&k, KIT_P({x0, Y - 5}, {at, Y - 5}, {at, Y + 4}, {x0, Y + 4}), 2, 1);
 }
 static void shelf_rows(const books *n, paper *p, int from, int to) {
     if (!n->files) kit_empty(p, (box){0, -from, p->w, 600}, "No books yet. Send a PDF or an EPUB from your computer.", p->w - WHO_RIGHT);
@@ -177,9 +184,9 @@ static void shelf_rows(const books *n, paper *p, int from, int to) {
         for (const char *e = file_end(f->path); *e; e++) kind[e - file_end(f->path)] = *e >= 'a' && *e <= 'z' ? (char)(*e - 32) : *e;
         snprintf(title, sizeof title, "%s", f->title);
         kit_row_draw(p, y, from, &(kit_row){.name = title, .second = kind, .pic = &no_pic, .last = i == n->files - 1});
-        cover(p, y + 6, f->title);
-        if (f->pages > 0) progress(p, y + 114, from, f->page, f->pages);
-        else kit_hand(p, "new", p->w - 68, y + 124, 32, KIT_RIGHT);
+        cover(p, y + 33, f->title);
+        if (f->pages > 0) progress(p, y + 124, from, f->page, f->pages);
+        else kit_hand(p, "new", p->w - KIT.right, y + 134, 32, KIT_RIGHT);
     }
 }
 static void mark_rows(const books *n, paper *p, int from, int to) {
@@ -286,26 +293,23 @@ void books_strip(ink_app *a, paper *p, int from, int to) {
 
 /* ---- what lies over it ---- */
 
-static void ribbon(paper *p, box b, int on) {
-    float x = b.x + b.w / 2.f - 18, y = b.y + 20;
+static void ribbon(paper *p, float x, int on) { /* x: its middle */
+    const float l = x - RIBBON_W / 2 + 2, r = x + RIBBON_W / 2 - 2;
     kit_pen k = kit_take(p, 702);
-    kit_shape(&k, KIT_P({x, y + 1}, {x + 36, y}, {x + 37, y + 67}, {x + 18, y + 51}, {x + 1, y + 68}), 5, on);
+    kit_shape(&k, KIT_P({l, SIGN_TOP + 2}, {r, SIGN_TOP + 2}, {r, SIGN_FOOT - 2}, {x, SIGN_FOOT - 16}, {l, SIGN_FOOT - 2}), 4.5f, on);
 }
-static void back_arrow(paper *p) {
-    kit_pen k = kit_take(p, 90);
-    kit_line(&k, KIT_P({78, 41}, {40, 74}, {40, 74}, {80, 106}), 7, 1.3f, 1), kit_line(&k, KIT_P({42, 74}, {114, 71}), 7, 1.3f, 1);
-}
-static void dictionary_sign(paper *p, box b) { /* a small thick book, as in v1.0 */
-    float x = b.x + b.w / 2.f - 3, y = b.y + 50;
+static void back_arrow(paper *p) { kit_back(p, 59, 74); }
+static void dictionary_sign(paper *p, float x) { /* a small book with lines in it */
+    const float l = x - BOOK_W / 2 + 2, r = x + BOOK_W / 2 - 8, t = SIGN_TOP + 5, d = SIGN_FOOT - 2;
     kit_pen k = kit_take(p, 701);
-    kit_shape(&k, KIT_P({x - 20, y - 26}, {x + 20, y - 30}, {x + 27, y - 24}, {x + 27, y + 30}, {x + 17, y + 35}, {x - 19, y + 31}), 5.5f, 0);
-    kit_line(&k, KIT_P({x - 10, y - 25}, {x - 10, y + 30}), 7, 1.3f, 1), kit_line(&k, KIT_P({x + 17, y - 24}, {x + 18, y + 29}), 3.6f, 1.3f, 1);
-    for (int i = 0; i < 3; i++) kit_line(&k, KIT_P({x - 1, y - 11 + 12 * i}, {x + 10, y - 13 + 12 * i}), 4.5f, 1.3f, 1);
+    kit_solid(&k, KIT_P({l, t}, {r, t}, {r, d}, {l, d}), 6, 4, 0);
+    kit_lines(&k, KIT_P({l + 9, t}, {l + 9, d}), 3.6f, .6f, 1);
+    for (int i = 0; i < 3; i++) kit_lines(&k, KIT_P({l + 16, t + 13 + 11 * i}, {r - 6, t + 13 + 11 * i}), 3.2f, .6f, 1);
 }
 static void top_sheet(paper *p, int h) {
     kit_bare(p, (box){0, 0, p->w, h + 6});
     kit_pen k = kit_take(p, 691);
-    kit_line(&k, KIT_P({0, (float)h}, {p->w / 2.f, h + 1.5f}, {(float)p->w, (float)h}), KIT.pen_carry, 1.3f, 1);
+    kit_lines(&k, KIT_P({-9, (float)h}, {p->w + 9.f, (float)h}), KIT.pen_carry, 1.3f, 1);
 }
 static void place_says(const books *n, int page, char *out, int room) { /* the time only when he has read ten pages, and not while he moves the slider */
     int end = n->b.pages, minutes, chapter = 0;
@@ -318,30 +322,29 @@ static void place_says(const books *n, int page, char *out, int room) { /* the t
 static void top_menu(const books *n, paper *p) {
     char t[220], line[120];
     kit_slide s = slider(n);
-    box letters = top_box(n, HIT_LETTERS);
     int ribbons = 0, up = kit_above(KIT_BOLD, 38);
     for (int i = 0; i < n->k.marks; i++) ribbons |= n->k.mark[i].kind == MARK_RIBBON && kept_page(&n->k.h, n->k.mark[i].at) == n->b.page;
     top_sheet(p, MENU_H), back_arrow(p);
-    kit_fit(KIT_BOLD, 38, n->k.h.title, p->w - 144 - 350, t, sizeof t), kit_text(p, KIT_BOLD, 38, 144, 88 - up, t, kit_now()->text);
-    dictionary_sign(p, top_box(n, HIT_DICTIONARY)), kit_hand(p, "Aa", letters.x + letters.w / 2.f, 90, 50, KIT_MIDDLE), ribbon(p, top_box(n, HIT_RIBBON), ribbons);
+    kit_fit(KIT_BOLD, 38, n->k.h.title, p->w - KIT_TITLE_X - 360, t, sizeof t), kit_text(p, KIT_BOLD, 38, KIT_TITLE_X, 88 - up, t, kit_now()->text);
+    dictionary_sign(p, sign_x(n, HIT_DICTIONARY)), kit_hand(p, "Aa", sign_x(n, HIT_LETTERS), SIGN_FOOT - 1, AA, KIT_MIDDLE), ribbon(p, sign_x(n, HIT_RIBBON), ribbons);
     kit_slider(p, &s);
     place_says(n, n->b.pages > 1 ? s.level : 0, line, sizeof line);
-    int end = kit_text(p, KIT_PLAIN, 28, 60, 222, line, kit_now()->text);
+    int end = kit_text(p, KIT_PLAIN, 28, KIT.edge, 222, line, kit_now()->text);
     if (n->contents.chapters) { kit_pen k = kit_take(p, 703); k.k = .5f, k.x = end + 26.f, k.y = 239; kit_line(&k, KIT_P({-8, -16}, {8, 0}, {8, 0}, {-8, 16}), 5, .6f, 1); } /* the chapters are behind it */
     kit_button(p, top_box(n, HIT_MARKS), "Marks", KIT_FREE), kit_button(p, top_box(n, HIT_FIND), "Find", KIT_FREE);
-    kit_switch(p, p->w - 290, 314, "Scroll", book_scrolls(n) ? KIT_ON : KIT_FREE);
+    kit_switch(p, scroll_x(n), 314, SCROLL_W, "Scroll", book_scrolls(n) ? KIT_ON : KIT_FREE);
 }
 static void letters_sheet(const books *n, paper *p) {
     static const char *const name[ROWS] = {"Page", "Size", "Spacing", "Margins", "Font", "Darkness"};
     int row[ROWS], least;
-    top_sheet(p, letters_h(n)), back_arrow(p), kit_hand(p, "Letters", 144, 98, 50, KIT_LEFT);
+    top_sheet(p, letters_h(n)), back_arrow(p), kit_title(p, "Letters", KIT_TITLE_X, 98, 50, 400, KIT_LEFT);
     for (int i = 0, many = letters_rows(n, row); i < many; i++) {
         char t[16];
         int most = letters_most(n, row[i], &least), v = letters_value(n, row[i]), y = LETTERS_TOP + i * LETTERS_ROW;
         const char *says = letters_says(row[i], v, t);
-        kit_hand(p, name[row[i]], 60, y + 72, 41, KIT_LEFT);
-        kit_button(p, step_box(i, 0), "-", v > least ? KIT_FREE : KIT_NOT), kit_button(p, step_box(i, 1), "+", v < most ? KIT_FREE : KIT_NOT);
-        kit_text(p, KIT_BOLD, 38, 735 - kit_width(KIT_BOLD, 38, says) / 2, y + 34, says, kit_now()->text);
+        kit_hand(p, name[row[i]], KIT.edge, y + 72, 41, KIT_LEFT);
+        kit_button(p, step_box(n, i, 0), "-", v > least ? KIT_FREE : KIT_NOT), kit_button(p, step_box(n, i, 1), "+", v < most ? KIT_FREE : KIT_NOT);
+        kit_text(p, KIT_BOLD, 38, p->w - KIT.edge - 255 - kit_width(KIT_BOLD, 38, says) / 2, y + 34, says, kit_now()->text);
     }
 }
 static void words_menu(const books *n, paper *p) { /* without the ring: the marker shows already what it is about */
@@ -390,7 +393,7 @@ void books_draw(ink_app *a, paper *p, box part) {
     } else {
         kit_head h = head(n);
         if (part.y < TOP) kit_header(p, &h);
-        if (n->line[0]) kit_bare(p, (box){0, TOP, p->w, LINE_H}), kit_text(p, KIT_BOLD, 30, KIT.edge, TOP + 10, n->line, kit_now()->text);
+        if (n->line[0]) kit_says(p, (box){0, TOP, p->w, LINE_H}, n->line, p->w - 2 * KIT.edge);
         if (n->where == TYPE) {
             char t[NOTE_MOST + 1];
             kit_field f = field(n, t);

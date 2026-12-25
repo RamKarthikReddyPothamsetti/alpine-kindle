@@ -115,10 +115,10 @@ def inked(p, y0, y1): return sum(1 for v in p[y0 * W:y1 * W] if v < 100)
 def mean(x): return sum(x) / len(x)
 def part(p, x0, y0, x1, y1): return b''.join(p[y * W + x0:y * W + x1] for y in range(y0, y1))
 BACK, CANCEL, JOIN, TOOL_A, TOOL_B = (90, 120), (790, 120), (950, 120), (700, 120), (915, 120)   # the header
-SWITCH = (150, 290)
+SWITCH = (930, 312)
 def row_y(kinds, i):
     """Where the middle of row i is on the screen, for a list of 'h' (a heading) and 'n' (a network)."""
-    y = 440
+    y = 456
     for k in range(i): y += 80 if kinds[k] == 'h' else 112
     return y + (40 if kinds[i] == 'h' else 56)
 FIELD = [(500, 354), (500, 544)]
@@ -152,7 +152,7 @@ def test_pages():
     ok(len(s.commands('SCAN')) == n0, 'when he has left, it does not search'); ok(s.ask.state()['current'] == 0 and 'DISCONNECT' not in s.log()[-3:], 'and leaving did not cut the connection')
     s.tap(500, 700); s.front('wifi'); s.settled()
     # dark
-    s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3); s.tap(232, 330); time.sleep(.5); s.tap(1000, 700); time.sleep(.8)
+    s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3); s.tap(640, 372); time.sleep(.5); s.tap(1000, 700); time.sleep(.8)
     d = s.settled(); png(OUT + '/list-dark.png', d); ok(mean(d) < 70, 'dark: %.0f' % mean(d))
     s.end()
 
@@ -180,7 +180,7 @@ def test_join():
     # too short: it stays on the form and asks nothing of wpa_supplicant
     adds = len(s.commands('ADD_NETWORK')); s.tap(500, row_y(kinds, 5)); time.sleep(.8); type_into_form(s, 'short'); s.tap(*JOIN); time.sleep(.8)
     ok(len(s.commands('ADD_NETWORK')) == adds, 'a password that is too short is not tried'); short = s.settled(); png(OUT + '/form-short-light.png', short); ok(short != typed, 'and the form says why')
-    s.tap(*CANCEL); time.sleep(.8); ok(s.settled() == msg or part(s.dump(), 0, 440, W, 1448) == part(a, 0, 440, W, 1448), 'Cancel is back at the list')
+    s.tap(*CANCEL); time.sleep(.8); ok(s.settled() == msg or part(s.dump(), 0, 456, W, 1448) == part(a, 0, 456, W, 1448), 'Cancel is back at the list')
     # the right password
     s.tap(500, row_y(kinds, 5)); time.sleep(.8); type_into_form(s, 'neighbour-pass'); s.tap(*JOIN)
     s.wait(lambda: 'Neighbour' in file_names(s), 'right password: saved', 14); time.sleep(1.5)
@@ -272,12 +272,12 @@ def test_forget():
 def test_campus():
     s, a = hold_sim(None); s.tap(*TOOL_B); time.sleep(.9); page = s.settled(); png(OUT + '/campus-light.png', page); ok(page != a, 'Campus login opens its page')
     conf = s.dir + '/campus.conf'
-    s.tap(300, 350); time.sleep(.8); ok(not os.path.exists(conf) or json.load(open(conf))['on'] is False, 'it cannot be switched on before it is set up')
+    s.tap(930, 312); time.sleep(.8); ok(not os.path.exists(conf) or json.load(open(conf))['on'] is False, 'it cannot be switched on before it is set up')
     s.tap(500, 440 + 56); time.sleep(.8); ok(os.path.exists(conf) and json.load(open(conf))['ssid'] == 'Home', 'Network takes the one he is on')
     for row, word, key in ((1, 'student', 'user'), (2, 'campus-pw', 'password'), (3, 'login.example', 'host')):
         s.tap(500, 440 + 56 + 112 * row); time.sleep(.9); type_into_form(s, word); s.tap(*JOIN); time.sleep(.9); ok(json.load(open(conf))[key] == word, 'campus: ' + key + ' is saved')
     ok(oct(os.stat(conf).st_mode & 0o777) == '0o600', 'the settings are private (%s)' % oct(os.stat(conf).st_mode & 0o777)); ok(not os.path.exists(conf + '.tmp'), 'and nothing is left beside the file')
-    s.tap(300, 350); s.wait(lambda: os.path.exists(s.dir + '/campus-started'), 'switched on: the login service is started', 5); ok(json.load(open(conf))['on'], 'and the switch is kept')
+    s.tap(930, 312); s.wait(lambda: os.path.exists(s.dir + '/campus-started'), 'switched on: the login service is started', 5); ok(json.load(open(conf))['on'], 'and the switch is kept')
     ok('--config' in open(s.dir + '/campus-started').read() and 'campus-pw' not in open(s.dir + '/campus-started').read(), 'its arguments do not hold the password')
     s.tap(500, 920 + 44); s.wait(lambda: os.path.exists(s.dir + '/campus-state.now'), 'Log in now asks for it', 4)
     # a certificate he must trust

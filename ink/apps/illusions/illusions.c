@@ -45,7 +45,7 @@ static void copy(paper *p, box to, const uint8_t *from, int n) {
 }
 static void border(paper *p, box b, unsigned seed) {
     kit_pen k = kit_take(p, seed);
-    kit_shape(&k, KIT_P({b.x - 5, b.y - 5}, {b.x + b.w + 5, b.y - 5}, {b.x + b.w + 5, b.y + b.h + 5}, {b.x - 5, b.y + b.h + 5}), 6, -1);
+    k.seed = seed, kit_frame(p, b);
 }
 static void draw(ink_app *a, paper *p, box part) {
     room *r = a->me;

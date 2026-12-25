@@ -56,7 +56,7 @@ class Sim:
         self.tap(400, 380); end = time.time() + 12
         while self.state()['front'] != 'notes' and time.time() < end: time.sleep(.05)
         return self.rests()
-    def dark(self): self.swipe(900, 30, 900, 400); self.tap(232, 330); return self.tap(1000, 700)
+    def dark(self): self.swipe(900, 30, 900, 400); self.tap(640, 372); return self.tap(1000, 700)
     def page(self, what='page'):
         path = self.dir + '/dump.pgm'; self.say('%s %s' % (what, path)); self.p.stdout.readline(); return open(path, 'rb').read()[-W * H:]
     def on_glass(self, seconds=5):

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { SWITCH_Y = 290, CAMPUS_ROWS_Y = 420, SHOW_GAP = 70, COLUMNS = 24 };
+enum { CAMPUS_ROWS_Y = 420, SHOW_GAP = 70, COLUMNS = 24 };
 static int page_w(const wifi *n) { return ink_all(n->a).w; }
 static int wide(const wifi *n) { return page_w(n) - 2 * EDGE; }
 /* A turned page is wide, but low: what else stands below each other stands side by side there. */
@@ -34,7 +34,7 @@ static int row_h(const wifi_row *r) { return r->kind == ROW_NET ? KIT.row_one : 
 int wifi_row_y(const wifi *n, int i) { int y = 0; for (int k = 0; k < i; k++) y += row_h(&n->row[k]); return y; }
 box wifi_window(const wifi *n) { box all = ink_all(n->a); return (box){0, WINDOW_Y, all.w, all.h - WINDOW_Y}; }
 int wifi_rows(const wifi *n) { int h = wifi_window(n).h, r = wifi_row_y(n, n->n_row); return r > h ? r : h; }
-static box row_thing(const wifi *n, int i) { return (box){34, wifi_row_y(n, i) + 5, page_w(n) - 68, row_h(&n->row[i]) - 18}; }
+static box row_thing(const wifi *n, int i) { return kit_row_face((box){0, wifi_row_y(n, i), page_w(n), row_h(&n->row[i])}); }
 box wifi_over(const wifi *n) {
     paper p = page_paper(n->a, n->over_h);
     return n->over ? kit_ask_changed(&p, &(kit_ask){.thing = row_thing(n, n->over_row)}) : (box){0, 0, 0, 0};
@@ -85,7 +85,7 @@ static int show_y(const wifi *n) { return side_by_side(n) ? 474 : 250 + n->nf * 
 static int has_show(const wifi *n) { return n->slot[n->nf - 1] == 1; }
 static box form_line(const wifi *n) { /* what is wrong with an entry: below the switch, or beside it */
     if (!side_by_side(n)) return (box){EDGE, show_y(n) + 50, wide(n), 60};
-    int x = has_show(n) ? EDGE + kit_switch_box(EDGE, 0, "Show").w + 40 : EDGE;
+    int x = has_show(n) ? EDGE + kit_switch_box(EDGE, 0, 0, "Show").w + 40 : EDGE;
     return (box){x, show_y(n) - 28, page_w(n) - EDGE - x, 60};
 }
 static void form_draw(wifi *n, paper *p) {
@@ -94,14 +94,17 @@ static void form_draw(wifi *n, paper *p) {
         kit_bare(p, (box){f.x - 6, f.y - 44, 500, 40}), kit_text(p, KIT_PLAIN, 30, f.x, f.y - 40, n->label[i], kit_now()->hint);
         kit_field_draw(p, &(kit_field){.at = f, .text = n->typed[n->slot[i]], .cursor = i == n->focus ? n->edit[n->slot[i]].cur : -1, .secret = n->slot[i] && !n->show});
     }
-    if (has_show(n)) kit_switch(p, EDGE, show_y(n), "Show", n->show ? KIT_ON : KIT_FREE);
+    if (has_show(n)) kit_switch(p, EDGE, show_y(n), 0, "Show", n->show ? KIT_ON : KIT_FREE);
     if (n->form_msg[0]) {
         char fit[200];
         box at = form_line(n);
-        kit_bare(p, side_by_side(n) ? at : (box){0, at.y, p->w, at.h});
-        kit_fit(KIT_BOLD, 30, n->form_msg, at.w, fit, sizeof fit), kit_text(p, KIT_BOLD, 30, at.x, at.y + 12, fit, kit_now()->text);
+        kit_fit(KIT_BOLD, 30, n->form_msg, at.w, fit, sizeof fit), kit_type(p, KIT_BOLD, 30, at.x, at.y + 12 + kit_above(KIT_BOLD, 30), fit, kit_now()->text);
     }
 }
+
+/* The switch at the top of a page, and below its name how things are. */
+static kit_row switch_row(const wifi *n, const char *says) { return (kit_row){.name = n->page == P_CAMPUS ? "Log in by itself" : "Wi-Fi", .second = says, .by_hand = 1, .toggle = 1 + ((n->page == P_CAMPUS ? n->cc.on : !n->off) ? KIT_ON : KIT_FREE)}; }
+static int switch_hit(const wifi *n, int x, int y, box *dark) { const paper p = page_paper(n->a, ink_all(n->a).h); const kit_row r = switch_row(n, ""); return kit_row_hit(&p, KIT.header, &r, x, y, dark) >= 0; }
 
 /* ---- the campus page ---- */
 static const char *const CAMPUS_NAME[4] = {"Network", "User name", "Password", "Login server"};
@@ -117,11 +120,10 @@ static void campus_value(const wifi *n, int i, char out[140]) {
     if (!out[0]) snprintf(out, 140, "Not set");
 }
 static void campus_draw(wifi *n, paper *p) {
-    char words[64], value[4][140], fit[200];
+    char words[64], value[4][140];
     const char *line = n->msg[0] ? n->msg : campus_words(&n->cc, &n->cp, n->cstate, n->casked, words, sizeof words);
-    kit_bare(p, (box){0, 236, p->w, 60});
-    kit_fit(KIT_BOLD, 34, line, wide(n), fit, sizeof fit), kit_text(p, KIT_BOLD, 34, EDGE, 244, fit, kit_now()->text);
-    kit_switch(p, EDGE, 350, "Log in by itself", n->cc.on ? KIT_ON : KIT_FREE);
+    kit_row on = switch_row(n, line);
+    kit_row_draw(p, KIT.header, 0, &on);
     for (int i = 0; i < 4; i++) campus_value(n, i, value[i]), kit_row_draw(p, CAMPUS_ROWS_Y + i * KIT.row_one, 0, &(kit_row){.name = CAMPUS_NAME[i], .right = value[i], .last = i == 3});
     kit_button(p, campus_button(n, 0), "Log in now", n->cc.on ? KIT_FREE : KIT_NOT);
     if (campus_badcert(n->cstate)) {
@@ -129,10 +131,10 @@ static void campus_draw(wifi *n, paper *p) {
         kit_button(p, campus_button(n, 1), "Trust this certificate", KIT_FREE);
         snprintf(fp, sizeof fp, "Certificate %.24s...", campus_badcert(n->cstate));
         box b = campus_button(n, 1);
-        kit_bare(p, (box){b.x - EDGE, b.y + 100, b.w + 2 * EDGE, 50}), kit_text(p, KIT_PLAIN, 28, b.x, b.y + 104, fp, kit_now()->hint);
+        kit_type(p, KIT_PLAIN, 28, b.x, b.y + 104 + kit_above(KIT_PLAIN, 28), fp, kit_now()->hint);
     }
     int y = side_by_side(n) ? 1010 : 1290;
-    kit_bare(p, (box){0, y, p->w, 50}), kit_text(p, KIT_PLAIN, 28, EDGE, y + 6, "The password stays on this Kindle, in plain text.", kit_now()->hint);
+    kit_type(p, KIT_PLAIN, 28, EDGE, y + 6 + kit_above(KIT_PLAIN, 28), "The password stays on this Kindle, in plain text.", kit_now()->hint);
 }
 
 /* ---- all of it ---- */
@@ -145,10 +147,14 @@ void wifi_draw(ink_app *a, paper *p, box part) {
     kit_header(p, &h);
     if (n->page == P_CAMPUS) { campus_draw(n, p); return; }
     wifi_lines(n, one, two);
-    kit_bare(p, (box){0, 230, p->w, WINDOW_Y - 230});
-    kit_switch(p, EDGE, SWITCH_Y, "Wi-Fi", n->off ? KIT_FREE : KIT_ON);
-    kit_fit(KIT_BOLD, 36, one, wide(n), fit, sizeof fit), kit_text(p, KIT_BOLD, 36, EDGE, 336, fit, kit_now()->text);
-    kit_fit(KIT_PLAIN, 30, two, wide(n), fit, sizeof fit), kit_text(p, KIT_PLAIN, 30, EDGE, 384, fit, kit_now()->hint);
+    const size_t end = strlen(one);
+    if (two[0] && end + strlen(two) + 3 < sizeof one) { /* both in one line, if they fit; else the second one stands below */
+        snprintf(one + end, sizeof one - end, ". %s", two);
+        if (kit_width(KIT_PLAIN, KIT.second_px, one) < wide(n) - 220) two[0] = 0; else one[end] = 0;
+    }
+    kit_row on = switch_row(n, one);
+    kit_row_draw(p, KIT.header, 0, &on);
+    if (two[0]) kit_fit(KIT_PLAIN, 30, two, wide(n) - 56, fit, sizeof fit), kit_type(p, KIT_PLAIN, 30, EDGE + 28, KIT.header + KIT.row_two + 32, fit, kit_now()->hint);
 }
 
 /* ---- what is hit ---- */
@@ -169,7 +175,7 @@ int wifi_hit(wifi *n, int x, int y, int row, box *dark, int *which) {
     int part = kit_header_hit(&h, x, y, dark);
     if (part >= 0) return H_BACK + part;
     if (n->page == P_LIST) {
-        if (!kit_hit(kit_switch_box(EDGE, SWITCH_Y, "Wi-Fi"), x, y)) return *dark = kit_switch_box(EDGE, SWITCH_Y, "Wi-Fi"), H_SWITCH;
+        if (switch_hit(n, x, y, dark)) return H_SWITCH;
         return H_NONE;
     }
     if (n->page == P_FORM) {
@@ -177,12 +183,11 @@ int wifi_hit(wifi *n, int x, int y, int row, box *dark, int *which) {
             int at = kit_field_hit(&(kit_field){.at = wifi_field(n, i), .text = n->typed[n->slot[i]], .cursor = 0, .secret = n->slot[i] && !n->show}, x, y);
             if (at >= 0) return *which = i * 1000 + at, H_FIELD;
         }
-        box s = kit_switch_box(EDGE, show_y(n), "Show");
+        box s = kit_switch_box(EDGE, show_y(n), 0, "Show");
         if (has_show(n) && !kit_hit(s, x, y)) return *dark = s, H_SHOW;
         return H_NONE;
     }
-    box s = kit_switch_box(EDGE, 350, "Log in by itself");
-    if (!kit_hit(s, x, y)) return *dark = s, H_SWITCH;
+    if (switch_hit(n, x, y, dark)) return H_SWITCH;
     paper page = page_paper(n->a, ink_all(n->a).h);
     for (int i = 0; i < 4; i++) if (kit_row_hit(&page, CAMPUS_ROWS_Y + i * KIT.row_one, &(kit_row){.name = CAMPUS_NAME[i]}, x, y, dark) >= 0) return *which = i, H_CAMPUS_ROW;
     if (n->cc.on && !kit_hit(campus_button(n, 0), x, y)) return *dark = campus_button(n, 0), H_BUTTON;

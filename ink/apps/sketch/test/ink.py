@@ -105,10 +105,10 @@ class Sim:
     def back(self): return self.swipe(5, 700, 420, 700)
     def home(self): return self.swipe(536, 1440, 536, 1000, 60)
     def open(self):
-        self.tap(400, 380); end = time.time() + 12
+        self.say('open sketch'); end = time.time() + 12
         while self.state()['front'] != 'sketch' and time.time() < end: time.sleep(.05)
         return self.rests()
-    def dark(self): self.swipe(900, 30, 900, 400); self.tap(232, 330); return self.tap(1000, 700)
+    def dark(self): self.swipe(900, 30, 900, 400); self.tap(640, 372); return self.tap(1000, 700)
     def on_glass(self, seconds=5):
         """The display was given just what is on the page. It comes in the fast mode, and is finished when it has been still for 0.6 s."""
         end = time.time() + seconds

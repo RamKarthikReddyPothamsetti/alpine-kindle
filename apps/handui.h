@@ -23,18 +23,18 @@ static void hand_put_who(const hand_pic *p, int x, int y) {
 
 static void hand_back(int x, int cy) { /* the arrow that leads back, its tip at x */
     hand_on(), pen_seed(90);
-    pen_line(PEN_P({x + 38.f, cy - 33.f}, {(float)x, (float)cy}, {(float)x, (float)cy}, {x + 40.f, cy + 32.f}), 7, 1.3f, 1);
-    pen_line(PEN_P({x + 2.f, (float)cy}, {x + 74.f, cy - 3.f}), 7, 1.3f, 1);
+    pen_line(PEN_P({x + 38.f, cy - 33.f}, {(float)x, (float)cy}, {(float)x, (float)cy}, {x + 40.f, cy + 32.f}), 6, 1.3f, 1);
+    pen_line(PEN_P({x + 2.f, (float)cy}, {x + 74.f, cy - 3.f}), 6, 1.3f, 1);
 }
 /* The title line at the top of a page: back, the name, the line; with person 1 the one who lives there. Draws on what is there. */
 static PEN_U void hand_head(const char *title, int person) {
     char fit[96];
     who_page_forget();
-    hand_back(50, 84);
+    hand_back(59, 84);
     hand_fit(title, 3.7f, W - 170 - 60, fit, sizeof fit);
-    hand_write(fit, 152, 110, 3.7f, 0, 1);
+    hand_write(fit, 160, 110, 3.7f, 0, 1);
     hand_on(), pen_seed(95);
-    pen_lines(PEN_P({0, HEADER_H - 1.f}, {400, HEADER_H - 3.f}, {(float)W, HEADER_H - 1.f}), 5.5f, 1.3f, 1);
+    pen_lines(PEN_P({0, HEADER_H - 1.f}, {400, HEADER_H - 3.f}, {(float)W, HEADER_H - 1.f}), 4, 1.3f, 1);
     for (int i = 0; person && i < (int)(sizeof hand_who / sizeof *hand_who); i++)
         if (!strcmp(title, hand_who[i].title)) hand_put(hand_who[i].who, hand_who[i].x, HEADER_H - 5);
 }
@@ -70,8 +70,8 @@ enum { HAND_MENU_ROW = 92, HAND_MENU_PAD = 10 };
 /* The box of a menu with n tools, w wide, for this thing; where: the x the tip points at. */
 static PEN_U rect hand_menu_box(rect thing, int n, int w, int where) {
     int h = n * HAND_MENU_ROW + 2 * HAND_MENU_PAD, below = thing.y + thing.h + 34 + h + 12 <= H, x = where - w / 2;
-    if (x < 24) x = 24;
-    if (x + w > W - 24) x = W - 24 - w;
+    if (x + w > W - 56) x = W - 56 - w;
+    if (x < 56) x = w > W - 112 ? (W - w) / 2 : 56; /* the edge of the page */
     int y = below ? thing.y + thing.h + 34 : thing.y - 34 - h;
     return (rect){x, y < 8 ? 8 : y, w, h};
 }

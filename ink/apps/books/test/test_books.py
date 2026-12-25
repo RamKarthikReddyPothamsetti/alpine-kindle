@@ -204,7 +204,7 @@ def test_scroll():
     s = Books(BIN, long); a = paper(s); same(look(s, 'Notes.pdf')[2], 1, 'Scroll'); ok(int(s.state()['top']) > 1000, 'he stays on his page'); s.swipe(500, 1200, 500, 500, 300, rest=.3); s.settled(); b = s.page(); ok(a != b, 'it moves'); whole(s, 'the paper')
     for i in range(4): s.swipe(500, 1300, 500, 300, 90)
     s.settled(); p = s.page(); ok(max(len(r) for r in ''.join('x' if min(p[y * W:y * W + W]) < 100 else ' ' for y in range(H)).split('x')) < 200, 'after quick swipes nothing is left white'); whole(s, 'far down'); k = s.saved('Notes.pdf'); ok(int(k['page']) >= 3, 'the place: %s' % k['page']); top = s.state()['top']
-    s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'ended'); s.say('memory 900000'); s.open(); s.settled(); ok(abs(int(s.state()['top']) - int(top)) < 3, 'back at the same row: %s, %s' % (top, s.state()['top'])); ok(int(s.state()['top']) == int(top) and s.page() == p or int(s.state()['top']) != int(top), 'with the same rows')
+    s.home(); s.say('memory 1000'); until(lambda: not s.pid('books'), 'ended'); s.say('memory 900000'); s.open(); s.settled(); ok(abs(int(s.state()['top']) - int(top)) < 3, 'back at the same row: %s, %s' % (top, s.state()['top'])); ok(int(s.state()['top']) == int(top) and sum(a != b for a, b in zip(s.page(), p)) < 40 or int(s.state()['top']) != int(top), 'with the same rows') # single dots at the seams of strips may differ (kit_pure)
     over(s)
 
 def test_scroll_words():

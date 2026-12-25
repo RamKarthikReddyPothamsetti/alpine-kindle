@@ -33,7 +33,7 @@ void kit_inside(paper *, box);                       /* the ground of a sheet */
 typedef struct { float x, y; } kit_pt;
 #define KIT_P(...) (const kit_pt[]){__VA_ARGS__}, (int)(sizeof((kit_pt[]){__VA_ARGS__}) / sizeof(kit_pt))
 typedef struct { paper *on; unsigned seed; int calm, pale, turned; float k, x, y; } kit_pen;
-/* seed: how the hand shakes, one more after each line. calm: it hardly shakes. pale: grey (not available). turned: 1 and 0 change places (on a filled button).
+/* seed: how the hand shakes, one more after each line. calm: it hardly shakes. pale: grey (not available, or missing). turned: 1 and 0 change places (on a filled button).
  * k times as big, with 0,0 at x,y */
 kit_pen kit_take(paper *, unsigned seed); /* clean, k 1, the rest 0 */
 /* v: 1 what the pen leaves, 0 the inside of a thing, -1 (only for the inside of a shape) as it was. width in dots, shake: how far the hand strays */
@@ -51,11 +51,17 @@ void  kit_hand(paper *, const char *utf8, float x, float baseline, float size, i
 float kit_hand_width(const char *utf8, float size);
 float kit_write(kit_pen *, const char *utf8, float x, float baseline, float size, int align, float width, int v); /* width 0: what fits the size. Returns where it ends */
 int   kit_can(const char *utf8);                                                    /* whether the hand knows every letter; if not, kit_hand and kit_write take the bold type */
+/* Headings, in handwriting. foot: the line they stand on; room: what is longer is cut. And the arrow back; x, y: its tip. */
+enum { KIT_TITLE_X = 160 };                 /* where the title of a header begins */
+void kit_title(paper *, const char *, float x, float foot, float size, int room, int align);
+void kit_back(paper *, float x, float y);
 void  kit_hand_fit(const char *utf8, float size, int room, char *out, size_t cap);  /* as much as fits, with "..." */
 
 /* ---- type: what somebody wrote or reads. Clean letters in the four greys ---- */
 enum { KIT_PLAIN, KIT_BOLD, KIT_MONO, KIT_SERIF, KIT_FONTS };
 int  kit_text(paper *, int font, int px, int x, int top, const char *utf8, uint8_t ink);  /* returns where it ends */
+void kit_type(paper *, int font, int px, int x, int base, const char *utf8, uint8_t ink); /* the same on the squares, which keep away from it. base: its baseline */
+void kit_says(paper *, box, const char *line, int room);                           /* one line that says what was done, in the middle of this band of the page */
 int  kit_width(int font, int px, const char *utf8);
 int  kit_above(int font, int px);                                                   /* from the top to the baseline */
 int  kit_count(int font, int px, const char *utf8, int room);                       /* how many bytes fit into room */
@@ -79,17 +85,17 @@ void kit_sign(kit_pen *, int sign, float x, float y);                           
 enum { KIT_FREE, KIT_ON, KIT_NOT };                            /* state; not: not available now, and never hit */
 typedef struct {
     int edge, top, header, row_one, row_hand, row_two;         /* left and right edge; rows left free at the top; heights. header: with top, so the page begins there */
-    int name_px, second_px, time_px, title, label;             /* sizes of type; heights of capitals by hand */
+    int name_px, second_px, time_px, title, heading, label;             /* sizes of type; heights of capitals by hand */
     int picture_x, words_x, right;                             /* in a row: middle of its picture, words beside one, how far from the right edge its right side ends */
     int button, gap, miss;                                     /* height of a button in the header, room between two, by how much a finger may miss */
     int menu_w, menu_row, menu_pad, menu_away;
-    int symbol, symbol_step;                                   /* the squares of the control panel */
     float pen_part, pen_hold, pen_button, pen_carry, pen_sheet;/* between rows; field; button; line of the header; sheet and menu */
 } kit_measures;
 extern const kit_measures KIT;
 
-typedef struct { const char *title; const kit_pic *who; int who_x; const char *tool[3]; int state[3]; int w; } kit_head; /* w: how wide the page is, for the tools at its right; 0: an upright one. kit_header() takes that of its paper */
+typedef struct { const char *title; const kit_pic *who; int who_x; const char *tool[3]; int state[3]; int w, end; } kit_head; /* end: the title ends before it (0: before the next thing).  w: how wide the page is, for the tools at its right; 0: an upright one. kit_header() takes that of its paper */
 void kit_header(paper *, const kit_head *);
+void kit_floor(paper *, int y);                                /* the beam below a header, 16 high; kit_header() has it already */
 int  kit_header_hit(const kit_head *, int x, int y, box *dark); /* 0 back, 1 to 3 a tool */
 box  kit_header_box(const kit_head *, int part);
 
@@ -98,16 +104,28 @@ typedef struct {
     int sign; const kit_pic *pic;                              /* at the left */
     int by_hand, more, last;                                   /* the name is the system's own word; an arrow at the right; no line below */
     int marked, state;                                         /* marked: a ring around it, a menu belongs to it */
+    int toggle;                                                /* 1 + KIT_FREE, KIT_ON or KIT_NOT: a switch at its right end */
+    int x, w;                                                  /* only this part of the page's width; 0, 0: all of it */
 } kit_row;
+box  kit_row_face(box row);                                    /* the block of a row in its box */
 int  kit_row_height(const kit_row *);
 void kit_row_draw(paper *, int y, long from, const kit_row *); /* over the whole width, with its ground; never beyond its height */
 int  kit_row_hit(const paper *, int y, const kit_row *, int at_x, int at_y, box *dark); /* 0 the row, 1 its picture, 2 its right side; the whole row turns dark */
 
 void kit_button(paper *, box, const char *label, int state);
 void kit_symbol(paper *, box, int sign, int state);
+void kit_block(kit_pen *, box, int deep, float width, int inside); /* sticks out: a white front (inside 1: a black one) and a black side at the right, `deep` wide */
+box  kit_front(box, int deep);                                 /* its front: there the words belong */
+void kit_hollow(kit_pen *, box, int deep, float width);        /* something that is filled: the black side is inside, at the left */
+void kit_check(paper *, int x, int y, int on);                 /* to choose a row with; 52 wide and high, x, y: its middle */
+void kit_frame(paper *, box);                                  /* around a picture that lies in this box: draw it after the picture */
+void kit_solid(kit_pen *, const kit_pt *, int n, float deep, float w, int in); /* any outline as a body, seen from the same corner */
+int  kit_deep(int high);                                       /* how deep the block of a button is that is so high */
+int  kit_block_row(box, int y, int *from, int *to);            /* its shape, row by row; 0: nothing of it in this row */
+int  kit_is_block(const paper *, box);                         /* does a button lie in just this box? */
 int  kit_hit(box, int x, int y);                               /* 0 if it was hit, up to KIT.miss beside it; the box itself turns dark */
 int  kit_nearest(const box *, int n, int x, int y);            /* the same for buttons side by side: the one that is nearest */
-void kit_switch(paper *, int x, int y, const char *name, int state);  box kit_switch_box(int x, int y, const char *name); /* y: its middle */
+void kit_switch(paper *, int x, int y, int w, const char *name, int state);  box kit_switch_box(int x, int y, int w, const char *name); /* y: its middle. Its name begins at x, the switch ends at x + w; w 0: right behind the name */
 
 typedef struct { box at; int level, levels; int suns; } kit_slide;    /* level 0 to levels; suns: the thick one for the light, with a small and a big sun */
 void kit_slider(paper *, const kit_slide *);                   /* on the ground that is there: put that first when the level changes */
@@ -136,6 +154,7 @@ int  kit_field_hit(const kit_field *, int x, int y);           /* the byte of th
 void kit_mark(paper *, box);                                   /* the marker: draw it first, the words after it */
 void kit_marked(box);                       /* chosen words lie here, painted by the app itself with the mark's grey: kit_pure() makes their ground light */
 void kit_marks_none(void);                  /* a new painting begins */
+void kit_marks_down(int by);                /* what is told until now was painted on a paper that begins so many rows further down */
 box  kit_words(paper *, const char *utf8, int x, int y);       /* the small box "Copied" with its middle at x, y. Returns what it covers */
 void kit_dots(paper *, int x, int y, int pages, int page);     /* x: the middle */
 void kit_empty(paper *, box, const char *line, int speaker_x); /* a page with nothing on it says so in a bubble, from the top of the box on. speaker_x: who sits there in the header says it; 0: somebody sits below. Up to 500 high */

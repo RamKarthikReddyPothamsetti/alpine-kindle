@@ -11,5 +11,5 @@ void look_frame(paper *, box card, const char *name);              /* round a ca
 void look_where(paper *, box window, int top, int rows);           /* where he is in a paper that scrolls */
 void look_starts(paper *, const char *name);                       /* an app that needs a moment to start */
 enum { LOOK_PRESS_MS = 120 };                                      /* a quick tap shows it at least so long */
-void look_pressed(paper *, box);                                   /* the thing under his finger: dark on light, light on dark */
+void look_pressed(paper *, box, int block);                        /* the thing under his finger: dark on light, light on dark */
 #endif

@@ -1,5 +1,5 @@
 """Settings inside the real Ink on a pretend screen (core/sim.c), with a made-up Kindle (world_pretend.c). Tests the rules, not the picture; the pictures are written to OUT.
-   python3 test_settings.py BIN_FOLDER OUT_FOLDER      ends with "N checks, M failed" """
+   python3 test_settings.py BIN_FOLDER OUT_FOLDER [GROUP ...]      ends with "N checks, M failed" """
 import os, shutil, signal, struct, subprocess, sys, tempfile, time, zlib
 
 BIN, OUT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
@@ -104,8 +104,8 @@ def test_system():
         if page: s.tap(500, ROW[page]); s.front('settings'); s.settled(); a = to_end(s)
         s.say('down %d %d' % (x, y)); time.sleep(.15); q = s.dump(); ok(q != a and rows(q, 0, y - 60) == rows(a, 0, y - 60) and rows(q, y + 60, H) == rows(a, y + 60, H), name + ': the button turns dark under his finger'); s.say('up')
         s.until(lambda t: t['sheet'] and not t['due'], name + ': Ink asks'); time.sleep(.4); q = s.dump(); png(OUT + '/ask-%s.png' % name, q)
-        left = max(24, min(W - 24 - 640, x - 320)); top = y - 72 - 192; no = (left + 504, top + 132); yes = (left + 274, top + 132)
-        ok(part(q, 0, top + 200, W, H) == part(a, 0, top + 200, W, H), 'the page around it stays as it was')
+        middle = 290 if x < 500 else 782 if x > 600 else 536; top = y + 44 + 34 if y + 44 + 34 + 216 <= H else y - 44 - 34 - 204; no, yes = (middle + 110, top + 137), (middle - 110, top + 137)   # the question of all apps, below its button, or above it
+        lo, hi = min(top, y - 44) - 16, max(top + 204, y + 44) + 16; ok(rows(q, 0, lo) == rows(a, 0, lo) and rows(q, hi, H) == rows(a, hi, H), 'the page around it stays as it was')
         s.tap(*no); s.until(lambda t: not t['sheet'] and not t['due'], 'No: it is gone'); time.sleep(.4); ok(s.dump() == a and s.p.poll() is None, 'and all is as before')
         s.tap(x, y); s.until(lambda t: t['sheet'] and not t['due'], 'again'); s.tap(x, y); s.until(lambda t: not t['sheet'] and not t['due'], 'a second tap at the same place is no Yes'); ok(s.p.poll() is None, 'nothing ended')
         s.tap(x, y); s.until(lambda t: t['sheet'] and not t['due'], 'once more'); s.tap(*yes); ok(s.p.wait(6) == code, name + ': yes goes to own-init as %d' % code); ok(open(s.dir + '/places/settings').read().split('\n')[1:] == [str(page)], 'and the app has saved its place'); s.gone()
@@ -137,7 +137,7 @@ def test_place():
 def test_dark():
     s = Sim(panel=True); a = s.start(); s.tap(500, ROW[1]); s.front('settings'); bat = s.settled()
     s.swipe(900, 30, 900, 400); s.until(lambda t: t['sheet'] and not t['due'], 'the panel is open'); time.sleep(.3)
-    s.tap(232, 330); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.4)
+    s.tap(640, 372); s.until(lambda t: t['sheet'] and not t['due'], 'dark'); time.sleep(.4)
     s.tap(1000, 700); s.until(lambda t: not t['sheet'] and not t['due'] and t['whole'], 'the panel is closed'); time.sleep(.6)
     d = s.dump(); png(OUT + '/battery-dark.png', d); ok(mean(d) < 70 < 200 < mean(bat), 'dark: %.0f, light: %.0f' % (mean(d), mean(bat))); ok(d != bytes(255 - v for v in bat), 'and not just turned over (the chalk is white)') if False else None
     s.tap(*BACK); s.front('settings'); sd = s.settled(); png(OUT + '/settings-dark.png', sd); s.tap(*RESTART); s.until(lambda t: t['sheet'] and not t['due'], 'the question in the dark'); time.sleep(.4); png(OUT + '/ask-dark.png', s.dump()); s.swipe(5, 700, 400, 700); s.until(lambda t: not t['sheet'] and not t['due'], 'Back means no'); time.sleep(.4); ok(s.dump() == sd, 'as before'); ok(mean(sd) < 70, 'Settings in the dark look: %.0f' % mean(sd))
@@ -145,7 +145,7 @@ def test_dark():
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kd, 'coming back: the same page, still dark')
     s.end()
 
-SWITCH = [(100, 880), (100, 1030), (100, 1180)]   # the three switches of the Battery page: saver, on at 10 %, stop charging at 80 %
+SWITCH = [(930, 882), (930, 1066), (930, 1250)]   # the three switches of the Battery page: saver, on at 10 %, stop charging at 80 %
 def test_power():
     """The switches of the Battery page reach Ink, which keeps them in its file, and the page shows what Ink has."""
     s = Sim(); s.start(); s.tap(500, ROW[1]); s.front('settings'); off = s.settled(); png(OUT + '/battery-switches-light.png', off)
@@ -156,7 +156,7 @@ def test_power():
         while time.time() < end and file() != want: time.sleep(.05)
         ok(file() == want, what + ': ' + str(file()))
     ok(file() == ['saver=0', 'limit=0', 'at10=0', 'can_limit=1'] and not flag(), 'everything is off at first')
-    s.say('down %d %d' % SWITCH[0]); time.sleep(.15); p = s.dump(); ok(p != off and rows(p, 0, 820) == rows(off, 0, 820) and rows(p, 960, H) == rows(off, 960, H), 'the saver switch turns dark under the finger, and only it'); s.say('up'); time.sleep(.6)
+    s.say('down %d %d' % SWITCH[0]); time.sleep(.15); p = s.dump(); ok(p != off and rows(p, 0, 786) == rows(off, 0, 786) and rows(p, 980, H) == rows(off, 980, H), 'the saver switch turns dark under the finger, and only it'); s.say('up'); time.sleep(.6)
     until_file(['saver=1', 'limit=0', 'at10=0', 'can_limit=1'], 'the saver is on'); ok(flag(), 'and the sign for other programs is there')
     on = s.settled(); png(OUT + '/battery-switches-saver.png', on); ok(on != off, 'the page shows it')
     s.tap(*SWITCH[1]); until_file(['saver=1', 'limit=0', 'at10=1', 'can_limit=1'], 'On at 10 % is on')
@@ -181,6 +181,7 @@ def test_world():
     s = Sim({'PRETEND_CHARGING': '1'}); s.start(); s.tap(500, ROW[1]); s.front('settings'); chg = s.settled(); ok(chg != full and rows(chg, 600, 1448) == rows(full, 600, 1448), '"charging" is another word'); s.end()
 
 for t in (test_pages, test_system, test_wifi, test_place, test_dark, test_power, test_world):
+    if sys.argv[3:] and t.__name__[5:] not in sys.argv[3:]: continue
     try: t()
     except Exception as e: ok(False, '%s: %r' % (t.__name__, e))
 print('%d checks, %d failed' % (checks, failed))

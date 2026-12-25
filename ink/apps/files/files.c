@@ -67,7 +67,7 @@ static void over_show(files *n, int over, box thing, int row) {
     box b = over_changed(n);
     ink_rows(n->a, b.y, b.y + b.h);
 }
-static box row_thing(const files *n, int i) { box b = row_box(n, i); return (box){34, b.y + 5, b.w - 68, b.h - 18}; }
+static box row_thing(const files *n, int i) { return kit_row_face(row_box(n, i)); }
 static box header_thing(const files *n, int tool) { box b = tool_box(n, tool); return (box){b.x, n->a->place - 100, b.w, 78}; } /* above the paper: only its tip shows, under the button */
 static void ask_open(files *n, int ask, box thing, int row) { n->ask = ask, over_show(n, OVER_ASK, thing, row); }
 

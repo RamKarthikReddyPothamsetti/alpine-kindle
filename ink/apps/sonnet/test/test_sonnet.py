@@ -20,6 +20,7 @@ def until(good, what, seconds=10):
 def differ(p, q): # where two pages are not the same, for a failed check
     d = [i for i in range(len(p)) if p[i] != q[i]]; return d and 'x %d to %d, y %d to %d' % (min(i % W for i in d), max(i % W for i in d), d[0] // W, d[-1] // W)
 def alike(p, q, what): ok(p == q, '%s: they differ at %s' % (what, differ(p, q)))
+def nearly(p, q, what): d = sum(a != b for a, b in zip(p, q)); ok(d < 40, '%s: %d dots differ, at %s' % (what, d, differ(p, q))) # a page that came in strips: at a seam the pen's soft edge is made black or white without the row beyond it (kit_pure)
 def over(s, *others):
     code, err = s.end(); ok(code == 0 and not err, 'it ends well: %s %s' % (code, err)); [c.end() for c in others]
 
@@ -51,7 +52,7 @@ def test_one():
 def test_many():
     s, c, w = started(*[('t%03d' % i, 'Talk number %d' % i, 'Question %d' % i, 'Answer %d' % i) for i in range(300)]); p = s.page(); same(own(s, 'list').count('\n'), 300, 'all 300 are listed')
     for _ in range(4): s.swipe(500, 1300, 500, 300, 60)
-    q = s.page(); ok(q != p and int(s.state()['top']) > 1500, 'the list scrolls'); top = s.state()['top']; s.tap(400, 700); a = s.page(); ok(a != q, 'a row far down opens'); s.back(); same(s.state()['top'], top, 'back to the same place'); alike(s.page(), q, 'the same rows')
+    q = s.page(); ok(q != p and int(s.state()['top']) > 1500, 'the list scrolls'); top = s.state()['top']; s.tap(400, 700); a = s.page(); ok(a != q, 'a row far down opens'); s.back(); same(s.state()['top'], top, 'back to the same place'); nearly(s.page(), q, 'the same rows')
     s.home(); s.open(); same(s.state()['top'], top, 'also after Home'); same([f for f in os.listdir(s.own) if f.endswith('.talk')], [], 'a talk that is not among the newest is not kept here')
     over(s, c)
 
@@ -150,7 +151,7 @@ def test_wave():
 def remove(s, i, sure=True): s.hold(400, s.row(i)); s.tap(500, s.row(i) + 330); s.tap(425 if sure else 648, s.row(i) + 228); return s.rests()
 UNDO = (930, 246)
 def test_remove():
-    s, c, w = started(ONE, TWO); a = s.page(); remove(s, 1, False); alike(s.page(), a, 'Cancel: all is as before'); s.hold(400, s.row(1)); s.tap(500, s.row(1) + 330); s.tap(500, 1200); time.sleep(.5); alike(s.page(), a, 'beside the question is no, too'); ok(c.talks.load('two'), 'the talk is still there'); remove(s, 1); until(lambda: not c.talks.load('two') and os.path.exists(c.talks.gone + '/two.json'), 'Remove: into the trash of the computer'); ok(s.page() != a, 'it is gone from the list'); s.tap(*UNDO); until(lambda: c.talks.load('two'), 'Undo brings it back'); s.rests(still=.5); alike(s.page(), a, 'as it was'); remove(s, 0); time.sleep(8.4); s.rests(); p = s.page(); ok(ink_in(p, TOP, TOP + 20) < 900 and p != a, 'the line goes by itself'); over(s, c)
+    s, c, w = started(ONE, TWO); a = s.page(); remove(s, 1, False); alike(s.page(), a, 'Cancel: all is as before'); s.hold(400, s.row(1)); s.tap(500, s.row(1) + 330); s.tap(500, 1200); time.sleep(.5); alike(s.page(), a, 'beside the question is no, too'); ok(c.talks.load('two'), 'the talk is still there'); remove(s, 1); until(lambda: not c.talks.load('two') and os.path.exists(c.talks.gone + '/two.json'), 'Remove: into the trash of the computer'); ok(s.page() != a, 'it is gone from the list'); s.tap(*UNDO); until(lambda: c.talks.load('two'), 'Undo brings it back'); s.rests(still=.5); alike(s.page(), a, 'as it was'); remove(s, 0); time.sleep(8.4); s.rests(); p = s.page(); ok(ink_in(p, TOP, TOP + 20) > 4000 and p != a, 'the line goes by itself'); over(s, c)
 
 def test_tools_offline():
     s, c, w = started(ONE, TWO); w.cut(); until(lambda: 'no computer' in s.log(), 'the line is cut', 15); s.rests(); remove(s, 0); s.hold(400, s.row(0) + NAME); s.tap(500, s.row(0) + NAME + 150); s.type('again'); s.tap(*ENTER); p = s.page(); ok(c.talks.load('one') and c.talks.load('two')['title'] == 'The second talk', 'the computer knows nothing of it yet')
@@ -181,7 +182,7 @@ def test_dark():
     s, c, w = started(TWO, open=False); s.open(); s.tap(400, s.row(0)); a = s.page(); s.dark(); s.rests(); d = s.page(); ok(d.count(0) > d.count(255) * 5, 'white on black'); words = lambda p, ink: [y for y in range(280, 580) if ink in p[y * W + 60:y * W + 400]]; same(words(d, 255), words(a, 0), 'the same words in the same rows'); s.hold(120, 537); ok(s.page() != d, 'a menu'); s.back(); alike(s.page(), d, 'also after a menu'); s.ask('More'); until(lambda: c.answers() == 1, 'and it answers'); s.dark(); s.rests(still=.5); ok(s.page().count(255) > 900000, 'and light again'); over(s, c)
 
 def test_turned():
-    s, c, w = started(TWO); s.tap(400, s.row(0)); s.rests(); a = s.page(); s.swipe(900, 30, 900, 400); s.tap(357, 330); s.rests(still=.5); same(s.state()['turned'], '1', 'a talk lies sideways'); s.say('rotate'); s.rests(still=.5); same((s.state()['turned'], s.page() == a), ('0', True), 'and upright again as it was'); over(s, c)
+    s, c, w = started(TWO); s.tap(400, s.row(0)); s.rests(); a = s.page(); s.swipe(900, 30, 900, 400); s.tap(880, 372); s.rests(still=.5); same(s.state()['turned'], '1', 'a talk lies sideways'); s.say('rotate'); s.rests(still=.5); same((s.state()['turned'], s.page() == a), ('0', True), 'and upright again as it was'); over(s, c)
 
 def test_keys():
     s, c, w = started(('k', 'Rows', 'Count', '\n'.join('Line number %d' % i for i in range(60)))); s.tap(400, s.row(0)); [(s.swipe(500, 1200, 500, 400, 60), s.rests(still=.6)) for _ in range(2)]; a, top = s.page(), int(s.state()['top']); s.tap(*TYPE); b = s.page(); same(int(s.state()['top']), top + 602, 'the keyboard comes: what stood over the line still does'); ok(all(b[y * W:y * W + 1030] == a[(y + 602) * W:(y + 602) * W + 1030] for y in range(TOP + NAME, TOP + NAME + 300)), 'to the dot')

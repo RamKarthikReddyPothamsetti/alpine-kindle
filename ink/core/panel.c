@@ -3,7 +3,7 @@
 #include "panel.h"
 
 enum { WIFI, DARK, ROTATE, SHOT_, CLEAN_, SLEEP, RESTART, OFF, LOOK_MS = 2000 }; /* so often the facts are read while it is open */
-static ask asks(int what) { return (ask){what, 60, 198, {500, 146, ASK_YES_W, ASK_YES_H}}; }
+static ask asks(int what) { return (ask){.what = what, .x = 72, .y = 224, .yes = {500, 172, ASK_YES_W, ASK_YES_H}}; }
 
 static void refresh(panel *p, double now) {
     kit_panel *s = &p->shown;

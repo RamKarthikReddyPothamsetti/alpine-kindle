@@ -377,7 +377,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
         turns_back(n, hit == HIT_REDO);
         break;
     case HIT_ROW: if (n->choosing) choose(n, which); else note_open(n, n->item[which].file); break;
-    case HIT_DELETE: { box b = row_box(n, which); ask(n, (box){34, b.y + 5 + notes_window(n).y - a->place, b.w - 68, b.h - 18}, which); break; }
+    case HIT_DELETE: { box b = row_box(n, which); b.y += notes_window(n).y - a->place, ask(n, kit_row_face(b), which); break; }
     case HIT_MENU: do_item(n, n->menu[which]); break;
     case HIT_WORDS: into_words(n, x, row); break;
     default: break;

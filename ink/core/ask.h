@@ -1,11 +1,11 @@
-/* ask.h: "Restart now?" Yes, No. One question for everything that ends Ink, wherever it is asked: in the Control Panel (panel.c), or as a small sheet of its own
- * beside what he tapped, when an app asked for it (SYSTEM). Only "Yes" means yes. */
+/* ask.h: "Restart now?" One question for everything that ends Ink, wherever it is asked: in the Control Panel (panel.c), in a line of it; or beside the button he
+ * tapped, when an app asked for it (SYSTEM), as every question of the apps. Only the button that says what is done means yes. */
 #ifndef INK_ASK_H
 #define INK_ASK_H
 #include "plug.h"
-typedef struct { int what, x, y; box yes; } ask;         /* what: SHEET_RESTART, SHEET_OFF, SHEET_STOCK, SHEET_INKWELL; 0: nothing. x, y: where the words begin; "No" stands right of "Yes" */
+typedef struct { int what, x, y; box yes; box thing; paper page; } ask; /* what: SHEET_RESTART, SHEET_OFF, SHEET_STOCK, SHEET_INKWELL; 0: nothing. In the panel: x, y: where the words begin; "Cancel" stands right of yes. Beside a button: that button, and how large its page is */
 enum { ASK_YES_W = 200, ASK_YES_H = 72, ASK_STEP = 230 };
 void  ask_draw(paper *, const ask *);
 int   ask_yes(const ask *, int x, int y);
-sheet ask_sheet(ask *, int what, int x, int y, int h);   /* he tapped at x, y of a page that is h high */
+sheet ask_sheet(ask *, int what, box thing, box page);
 #endif

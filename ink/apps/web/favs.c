@@ -90,10 +90,10 @@ static const struct { const char *name, *url; void (*icon)(kit_pen *, float x, f
     {"YouTube", "https://www.youtube.com", fav_youtube},
     {"Wikipedia", "https://www.wikipedia.org", fav_wikipedia},
 };
-enum { MANY = sizeof all / sizeof *all, LEFT = 56, TOP = 230, CELL_H = 288 };
+enum { MANY = sizeof all / sizeof *all, LEFT = 56, TOP = 238, CELL_H = 296, GAP = 48, TILE_H = 188 };
 static box cell(int page, int i) { /* on a page so wide: three beside each other, or five when he has turned it */
-    const int cols = page > WIRE_W ? 5 : 3, w = (page - 2 * LEFT) / cols;
-    return (box){LEFT + i % cols * w, TOP + i / cols * CELL_H, w, CELL_H - 6};
+    const int cols = page > WIRE_W ? 5 : 3, w = (page - 2 * LEFT + GAP) / cols;
+    return (box){LEFT + i % cols * w, TOP + i / cols * CELL_H, w - GAP, CELL_H - 6}; /* the first begins and the last ends at the edges of the page */
 }
 const char *favs_at(int page, int x, int y, box *dark) {
     for (int i = 0; i < MANY; i++) if (box_has(cell(page, i), x, y)) return *dark = cell(page, i), all[i].url;
@@ -110,10 +110,10 @@ void favs_draw(paper *p) {
     for (int i = 0; i < MANY; i++) {
         box b = cell(p->w, i);
         if (box_empty(box_cut(b, p->clip))) continue;
-        kit_bare(p, (box){b.x + b.w / 2 - 84, b.y + 12, 168, 168}); /* no squares behind an icon */
         kit_pen k = kit_take(p, 700 + (unsigned)i * 40);
-        all[i].icon(&k, b.x + b.w / 2.f, b.y + 96.f);
-        name(p, all[i].name, b.x + b.w / 2, b.y + 228, b.w - 24);
+        kit_block(&k, (box){b.x, b.y, b.w, TILE_H}, kit_deep(TILE_H), KIT.pen_button * .9f, 0); /* each one stands on a block of its own */
+        all[i].icon(&k, b.x + b.w / 2.f - 4, b.y + 96.f);
+        name(p, all[i].name, b.x + b.w / 2, b.y + 234, b.w);
     }
     const char *more = "For another page, tap the middle of the top edge.";
     kit_text(p, KIT_PLAIN, 28, (p->w - kit_width(KIT_PLAIN, 28, more)) / 2, p->h - 50, more, kit_now()->hint);

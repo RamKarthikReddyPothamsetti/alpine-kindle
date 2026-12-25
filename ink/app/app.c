@@ -49,7 +49,7 @@ static void rows_under(ink_app *a, const paper *page) {
     p.clip.y -= a->window.y;
     kit_ground(&p, p.clip, a->place);
     a->strip_from = a->place;
-    a->under = 1, a->on->strip(a, &p, a->place, a->place + a->window.h);
+    a->under = 1, a->on->strip(a, &p, a->place, a->place + a->window.h), kit_marks_down(a->window.y); /* it painted from the window's edge on, the page is made pure from its own */
     a->strip_from = -1, a->under = 0;
 }
 
@@ -66,7 +66,6 @@ static void say_over(ink_app *a) { say(a, &(wire){.what = WIRE_OVER, .at = a->co
 static void say_can(ink_app *a) { say(a, &(wire){.what = WIRE_CAN, .kind = WIRE_TURN, .value = a->can}); }
 
 /* The two pages leave when the one he sees is painted: until then Ink shows them. */
-static void pair_goes(ink_app *a) { if (a->pair_goes) a->pair_goes = 0, say(a, &(wire){.what = WIRE_PAPER}); }
 
 /* Paints the hidden page and shows it. Only one page is ever on its way: until Ink has taken it, changes are collected. */
 static void paint(ink_app *a) {
@@ -90,7 +89,6 @@ static void paint(ink_app *a) {
     if (a->cover_new) a->cover_new = 0, say_over(a);
     a->dirty = (box){0, 0, 0, 0}, a->behind = b, a->shown = !a->shown, a->waiting = ++a->frame, a->fresh = 0, a->painted = a->turned;
     say(a, &(wire){.what = WIRE_FRAME, .id = a->frame, .kind = a->shown, .value = a->turned, .at = b});
-    pair_goes(a);
 }
 static void strip(ink_app *a, const wire *m) {
     int from = m->at.y, to = from + m->at.h, ring = wire_ring(a->turned), wide = ink_all(a).w, stride = wire_stride(a->turned);
@@ -143,13 +141,13 @@ static void hear(ink_app *a, const wire *m, int fd) {
         if (m->kind == WIRE_NIGHT) a->dirty = ink_all(a);
         if (m->more != a->dark) {
             kit_use((a->dark = m->more) ? KIT_DARK : KIT_DAY), a->dirty = ink_all(a);
-            if (a->window.h) say(a, &(wire){.what = WIRE_PAPER, .id = a->pair, .kind = 1, .at = a->window, .value = a->rows, .more = INK_STAY});
+            if (a->window.h) say(a, &(wire){.what = WIRE_PAPER, .kind = 1, .at = a->window, .value = a->rows, .more = INK_STAY});
         }
         if (on->show) on->show(a, m->text, m->kind);
         break;
     case WIRE_HIDE:
         if (on->hide) on->hide(a, place);
-        pair_goes(a), a->visible = 0, a->seen = now();
+        a->visible = 0, a->seen = now();
         wire saved = {.what = WIRE_SAVED, .id = m->id, .kind = a->leaves, .value = a->place};
         memcpy(saved.text, place, sizeof place);
         say(a, &saved);
@@ -188,7 +186,7 @@ static void hear(ink_app *a, const wire *m, int fd) {
     }
 }
 
-static void say_paper(ink_app *a, int all_new, int place) { say(a, &(wire){.what = WIRE_PAPER, .id = a->pair, .kind = all_new, .at = a->window, .value = a->rows, .more = place}); }
+static void say_paper(ink_app *a, int all_new, int place) { say(a, &(wire){.what = WIRE_PAPER, .kind = all_new, .at = a->window, .value = a->rows, .more = place}); }
 static int join(ink_app *a) {
     a->in.n = 0, a->waiting = 0, a->no_power = 0;
     if ((a->sock = wire_socket(a->socket, 0)) < 0) return -1;
@@ -264,13 +262,6 @@ void ink_paper(ink_app *a, box window, int rows, int place) {
     say_paper(a, 1, place), ink_change(a, a->cover); /* to stay is Ink's business: his finger may have moved it meanwhile */
 }
 void ink_grow(ink_app *a, int rows) { a->rows = rows, say_paper(a, 0, INK_STAY), ink_change(a, a->cover); }
-void ink_pair(ink_app *a, int bar, int place) {
-    const box all = ink_all(a);
-    pair_goes(a);
-    a->window = (box){0, bar, all.w, all.h - bar}, a->rows = 2 * a->window.h, a->place = place, a->pair = 1, say_paper(a, 0, place);
-}
-void ink_pair_go(ink_app *a, int place) { say(a, &(wire){.what = WIRE_PAPER, .kind = 2, .at = a->window, .more = place}); }
-void ink_pair_ends(ink_app *a) { a->window = (box){0, 0, 0, 0}, a->rows = a->place = a->pair = 0, a->pair_goes = 1, ink_change(a, ink_all(a)); }
 void ink_go(ink_app *a, int place) {
     place_set(a, place);
     say_paper(a, 0, a->place), ink_change(a, a->cover);
@@ -280,6 +271,7 @@ void ink_over(ink_app *a, box b) {
     a->cover = box_cut(b, ink_all(a)), a->cover_new = 1;
     ink_change(a, old), ink_change(a, a->cover);
 }
+void ink_glide(ink_app *a, int place) { say(a, &(wire){.what = WIRE_PAPER, .kind = 2, .at = a->window, .more = place}); }
 void ink_rows(ink_app *a, int from, int to) { say(a, &(wire){.what = WIRE_STALE, .at = {0, from, ink_all(a).w, to - from}}), ink_change(a, a->cover); }
 void ink_part(ink_app *a, int from, int to) { if (!a->under) a->part = 1, a->part_from = from, a->part_to = to > from ? to : from; }
 void ink_pressed(ink_app *a, box b, int in_rows) { if (!box_empty(b)) say(a, &(wire){.what = WIRE_PRESSED, .id = a->down, .value = in_rows, .at = b}); }

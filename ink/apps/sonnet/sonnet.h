@@ -4,6 +4,7 @@
  * How a talk looks is text/talk.c, as in the sheet "Ask". The computer answers: Ink passes on what we say (ASK and ASKED, app/PROTOCOL.md). */
 #ifndef SONNET_H
 #define SONNET_H
+#include "../../acts/acts.h"
 #include "shape.h"
 #include "../../line/line.h"
 #include "../../text/talk.h"
@@ -18,7 +19,7 @@ enum { TOP = 216, LINE_H = 58,                 /* the paper begins under the fee
        SHOWS_MS = 300, SAVER_MS = 1500, WORD_MS = 1500, LINE_MS = 8000 };
 enum { LIST, TALK, RENAME };
 enum { DO_COPY, DO_ASK, DO_SHARE, DO_RENAME, DO_SHARE_ALL, DO_REMOVE, DOS };
-enum { HIT_NONE, HIT_BACK, HIT_NEW, HIT_STOP, HIT_CANCEL, HIT_SAVE, HIT_ROW, HIT_TYPE, HIT_PAPER, HIT_MENU, HIT_UNDO, HIT_YES, HIT_NO };
+enum { HIT_NONE, HIT_BACK, HIT_NEW, HIT_STOP, HIT_CANCEL, HIT_SAVE, HIT_ROW, HIT_TYPE, HIT_PAPER, HIT_MENU, HIT_UNDO, HIT_YES, HIT_NO, HIT_CRAB };
 
 typedef struct {
     ink_app *a;
@@ -39,7 +40,8 @@ typedef struct {
     char sent_id[ID], sent[ASK_MOST + 1];      /* a question Ink has not given a number yet */
 
     int menu[DOS], menu_n, holds; box thing; int row; /* the open menu and what it belongs to (row: of the list, -1: words); a finger is choosing words */
-    int here, waves; double wave_at;           /* he sees Sonnet; the crab on the header greets him: which picture, from 1; 0: it stands. When the next one comes */
+    int here, waves; double wave_at; act_play act, hunt; int next_act; /* what a tap on him sets off (acts/), and the crab who looks for the computer */
+              /* he sees Sonnet; the crab on the header greets him: which picture, from 1; 0: it stands. When the next one comes */
     int asks;                                  /* instead of the menu: whether to remove it */
     char says[160], undo[ID]; double says_until; /* the line under the header, for a while; with "Undo" for this talk */
     box word_at; double word_until;            /* "Copied" */
@@ -58,4 +60,5 @@ kit_field type_field(const sonnet *);
 int  sonnet_hit(sonnet *, int x, int y, int row, box *dark, int *which); /* HIT_...; which: the row, or the line of the menu */
 void sonnet_draw(ink_app *, paper *, box part);
 void sonnet_strip(ink_app *, paper *, int from, int to);
+int  hunts(const sonnet *); /* nothing is here, and the computer is not: he looks for it */
 #endif

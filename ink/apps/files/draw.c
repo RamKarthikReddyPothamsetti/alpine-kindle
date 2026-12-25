@@ -65,7 +65,7 @@ static kit_head head(const files *n, char title[FS_NAME * 3]) {
     if (n->page == LIST && n->choosing) {
         h.tool[0] = "Share", h.tool[1] = "Move", h.tool[2] = "Delete", h.state[0] = h.state[1] = h.state[2] = none ? KIT_NOT : KIT_FREE;
         snprintf(title, 64, "%d selected", n->count), h.title = title;
-        if (kit_hand_width(title, KIT.title) > kit_header_box(&h, 1).x - 24 - 152) snprintf(title, 64, "%d", n->count); /* the three tools leave little room: the number says enough */
+        if (kit_hand_width(title, KIT.title) > kit_header_box(&h, 1).x - 24 - KIT_TITLE_X) snprintf(title, 64, "%d", n->count); /* the three tools leave little room: the number says enough */
         return h;
     }
     if (n->page == LIST && n->many) h.tool[2] = "Select";
@@ -123,12 +123,7 @@ int files_hit(files *n, int x, int y, int row, box *dark, int *which) {
 
 /* ---- rows ---- */
 
-static void choose_mark(paper *p, int y, int on) {
-    float x = KIT.picture_x;
-    kit_pen k = kit_take(p, 77);
-    kit_shape(&k, KIT_P({x - 23, y - 22.f}, {x + 24, y - 23.f}, {x + 23, y + 23.f}, {x - 24, y + 22.f}), KIT.pen_hold, on);
-    if (on) kit_lines(&k, KIT_P({x - 12, y + 1.f}, {x - 3, y + 11.f}, {x + 13, y - 11.f}), 5.5f, .8f, 0);
-}
+static void choose_mark(paper *p, int y, int on) { kit_check(p, KIT.picture_x, y, on); }
 static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int tools) { /* tools: how many buttons a swiped row shows, 0: none */
     static const uint8_t nothing[2];
     static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
@@ -138,7 +133,7 @@ static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int
     if (choosing) row.pic = &no_pic, row.sign = 0;
     if (tools) kit_fit(KIT_BOLD, KIT.name_px, row.name, room, name, sizeof name), kit_fit(KIT_PLAIN, KIT.second_px, row.second, room, second, sizeof second), row.name = name, row.second = second, row.right = 0;
     kit_row_draw(p, y, from, &row);
-    if (choosing) choose_mark(p, y + 86, n->chosen[i]);
+    if (choosing) choose_mark(p, y + KIT.row_two / 2 + 3, n->chosen[i]);
     for (int k = 0; k < tools; k++) { box b = row_tool(n, i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }
 }
 static void list_rows(files *n, paper *p, int from, int to) {
@@ -201,9 +196,7 @@ void files_draw(ink_app *a, paper *p, box part) {
     if (n->page == PICTURE) { ink_look(a, INK_PICTURE, part), picture_draw(&n->pic, p, part); return; }
     if (part.y < TOP) { kit_head h = head(n, t); kit_header(p, &h); }
     if (n->line[0] && part.y < files_window(n).y && part.y + part.h > TOP) {
-        char fit[200];
-        kit_bare(p, line_box(n));
-        kit_fit(KIT_BOLD, 30, n->line, wide(n) - (n->undo ? UNDO_W + 20 : 0), fit, sizeof fit), kit_text(p, KIT_BOLD, 30, EDGE, TOP + 20, fit, kit_now()->text);
+        kit_says(p, line_box(n), n->line, wide(n) - (n->undo ? UNDO_W + 20 : 0));
         if (n->undo) kit_button(p, undo_box(n), "Undo", KIT_FREE);
     }
     if (n->page == RENAME) {

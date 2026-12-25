@@ -30,7 +30,7 @@ static void word_turn(ink *k, double now) {
 static void cannot(ink *k) { k->share.word.id = 0, word_say(k, "Couldn't be sent", ink_now(k) + WAITS_MS); }
 void share_goes(ink *k, int app, uint64_t id, int x, int y) {
     word_say(k, "", 0);
-    k->share.word.id = id, k->share.word.app = app, k->share.word.since = ink_now(k), k->share.word.x = x, k->share.word.y = y;
+    k->share.word.id = id, k->share.word.app = app, k->share.word.since = ink_now(k), k->share.word.x = x, k->share.word.y = y < 220 ? 280 : y; /* not over the header, nor over whoever sits on it */
     if (!id) cannot(k);
 }
 static void word_begins(ink *k, int app, uint64_t id) { share_goes(k, app, id, k->finger.tapped_x, k->finger.tapped_y); }

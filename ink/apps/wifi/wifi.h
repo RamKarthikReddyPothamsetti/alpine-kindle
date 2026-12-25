@@ -10,7 +10,7 @@
 #include "shape.h"
 #include "text.h"
 
-enum { WINDOW_Y = 440, HEAD_H = 80, EDGE = 56, FIELD_H = 120, FIELD_STEP = 190 };
+enum { WINDOW_Y = 456, HEAD_H = 80, EDGE = 56, FIELD_H = 120, FIELD_STEP = 190 };
 enum page { P_LIST, P_FORM, P_CAMPUS };
 enum form_kind { F_PASSWORD, F_HIDDEN, F_CAMPUS_USER, F_CAMPUS_PASSWORD, F_CAMPUS_HOST };
 enum { ROW_NET, ROW_HEAD_KNOWN, ROW_HEAD_OTHER };

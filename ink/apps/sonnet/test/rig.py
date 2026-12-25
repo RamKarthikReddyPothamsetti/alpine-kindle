@@ -102,7 +102,7 @@ class Sim:
         if not keys: self.tap(*TYPE)
         self.type(words); return self.tap(*ENTER)
     def row(self, i): return TOP + i * ROW_ONE + 50
-    def dark(self): self.swipe(900, 30, 900, 400); self.tap(232, 330); return self.tap(1000, 700)
+    def dark(self): self.swipe(900, 30, 900, 400); self.tap(640, 372); return self.tap(1000, 700)
     def page(self): path = self.dir + '/dump.pgm'; self.say('page ' + path); self.p.stdout.readline(); return open(path, 'rb').read()[-W * H:]
     def picture(self, path): raw = self.dir + '/show.pgm'; self.say('page ' + raw); self.p.stdout.readline(); subprocess.run(['sips', '-s', 'format', 'png', raw, '--out', path], stdout=subprocess.DEVNULL, check=True)
     def pid(self, name='sonnet'):

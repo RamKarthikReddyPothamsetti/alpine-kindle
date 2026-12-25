@@ -38,6 +38,7 @@ enum { MARKS = 64 };
 static struct { box at[MARKS]; int n; } marks;
 void kit_marked(box b) { if (marks.n < MARKS && !box_empty(b)) marks.at[marks.n++] = b; }
 void kit_marks_none(void) { marks.n = 0; }
+void kit_marks_down(int by) { for (int i = 0; i < marks.n; i++) marks.at[i].y += by; }
 static int on_mark(const int *here, int n, int x) { for (int i = 0; i < n; i++) if (x >= marks.at[here[i]].x && x < marks.at[here[i]].x + marks.at[here[i]].w) return 1; return 0; }
 void kit_pure(paper *p, box b, long from, box keep) {
     enum { LONGEST = 1472 };

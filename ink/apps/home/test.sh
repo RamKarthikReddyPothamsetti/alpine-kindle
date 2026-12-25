@@ -7,7 +7,7 @@ T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
 F="-std=c11 -D_GNU_SOURCE= -Wall -Wextra -Werror -I../../app -I../../kit -g" # relative: the path has a space
 SAFE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 KIT=$(ls ../../kit/*.c); APP="../../app/app.c ../../app/wire.c $KIT"
-sh home.sh && cp build/home.bin build/home-wide.bin build/home-shelves.bin build/home-shelves-wide.bin "$T/" || { echo "1 checks, 1 failed"; exit 1; }
+sh home.sh && cp build/home.bin build/home-wide.bin "$T/" || { echo "1 checks, 1 failed"; exit 1; }
 rules() { # folder of the sources, where to, options: the rules with these sources
     cc $F $3 -Dfacts_steady=real_steady -Dfacts_clock=real_clock -Dfacts_read=real_read -Dfacts_open=real_open -c "$1/facts.c" -o "$2.facts.o" &&
     cc $F $3 -o "$2" "$1/test/rules.c" "$1/house.c" "$1/words.c" $KIT "$2.facts.o" -lm

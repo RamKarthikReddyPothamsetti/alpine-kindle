@@ -67,10 +67,11 @@ static void arrow(kit_pen *k, float x, float y, int redo) { /* the signs of Note
     kit_lines(k, KIT_P({x - s * 8, y - 23}, {x - s * 22, y - 9}, {x - s * 7, y + 4}), 5, .8f, 1);
 }
 static void tool_draw(paper *p, box b, int part, int on, int pale) {
-    float x = b.x, y = b.y, w = b.w, h = b.h, mx = x + w / 2, my = y + h / 2;
+    const box front = kit_front(b, kit_deep(b.h));
+    const float mx = front.x + front.w / 2.f, my = front.y + front.h / 2.f;
     kit_pen k = kit_take(p, 200 + (unsigned)part);
     k.pale = pale;
-    kit_shape(&k, KIT_P({x, y + 1}, {x + w - 1, y}, {x + w, y + h - 1}, {x + 1, y + h}), KIT.pen_button, on), k.turned = on;
+    kit_block(&k, b, kit_deep(b.h), KIT.pen_button * .9f, on), k.turned = on;
     if (part >= BAR_FINE && part <= BAR_MARKER) kit_disc(&k, mx, my, part == BAR_FINE ? 4.f : part == BAR_PEN ? 8.f : 14.f, 1);
     else if (part == BAR_ERASER) kit_shape(&k, KIT_P({mx - 25, my + 2}, {mx - 4, my - 17}, {mx + 25, my - 2}, {mx + 5, my + 18}), 4, -1), kit_lines(&k, KIT_P({mx - 11, my - 10}, {mx + 11, my + 10}), 3.5f, .8f, 1);
     else if (part == BAR_MORE) for (int i = -1; i <= 1; i++) kit_disc(&k, mx + 20 * i, my, 4, 1);
@@ -84,7 +85,7 @@ static void bar_draw(const sketch *n, paper *p) {
         else tool_draw(p, bar_box(n, i), i, i - BAR_FINE == n->tool, (i == BAR_UNDO && !(can & CAN_UNDO)) || (i == BAR_REDO && !(can & CAN_REDO)));
     }
     kit_pen k = kit_take(p, 95);
-    kit_lines(&k, KIT_P({0, BAR - 6.f}, {400, BAR - 8.f}, {(float)p->w, BAR - 6.f}), KIT.pen_part, 1.3f, 1);
+    kit_lines(&k, KIT_P({-9, BAR - 6.f}, {p->w + 9.f, BAR - 6.f}), KIT.pen_carry, 1.3f, 1);
 }
 
 /* ---- the drawing ---- */
@@ -121,9 +122,7 @@ static void thumb_put(const sketch *n, paper *p, int x, int y, const char *file)
         uint8_t *row = p->px + (long)(y + j) * p->stride + x;
         for (int i = 0; i < THUMB_W; i++) if (x + i >= c.x && x + i < c.x + c.w) row[i] = (uint8_t)(have ? (dark ? 255 - t[j * THUMB_W + i] : t[j * THUMB_W + i]) : kit_now()->board);
     }
-    float X = x, Y = y, W = THUMB_W, H = THUMB_H;
-    kit_pen k = kit_take(p, 31);
-    kit_shape(&k, KIT_P({X - 4, Y - 3}, {X + W + 3, Y - 4}, {X + W + 4, Y + H + 3}, {X - 3, Y + H + 4}), KIT.pen_part, -1);
+    kit_frame(p, (box){x, y, THUMB_W, THUMB_H});
 }
 void sketch_strip(ink_app *a, paper *p, int from, int to) {
     sketch *n = a->me;
@@ -149,7 +148,7 @@ void sketch_draw(ink_app *a, paper *p, box part) {
         box w = sketch_window(n);
         if (part.y < TOP) { kit_head h = head(n); kit_header(p, &h); }
         if (n->line[0] && part.y < w.y && part.y + part.h > TOP) {
-            kit_bare(p, (box){0, TOP, p->w, LINE_H}), kit_text(p, KIT_BOLD, 30, 56, TOP + 10, n->line, kit_now()->text);
+            kit_says(p, (box){0, TOP, p->w, LINE_H}, n->line, p->w - 2 * KIT.edge - (n->gone[0] ? 190 : 0));
             if (n->gone[0]) kit_button(p, line_button(n), "Undo", KIT_FREE);
         }
     } else {
