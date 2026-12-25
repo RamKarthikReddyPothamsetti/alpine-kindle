@@ -17,13 +17,13 @@ void world_read(world *w) {
     w->model = "Kindle Paperwhite 3 (2015)", w->chip = "NXP i.MX 6SoloLite, 1 core, 1 GHz", w->screen = "6 in, 1072 × 1448, 300 ppi, 16 greys", w->radio = "802.11 b/g/n, 2.4 GHz";
     FILE *p = fopen("power", "r");
     w->can_limit = 1;
-    if (p && fscanf(p, "saver=%d limit=%d at10=%d can_limit=%d", &w->saver, &w->limit, &w->at_ten, &w->can_limit) != 4) w->can_limit = 1;
+    if (p && fscanf(p, "saver=%d limit=%d at=%d ultra=%d can_limit=%d", &w->saver, &w->limit, &w->at[0], &w->at[1], &w->can_limit) != 5) w->can_limit = 1;
     if (p) fclose(p);
     w->now = 1800000000;
     if (log && *log == '0') return;
     for (int i = 0; i < 144; i++) { /* every ten minutes: down, then up while charging, a pause of an hour in between */
         long t = w->now - 24 * 3600 + 600L * i + (i > 70 ? 3600 : 0);
         if (t > w->now) break;
-        w->at[w->n] = t, w->percent[w->n++] = i < 70 ? 98 - i / 2 : i < 100 ? 63 + (i - 70) : 93;
+        w->when[w->n] = t, w->percent[w->n++] = i < 70 ? 98 - i / 2 : i < 100 ? 63 + (i - 70) : 93;
     }
 }

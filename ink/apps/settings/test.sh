@@ -38,7 +38,7 @@ broken "the Battery row opens another page" settings.c 's/go(a, i == 1 ? P_BATTE
 broken "on trial Restart looks as if it worked" settings.c 's/a->no_power ? KIT_NOT : KIT_FREE/KIT_FREE/' 2
 broken "the root page cannot be left" settings.c 's/if (s->page == P_SETTINGS) return 0;/if (s->page == P_SETTINGS) return 1;/' 2
 broken "the page he was on is not kept" settings.c 's/snprintf(place, WIRE_TEXT, "%d", (int)((settings \*)a->me)->page)/snprintf(place, WIRE_TEXT, "0")/' 2
-broken "Power off restarts" settings.c 's/does\[1\] = INK_OFF/does[1] = INK_RESTART/' 2
+broken "Shut down restarts" settings.c 's/does\[1\] = INK_OFF/does[1] = INK_RESTART/' 2
 wait
 cat "$T"/broken*
 cat "$T/1" "$T/2" "$T/3" | grep -v '^[0-9]* checks, ' | head -20

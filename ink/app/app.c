@@ -324,7 +324,16 @@ void ink_ring(ink_app *a, int id, long when, const char *text) {
     snprintf(m.text, sizeof m.text, "%.95s", text ? text : ""), say(a, &m);
 }
 void ink_set(ink_app *a, int what, int value) { say(a, &(wire){.what = WIRE_SET, .kind = what, .value = value}); }
-int  ink_saver(const ink_app *a) { char at[128]; const char *end = strrchr(a->socket, '/'); snprintf(at, sizeof at, "%.*s/saver", end ? (int)(end - a->socket) : 1, end ? a->socket : "."); return !access(at, F_OK); }
+int  ink_saver(const ink_app *a) {
+    char at[128], mode = '1';
+    const char *end = strrchr(a->socket, '/');
+    snprintf(at, sizeof at, "%.*s/saver", end ? (int)(end - a->socket) : 1, end ? a->socket : ".");
+    int fd = open(at, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    if (read(fd, &mode, 1) != 1) mode = '1';
+    close(fd);
+    return mode == '2' ? 2 : 1;
+}
 void ink_film(ink_app *a, int id, box part, int fields) { a->film = part, a->film_id = id, a->fields = fields, say(a, &(wire){.what = WIRE_FILM, .id = id, .kind = fields, .value = a->turned, .at = part}); }
 void ink_film_stands(ink_app *a) { say(a, &(wire){.what = WIRE_FILM, .id = a->film_id}); }
 void ink_talk(ink_app *a, int channel, int type, const char *text) { a->half = channel; wire m = {.what = WIRE_TALK, .kind = type, .value = channel}; snprintf(m.text, sizeof m.text, "%s", text), say(a, &m); }

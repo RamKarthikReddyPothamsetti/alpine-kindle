@@ -3,8 +3,9 @@
  *   battery    "percent charging plugged", for example "80 1 1"; default "91 0 0"
  *   charge     1 or 0: what Ink last chose; there from the start unless the file `no-charge-switch` is
  *   wake       the time of the wake-up alarm, 0 or no file: none
- *   quick      1 or 0: is the processor kept at its full speed?
- *   light      the words "shine", "back", "half": every call, one after the other */
+ *   quick      1, 0 or -1: the processor at its full speed, as it likes, always slow
+ *   wifi       1 or 0: is the Wi-Fi on? No file: it is
+ *   light      the words "shine", "back", "half", "dark", "lit": every call, one after the other */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,10 +43,11 @@ static int charge(void *me, int allow) {
     return (int)read_number(me, "charge", 1);
 }
 static void wake(void *me, long when) { char s[24]; snprintf(s, sizeof s, "%ld", when), write_text(me, "wake", "w", s); }
-static void light(void *me, int what) { write_text(me, "light", "a", what == POWER_SHINE ? "shine\n" : what == POWER_BACK ? "back\n" : "half\n"); }
-static void quick(void *me, int on) { write_text(me, "quick", "w", on ? "1" : "0"); }
+static void light(void *me, int what) { write_text(me, "light", "a", (const char *const[]){[POWER_SHINE] = "shine\n", [POWER_BACK] = "back\n", [POWER_HALF] = "half\n", [POWER_DARK] = "dark\n", [POWER_LIT] = "lit\n"}[what]); }
+static void quick(void *me, int on) { write_text(me, "quick", "w", on > 0 ? "1" : on < 0 ? "-1" : "0"); }
+static int wifi(void *me, int on) { if (on >= 0) write_text(me, "wifi", "w", on ? "1" : "0"); return (int)read_number(me, "wifi", 1); }
 power_world power_world_pretend(const char *folder) {
     static pretend w;
     snprintf(w.dir, sizeof w.dir, "%s", folder);
-    return (power_world){&w, wall, battery, charge, wake, light, quick};
+    return (power_world){&w, wall, battery, charge, wake, light, quick, wifi};
 }

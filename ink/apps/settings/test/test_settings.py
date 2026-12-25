@@ -99,7 +99,7 @@ def test_pages():
 def part(p, x0, y0, x1, y1): return b''.join(p[y * W + x0:y * W + x1] for y in range(y0, y1))
 def test_system():
     """Restart and the others: Ink asks first, beside the button, and does it only after "Yes"."""
-    for name, page, (x, y), code in (('restart', 0, RESTART, 11), ('power-off', 0, OFF, 12), ('original', 2, KIND_BUTTONS[0], 10), ('inkwell', 2, KIND_BUTTONS[1], 14)):
+    for name, page, (x, y), code in (('restart', 0, RESTART, 11), ('shut-down', 0, OFF, 12), ('original', 2, KIND_BUTTONS[0], 10), ('inkwell', 2, KIND_BUTTONS[1], 14)):
         s = Sim(); a = s.start()
         if page: s.tap(*THING[page]); s.front('settings'); s.settled(); a = to_end(s)
         s.say('down %d %d' % (x, y)); time.sleep(.15); q = s.dump(); ok(q != a and rows(q, 0, y - 60) == rows(a, 0, y - 60) and rows(q, y + 60, H) == rows(a, y + 60, H), name + ': the button turns dark under his finger'); s.say('up')
@@ -145,33 +145,40 @@ def test_dark():
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == kd, 'coming back: the same page, still dark')
     s.end()
 
-SWITCH = [(930, 882), (930, 1066), (930, 1250)]   # the three switches of the Battery page: saver, on at 10 %, stop charging at 80 %
+MODE = [(604, 775), (764, 775), (938, 775)]       # the Battery page: Off, Normal, Ultra
+AT = lambda row, plus: (970 if plus else 708, 972 + 152 * row)   # minus and plus: row 0 normal, 1 ultra
+LIMIT = (930, 1290)
 def test_power():
-    """The switches of the Battery page reach Ink, which keeps them in its file, and the page shows what Ink has."""
-    s = Sim(); s.start(); s.tap(*THING[1]); s.front('settings'); off = s.settled(); png(OUT + '/battery-switches-light.png', off)
-    file = lambda: open(s.dir + '/power').read().split()
-    flag = lambda: os.path.exists(s.dir + '/saver')
-    def until_file(want, what):
-        end = time.time() + 3
-        while time.time() < end and file() != want: time.sleep(.05)
-        ok(file() == want, what + ': ' + str(file()))
-    ok(file() == ['saver=0', 'limit=0', 'at10=0', 'can_limit=1'] and not flag(), 'everything is off at first')
-    s.say('down %d %d' % SWITCH[0]); time.sleep(.15); p = s.dump(); ok(p != off and rows(p, 0, 786) == rows(off, 0, 786) and rows(p, 980, H) == rows(off, 980, H), 'the saver switch turns dark under the finger, and only it'); s.say('up'); time.sleep(.6)
-    until_file(['saver=1', 'limit=0', 'at10=0', 'can_limit=1'], 'the saver is on'); ok(flag(), 'and the sign for other programs is there')
-    on = s.settled(); png(OUT + '/battery-switches-saver.png', on); ok(on != off, 'the page shows it')
-    s.tap(*SWITCH[1]); until_file(['saver=1', 'limit=0', 'at10=1', 'can_limit=1'], 'On at 10 % is on')
-    s.tap(*SWITCH[2]); until_file(['saver=1', 'limit=1', 'at10=1', 'can_limit=1'], 'Stop charging at 80 % is on'); ok(open(s.dir + '/charge').read() == '1', 'and charging is still allowed: only the battery says when to stop')
-    all_on = s.settled(); png(OUT + '/battery-switches-all.png', all_on)
+    """What he sets on the Battery page reaches Ink, which keeps it in its file, and the page shows what Ink has."""
+    s = Sim(); s.start(); s.tap(*THING[1]); s.front('settings'); off = s.settled(); png(OUT + '/battery-modes-off.png', off)
+    now = {'saver': 0, 'limit': 0, 'at': 20, 'ultra': 10, 'can_limit': 1, 'wifi': 0}
+    file = lambda: dict((k, int(v)) for k, v in (w.split('=') for w in open(s.dir + '/power').read().split()))
+    sign = lambda: open(s.dir + '/saver').read() if os.path.exists(s.dir + '/saver') else ''
+    def becomes(what, **new):
+        now.update(new); end = time.time() + 3
+        while time.time() < end and file() != now: time.sleep(.05)
+        ok(file() == now, what + ': ' + str(file()))
+    becomes('no saver at first, normal starts at 20 %, ultra at 10 %'); ok(sign() == '', 'and there is no sign of a saver')
+    s.say('down %d %d' % MODE[1]); time.sleep(.15); p = s.dump(); ok(p != off and rows(p, 0, 712) == rows(off, 0, 712) and rows(p, 864, H) == rows(off, 864, H), 'Normal turns dark under the finger, and only it'); s.say('up'); time.sleep(.6)
+    becomes('normal', saver=1); ok(sign() == '1', 'and the sign for other programs is there')
+    on = s.settled(); png(OUT + '/battery-modes-normal.png', on); ok(on != off, 'the page shows it')
+    s.tap(*MODE[2]); becomes('ultra: the Wi-Fi comes back later', saver=2, wifi=1); ok(sign() == '2' and open(s.dir + '/wifi').read() == '0', 'its sign, and the Wi-Fi is off'); png(OUT + '/battery-modes-ultra.png', s.settled())
+    s.tap(*AT(0, 1)); becomes('normal starts at 25 %', at=25); s.tap(*AT(1, 0)); becomes('ultra at 5 %', ultra=5); s.tap(*AT(1, 0)); becomes('ultra never starts by itself', ultra=0); time.sleep(.9)
+    never = s.settled(); png(OUT + '/battery-modes-never.png', never); s.tap(*AT(1, 0)); time.sleep(.6); ok(file() == now and s.dump() == never, 'less than never there is not: the minus is pale and a tap does nothing')
+    s.tap(*LIMIT); becomes('Stop charging at 80 % is on', limit=1); ok(open(s.dir + '/charge').read() == '1', 'and charging is still allowed: only the battery says when to stop')
+    time.sleep(.9); all_on = s.settled(); png(OUT + '/battery-modes-all.png', all_on)
     s.swipe(536, 1440, 536, 1000); s.front('home'); time.sleep(.5); s.swipe(200, 1435, 700, 1430); s.front('settings'); ok(s.settled() == all_on, 'coming back: the same, read from Ink again')
-    s.tap(*SWITCH[0]); until_file(['saver=0', 'limit=1', 'at10=1', 'can_limit=1'], 'the saver is off'); ok(not flag(), 'and its sign is gone')
-    s.tap(500, 700); time.sleep(.5); ok(file() == ['saver=0', 'limit=1', 'at10=1', 'can_limit=1'], 'a tap beside the switches changes nothing')
+    s.tap(*MODE[0]); becomes('the saver is off, the Wi-Fi is back', saver=0, wifi=0); ok(sign() == '' and open(s.dir + '/wifi').read() == '1', 'and its sign is gone')
+    s.tap(500, 600); time.sleep(.5); ok(file() == now, 'a tap beside the buttons changes nothing')
+    open(s.dir + '/battery', 'w').write('24 0 0'); s.tap(*AT(0, 1)); becomes('a number set above what the battery has: the mode starts at once', at=30, saver=1); time.sleep(1); shown = s.settled(); png(OUT + '/battery-modes-by-itself.png', shown)
+    s.tap(*MODE[0]); becomes('and he can switch it off', saver=0); time.sleep(.9); ok(s.settled() != shown, 'the page had shown that it started')
     s.end()
     s = Sim(files=('no-charge-switch',)); s.start(); s.tap(*THING[1]); s.front('settings'); no = s.settled(); png(OUT + '/battery-switches-no-limit.png', no)
-    ok(no != off and rows(no, 0, 1130) == rows(off, 0, 1130), "a Kindle that can't stop charging shows only another last switch and line")
-    s.tap(*SWITCH[2]); time.sleep(.6); ok(file() == ['saver=0', 'limit=0', 'at10=0', 'can_limit=0'] and s.dump() == no, 'its switch is pale: a tap does nothing')
-    s.say('down %d %d' % SWITCH[2]); time.sleep(.15); ok(s.dump() == no, 'and a finger on it turns nothing dark'); s.say('up'); time.sleep(.3)
+    ok(no != off and rows(no, 0, 1190) == rows(off, 0, 1190), "a Kindle that can't stop charging shows only another last switch and line")
+    s.tap(*LIMIT); time.sleep(.6); ok('limit=0' in open(s.dir + '/power').read() and s.dump() == no, 'its switch is pale: a tap does nothing')
+    s.say('down %d %d' % LIMIT); time.sleep(.15); ok(s.dump() == no, 'and a finger on it turns nothing dark'); s.say('up'); time.sleep(.3)
     s.end()
-    s = Sim(trial=True); s.start(); s.tap(*THING[1]); s.front('settings'); s.tap(*SWITCH[0]); time.sleep(.5); ok(open(s.dir + '/power').read().startswith('saver=1'), 'on trial the switches work as well'); s.end()
+    s = Sim(trial=True); s.start(); s.tap(*THING[1]); s.front('settings'); s.tap(*MODE[1]); time.sleep(.5); ok(open(s.dir + '/power').read().startswith('saver=1'), 'on trial the switches work as well'); s.end()
 
 def test_world():
     s = Sim(); a = s.start(); s.end()

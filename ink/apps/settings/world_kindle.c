@@ -64,7 +64,7 @@ void world_read(world *w) {
     line(BATTERY "cycle_count", s, sizeof s);
     if (s[0]) w->cycles = atoi(s);
     line(POWER_FILE, s, sizeof s);
-    sscanf(s, "saver=%d limit=%d at10=%d can_limit=%d", &w->saver, &w->limit, &w->at_ten, &w->can_limit);
+    sscanf(s, "saver=%d limit=%d at=%d ultra=%d can_limit=%d", &w->saver, &w->limit, &w->at[0], &w->at[1], &w->can_limit);
     w->holds = number(BATTERY "charge_full"), w->millivolts = number(BATTERY "voltage_now");
     if (number(BATTERY "temp") > 0) w->warm = ((number(BATTERY "temp") - 32) * 10 + 9) / 18; /* the driver counts in Fahrenheit */
     w->model = "Kindle Paperwhite 3 (2015)", w->chip = "NXP i.MX 6SoloLite, 1 core, 1 GHz", w->screen = "6 in, 1072 × 1448, 300 ppi, 16 greys", w->radio = "802.11 b/g/n, 2.4 GHz";
@@ -83,7 +83,7 @@ void world_read(world *w) {
     while (f && fscanf(f, "%ld %d %31s", &t, &p, state) == 3) { /* the ring of the newest: when it is full the oldest go */
         if (p < 0 || p > 100 || t <= w->now - 24 * 3600 || t > w->now) continue;
         if (w->n == WORLD_POINTS) memmove(w->at, w->at + 1, sizeof w->at - sizeof *w->at), memmove(w->percent, w->percent + 1, sizeof w->percent - sizeof *w->percent), w->n--;
-        w->at[w->n] = t, w->percent[w->n++] = p;
+        w->when[w->n] = t, w->percent[w->n++] = p;
     }
     if (f) fclose(f);
 }

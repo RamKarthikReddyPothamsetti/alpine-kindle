@@ -14,6 +14,17 @@ static void drop(const char *name) { char p[300]; snprintf(p, sizeof p, "%s/%s",
 static int has(const char *name) { char p[300]; snprintf(p, sizeof p, "%s/%s", dir, name); return !access(p, F_OK); }
 static char *said(const char *name) { static char b[4][200]; static int n; char p[300]; char *s = b[n++ & 3]; snprintf(p, sizeof p, "%s/%s", dir, name); FILE *f = fopen(p, "r"); s[0] = 0; if (f) { size_t r = fread(s, 1, 199, f); s[r] = 0; fclose(f); } s[strcspn(s, "\n")] = 0; return s; }
 static const char *file(void) { return said("power"); }
+static const char *lights(void) { /* all that was asked of the light since the last look, in one line */
+    static char b[200];
+    char p[300];
+    snprintf(p, sizeof p, "%s/light", dir);
+    FILE *f = fopen(p, "r");
+    b[f ? fread(b, 1, 199, f) : 0] = 0;
+    if (f) fclose(f);
+    for (char *c = b; *c; c++) if (*c == '\n') *c = ' ';
+    unlink(p);
+    return b;
+}
 
 static void open_ink(ink *k) {
     char sock[300], pf[300], rf[300];
@@ -32,21 +43,24 @@ int main(void) {
     if (!mkdtemp(tmpl)) return 2;
     snprintf(dir, sizeof dir, "%s", tmpl);
     open_ink(&k);
-    check(!strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1") && !strcmp(said("charge"), "1") && !has("saver"), "a new Ink: everything off, charging allowed, the file is there for Settings");
+    check(!strcmp(file(), "saver=0 limit=0 at=20 ultra=10 can_limit=1 wifi=0") && !strcmp(said("charge"), "1") && !has("saver"), "a new Ink: no saver yet, normal starts at 20 %, ultra at 10 %, charging allowed, the file is there for Settings");
+    put("power", "saver=1 limit=0 at10=1 can_limit=1"), open_ink(&k);
+    check(!strcmp(file(), "saver=1 limit=0 at=20 ultra=10 can_limit=1 wifi=0"), "the file of the version before: what it says stays, the rest is as new");
+    put("power", "saver=9 limit=0 at=-3 ultra=900 can_limit=1 wifi=5"), open_ink(&k);
+    check(!strcmp(file(), "saver=0 limit=0 at=20 ultra=10 can_limit=1 wifi=0"), "nonsense in the file is not believed");
+    power_set(&k, WIRE_SAVER_AT, 0), power_set(&k, WIRE_ULTRA_AT, 0);
     check(power_next(&k) > 1e17 && power_idle(&k) == POWER_IDLE_MS, "nothing to look at, 15 minutes");
 
     /* the saver */
-    power_set(&k, WIRE_SAVER, 1);
-    check(!strcmp(file(), "saver=1 limit=0 at10=0 can_limit=1") && has("saver") && !strcmp(said("light"), "half"), "the saver: written, a sign for other programs, the light at most half");
+    lights(), power_set(&k, WIRE_SAVER, 1);
+    check(!strcmp(file(), "saver=1 limit=0 at=0 ultra=0 can_limit=1 wifi=0") && has("saver") && !strcmp(lights(), "lit half "), "the saver: written, a sign for other programs, the light at most half");
     check(power_idle(&k) == POWER_SAVER_IDLE_MS, "the saver sleeps after 5 minutes");
-    power_set(&k, WIRE_SAVER, 7);
-    check(k.power.saver == 1, "any value but 0 means on");
     open_ink(&k);
     check(k.power.saver == 1 && has("saver"), "after a restart the saver is still on, and its sign is there");
     power_set(&k, WIRE_SAVER, 0);
     check(!has("saver") && power_idle(&k) == POWER_IDLE_MS && !strncmp(file(), "saver=0", 7), "off again: the sign is gone, 15 minutes");
     power_set(&k, 99, 1);
-    check(!strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1"), "a setting that does not exist changes nothing");
+    check(!strcmp(file(), "saver=0 limit=0 at=0 ultra=0 can_limit=1 wifi=0"), "a setting that does not exist changes nothing");
 
     /* quick under his finger */
     check(!strcmp(said("quick"), "0"), "nobody touches it: the system chooses the speed");
@@ -66,31 +80,59 @@ int main(void) {
     check(!strcmp(said("quick"), "0"), "the saver saves it");
     power_set(&k, WIRE_SAVER, 0);
 
-    /* the saver turns itself on at 10 % */
-    power_set(&k, WIRE_SAVER_AT_TEN, 1);
-    check(power_next(&k) < 1e17, "on at 10 %: now it looks once a minute");
-    put("battery", "30 0 0"), power_turn(&k, 0);
-    check(!k.power.saver, "at 30 % nothing happens");
-    put("battery", "10 1 1"), power_turn(&k, 61000);
-    check(!k.power.saver, "at 10 % on the charger nothing happens");
-    put("battery", "10 0 0"), power_turn(&k, 61500);
+    /* ultra */
+    lights(), power_set(&k, WIRE_SAVER, 2);
+    check(!strcmp(said("saver"), "2") && !strcmp(lights(), "dark ") && !strcmp(said("wifi"), "0") && !strcmp(said("quick"), "-1") && power_idle(&k) == POWER_ULTRA_IDLE_MS, "ultra: its sign, light out, Wi-Fi off, slow, sleep after 2 minutes");
+    check(!strcmp(file(), "saver=2 limit=0 at=0 ultra=0 can_limit=1 wifi=1"), "the file remembers that the Wi-Fi was on");
+    power_touched(&k, 13000);
+    check(!strcmp(said("quick"), "-1"), "it stays slow under his finger");
+    put("wifi", "1"), open_ink(&k);
+    check(k.power.saver == 2 && !strcmp(said("wifi"), "1"), "he switched the Wi-Fi on in the middle of ultra: a restart leaves it on");
+    put("wifi", "0"), lights(), power_set(&k, WIRE_SAVER, 1);
+    check(!strcmp(said("saver"), "1") && !strcmp(lights(), "lit half ") && !strcmp(said("wifi"), "1") && !strcmp(said("quick"), "0"), "from ultra to normal: light and Wi-Fi are back, the light at most half");
+    power_set(&k, WIRE_SAVER, 0), put("wifi", "0"), power_set(&k, WIRE_SAVER, 2), power_set(&k, WIRE_SAVER, 0);
+    check(!strcmp(said("wifi"), "0"), "the Wi-Fi was off before ultra: it stays off after it");
+    put("wifi", "1"), power_set(&k, WIRE_SAVER, 2), power_close(&k);
+    check(!strcmp(said("quick"), "0"), "when Ink ends the system chooses the speed");
+    open_ink(&k), power_set(&k, WIRE_SAVER, 7);
+    check(k.power.saver == 2, "more than ultra there is not");
+    power_set(&k, WIRE_SAVER, 0);
+    check(!strcmp(said("wifi"), "1") && !has("saver"), "ultra survives a restart and still gives the Wi-Fi back");
+
+    /* they start by themselves */
+    power_set(&k, WIRE_SAVER_AT, 30), power_set(&k, WIRE_ULTRA_AT, 15);
+    check(!strcmp(file(), "saver=0 limit=0 at=30 ultra=15 can_limit=1 wifi=0") && power_next(&k) < 1e17, "his own numbers are kept, and now it looks once a minute");
+    double t = 0;
+#define NOW(battery) (put("battery", battery), power_turn(&k, t += 61000), k.power.saver)
+    check(NOW("31 0 0") == 0, "at 31 % nothing happens");
+    check(NOW("30 1 1") == 0, "at 30 % on the charger nothing happens");
+    put("battery", "30 0 0"), power_turn(&k, t + 500);
     check(!k.power.saver, "it looks only once a minute");
-    power_turn(&k, 122000);
-    check(k.power.saver && has("saver"), "at 10 % on the battery it turns itself on");
-    power_set(&k, WIRE_SAVER, 0), put("battery", "9 0 0"), power_turn(&k, 183000);
-    check(!k.power.saver, "when he turns it off he is not asked again at once");
-    power_set(&k, WIRE_SAVER_AT_TEN, 0);
-    check(power_next(&k) > 1e17, "off again: nothing to look at");
-    power_set(&k, WIRE_SAVER_AT_TEN, 1), put("battery", "40 0 0"), power_turn(&k, 400000), put("battery", "8 0 0"), power_turn(&k, 461000);
-    check(k.power.saver, "after a time above 15 % it may turn itself on again");
-    power_set(&k, WIRE_SAVER, 0), power_set(&k, WIRE_SAVER_AT_TEN, 0);
-    power_set(&k, WIRE_SAVER_AT_TEN, 1), put("battery", "30 0 0"), power_turn(&k, 600000), power_set(&k, WIRE_SAVER, 1), put("battery", "9 0 0"), power_set(&k, WIRE_SAVER, 0), power_turn(&k, 700000);
-    check(!k.power.saver, "he turns the saver off at 9 %: it does not come on again by itself");
-    power_set(&k, WIRE_SAVER_AT_TEN, 0);
+    check(NOW("30 0 0") == 1 && has("saver"), "at 30 % normal starts");
+    check(NOW("16 0 0") == 1 && NOW("15 0 0") == 2, "at 15 % ultra starts");
+    check(NOW("15 1 1") == 2 && NOW("35 1 1") == 2, "on the charger it goes on while the battery is low");
+    check(NOW("36 1 1") == 0 && !strcmp(said("wifi"), "1"), "and ends by itself 5 % above the higher number, the Wi-Fi is back");
+    check(NOW("29 0 0") == 1, "the next time it starts again");
+    power_set(&k, WIRE_SAVER, 0);
+    check(NOW("28 0 0") == 0, "he switched it off: it does not come again at once");
+    check(NOW("15 0 0") == 2, "but ultra still comes at its own number");
+    power_set(&k, WIRE_SAVER, 1);
+    check(NOW("14 0 0") == 1, "from ultra back to normal by hand: ultra does not come again at once");
+    check(NOW("40 0 0") == 1 && NOW("60 1 1") == 1, "what he switched on by hand does not end by itself");
+    power_set(&k, WIRE_SAVER, 0);
+    check(NOW("60 0 0") == 0 && NOW("14 0 0") == 2, "a fuller battery in between: everything starts by itself again");
+    power_set(&k, WIRE_SAVER, 0), power_set(&k, WIRE_ULTRA_AT, 0);
+    check(NOW("3 0 0") == 1, "ultra never: at 3 % only normal");
+    power_set(&k, WIRE_SAVER, 0), power_set(&k, WIRE_SAVER_AT, 0);
+    check(NOW("2 0 0") == 0 && power_next(&k) > 1e17, "both never: nothing starts, nothing to look at");
+    check(NOW("-1 0 0") == 0, "no reading of the battery: nothing starts");
+    power_set(&k, WIRE_SAVER_AT, 700), power_set(&k, WIRE_ULTRA_AT, -4);
+    check(k.power.at == POWER_AT_MOST && k.power.ultra_at == 0, "no number above 50 or below 0");
+    power_set(&k, WIRE_SAVER_AT, 0);
 
     /* the limit */
     put("battery", "70 1 1"), power_set(&k, WIRE_LIMIT, 1), power_turn(&k, 1000000);
-    check(!strcmp(said("charge"), "1") && !strcmp(file(), "saver=0 limit=1 at10=0 can_limit=1"), "limit on at 70 %: it charges");
+    check(!strcmp(said("charge"), "1") && !strcmp(file(), "saver=0 limit=1 at=0 ultra=0 can_limit=1 wifi=0"), "limit on at 70 %: it charges");
     put("battery", "79 1 1"), power_turn(&k, 1061000);
     check(!strcmp(said("charge"), "1"), "79 %: still charging");
     put("battery", "80 1 1"), power_turn(&k, 1122000);
@@ -104,7 +146,7 @@ int main(void) {
     put("battery", "85 1 1"), power_turn(&k, 1427000);
     check(!strcmp(said("charge"), "0"), "stopped once more at 85 %");
     power_set(&k, WIRE_LIMIT, 0);
-    check(!strcmp(said("charge"), "1") && !strcmp(file(), "saver=0 limit=0 at10=0 can_limit=1"), "the switch is turned off: charging is allowed at once");
+    check(!strcmp(said("charge"), "1") && !strcmp(file(), "saver=0 limit=0 at=0 ultra=0 can_limit=1 wifi=0"), "the switch is turned off: charging is allowed at once");
     put("battery", "-1 1 1"), power_set(&k, WIRE_LIMIT, 1), power_turn(&k, 1500000);
     check(!strcmp(said("charge"), "1"), "no reading of the battery: it charges");
     put("battery", "90 1 1"), power_turn(&k, 1560000);
@@ -122,7 +164,7 @@ int main(void) {
     /* a Kindle that cannot stop charging */
     put("no-charge-switch", "");
     open_ink(&k);
-    check(!k.power.can_limit && !strcmp(file(), "saver=0 limit=0 at10=0 can_limit=0"), "no switch for charging: the file says so, for Settings");
+    check(!k.power.can_limit && !strcmp(file(), "saver=0 limit=0 at=0 ultra=0 can_limit=0 wifi=0"), "no switch for charging: the file says so, for Settings");
     power_set(&k, WIRE_LIMIT, 1), put("battery", "99 1 1"), power_turn(&k, 2000000);
     check(!k.power.limit && power_next(&k) > 1e17, "and the limit cannot be turned on");
     drop("no-charge-switch");

@@ -28,7 +28,7 @@ enum { WIRE_TURN = 1, WIRE_ZOOM = 2, WIRE_EDGE = 4, WIRE_PEN = 8, WIRE_TWICE = 1
 enum { WIRE_KEYS_ZONE = 160, WIRE_KEYS_NEAR = 24 };    /* a tap in the lowest rows opens the keyboard; one less than this far above it never closes it */
 enum { WIRE_RESTART = 1, WIRE_OFF, WIRE_STOCK, WIRE_INKWELL }; /* SYSTEM */
 enum { WIRE_POWER = 1 }; /* CANNOT */
-enum { WIRE_SAVER = 1, WIRE_LIMIT, WIRE_SAVER_AT_TEN }; /* SET: which setting */
+enum { WIRE_SAVER = 1, WIRE_LIMIT, WIRE_SAVER_AT, WIRE_ULTRA_AT }; /* SET: which setting. The saver: 0 off, 1 normal, 2 ultra. ..._AT: it starts by itself at so many percent, 0: never */
 
 enum { WIRE_ASK_WORDS, WIRE_ASK_THIS };                                      /* ASK */
 enum { WIRE_ASK_NUMBER = 1, WIRE_ASK_PIECE, WIRE_ASK_SENT, WIRE_ASK_DONE };  /* ASKED */

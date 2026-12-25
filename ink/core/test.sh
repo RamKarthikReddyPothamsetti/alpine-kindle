@@ -57,11 +57,13 @@ broken "a closed app forgets his place" core/ink.c 's/if (k->front == i) apps_ho
 broken "the computer types into an app that is not there" core/typing.c 's/ \&\& !k->cards;$/;/' computer_keys
 broken "nobody tells the computer that an old app came" core/typing.c 's/int takes = !k->old;/int takes = 1;/' computer_keys
 broken "Ink never sleeps" core/ink.c 's/double left = soonest(k) - ink_now(k);/double left = 5; (void)soonest;/' idle
-broken "the processor stays at full speed" core/power.c 's/if (p->quick \&\& now >= p->quick_until) quick(k, 0);//' power
+broken "the processor stays at full speed" core/power.c 's/if (p->quick == 1 \&\& now >= p->quick_until) quick(k, calm(k));//' power
 broken "charging stops too late" core/power.h 's/POWER_STOP_AT = 80/POWER_STOP_AT = 90/' power
 broken "it may stay stopped while the Kindle sleeps" core/power.c 's/^    allow(k, 1), quick(k, 0);$/    quick(k, 0);/' power
-broken "switching the limit off leaves charging stopped" core/power.c 's/if (!value) allow(k, 1); }/}/' power
-broken "it turns itself on again at once when he turned it off" core/power.c 's/value ? p->again_at_ten : 1/p->again_at_ten/' power
+broken "switching the limit off leaves charging stopped" core/power.c 's/if (!p->limit) allow(k, 1); }/}/' power
+broken "it turns itself on again at once when he turned it off" core/power.c 's/if (value < p->saver) p->refused = p->saver;//' power
+broken "ultra keeps the Wi-Fi" core/power.c 's/if (p->wifi_back) p->wifi_back = 0, w->wifi(w->me, 1);//' power
+broken "what started by itself never ends" core/power.c 's/else if (p->by_itself \&\& b.charging/else if (0 \&\& b.charging/' power
 broken "a ring is lost with the restart" core/ring.c 's/ \&\& e.when > 0) k->ring/ \&\& 0) k->ring/' power
 broken "a ring of the same id is added twice" core/ring.c 's/    int i = find(k, k->apps\[app\].name, id);/    int i = -1; (void)find;/' power
 broken "the sheet stands in the picture that goes along" core/view.c 's/void view_bare(ink \*k) { k->sheet = 0, /void view_bare(ink *k) { /' _ask

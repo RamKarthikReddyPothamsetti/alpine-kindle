@@ -9,7 +9,7 @@
 #include "wire.h"
 
 enum { INK_TEXT, INK_PICTURE, INK_FILM };                       /* what a part of the page is */
-enum { INK_RESTART = WIRE_RESTART, INK_OFF, INK_STOCK, INK_INKWELL }; /* what ink_system() asks for: restart, power off, the original Kindle screen once, Inkwell once */
+enum { INK_RESTART = WIRE_RESTART, INK_OFF, INK_STOCK, INK_INKWELL }; /* what ink_system() asks for: restart, shut down, the original Kindle screen once, Inkwell once */
 enum { INK_NO_KEYS, INK_PROSE, INK_TERMINAL, INK_ADDRESS, INK_PASSWORD }; /* which keyboard */
 enum { TYPED_NONE, TYPED_TEXT, TYPED_DELETE, TYPED_REPLACE, TYPED_ENTER, TYPED_MOVE, TYPED_KEY }; /* what `typed` brings: K_... of ink/keys/keys.h in the same order. TYPED_NONE with a text is a text, too */
 #define INK_STAY (-1)
@@ -104,8 +104,8 @@ typedef struct {                 /* what he looks at, for ink_send(). Leave out 
 void ink_send(ink_app *, int id, const ink_seen *);          /* the answer to `send`, with its id. Ink makes the picture itself, and says beside his fingers what became of it */
 int  ink_ask(ink_app *, const void *clip, int n);            /* "Ask": the sheet for a question to Sonnet comes over the page, about the words of this clip. What stands around them, where they are from and a picture of the page go along */
 void ink_ring(ink_app *, int id, long when, const char *text); /* Ink keeps it, also while this app is gone or the Kindle is off: at `when` (seconds since 1970) the app is brought to the front and `rang` is called. The same id again replaces it; when 0 takes it away. Up to 16 for all apps */
-void ink_set(ink_app *, int what, int value);                /* a setting of the power: WIRE_SAVER, WIRE_LIMIT, WIRE_SAVER_AT_TEN. Only from the app in front */
-int  ink_saver(const ink_app *);                             /* the battery saver is on: an app that moves by itself keeps still, and looks seldom */
+void ink_set(ink_app *, int what, int value);                /* a setting of the power: WIRE_SAVER, WIRE_LIMIT, WIRE_SAVER_AT, WIRE_ULTRA_AT. Only from the app in front */
+int  ink_saver(const ink_app *);                             /* the battery saver is on (1 normal, 2 ultra): an app that moves by itself keeps still, and looks seldom */
 void ink_film(ink_app *, int id, box part, int fields);      /* a film plays in the middle of this part of the page, as soon as our half on the computer has opened one (ink/host/film): Ink shows it, `draw` leaves the part alone. What ink_over() lays over it is seen all the same, in black and white. fields 4: smooth; 1: whole pictures, sharper and fewer. id: another film. An empty box: no more. Again when the page has another shape */
 void ink_film_stands(ink_app *);                              /* my film stands still from now on: at once, before the computer has heard of it */
 void ink_can_double(ink_app *, box one, box other);          /* in these parts two quick taps are WIRE_DOUBLE, and each quick one after them, too (`other`). A single tap waits a moment for the second, so only where that does no harm */

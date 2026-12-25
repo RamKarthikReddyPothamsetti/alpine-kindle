@@ -14,10 +14,10 @@ typedef struct {
     char kernel[24], built[24];        /* versions: Linux itself; the day InkOS was built */
     long up;                           /* seconds since the start */
     int cycles;                        /* -1: unknown */
-    int saver, at_ten, limit, can_limit; /* battery saver; turns on by itself at 10 %; charging stops at 80 %; this Kindle can stop charging: what Ink keeps (core/power.c) */
+    int saver, at[2], limit, can_limit;  /* battery saver: 0 off, 1 normal, 2 ultra; at so many percent normal and ultra start by themselves, 0: never; charging stops at 80 %; this Kindle can stop charging: what Ink keeps (core/power.c) */
     char alpine[24];                   /* version of the Linux below, "" if unknown */
-    long now;                          /* seconds; the clock of `at` below */
-    int n; long at[WORLD_POINTS]; int percent[WORLD_POINTS]; /* the battery of the last 24 hours, oldest first */
+    long now;                          /* seconds; the clock of `when` below */
+    int n; long when[WORLD_POINTS]; int percent[WORLD_POINTS]; /* the battery of the last 24 hours, oldest first */
 } world;
 void world_read(world *);
 #endif

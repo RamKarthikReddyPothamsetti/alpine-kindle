@@ -52,15 +52,22 @@ static void light(void *me, int what) {
     int now = number(LIGHT);
     if (what == POWER_SHINE && s->was < 0) s->was = now, put(LIGHT, "4095");
     else if (what == POWER_BACK && s->was >= 0) { char level[16]; snprintf(level, sizeof level, "%d", s->was); put(LIGHT, level), s->was = -1; }
-    else if (what == POWER_HALF) {
+    else if (what == POWER_DARK) { if (s->was >= 0) s->was = 0; else put(LIGHT, "0"); } /* LIGHT_KEPT still says how he had it, and what he does in the panel stands there, too */
+    else if (what == POWER_LIT) {
+        const int his = number(LIGHT_KEPT);
+        char level[16];
+        if ((s->was >= 0 ? s->was : now) != 0 || his <= 0) return;
+        if (s->was >= 0) s->was = his; else snprintf(level, sizeof level, "%d", his), put(LIGHT, level);
+    } else if (what == POWER_HALF) {
         int at = s->was >= 0 ? s->was : now;
         if (at <= HALF) return;
         put(LIGHT_KEPT, "1024\n");
         if (s->was >= 0) s->was = HALF; else put(LIGHT, "1024");
     }
 }
-static void quick(void *me, int on) { (void)me, put(SPEED, on ? "performance" : "ondemand"); }
+static void quick(void *me, int on) { (void)me, put(SPEED, on > 0 ? "performance" : on < 0 ? "powersave" : "ondemand"); }
+static int wifi(void *me, int on) { (void)me; if (on >= 0) world_wifi(on); return world_wifi_on(); }
 power_world power_world_kindle(void) {
     static shine up = {-1};
-    return (power_world){&up, wall, battery, charge, wake, light, quick};
+    return (power_world){&up, wall, battery, charge, wake, light, quick, wifi};
 }

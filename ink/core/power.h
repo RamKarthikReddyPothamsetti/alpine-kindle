@@ -4,8 +4,9 @@
 #define INK_POWER_H
 struct ink;
 
-#define POWER_SAVER_FLAG "/run/ink/saver" /* there while the saver is on: the cheap way for any program to ask (ink_saver() in app.h). The folder of the socket, in the pretend Ink */
-enum { POWER_SHINE, POWER_BACK, POWER_HALF };                          /* light: up for a moment; as it was; at most half from now on */
+#define POWER_SAVER_FLAG "/run/ink/saver" /* there while the saver is on, and in it 1 normal or 2 ultra: the cheap way for any program to ask (ink_saver() in app.h). The folder of the socket, in the pretend Ink */
+enum { POWER_SHINE, POWER_BACK, POWER_HALF, POWER_DARK, POWER_LIT };   /* light: up for a moment; as it was; at most half from now on; out; as it was before it went out, if he has not changed it since */
+enum { POWER_OFF, POWER_NORMAL, POWER_ULTRA };                         /* the battery saver */
 typedef struct { int percent, charging, plugged; } power_battery;       /* percent -1: unknown; plugged: a charger is there, whatever the battery does with it */
 typedef struct {
     void *me;
@@ -14,13 +15,20 @@ typedef struct {
     int    (*charge)(void *me, int allow);            /* allow 1 or 0 sets it, -1 only asks. Gives 1 allowed, 0 stopped, -1 this Kindle has no switch for it */
     void   (*wake)(void *me, long when);              /* the sleeping Kindle wakes at this time (seconds since 1970); 0: no alarm */
     void   (*light)(void *me, int what);
-    void   (*quick)(void *me, int on);                /* the processor at its full speed, or as the system thinks fit */
+    void   (*quick)(void *me, int on);                /* the processor: 1 at its full speed, 0 as the system thinks fit, -1 always slow */
+    int    (*wifi)(void *me, int on);                 /* on 1 or 0 switches it, -1 only asks. Gives 1 on, 0 off: as in the Control Panel, whatever network there is */
 } power_world;
 power_world power_world_kindle(void);                 /* power_kindle.c */
 power_world power_world_pretend(const char *folder);  /* power_pretend.c: files in this folder stand for the world; a test writes and reads them */
 
-enum { POWER_LOOK_MS = 60000, POWER_STOP_AT = 80, POWER_GO_BELOW = 75, POWER_SAVER_AT = 10, POWER_IDLE_MS = 15 * 60 * 1000, POWER_SAVER_IDLE_MS = 5 * 60 * 1000, POWER_QUICK_MS = 2000 };
-typedef struct { int saver, limit, at_ten, can_limit, allowed, again_at_ten, quick; double look_at, quick_until; } power;
+enum { POWER_LOOK_MS = 60000, POWER_STOP_AT = 80, POWER_GO_BELOW = 75, POWER_SAVER_AT = 20, POWER_ULTRA_AT = 10, POWER_AT_MOST = 50, POWER_IDLE_MS = 15 * 60 * 1000, POWER_SAVER_IDLE_MS = 5 * 60 * 1000, POWER_ULTRA_IDLE_MS = 2 * 60 * 1000, POWER_QUICK_MS = 2000 };
+typedef struct {
+    int saver, limit, at, ultra_at, can_limit, allowed, quick;
+    int by_itself;                                    /* the saver came by itself, so it goes by itself, too, when the Kindle is charged */
+    int refused;                                      /* he switched this mode off by hand: it does not come again before the battery was fuller */
+    int wifi_back;                                    /* ultra switched the Wi-Fi off: it comes back with the end of ultra */
+    double look_at, quick_until;
+} power;
 
 void   power_open(struct ink *);                      /* reads the file, makes the world as it says, and lets the charger charge */
 void   power_close(struct ink *);                     /* charging is allowed again, whatever he chose */

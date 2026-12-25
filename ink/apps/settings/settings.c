@@ -1,5 +1,5 @@
 /* settings.c: Settings of InkOS: three pages (Settings, Battery, This Kindle), the entries, order and words of today's app (apps/ports/settings.patch).
- * All drawing is the kit's. What needs the outside lies in world.h. Restart, Power off, the original Kindle screen and Inkwell are for Ink to do: it asks him
+ * All drawing is the kit's. What needs the outside lies in world.h. Restart, Shut down, the original Kindle screen and Inkwell are for Ink to do: it asks him
  * first. An Ink that is only on trial cannot (no_power): then they are pale and never hit. */
 #include "app.h"
 #include "shape.h"
@@ -10,7 +10,7 @@
 #include <string.h>
 
 enum page { P_SETTINGS, P_BATTERY, P_KINDLE, PAGES };
-enum { BUTTON_H = 88, GAP = 24 };
+enum { BUTTON_H = 88, GAP = 24, LOOKS_MS = 700 };
 static const char *const TITLE[PAGES] = {"Settings", "Battery", "This Kindle"};
 enum { ABOUT = 32 };
 typedef struct { const char *name; char is[64]; } fact; /* a line of "This Kindle"; nothing in `is`: the name of a group */
@@ -135,7 +135,7 @@ static int buttons(enum page page, int low, int wide, box b[2], const char *labe
     if (page == P_SETTINGS) {
         int y = BOARD_Y + 230, w = (wide - 2 * KIT.edge - GAP) / 2;
         b[0] = (box){KIT.edge, y, w, BUTTON_H}, b[1] = (box){KIT.edge + w + GAP, y, w, BUTTON_H};
-        label[0] = "Restart", label[1] = "Power off", does[0] = INK_RESTART, does[1] = INK_OFF;
+        label[0] = "Restart", label[1] = "Shut down", does[0] = INK_RESTART, does[1] = INK_OFF;
         return 2;
     }
     if (page == P_KINDLE) {
@@ -148,24 +148,56 @@ static int buttons(enum page page, int low, int wide, box b[2], const char *labe
 }
 
 /* ---- the battery page ---- */
-enum { SWITCHES = 3 };
-enum { GX = 140, GY = 700, GH = 240 };                         /* the corner of the two axes, and how high the graph is */
-/* How long the graph is, and where the rows with the switches begin: below the graph, or beside it on a turned page, which is not high enough for both. */
+/* Four rows below the graph: the saver with its three modes, when normal and when ultra starts by itself, and the limit for charging. */
+enum { R_SAVER, R_NORMAL_AT, R_ULTRA_AT, R_LIMIT, ROWS, MODES = 3, STEP = 5, AT_MOST = 50 };
+enum { GX = 140, GY = 640, GH = 200, KEY = 92, TURNED_X = 464 };              /* the corner of the two axes, and how high the graph is; a minus or a plus; where the rows begin on a turned page */
+/* How long the graph is, and where the rows begin: below the graph, or beside it on a turned page, which is not high enough for both. */
 typedef struct { int graph, x, y; } places;
-static places places_of(box all) { return all.w > all.h ? (places){all.w / 2 - GX - 64, all.w / 2 - 20, KIT.header} : (places){all.w - GX - KIT.edge, 0, 790}; }
-static const int SETS[SWITCHES] = {WIRE_SAVER, WIRE_SAVER_AT_TEN, WIRE_LIMIT};
-static const char *const SWITCH_NAME[SWITCHES] = {"Battery saver", "On at 10 %", "Stop charging at 80 %"};
-static int switch_y(box all, int i) { return places_of(all).y + i * KIT.row_two; }
-static int switch_state(const world *w, int i) { return i == 2 && !w->can_limit ? KIT_NOT : (i == 0 ? w->saver : i == 1 ? w->at_ten : w->limit) ? KIT_ON : KIT_FREE; }
-static const char *switch_words(const world *w, int i) {
-    if (i == 0) return "Dim light, a still Home, and sleep after 5 minutes.";
-    if (i == 1) return "Turns the saver on by itself at 10 %.";
-    return w->can_limit ? "Stops at 80 % and starts again below 75 %." : "This Kindle can't stop charging.";
+static places places_of(box all) { return all.w > all.h ? (places){TURNED_X - GX - 4, TURNED_X, KIT.header} : (places){all.w - GX - KIT.edge, 0, 712}; }
+static const char *const MODE_NAME[MODES] = {"Off", "Normal", "Ultra"};
+static const short MODE_X[MODES + 1] = {0, 128, 320, 484};    /* the three buttons from the first one's left edge on; the last: where they end, with a gap */
+static const char *mode_words(int saver) {
+    return saver == 2 ? "Light and Wi-Fi off, slow, sleep after 2 minutes." : saver ? "Dim light, a still Home, sleep after 5 minutes." : "Full light, sleep after 15 minutes.";
 }
-static kit_row switch_row(const world *w, box all, int i) { const int state = switch_state(w, i); return (kit_row){.name = SWITCH_NAME[i], .second = switch_words(w, i), .by_hand = 1, .x = places_of(all).x, .toggle = 1 + state, .state = state == KIT_NOT ? KIT_NOT : KIT_FREE}; }
-static int switch_at(const settings *s, const paper *p, box all, int x, int y, box *dark) { /* which one, -1 none; the pale one is never hit */
-    for (int i = 0; i < SWITCHES; i++) { kit_row r = switch_row(&s->w, all, i); if (kit_row_hit(p, switch_y(all, i), &r, x, y, dark) >= 0) return i; }
-    return -1;
+static kit_row battery_row(const world *w, box all, int i) {
+    const int x = places_of(all).x;
+    if (i == R_SAVER) return (kit_row){.name = "Saver", .second = mode_words(w->saver), .by_hand = 1, .x = x};
+    if (i == R_LIMIT) return (kit_row){.name = "Stop charging at 80 %", .second = w->can_limit ? "Starts again below 75 %." : "This Kindle can't stop charging.", .by_hand = 1, .x = x,
+        .toggle = 1 + (!w->can_limit ? KIT_NOT : w->limit ? KIT_ON : KIT_FREE), .state = w->can_limit ? KIT_FREE : KIT_NOT, .last = 1};
+    return (kit_row){.name = i == R_NORMAL_AT ? "Normal starts at" : "Ultra starts at", .by_hand = 1, .x = x};
+}
+static int row_y(const world *w, box all, int i) { int y = places_of(all).y; for (int k = 0; k < i; k++) { kit_row r = battery_row(w, all, k); y += kit_row_height(&r); } return y; }
+static box mode_box(const world *w, box all, int m) { return (box){all.w - KIT.right - MODE_X[MODES] + 12 + MODE_X[m], row_y(w, all, R_SAVER) + 24, MODE_X[m + 1] - MODE_X[m] - 12, 78}; }
+static box key_box(const world *w, box all, int i, int plus) { return (box){all.w - KIT.right - (plus ? KEY : 2 * KEY + 170), row_y(w, all, i) + 34, KEY, 84}; }
+/* What lies at this place: which = 10 * row + the mode, or + 0 for minus and 1 for plus. -1: nothing. What is not possible is never hit. */
+static int battery_at(const settings *s, const paper *p, box all, int x, int y, box *dark) {
+    const world *w = &s->w;
+    for (int m = 0; m < MODES; m++) if (kit_hit(mode_box(w, all, m), x, y) == 0) { *dark = mode_box(w, all, m); return m; }
+    for (int i = R_NORMAL_AT; i <= R_ULTRA_AT; i++) for (int plus = 0; plus < 2; plus++) {
+        const int at = w->at[i - R_NORMAL_AT];
+        if (kit_hit(key_box(w, all, i, plus), x, y) == 0 && (plus ? at < AT_MOST : at > 0)) { *dark = key_box(w, all, i, plus); return 10 * i + plus; }
+    }
+    kit_row r = battery_row(w, all, R_LIMIT);
+    return kit_row_hit(p, row_y(w, all, R_LIMIT), &r, x, y, dark) >= 0 ? 10 * R_LIMIT : -1;
+}
+static void key_draw(paper *p, box b, int plus, int can) {
+    const float x = (float)b.x + (float)b.w / 2 - 3, y = (float)b.y + (float)b.h / 2 - 3;
+    kit_button(p, b, "", can ? KIT_FREE : KIT_NOT);
+    kit_pen k = kit_take(p, 530);
+    k.pale = !can, kit_lines(&k, KIT_P({x - 14, y}, {x + 14, y}), 5, .5f, 1);
+    if (plus) kit_lines(&k, KIT_P({x, y - 14}, {x, y + 14}), 5, .5f, 1);
+}
+static void rows_draw(paper *p, const world *w, box all) {
+    for (int i = 0; i < ROWS; i++) { kit_row r = battery_row(w, all, i); kit_row_draw(p, row_y(w, all, i), 0, &r); }
+    for (int m = 0; m < MODES; m++) kit_button(p, mode_box(w, all, m), MODE_NAME[m], w->saver == m ? KIT_ON : KIT_FREE);
+    for (int i = R_NORMAL_AT; i <= R_ULTRA_AT; i++) {
+        const int at = w->at[i - R_NORMAL_AT];
+        const box less = key_box(w, all, i, 0), more = key_box(w, all, i, 1);
+        char t[16];
+        if (at) snprintf(t, sizeof t, "%d %%", at); else snprintf(t, sizeof t, "never");
+        key_draw(p, less, 0, at > 0), key_draw(p, more, 1, at < AT_MOST);
+        kit_hand(p, t, (float)(less.x + less.w + more.x) / 2, less.y + 58, 43, KIT_MIDDLE);
+    }
 }
 static void battery_draw(paper *p, const settings *s, box all) {
     const world *w = &s->w;
@@ -186,7 +218,7 @@ static void battery_draw(paper *p, const settings *s, box all) {
     }
     words(p, 28, GX, GY + 20, "24 hours ago", 0);
     words(p, 28, GX + GW, GY + 20, "now", 1);
-    for (int i = 0; i < SWITCHES; i++) { kit_row r = switch_row(w, all, i); kit_row_draw(p, switch_y(all, i), 0, &r); }
+    rows_draw(p, w, all);
     if (w->n < 2) {
         const char *m = "The graph fills in over the next few hours.";
         words(p, 28, GX + GW / 2 - kit_width(KIT_PLAIN, 28, m) / 2, GY - GH * 3 / 4 - 14, m, 0);
@@ -195,12 +227,12 @@ static void battery_draw(paper *p, const settings *s, box all) {
     float xy[2 * WORLD_POINTS];
     int m = 0, run = 0;
     for (int i = 0; i <= w->n; i++) { /* a pause of over half an hour (off, asleep) leaves a gap */
-        if (i == w->n || (i && w->at[i] - w->at[i - 1] > 1800)) {
+        if (i == w->n || (i && w->when[i] - w->when[i - 1] > 1800)) {
             if (m >= 2) kit_stroke(p, xy, m, 8, (unsigned)(521 + run++));
             m = 0;
             if (i == w->n) break;
         }
-        float x = GX + GW * (float)(w->at[i] - (w->now - 24 * 3600)) / (24 * 3600), y = GY - GH * (float)w->percent[i] / 100;
+        float x = GX + GW * (float)(w->when[i] - (w->now - 24 * 3600)) / (24 * 3600), y = GY - GH * (float)w->percent[i] / 100;
         xy[2 * m] = x < GX ? GX : x > GX + GW ? GX + GW : x, xy[2 * m + 1] = y;
         m++;
     }
@@ -266,7 +298,7 @@ static box thing(ink_app *a, int x, int y, int row) {
     kit_head head = {.title = TITLE[s->page], .w = all.w};
     if (kit_header_hit(&head, x, y, &dark) >= 0) return dark;
     for (int i = 0; i < THINGS; i++) if (s->page == P_SETTINGS && box_has(thing_box(all.w, i), x, y)) return thing_box(all.w, i);
-    if (s->page == P_BATTERY && switch_at(s, &p, all, x, y, &dark) >= 0) return dark;
+    if (s->page == P_BATTERY && battery_at(s, &p, all, x, y, &dark) >= 0) return dark;
     return button_at(a, x, y, &dark) ? dark : (box){0, 0, 0, 0};
 }
 static int back(ink_app *a) {
@@ -283,11 +315,15 @@ static void tapped(ink_app *a, int x, int y, int row) {
     paper p = page_paper(a, all.h);
     kit_head head = {.title = TITLE[s->page], .w = all.w};
     if (kit_header_hit(&head, x, y, &dark) == 0) { if (!back(a)) ink_leave(a); return; }
-    int does = button_at(a, x, y, &dark), on = s->page == P_BATTERY ? switch_at(s, &p, all, x, y, &dark) : -1;
+    int does = button_at(a, x, y, &dark), on = s->page == P_BATTERY ? battery_at(s, &p, all, x, y, &dark) : -1;
     if (does) { ink_system(a, does); return; }
-    if (on >= 0) { /* Ink does it; what is shown follows at once, and is read again the next time he comes */
-        int *value = on == 0 ? &s->w.saver : on == 1 ? &s->w.at_ten : &s->w.limit;
-        *value = !*value, ink_set(a, SETS[on], *value), ink_change(a, ink_all(a));
+    if (on >= 0) { /* Ink does it; what is shown follows at once. A moment later the page looks again: a mode may have started by itself, as he has set it just now */
+        world *w = &s->w;
+        const int row = on / 10, to = on % 10;
+        if (row == R_SAVER) w->saver = to, ink_set(a, WIRE_SAVER, to);
+        else if (row == R_LIMIT) w->limit = !w->limit, ink_set(a, WIRE_LIMIT, w->limit);
+        else { int *at = &w->at[row - R_NORMAL_AT]; *at += to ? STEP : -STEP, *at -= *at % STEP, ink_set(a, row == R_NORMAL_AT ? WIRE_SAVER_AT : WIRE_ULTRA_AT, *at); }
+        ink_change(a, ink_all(a)), ink_timer(a, LOOKS_MS);
         return;
     }
     for (int i = 0; s->page == P_SETTINGS && i < THINGS; i++) {
@@ -297,8 +333,14 @@ static void tapped(ink_app *a, int x, int y, int row) {
         return;
     }
 }
+static void timer(ink_app *a) {
+    settings *s = a->me;
+    const world was = s->w;
+    world_read(&s->w);
+    if (s->page == P_BATTERY && (was.saver != s->w.saver || was.at[0] != s->w.at[0] || was.at[1] != s->w.at[1] || was.limit != s->w.limit)) ink_change(a, ink_all(a));
+}
 int main(void) {
     static ink_app app;
     static settings s;
-    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .strip = strip, .thing = thing, .tapped = tapped, .back = back, .hide = hide}, &s);
+    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .strip = strip, .thing = thing, .tapped = tapped, .back = back, .hide = hide, .timer = timer}, &s);
 }

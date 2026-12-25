@@ -21,7 +21,7 @@ int main(void) {
     s.w.net[0] = 0, s.w.battery = -1, s.w.storage_free = 900;
     things_of(&s.w, t);
     check(same(t[0], "Not connected") && same(t[1], "? %") && same(t[2], "900 MB free"), "no network, no battery reading, under a gigabyte");
-    check(buttons(P_SETTINGS, 0, WIRE_W, b, label, does) == 2 && same(label[0], "Restart") && same(label[1], "Power off") && does[0] == INK_RESTART && does[1] == INK_OFF, "Restart and Power off stand under the rows");
+    check(buttons(P_SETTINGS, 0, WIRE_W, b, label, does) == 2 && same(label[0], "Restart") && same(label[1], "Shut down") && does[0] == INK_RESTART && does[1] == INK_OFF, "Restart and Shut down stand under the things");
     check(b[0].y > thing_box(WIRE_W, 0).y + thing_box(WIRE_W, 0).h && b[0].x + b[0].w <= b[1].x && b[1].x + b[1].w <= WIRE_W - KIT.edge, "side by side, inside the edges");
     world_read(&s.w);
     fact f[ABOUT];

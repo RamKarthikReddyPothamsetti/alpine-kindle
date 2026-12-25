@@ -13,6 +13,7 @@ def ok(good, what):
 class Page:
     def __init__(self, path):
         raw = open(path, 'rb').read(); head, self.dots = raw.split(b'\n', 1); self.w, self.h = map(int, head.split()[1:3])
+    def keep(self, path): open(path, 'wb').write(b'P5 %d %d 255\n' % (self.w, self.h) + self.dots)   # KEEP=FILE: a picture to look at
     def __eq__(self, other): return (self.w, self.dots) == (other.w, other.dots)
     def row(self, y, x0=0, x1=None): return self.dots[y * self.w + x0:y * self.w + (x1 or self.w)]
     def dark(self, x0, y0, x1, y1): return sum(sum(v < 128 for v in self.row(y, x0, x1)) for y in range(y0, y1))
@@ -154,10 +155,11 @@ def files(program):
     a.do('go 500', 'tap 400 %d' % (y(6) - 500), 'go 1803'); left = a.say('hide').split(' ', 1); b = App(program, INK_FILES_ROOT=a.dir + '/us', INK_FILES_TRASH=a.dir + '/us/.trash')
     b.say('show ' + left[1]); ok(left[0] == '1803' and b.state()['place'] == 500, 'left from inside a text, and started anew: the list is where it was, not where the text was: %s, %d' % (left, b.state()['place'])); b.end(); a.end()
 
+KEEP = os.environ.get('KEEP')
 def settings_files(a): pass
 def settings(program):
     a = App(program); a.say('show'); turns(a, 'Settings'); a.do('turn 1', 'tap 723 500'); q = a.page(); a.do('back', 'turn 0', 'tap 536 500'); ok(turns(a, 'Battery') == q, 'the things on the board lie where they are seen, both ways')
-    a.do('turn 1', 'tap 760 290'); p = a.page(); ok(p.row(290) != q.row(290), 'a switch beside the graph works'); a.do('turn 0', 'back')
+    a.do('turn 1', 'tap 1140 270'); p = a.page(); ok(p.row(270, 1090, 1190) != q.row(270, 1090, 1190), 'a button beside the graph works'); KEEP and p.keep(KEEP); a.do('turn 0', 'back')
     a.do('tap 864 500'); stays(a, 'This Kindle', 'show'); a.say('go 300'); turns(a, 'This Kindle'); a.do('turn 1', 'go 5000'); q = a.page(); ok(q.reach(W - 300, W)[1] > H - 80, 'its buttons are as wide as the page'); a.end()
 
 WIFI = dict(INK_WIFI_DIR='DIR', INK_WIFI_OFF='DIR/off', INK_WIFI_PROBE='none', INK_CAMPUS_SETTINGS='DIR/campus.conf', INK_CAMPUS_STATE='DIR/campus', INK_CAMPUS_PROGRAM='DIR/none', INK_CAMPUS_LOG='DIR/log')

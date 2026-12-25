@@ -16,6 +16,7 @@
 #define LIGHT "/sys/class/backlight/max77696-bl/brightness"
 #define LIGHT_KEPT "/mnt/us/linux/light"       /* own-init sets it from here at the next start */
 #define WIFI_OFF "/mnt/us/linux/wifi.off"      /* the same for the Wi-Fi */
+int world_wifi_on(void) { return access(WIFI_OFF, F_OK) != 0; }
 #define LINK "/run/own/mac-link"
 enum { LINK_S = 15 };                   /* the file is kept up to date while the line has a computer, and it counts for so many seconds more */
 #define WPA "PATH=/sbin:/usr/sbin:/bin:/usr/bin wpa_cli -p /run/wpa_supplicant -i wlan0 "
@@ -68,7 +69,7 @@ static void facts(void *me, panel_facts *f) {
     strftime(f->date, sizeof f->date, "%a %e %b", &tm);
     f->battery = number(BATTERY "capacity");
     world_line(BATTERY "status", word, sizeof word), f->charging = !strcmp(word, "Charging") || !strcmp(word, "Full"); /* full, and the cable is in */
-    f->wifi_on = access(WIFI_OFF, F_OK) != 0;
+    f->wifi_on = world_wifi_on();
     world_line("/sys/class/net/wlan0/carrier", word, sizeof word);
     if (f->wifi_on && !strcmp(word, "1")) network(f->net, sizeof f->net, &f->dbm);
     f->computer = linked();
@@ -83,9 +84,9 @@ static int light(void *me, int level) {
     for (int i = 1; i < 11; i++) if (abs(bright(i) - now) < abs(bright(best) - now)) best = i;
     return best;
 }
-static void wifi(void *me, int on) {
-    (void)me;
+void world_wifi(int on) {
     if (on) unlink(WIFI_OFF); else close(open(WIFI_OFF, O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
     if (system(on ? WPA "reconnect >/dev/null 2>&1" : WPA "disconnect >/dev/null 2>&1")) fprintf(stderr, "ink: wpa_cli does not answer\n");
 }
+static void wifi(void *me, int on) { (void)me, world_wifi(on); }
 panel_world world_of_kindle(void) { return (panel_world){0, facts, light, wifi, 0}; }
