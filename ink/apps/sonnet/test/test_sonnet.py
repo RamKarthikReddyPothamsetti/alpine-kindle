@@ -202,6 +202,26 @@ def test_send():
 def test_gone_there():
     s, c, w = started(ONE, TWO); s.tap(400, s.row(0)); c.talks.move('one', False); s.home(); w.cut(); until(lambda: 'no computer' in s.log(), 'the line is cut', 15); w.mend(); until(lambda: s.log().count('the computer is here') == 2, 'and back', 25); s.open(); until(lambda: 'one\t' not in own(s, 'list') and not os.path.exists(s.own + '/one.talk'), 'a talk that was removed elsewhere is gone here'); s.rests(still=.6); s.tap(400, s.row(0)); ok(ink_in(s.page(), 280, 900) > 500, 'he stands in the list, and the other one opens'); over(s, c)
 
+# ---- how much of his account is used ----
+
+USE_H = 144                                                       # sonnet.h
+def bar(p, x0, x1): # how much of a bar is full, in percent: its middle row
+    r = p[(TOP + 74) * W + x0 + 6:(TOP + 74) * W + x1 - 6]; return round(100 * sum(v < 128 for v in r) / len(r))
+def knows(c, five, week, ago=0, to=9000): c.talks.usage.said = c.talks.usage.said or ''; now = int(time.time()); json.dump({'at': now - ago, 'five': [five, now + to], 'week': [week, now + 300000]}, open(c.talks.folder + '/.usage', 'w'))
+def test_usage():
+    s, c, w = started(ONE, TWO, open=False); s.open(); s.rests(still=.6); a = s.page(); s.home(); knows(c, 50, 8); s.open(); until(lambda: 'five 50' in own(s, 'usage'), 'it is asked for when he comes'); s.rests(still=.6); p = s.page()
+    ok(abs(bar(p, 56, 508) - 50) < 2 and abs(bar(p, 564, 1016) - 8) < 2, 'half of the five hours, a little of the week: %d and %d' % (bar(p, 56, 508), bar(p, 564, 1016)))
+    same(p[(TOP + USE_H + 20) * W:(TOP + USE_H + 200) * W], a[(TOP + 20) * W:(TOP + 200) * W], 'the talks stand below it, as they were'); s.tap(300, TOP + 60); same(s.state()['front'], 'sonnet', 'nothing to tap'); alike(s.page(), p, 'and nothing happens')
+    knows(c, 75, 9); until(lambda: 'five 75' in own(s, 'usage'), 'a new number comes by itself'); s.rests(still=.6); q = s.page(); ok(abs(bar(q, 56, 508) - 75) < 2, 'and is seen'); same(q[(TOP + USE_H) * W:], p[(TOP + USE_H) * W:], 'the rest stands still')
+    s.tap(400, s.row(0) + USE_H); r = s.page(); ok(ink_in(r, 260, 700) > 500, 'the first talk is where he sees it'); s.ask('Now usage'); until(lambda: c.answers() == 1, 'an answer'); until(lambda: 'five 41' in own(s, 'usage') and 'week 29' in own(s, 'usage'), 'each answer says it, too')
+    s.back(); s.back(); s.rests(still=.6); ok(abs(bar(s.page(), 56, 508) - 41) < 2, 'and it stands over the list: %d' % bar(s.page(), 56, 508)); s.hold(400, s.row(1) + USE_H); ok(s.page() != p, 'a held row has its menu'); s.tap(500, 1300)
+    w.cut(); until(lambda: 'no computer' in s.log(), 'the line is cut', 15); s.rests(still=.6); ok(abs(bar(s.page(), 56, 508) - 41) < 2, 'without the computer it is what was known last'); over(s, c)
+def test_usage_over():
+    s, c, w = started(ONE, open=False); knows(c, 90, 8, 60, -5); s.open(); until(lambda: 'five 90' in own(s, 'usage'), 'the five hours are over'); s.rests(still=.6); same(bar(s.page(), 56, 508), 0, 'so nothing of the next is used'); over(s, c)
+    s, c, w = started(ONE, open=False); s.open(); s.rests(still=.6); a = s.page(); over(s, c)
+    for bad in (b'five x y\nat 5\n', b'at 5\n', b'five 101 4\nat 7\n', b'\n\n\n', b'five 3 -1\nat 0\n'):
+        s, c, w = started(ONE, open=False); os.makedirs(s.own, exist_ok=True); open(s.own + '/usage', 'wb').write(bad); s.open(); s.rests(still=.6); p = s.page(); ok(all(p[y * W:y * W + 800] == a[y * W:y * W + 800] for y in range(TOP, H)), 'nonsense in the file: nothing is shown'); over(s, c)
+
 # ---- between talks, looks, shapes ----
 
 def test_beside():

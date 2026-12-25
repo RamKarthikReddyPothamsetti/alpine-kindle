@@ -6,7 +6,7 @@ one line with a user message whose content is an image and a text (code.claude.c
   ASK_TALKS: the folder of the talks    ASK_CLAUDE: another program (tests)    ASK_MODEL: sonnet    ASK_WAIT: so many seconds of silence end it"""
 import base64, json, os, re, secrets, select, shutil, signal, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import light, talks as kept
+import light, talks as kept, usage
 
 NO, PIECE, SLOW = "\x15", .25, 300          # PIECE: so often a bit of the answer goes on its way; SLOW: s, the longest answer
 SYSTEM = ("You answer on a small e-ink reader. Give short answers in plain words, with no tables. It can only show Latin, Greek and Cyrillic letters: write words of any other script, such as Telugu or Hindi, in Latin letters. He may send a passage he chose, the text around it and a picture of the page he sees. "
@@ -47,7 +47,7 @@ def reason(said):
 
 
 class Answer:
-    def __init__(self): self.text, self.sent, self.at, self.light = "", 0, 0, light.Light()
+    def __init__(self): self.text, self.sent, self.at, self.light, self.told = "", 0, 0, light.Light(), None      # told: hears how much of the account is used
     def add(self, piece): self.text += piece
     def go(self, all=False):
         now = time.monotonic()
@@ -90,6 +90,7 @@ def run(line, answer, stopped, model="", effort=""):
                 try: o = json.loads(l)
                 except ValueError: continue
                 if not isinstance(o, dict): continue
+                if o.get("type") == "rate_limit_event" and answer.told: answer.told(o.get("rate_limit_info"))
                 e = o.get("event") if o.get("type") == "stream_event" else None
                 delta = e.get("delta") if isinstance(e, dict) else None
                 if isinstance(delta, dict) and delta.get("type") == "text_delta": streamed = True; answer.add(answer.light.feed(delta.get("text") or ""))
@@ -119,7 +120,10 @@ def main():
     if at + 1 < len(turns) and turns[at + 1]["who"] == "ai": sys.stdout.buffer.write(turns[at + 1]["text"].encode()); return 0     # answered already; only the way to the Kindle broke
     try: picture = open(talks.path(id, ".png"), "rb").read()                                                                 # it belongs to the whole talk
     except OSError: picture = b""
-    answer = Answer(); why = run(message(prompt(turns[:at + 1]), picture), answer, stopped, *(w if w in known else "" for w, known in ((text("model"), MODELS), (text("effort"), EFFORTS))))
+    def told(info):
+        try: usage.write(os.environ["ASK_TALKS"], usage.from_event(info))
+        except OSError: pass                                                                                                 # the answer matters more
+    answer = Answer(); answer.told = told; why = run(message(prompt(turns[:at + 1]), picture), answer, stopped, *(w if w in known else "" for w, known in ((text("model"), MODELS), (text("effort"), EFFORTS))))
     talks.answer(id, ask, answer.text, why)
     answer.go(True); sys.stdout.buffer.write((NO + why if why else "").encode()); sys.stdout.buffer.flush(); return 0
 

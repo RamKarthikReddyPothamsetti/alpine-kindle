@@ -174,7 +174,7 @@ class Line:
         self.next_look = self.tries = self.hurry = 0; self.skip, self.there, self.last, self.lost = set(), False, -9e9, time.monotonic()
         self.command = ask or [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "standin.py")]
         self.talks = talks                                             # of ../host/ask/talks.py, or None: nobody keeps any
-        self.asking = None; self.ask_again = {}
+        self.asking = None; self.ask_again = {}; self.next_news = 0
 
     def identity(self):
         p = os.path.join(self.state, "me")
@@ -260,6 +260,9 @@ class Line:
                 if now - l.heard > max(5, l.beat * 2.5) + 7: raise EOFError
             except (OSError, EOFError): self.drop(now)
         else: self.answer(now)
+        if self.talks and self.live and now >= self.next_news:      # his account: a new number goes to the Kindle by itself
+            self.next_news = now + 1; new = self.talks.usage.news()
+            if new and self.live.waiting[ASK] < ROOM[ASK]: self.live.say(ASK, *new)
         there = bool(self.live) and now - self.live.heard < max(5, self.live.beat * 2.5) if self.live else self.there and now - self.lost < 5
         if there != self.there: self.there = there; self.event("here" if there else "away", 0)
 
@@ -277,6 +280,7 @@ class Line:
         for c in (self.live, self.trying):
             if c: c.close()
         if self.asking: self.ends(self.asking[1])
+        if self.talks: self.talks.usage.end()
 
     # asks: a program of its own answers, one after the other
     def ends(self, q):

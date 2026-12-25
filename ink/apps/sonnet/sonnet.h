@@ -18,14 +18,17 @@ enum { TOP = 216, LINE_H = 58,                 /* the paper begins under the fee
        ANSWER = 1 << 18,                       /* bytes of an answer that is being written */
        QUOTE = 240,                            /* bytes of a passage that are shown; the computer has all of it */
        NAP_MS = 60000,                          /* so long nobody touches the page, and the crab falls asleep */
+       USE_H = 144,                            /* over the list: how much of his account is used. Three squares of the paper, so that it goes on under the talks */
        SHOWS_MS = 300, SAVER_MS = 1500, WORD_MS = 1500, LINE_MS = 8000 };
 enum { LIST, TALK, RENAME };
 enum { DO_COPY, DO_ASK, DO_SHARE, DO_RENAME, DO_SHARE_ALL, DO_REMOVE, DOS };
 enum { HIT_NONE, HIT_BACK, HIT_NEW, HIT_STOP, HIT_CANCEL, HIT_SAVE, HIT_ROW, HIT_TYPE, HIT_PAPER, HIT_MENU, HIT_UNDO, HIT_YES, HIT_NO, HIT_CRAB, HIT_CHOICE, HIT_PICK };
 
+typedef struct { int five, week; long five_at, week_at, at; } account; /* percent, -1: not known; when each begins anew; when it was so, 0: nothing is known */
 typedef struct {
     ink_app *a;
     keep k;
+    account used;
     int page, computer, expects;               /* expects: lists the computer still owes us; with the last one it has done all he wished */
     int list_place, from_outside;              /* another app opened this talk: back leads there */
 
@@ -58,6 +61,7 @@ box  type_box(const sonnet *);
 box  says_box(const sonnet *);
 box  choice_box(const sonnet *);               /* at the end of the line he types in */
 box  over_box(const sonnet *);                 /* the menu, the question or the word, with all it covers; empty: none */
+int  use_rows(const sonnet *);                 /* what stands over the list: so many rows of its paper, or none */
 box  row_box(const sonnet *, int i);                           /* in rows of the paper */
 int  paper_rows(const sonnet *);
 kit_field type_field(const sonnet *);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stands in for the `claude` program in the tests: takes what answer.py gives it and answers as `claude -p --output-format stream-json` does. The last word of the
-question says how: limit, nothing, crash, slow (a word every 0.2 s), silent, long, mixed. What it was given is written to claude.log in its HOME."""
+question says how: limit, nothing, crash, slow (a word every 0.2 s), silent, long, mixed; usage: he says how much of the account is used. What it was given is written to claude.log in its HOME."""
 import json, os, sys, time
 def out(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 def bit(t): out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})
@@ -11,6 +11,7 @@ side = os.environ["HOME"]                       # all it is given of the world o
 with open(os.path.join(side, "claude.log"), "a") as f: f.write(json.dumps({"args": sys.argv[1:], "text": text, "pictures": pictures, "env": sorted(os.environ), "cwd": os.listdir("."), "pid": os.getpid()}) + "\n")
 act = text.split()[-1].strip("?.")
 out({"type": "system", "subtype": "init"})
+if act == "usage": out({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.41, "resetsAt": int(time.time()) + 7200}, "seven_day": {"utilization": 0.29, "resetsAt": int(time.time()) + 300000}}}})
 if act == "limit": out({"type": "result", "subtype": "success", "is_error": True, "result": "You have hit your usage limit"}); sys.exit(1)
 if act == "crash": bit("The beginning. "); sys.exit(3)
 if act == "nothing": out({"type": "result", "subtype": "success", "is_error": False, "result": "Only at the end."}); sys.exit(0)

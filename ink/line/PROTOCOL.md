@@ -81,5 +81,6 @@ Ink gives the keys to the app in front as TYPED (app/PROTOCOL.md), or to an open
 | 20 REMOVE | Kindle | an id: into the trash. The answer is a new TALKS |
 | 21 BRING | Kindle | an id: out of the trash again. Also answered with TALKS |
 | 22 RENAME | Kindle | `ID tab TITLE`: another name for this talk. Also answered with TALKS |
+| 23 USAGE | both | empty: how much of his Claude account is used? The answer, and later by itself whenever it is another one: `five PERCENT WHEN`, `week PERCENT WHEN` (when it begins anew, seconds since 1970, 0: not known) and `at WHEN` (when it was so), a line each; empty: not known |
 
 A text that waited more than 10 minutes becomes a file on the computer, so that it does not replace what he copied there since.

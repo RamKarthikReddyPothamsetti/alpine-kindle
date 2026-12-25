@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-enum { NO = 0x15, PIECE = 16, STOP, SAY_TALKS, SAY_TALK }; /* line/PROTOCOL.md: here an answer ends, and the rest says why; live messages. The next ones are GONE, BACK and NAMED in keep.h */
+enum { NO = 0x15, PIECE = 16, STOP, SAY_TALKS, SAY_TALK, SAY_USAGE = 23 }; /* line/PROTOCOL.md: here an answer ends, and the rest says why; live messages. The next ones are GONE, BACK and NAMED in keep.h */
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static const char *from_env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
@@ -151,6 +151,7 @@ static void connected(sonnet *s) {
     wants_list(s, SAY_TALKS, "");
     if (s->page != LIST && !s->fresh) tell(s, SAY_TALK, s->id);
     if (s->share[0]) tell(s, SAY_TALK, s->share);
+    tell(s, SAY_USAGE, "");
     for (int i = 0; i < s->k.asks; i++) {
         int before = !strcmp(s->k.ask[i].talk, s->id);
         for (int j = 0; j < i; j++) before |= !strcmp(s->k.ask[j].talk, s->k.ask[i].talk);
@@ -490,6 +491,29 @@ static void asked_is(ink_app *a, const wire *m) { /* what becomes of a question 
         if (s->page == TALK && !s->fresh) tell(s, SAY_TALK, s->id);
     }
 }
+/* How much of his account is used. It is kept, so that it stands there at once the next time, without the computer too. */
+static int used_read(account *u, const char *t, int n) {
+    char word[8], line[80];
+    long a, b;
+    *u = (account){.five = -1, .week = -1};
+    for (int at = 0, k; at < n; at += k + 1) {
+        for (k = 0; at + k < n && t[at + k] != '\n';) k++;
+        snprintf(line, sizeof line, "%.*s", k, t + at);
+        const int got = sscanf(line, "%7s %ld %ld", word, &a, &b);
+        if (got == 2 && !strcmp(word, "at") && a > 0) u->at = a;
+        else if (got == 3 && a >= 0 && a <= 100 && b >= 0) { if (!strcmp(word, "five")) u->five = (int)a, u->five_at = b; else if (!strcmp(word, "week")) u->week = (int)a, u->week_at = b; }
+    }
+    return u->at && (u->five >= 0 || u->week >= 0);
+}
+static void used_came(sonnet *s, const char *t, int n) {
+    account u;
+    if (!used_read(&u, t, n)) return; /* it is not known: what we have stays */
+    const int had = use_rows(s);
+    keep_write(&s->k, "usage", t, n), s->used = u;
+    if (s->page != LIST) return;
+    if (had) ink_rows(s->a, 0, USE_H); /* only the numbers are new */
+    else { if (s->menu_n && s->row >= 0) menu_away(s); paper_new(s, INK_STAY); } /* the rows move down */
+}
 static void talked(ink_app *a, int type, const char *t, int n) {
     sonnet *s = a->me;
     int was = s->computer;
@@ -507,6 +531,7 @@ static void talked(ink_app *a, int type, const char *t, int n) {
         keep_list(&s->k, t, n);
         if (s->page == LIST) paper_new(s, INK_STAY); else if (s->page == RENAME) ink_change(a, says_box(s));
     } else if (type == SAY_TALK) talk_came(s, t, n);
+    else if (type == SAY_USAGE) used_came(s, t, n);
 }
 static int take(int fd, char *to, int room) { int n = 0; for (ssize_t r; fd >= 0 && n < room && (r = pread(fd, to + n, (size_t)(room - n), n)) > 0;) n += (int)r; return n; }
 static void clip(ink_app *a, int fd) { sonnet *s = a->me; int n = take(fd, s->work, s->room); if (n < s->room) clip_read(&s->clip, s->work, n); }
@@ -568,6 +593,7 @@ int main(void) {
     kit_open(from_env("INK_FONTS", "/root/chalk/fonts")); /* the rows of a talk are measured before ink_run() */
     if (!keep_open(&s.k, from_env("INK_SONNET_OWN", "/root/chalk/sonnet-own")) || !talk_open(&s.said, TEXT_MOST) || !text_open(&s.line, ASK_MOST, TEXT_ONE_LINE) || !clip_open(&s.clip, TEXT_MOST) || !clip_open(&s.out, TEXT_MOST)) return 1;
     if (!(s.doc = malloc(DOC)) || !(s.now = malloc(ANSWER)) || !(s.work = malloc((size_t)s.room)) || !(s.spare = malloc((size_t)s.room))) return 1;
+    if (!used_read(&s.used, s.work, keep_read(&s.k, "usage", s.work, s.room))) s.used = (account){0};
     return ink_run(&a, &(ink_calls){.show = show, .draw = sonnet_draw, .strip = sonnet_strip, .thing = thing, .tapped = tapped, .held = held, .back = back, .typed = typed, .other = other, .moved = moved, .hide = hide, .quit = quit,
         .timer = timer, .clip = clip, .asked = asked_is, .talked = talked, .send = send_page}, &s);
 }

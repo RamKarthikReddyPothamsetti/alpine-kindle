@@ -20,9 +20,10 @@ box window_box(const sonnet *s) {
 enum { CHOICE_W = 280 };
 box type_box(const sonnet *s) { return s->page == RENAME ? (box){text_left(s->a), NAME_Y, text_wide(s->a), TYPE_H} : (box){text_left(s->a), ink_free(s->a).h - TYPE_ROOM + 8, text_wide(s->a) - CHOICE_W - 14, TYPE_H}; }
 box choice_box(const sonnet *s) { return (box){text_left(s->a) + text_wide(s->a) - CHOICE_W, ink_free(s->a).h - TYPE_ROOM + 8, CHOICE_W, TYPE_H}; }
-box row_box(const sonnet *s, int i) { return (box){0, i * KIT.row_one, ink_all(s->a).w, KIT.row_one}; }
+int use_rows(const sonnet *s) { return s->used.at ? USE_H : 0; }
+box row_box(const sonnet *s, int i) { return (box){0, use_rows(s) + i * KIT.row_one, ink_all(s->a).w, KIT.row_one}; }
 int paper_rows(const sonnet *s) {
-    int h = window_box(s).h, rows = s->page == LIST ? s->k.many * KIT.row_one : s->page == TALK && s->said.t.len ? 2 * PAD + talk_rows(&s->said) * TALK_ROW : 0;
+    int h = window_box(s).h, rows = s->page == LIST ? use_rows(s) + s->k.many * KIT.row_one : s->page == TALK && s->said.t.len ? 2 * PAD + talk_rows(&s->said) * TALK_ROW : 0;
     return rows > h ? rows : h;
 }
 kit_field type_field(const sonnet *s) { return (kit_field){.at = type_box(s), .text = s->typed, .hint = s->page == RENAME ? "A name for this talk" : "Ask Claude", .cursor = s->keys ? s->line.cur : -1}; }
@@ -86,6 +87,29 @@ static void when_words(char *out, size_t room, time_t t) {
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, a.tm_year == b.tm_year ? "%-d %b" : "%-d %b %Y", &a);
 }
+/* How much of his account is used: the five hours and the week beside each other, each with its share, a bar, and when it begins anew. It goes away with the list. */
+static void used_one(const sonnet *s, paper *p, int x, int w, int y, const char *name, int share, long anew, unsigned seed) {
+    const time_t now = time(0), was = s->used.at, then = anew;
+    char part[16], line[80] = "";
+    struct tm d, today;
+    localtime_r(&now, &today);
+    if (anew && now >= then) share = 0, snprintf(line, sizeof line, "Starts with your next question"); /* that time is over, and nobody has asked since, as far as we know */
+    else if (now - was > 3600) localtime_r(&was, &d), strftime(line, sizeof line, d.tm_yday == today.tm_yday && d.tm_year == today.tm_year ? "As of %H:%M" : "As of %-d %b, %H:%M", &d);
+    else if (anew) localtime_r(&then, &d), strftime(line, sizeof line, then - now < 86400 ? "Resets at %H:%M" : "Resets %A, %H:%M", &d);
+    snprintf(part, sizeof part, "%d%%", share);
+    kit_hand(p, name, (float)x, (float)y + 46, KIT.label, KIT_LEFT), kit_hand(p, part, (float)(x + w), (float)y + 46, KIT.label, KIT_RIGHT);
+    kit_pen k = kit_take(p, seed);
+    k.calm = 1;
+    const float top = (float)y + 62, foot = top + 24, left = (float)x + 2, right = (float)(x + w) - 2, at = left + (right - left) * (float)share / 100;
+    kit_shape(&k, KIT_P({left, top}, {right, top}, {right, foot}, {left, foot}), KIT.pen_part, 0);
+    if (share) kit_shape(&k, KIT_P({left, top}, {at < left + 5 ? left + 5 : at, top}, {at < left + 5 ? left + 5 : at, foot}, {left, foot}), KIT.pen_part, 1);
+    if (line[0]) kit_type(p, KIT_PLAIN, KIT.time_px, x, y + 122, line, kit_now()->text);
+}
+static void used_draw(const sonnet *s, paper *p, int y) {
+    const int gap = 56, w = (p->w - 2 * KIT.edge - gap) / 2, both = s->used.five >= 0 && s->used.week >= 0;
+    if (s->used.five >= 0) used_one(s, p, KIT.edge, w, y, "5 hours", s->used.five, s->used.five_at, 811);
+    if (s->used.week >= 0) used_one(s, p, KIT.edge + (both ? w + gap : 0), w, y, "This week", s->used.week, s->used.week_at, 821);
+}
 box crab_box(int move) { return crab_covers(move, CRAB_X, CRAB_FOOT, CRAB_BIG); }
 box hunt_box(const sonnet *s) { return crab_covers(CRAB_SEARCHES, ink_all(s->a).w / 2, HUNT_FOOT, HUNT_BIG); }
 int hunts(const sonnet *s) { return s->page == LIST && !s->k.many && !s->k.raw_n && !s->computer; }
@@ -96,7 +120,8 @@ static void list_rows(const sonnet *s, paper *p, int from, int to) {
         kit_rule(p, middle - 300, middle + 300, foot + 3, KIT.pen_hold, 620);
         crab_draw(p, s->hunt.move ? s->hunt.move - 1 : -1, s->hunt.picture, middle, foot, HUNT_BIG);
     }
-    for (int i = from / KIT.row_one; i < s->k.many && row_box(s, i).y < to; i++) {
+    if (use_rows(s) > from) used_draw(s, p, -from);
+    for (int i = from > use_rows(s) ? (from - use_rows(s)) / KIT.row_one : 0; i < s->k.many && row_box(s, i).y < to; i++) {
         const talk_item *t = &s->k.item[i];
         char when[40];
         when_words(when, sizeof when, t->when);
@@ -155,7 +180,7 @@ int sonnet_hit(sonnet *s, int x, int y, int row, box *dark, int *which) {
     if (s->menu_n) { kit_menu m = menu_of(s, tool); return (*which = kit_menu_hit(&g, &m, x, y, dark)) < 0 ? HIT_NONE : HIT_MENU; }
     if (row >= 0) {
         if (s->page != LIST) return HIT_PAPER;
-        if ((*which = row / KIT.row_one) >= s->k.many) return HIT_NONE;
+        if (row < use_rows(s) || (*which = (row - use_rows(s)) / KIT.row_one) >= s->k.many) return *which = 0, HIT_NONE;
         *dark = row_box(s, *which);
         return HIT_ROW;
     }

@@ -5,7 +5,7 @@ around it), `why` (there is no answer, and this is the reason). ID.png is the pa
 The talks of v1.0 have the same form without those extras. They are read once and copied over (take_over); their folder is never written to."""
 import json, math, os, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../line"))
-import keep
+import keep, usage
 
 # Live messages on the channel of the asks (ink/line/PROTOCOL.md). RENAME: "ID tab TITLE"; the answer is the list, as after REMOVE and BRING
 TALKS, TALK, REMOVE, BRING, RENAME = 18, 19, 20, 21, 22
@@ -21,6 +21,7 @@ def part(name, data): data = data.encode("utf-8", "replace") if isinstance(data,
 def at_home(state, old=OLD):
     """The talks as the line has them: in its state folder, with those of v1.0 the first time."""
     talks = Talks(os.environ.get("LINE_TALKS") or os.path.join(state, "talks"))
+    talks.usage.command = [sys.executable, usage.__file__]
     found = talks.take_over(old)
     if found: print("talks: %d copied from the old folder, %d could not be read" % found, flush=True)
     return talks
@@ -43,7 +44,7 @@ class Reader:
 
 class Talks(Reader):
     def __init__(self, folder):
-        self.folder, self.gone = folder, os.path.join(folder, "gone")
+        self.folder, self.gone, self.usage = folder, os.path.join(folder, "gone"), usage.Usage(folder)      # of his account; tests ask nobody
         for d in (folder, self.gone): os.makedirs(d, mode=0o700, exist_ok=True)
 
     def save(self, talk): keep.write(self.path(talk["id"]), json.dumps(talk, ensure_ascii=False).encode("utf-8", "replace"))
@@ -134,4 +135,5 @@ class Talks(Reader):
         if type == RENAME: self.rename(id, one_line(title, 120))
         if type in (TALKS, REMOVE, BRING, RENAME): return TALKS, self.list()
         if type == TALK and valid(id): return TALK, self.show(id, asking)
+        if type == usage.USAGE: return self.usage.ask()
         return None

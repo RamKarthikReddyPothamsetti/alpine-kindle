@@ -33,6 +33,7 @@ def silent(live, slow):                          # after how many seconds it is 
     t = types.SimpleNamespace(way=WIFI, refused=0, ready=False, born=100, read=lambda now: [], write=lambda now: None, close=lambda: None)
     l = line.Line.__new__(line.Line)
     l.look, l.answer, l.live, l.trying, l.slow, l.skip, l.there, l.lost = lambda now: None, lambda now: None, live, t, slow, set(), False, 0
+    l.talks = None
     now = 100
     while l.trying and now < 200: now += .5; l.turn(now)
     return now - 100
