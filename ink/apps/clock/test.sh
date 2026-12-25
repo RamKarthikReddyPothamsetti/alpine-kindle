@@ -34,7 +34,7 @@ broken() { # what is broken, the file, the sed command, which test must notice (
 }
 wait # the two runs first: the broken ones need the processor for their own timing
 broken "a weekday alarm rings on Saturday" rules.c 's/(c.tm_wday == 0 || c.tm_wday == 6)/(c.tm_wday == 0)/' 1
-broken "a minute and a second left is shown as one minute" rules.c 's/(seconds + 59) \/ 60/seconds \/ 60/' 1
+broken "a stopwatch that runs on forgets what it had" rules.c 's/long long ms = s->ran + /long long ms = 0 * s->ran + /' 1
 broken "an alarm at its own second rings now, not tomorrow" rules.c 's/at <= now ||/at < now ||/' 1
 broken "a once-alarm stays on after it rang" clock.c 's/if (al->repeat == REPEAT_ONCE) al->on = 0;/if (0) {}/' 2
 broken "the next ring of a daily alarm is not kept" clock.c 's/ink_ring(a, id > SLOTS ? id - SLOTS : id + SLOTS, rules_next(al, when > now ? when : now), text);//' 2
@@ -45,7 +45,9 @@ broken "a late ring does not say so" clock.c 's/LATE_S = 120/LATE_S = 999999/' 2
 broken "a deleted alarm is still due" clock.c 's/alarms_set_from(c, i), keep(c);/keep(c);/' 2
 broken "he comes back and sees the old time first" clock.c 's/, .same = same//; s/.same = same, //' 2
 broken "the switch does not tell Ink" clock.c 's/case A_TOGGLE: al->on = !al->on, alarm_set(c, h.arg); break;/case A_TOGGLE: al->on = !al->on; break;/' 2
-broken "there are more alarms than room" clock.c 's/if (c->s.n < ALARMS) h\[n++\] = (hit){row_of/if (1) h[n++] = (hit){row_of/' 2
+broken "there are more alarms than room" clock.c 's/c->s.n < ALARMS ? KIT_FREE : KIT_NOT/KIT_FREE/' 2
+broken "the stopwatch does not run while he is away" clock.c 's/c->s.since = now, c->s.watch/c->s.since = now + 9999999, c->s.watch/' 2
+broken "a swipe turns two pages" clock.c 's/c->tab + (m->at.w < 0 ? 1 : -1)/c->tab + (m->at.w < 0 ? 2 : -2)/' 2
 wait
 cat "$T"/broken*
 cat "$T/1" "$T/2" "$T/3" | grep -v '^[0-9]* checks, ' | head -20

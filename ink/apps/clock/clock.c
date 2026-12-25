@@ -1,6 +1,7 @@
-/* clock.c: Clock of InkOS. One page with the time, a timer and up to four alarms; a page to edit one alarm; and the page that shows while something rings.
+/* clock.c: Clock of InkOS. Three pages side by side, a swipe or a tap on their names goes from one to the next: a timer, a stopwatch, and up to four alarms. The time stands small above
+ * them. Then a page to edit one alarm; and the page that shows while something rings.
  * What is due is kept by Ink (ink_ring), so a timer or an alarm works while this app is not running, and while the Kindle sleeps or is off. This program keeps the
- * list of alarms and the timer in one small file (rules.c) and tells Ink what is due when it changes. When something rings Ink brings this app to the front (rang). */
+ * list of alarms, the timer and the stopwatch in one small file (rules.c) and tells Ink what is due when it changes. When something rings Ink brings this app to the front (rang). */
 #include "app.h"
 #include "shape.h"
 #include "rules.h"
@@ -11,9 +12,10 @@
 #include <time.h>
 
 enum page { P_MAIN, P_EDIT, P_RING };
+enum tab { T_TIMER, T_WATCH, T_ALARMS, TABS };
 enum { TIMER_ID = 100, SLOTS = 8, SNOOZE_S = 300, LATE_S = 120, EDGE = 56, SWITCH_W = 104, TOGGLE_W = 212, HITS = 24 };
 /* An alarm has two places in Ink (ids i + 1 and i + 9), so that the next ring of a daily alarm can be kept while this one rings. */
-enum act { A_NONE, A_LESS, A_MORE, A_QUICK, A_GO, A_STOP, A_OPEN, A_TOGGLE, A_NEW, A_HOUR, A_MINUTE, A_REPEAT, A_RING_STOP, A_SNOOZE };
+enum act { A_NONE, A_LESS, A_MORE, A_QUICK, A_GO, A_STOP, A_OPEN, A_TOGGLE, A_NEW, A_HOUR, A_MINUTE, A_REPEAT, A_RING_STOP, A_SNOOZE, A_TAB, A_WATCH, A_RESET };
 static const int QUICK[3] = {5, 10, 25};
 typedef struct { box at; int act, arg; const char *label; int state; } hit;
 typedef struct {
@@ -21,22 +23,26 @@ typedef struct {
     clock_state s;
     char file[200];
     enum page page;
+    int tab;                                             /* which of the three; it is still the one when he comes back */
     int turned;                                          /* how the page was at the last `show` */
     int editing, menu;                                   /* the alarm that is edited; the alarm whose menu is open, -1 none */
     struct ringing { int id, late; long when; char text[96]; } ringing[SLOTS + 1]; /* the alarms, and last the timer: several may ring at once. id 0: this one does not */
     act_play party;                                      /* the timer is over, and somebody is glad about it */
-    char shown_time[16], shown_left[16];                 /* as painted: only what differs is painted again */
+    char shown_time[16], shown_number[16];               /* as painted: only what differs is painted again */
 } face;
 
 /* The clock of the tests runs ahead by the seconds that the file named in INK_AHEAD holds. */
-static long wall(void) {
+static long long wall_ms(void) {
     const char *path = getenv("INK_AHEAD");
     FILE *f = path ? fopen(path, "r") : 0;
     long ahead = 0;
     if (f && fscanf(f, "%ld", &ahead) != 1) ahead = 0;
     if (f) fclose(f);
-    return (long)time(0) + ahead;
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return (t.tv_sec + (long long)ahead) * 1000 + t.tv_nsec / 1000000;
 }
+static long wall(void) { return (long)(wall_ms() / 1000); }
 static long timer_left(const face *c) { return c->s.timer == TIMER_RUNNING ? c->s.end - wall() : c->s.timer == TIMER_PAUSED ? c->s.left : 0; }
 static struct ringing *ringing(face *c) { /* the one he sees: the newest. 0: nothing rings */
     struct ringing *r = 0;
@@ -56,25 +62,36 @@ static void alarms_set_from(face *c, int from) { for (int i = from; i < ALARMS; 
 static void timer_set(face *c) { ink_ring(c->a, TIMER_ID, c->s.timer == TIMER_RUNNING ? c->s.end : 0, "Timer finished"); }
 
 /* ---- where things are ---- */
-/* The first page has two parts: the time with the timer, and the alarms below them. A turned page is not high enough for both: there the alarms stand at the right. */
-typedef struct { int x, w; } part_of_page;
+/* From top to bottom: the day and the time, small; the names of the three pages; then the one large number and its buttons, or the alarms. */
 static int page_w(const face *c) { return ink_all(c->a).w; }
-static int side_by_side(const face *c) { box all = ink_all(c->a); return c->page == P_MAIN && all.w > all.h; }
-static part_of_page timer_part(const face *c) { return (part_of_page){EDGE, side_by_side(c) ? 674 : page_w(c) - 2 * EDGE}; }
-static part_of_page alarm_part(const face *c) { int x = side_by_side(c) ? 2 * EDGE + 674 : EDGE; return (part_of_page){x, page_w(c) - EDGE - x}; }
-/* From top to bottom: the time and the day, the timer, the alarms. Room between them, and little in each (his, 25 Dec 2026). */
-enum { TIME = 190, TIME_FOOT = 448, DAY_FOOT = 536, TIMER_FOOT = 656, SET_Y = 686, SET_H = 88, GO_Y = 806, GO_H = 84 };
-static int step_w(const face *c) { return side_by_side(c) ? 170 : 210; } /* of -1 min and +1 min */
-static box timer_number(const face *c) { part_of_page t = timer_part(c); int b = c->s.timer == TIMER_IDLE ? step_w(c) + 20 : 0; return (box){t.x + b, SET_Y - 24, t.w - 2 * b, SET_H + 40}; }
-static box time_block(const face *c) { return (box){0, 226, side_by_side(c) ? alarm_part(c).x - EDGE : page_w(c), 320}; }
-static int row_y(const face *c, int i) { return (side_by_side(c) ? 300 : 1000) + i * KIT.row_one; }
-static box row_of(const face *c, int i) { int x = side_by_side(c) ? alarm_part(c).x - EDGE : 0; return (box){x, row_y(c, i), page_w(c) - x, KIT.row_one}; } /* where a finger hits it */
-static kit_head head_of(const face *c) { return c->page == P_EDIT ? (kit_head){.title = "Alarm", .w = page_w(c)} : (kit_head){.title = "Clock", .tool = {"+ New alarm"}, .state = {c->s.n < ALARMS ? KIT_FREE : KIT_NOT}, .w = page_w(c)}; }
-static box button_row(const face *c, int y, int n, int i) { part_of_page t = timer_part(c); int w = (t.w - (n - 1) * 24) / n; return (box){t.x + i * (w + 24), y, w, GO_H}; }
-/* The three quick ones are small, and Start is the large one beside them. */
-static box quick(const face *c, int i) { part_of_page t = timer_part(c); const int w = side_by_side(c) ? 136 : 180; return i < 3 ? (box){t.x + i * (w + 20), GO_Y, w, GO_H} : (box){t.x + 3 * (w + 20) + 4, GO_Y, t.w - 3 * (w + 20) - 4, GO_H}; }
+static int lies(const face *c) { const box all = ink_all(c->a); return all.w > all.h; }
+typedef struct { int line, tabs, size, foot, set, go, go_h, rows; } sizes; /* line, foot: where letters stand; the others: where things begin */
+static sizes sizes_of(const face *c) { return lies(c) ? (sizes){296, 330, 200, 668, 722, 832, 108, 440} : (sizes){300, 356, 240, 796, 876, 1000, 128, 480}; }
+enum { SET_H = 88, GAP = 20, TIME = 190, TIME_FOOT = 448 };
+static box part_of(const face *c, int y, int h, int n, int i) { const int w = (page_w(c) - 2 * EDGE - (n - 1) * GAP) / n; return (box){EDGE + i * (w + GAP), y, w, h}; }
+static box go_box(const face *c, int second) { /* the large button, and the smaller one beside it when there are two */
+    const sizes z = sizes_of(c);
+    const int all = page_w(c) - 2 * EDGE, large = (all - GAP) * 2 / 3;
+    return second ? (box){EDGE + large + GAP, z.go, all - GAP - large, z.go_h} : (box){EDGE, z.go, large, z.go_h};
+}
+static box go_alone(const face *c) { const sizes z = sizes_of(c); return (box){EDGE, z.go, page_w(c) - 2 * EDGE, z.go_h}; }
+static box line_box(const face *c) { return (box){0, 226, page_w(c), sizes_of(c).tabs - 226 - 8}; }
+static int row_h(const face *c) { return lies(c) ? KIT.row_hand : KIT.row_two; }
+static box row_of(const face *c, int i) { return (box){0, sizes_of(c).rows + i * row_h(c), page_w(c), row_h(c)}; } /* where a finger hits it */
+static kit_row row_words(const face *c, int i, char name[16]) {
+    const alarm_def *al = &c->s.alarm[i];
+    const char *often = rules_repeat_text(al->repeat);
+    rules_time_text(al->hour, al->minute, name);
+    return (kit_row){.name = name, .second = lies(c) ? 0 : often, .right = lies(c) ? often : 0, .by_hand = 1, .toggle = 1 + (al->on ? KIT_ON : KIT_FREE), .marked = i == c->menu};
+}
+static kit_head head_of(const face *c) {
+    kit_head h = {.title = c->page == P_EDIT ? "Alarm" : "Clock", .w = page_w(c)};
+    if (c->page == P_MAIN && c->tab == T_ALARMS) h.tool[0] = "+ New alarm", h.state[0] = c->s.n < ALARMS ? KIT_FREE : KIT_NOT;
+    return h;
+}
 /* The page of one alarm: three groups of buttons, each with its name. */
-static int group_foot(const face *c, int i) { const box all = ink_all(c->a); return all.w > all.h ? 536 + i * 172 : 580 + i * 204; }
+enum { GROUP_H = 84 };
+static int group_foot(const face *c, int i) { return lies(c) ? 536 + i * 172 : 580 + i * 204; }
 static int places(const face *c, hit h[HITS]) {
     int n = 0;
     if (c->page == P_RING) {
@@ -84,22 +101,24 @@ static int places(const face *c, hit h[HITS]) {
         const alarm_def *al = &c->s.alarm[c->editing];
         static const char *const hour[2] = {"-1", "+1"}, *const minute[4] = {"-5", "-1", "+1", "+5"};
         static const int step[4] = {-5, -1, 1, 5};
-        for (int i = 0; i < 2; i++) h[n++] = (hit){button_row(c, group_foot(c, 0) + 24, 2, i), A_HOUR, i ? 1 : -1, hour[i], KIT_FREE};
-        for (int i = 0; i < 4; i++) h[n++] = (hit){button_row(c, group_foot(c, 1) + 24, 4, i), A_MINUTE, step[i], minute[i], KIT_FREE};
-        for (int i = 0; i < REPEATS; i++) h[n++] = (hit){button_row(c, group_foot(c, 2) + 24, REPEATS, i), A_REPEAT, i, rules_repeat_text(i), al->repeat == i ? KIT_ON : KIT_FREE};
+        for (int i = 0; i < 2; i++) h[n++] = (hit){part_of(c, group_foot(c, 0) + 24, GROUP_H, 2, i), A_HOUR, i ? 1 : -1, hour[i], KIT_FREE};
+        for (int i = 0; i < 4; i++) h[n++] = (hit){part_of(c, group_foot(c, 1) + 24, GROUP_H, 4, i), A_MINUTE, step[i], minute[i], KIT_FREE};
+        for (int i = 0; i < REPEATS; i++) h[n++] = (hit){part_of(c, group_foot(c, 2) + 24, GROUP_H, REPEATS, i), A_REPEAT, i, rules_repeat_text(i), al->repeat == i ? KIT_ON : KIT_FREE};
     } else {
-        if (c->s.timer == TIMER_IDLE) {
-            part_of_page t = timer_part(c);
-            int w = step_w(c);
-            h[n++] = (hit){{t.x, SET_Y, w, SET_H}, A_LESS, 0, "-1 min", KIT_FREE};
-            h[n++] = (hit){{t.x + t.w - w, SET_Y, w, SET_H}, A_MORE, 0, "+1 min", KIT_FREE};
-            for (int i = 0; i < 3; i++) h[n++] = (hit){quick(c, i), A_QUICK, i, i == 0 ? "5 min" : i == 1 ? "10 min" : "25 min", c->s.minutes == QUICK[i] ? KIT_ON : KIT_FREE};
-            h[n++] = (hit){quick(c, 3), A_GO, 0, "Start", KIT_FREE};
-        } else {
-            h[n++] = (hit){button_row(c, GO_Y, 2, 0), A_GO, 0, c->s.timer == TIMER_RUNNING ? "Pause" : "Continue", KIT_FREE};
-            h[n++] = (hit){button_row(c, GO_Y, 2, 1), A_STOP, 0, "Stop", KIT_FREE};
-        }
-        for (int i = 0; i < c->s.n; i++) {
+        static const char *const name[TABS] = {"Timer", "Stopwatch", "Alarms"}, *const set[5] = {"-1 min", "5 min", "10 min", "25 min", "+1 min"};
+        const sizes z = sizes_of(c);
+        for (int i = 0; i < TABS; i++) h[n++] = (hit){part_of(c, z.tabs, SET_H, TABS, i), A_TAB, i, name[i], c->tab == i ? KIT_ON : KIT_FREE};
+        if (c->tab == T_TIMER && c->s.timer == TIMER_IDLE) {
+            for (int i = 0; i < 5; i++) h[n++] = (hit){part_of(c, z.set, SET_H, 5, i), i == 0 ? A_LESS : i == 4 ? A_MORE : A_QUICK, i - 1, set[i], i > 0 && i < 4 && c->s.minutes == QUICK[i - 1] ? KIT_ON : KIT_FREE};
+            h[n++] = (hit){go_alone(c), A_GO, 0, "Start", KIT_FREE};
+        } else if (c->tab == T_TIMER) {
+            h[n++] = (hit){go_box(c, 0), A_GO, 0, c->s.timer == TIMER_RUNNING ? "Pause" : "Continue", KIT_FREE};
+            h[n++] = (hit){go_box(c, 1), A_STOP, 0, "Stop", KIT_FREE};
+        } else if (c->tab == T_WATCH && c->s.watch != TIMER_PAUSED) h[n++] = (hit){go_alone(c), A_WATCH, 0, c->s.watch == TIMER_RUNNING ? "Stop" : "Start", KIT_FREE};
+        else if (c->tab == T_WATCH) {
+            h[n++] = (hit){go_box(c, 0), A_WATCH, 0, "Continue", KIT_FREE};
+            h[n++] = (hit){go_box(c, 1), A_RESET, 0, "Reset", KIT_FREE};
+        } else for (int i = 0; i < c->s.n; i++) {
             box r = row_of(c, i);
             h[n++] = (hit){{r.x, r.y, r.w - TOGGLE_W, r.h}, A_OPEN, i, 0, KIT_FREE};
             h[n++] = (hit){{r.x + r.w - TOGGLE_W, r.y, TOGGLE_W, r.h}, A_TOGGLE, i, 0, c->s.alarm[i].on ? KIT_ON : KIT_FREE};
@@ -120,6 +139,51 @@ static kit_menu menu_of(const face *c) { static const char *const tool[1] = {"De
 
 /* ---- drawing ---- */
 static void words(paper *p, int px, int x, int top, const char *t) { kit_type(p, KIT_PLAIN, px, x, top + kit_above(KIT_PLAIN, px), t, kit_now()->text); }
+/* The large number. Every digit has a place of its own, as wide as the widest one, so that nothing moves while it runs, and only the digits that differ are painted anew.
+ * A tenth of a second stands small behind it, and the number stays where it is. */
+static float place_w(char of, int size) {
+    static float digit; /* of size 100 */
+    if (digit == 0) for (char d[2] = "0"; *d <= '9'; ++*d) { const float w = kit_hand_width(d, 100); if (w > digit) digit = w; }
+    return (of == ':' ? .30f * 100 : digit + 9) * size / 100;
+}
+static void number_text(const face *c, char t[16]) {
+    if (c->tab == T_TIMER) rules_left_text(c->s.timer == TIMER_IDLE ? c->s.minutes * 60L : timer_left(c), t);
+    else rules_watch_text(rules_watch_ms(&c->s, wall_ms()), c->s.watch == TIMER_PAUSED, t);
+}
+static int number_size(const face *c, const char *t, float *left) { /* as large as the page has room for; left: where it begins */
+    int size = sizes_of(c).size;
+    float w = 0;
+    const int n = (int)strcspn(t, ".");
+    for (int i = 0; i < n; i++) w += place_w(t[i], size);
+    const float room = page_w(c) - 2 * EDGE - 40;
+    if (w > room) size = (int)(size * room / w), w = room;
+    *left = (page_w(c) - w) / 2;
+    return size;
+}
+static box number_box(const face *c) { const sizes z = sizes_of(c); return (box){0, z.foot - z.size * 112 / 100 - 8, page_w(c), z.size * 12 / 10 + 24}; }
+static void draw_number(face *c, paper *p) {
+    char t[16];
+    float x;
+    number_text(c, t), snprintf(c->shown_number, sizeof c->shown_number, "%s", t);
+    const int size = number_size(c, t, &x), n = (int)strcspn(t, "."), foot = sizes_of(c).foot;
+    const box all = number_box(c);
+    float end = x;
+    for (int i = 0; i < n; i++) end += place_w(t[i], size);
+    kit_bare(p, (box){(int)x - 16, all.y, (int)(end - x) + 32, all.h});
+    for (int i = 0; i < n; i++) { const float w = place_w(t[i], size); kit_hand(p, (char[2]){t[i], 0}, x + w / 2, foot, size, KIT_MIDDLE), x += w; }
+    if (t[n]) kit_title(p, t + n, x + 8, foot, size * .36f, 200, KIT_LEFT);
+}
+static void number_runs(face *c) { /* what differs from what he sees */
+    char t[16];
+    float x;
+    number_text(c, t);
+    if (!strcmp(t, c->shown_number)) return;
+    if (strlen(t) != strlen(c->shown_number) || strchr(t, '.')) { ink_change(c->a, number_box(c)); return; }
+    const int size = number_size(c, t, &x);
+    box all = number_box(c), new = {0, 0, 0, 0};
+    for (int i = 0; t[i]; i++) { const float w = place_w(t[i], size); if (t[i] != c->shown_number[i]) new = box_join(new, (box){(int)x, all.y, (int)w + 2, all.h}); x += w; }
+    ink_change(c->a, new);
+}
 /* The time as it is written by hand, and what stands behind it ("AM", "min") smaller; its middle at x. */
 static void by_hand(paper *p, const char *t, int x, int foot, int size) {
     char first[16];
@@ -137,26 +201,17 @@ static void now_text(char t[16], char date[40]) {
     rules_time_text(tm.tm_hour, tm.tm_min, t), strftime(date, 40, tm.tm_mday < 10 ? "%A%e %B" : "%A %e %B", &tm);
 }
 static void draw_main(face *c, paper *p) {
-    char t[16], date[40], left[16], name[16];
-    const part_of_page at = alarm_part(c);
-    const box number = timer_number(c);
-    now_text(t, date), snprintf(c->shown_time, sizeof c->shown_time, "%s", t);
+    char t[16], date[40], name[16];
+    const sizes z = sizes_of(c);
     const kit_head head = head_of(c);
-    const part_of_page now = timer_part(c);
     kit_header(p, &head);
-    by_hand(p, t, now.x + now.w / 2, TIME_FOOT, TIME), kit_title(p, date, now.x + now.w / 2, DAY_FOOT, 44, now.w, KIT_MIDDLE);
-    kit_title(p, "Timer", now.x, TIMER_FOOT, KIT.heading, 500, KIT_LEFT);
-    rules_left_text(c->s.timer == TIMER_IDLE ? c->s.minutes * 60L : timer_left(c), left), snprintf(c->shown_left, sizeof c->shown_left, "%s", left);
-    if (c->s.timer == TIMER_IDLE) kit_title(p, left, number.x + number.w / 2, SET_Y + SET_H / 2 + 40, 72, number.w, KIT_MIDDLE); else by_hand(p, left, number.x + number.w / 2, SET_Y + SET_H, 110);
+    now_text(t, date), snprintf(c->shown_time, sizeof c->shown_time, "%s", t);
+    kit_title(p, date, EDGE, z.line, 44, 640, KIT_LEFT), kit_title(p, t, p->w - EDGE, z.line, 52, 300, KIT_RIGHT);
     hit h[HITS];
     for (int i = 0, n = places(c, h); i < n; i++) if (h[i].label) kit_button(p, h[i].at, h[i].label, h[i].state);
-    if (c->s.n) kit_title(p, "Alarms", at.x, row_y(c, 0) - 16, KIT.heading, 500, KIT_LEFT);
-    for (int i = 0; i < c->s.n; i++) {
-        const alarm_def *al = &c->s.alarm[i];
-        const box row = row_of(c, i);
-        rules_time_text(al->hour, al->minute, name);
-        kit_row_draw(p, row.y, 0, &(kit_row){.name = name, .right = rules_repeat_text(al->repeat), .toggle = 1 + (al->on ? KIT_ON : KIT_FREE), .x = row.x, .w = row.w, .marked = i == c->menu});
-    }
+    if (c->tab != T_ALARMS) { draw_number(c, p); return; }
+    if (!c->s.n) kit_empty(p, (box){0, z.rows, p->w, p->h - z.rows}, "No alarms yet.", 0);
+    for (int i = 0; i < c->s.n; i++) { const kit_row r = row_words(c, i, name); kit_row_draw(p, row_of(c, i).y, 0, &r); }
     if (c->menu >= 0) { kit_menu m = menu_of(c); kit_menu_draw(p, &m); }
 }
 static void draw_edit(face *c, paper *p) {
@@ -201,26 +256,26 @@ static void draw(ink_app *a, paper *p, box part) {
 }
 
 /* ---- what the time does ---- */
+static int number_goes(const face *c) { return c->page == P_MAIN && ((c->tab == T_TIMER && c->s.timer == TIMER_RUNNING) || (c->tab == T_WATCH && c->s.watch == TIMER_RUNNING)); }
 static void tick(ink_app *a) {
     face *c = a->me;
-    char t[16], date[40], left[16];
+    char t[16], date[40];
     now_text(t, date);
-    if (c->page == P_MAIN && strcmp(t, c->shown_time)) ink_change(a, time_block(c));
-    long l = timer_left(c);
-    if (c->s.timer == TIMER_RUNNING && l <= 0) c->s.timer = TIMER_IDLE, keep(c), ink_change(a, ink_all(a)); /* it rang while we were not here, or Ink gave up on it */
-    if (c->page == P_MAIN && c->s.timer != TIMER_IDLE) { rules_left_text(l, left); if (strcmp(left, c->shown_left)) ink_change(a, timer_number(c)); }
+    if (c->page == P_MAIN && strcmp(t, c->shown_time)) ink_change(a, line_box(c));
+    if (c->s.timer == TIMER_RUNNING && timer_left(c) <= 0) c->s.timer = TIMER_IDLE, keep(c), ink_change(a, ink_all(a)); /* it rang while we were not here, or Ink gave up on it */
+    else if (number_goes(c)) number_runs(c);
     if (!a->visible) { ink_timer(a, -1); return; }
     if (c->page != P_RING) c->party.act = 0;
     if (c->party.act && act_goes(&c->party, now_ms())) ink_change(a, party_box(c));
     if (c->party.act) { const double left_ms = c->party.at - now_ms(); ink_timer(a, left_ms > 0 ? (int)left_ms + 1 : 0); return; }
-    long to_minute = 60 - wall() % 60, wait = to_minute;
-    if (c->page == P_MAIN && c->s.timer == TIMER_RUNNING) wait = l <= 60 ? 1 : l - (l - 1) / 60 * 60 < to_minute ? l - (l - 1) / 60 * 60 : to_minute;
-    ink_timer(a, (int)wait * 1000 + 20);
+    const long long now = wall_ms(), since = c->tab == T_WATCH ? rules_watch_ms(&c->s, now) : now; /* the stopwatch has seconds of its own */
+    ink_timer(a, (int)(number_goes(c) ? 1000 - since % 1000 : 60000 - now % 60000) + 15);
 }
 static void show(ink_app *a, const char *place, int kind) {
     face *c = a->me;
-    (void)place, (void)kind;
+    (void)kind;
     ink_can_turn(a, 1);
+    if (*place >= '0' && *place < '0' + TABS) c->tab = *place - '0';
     if (c->turned != a->turned) c->turned = a->turned, c->menu = -1;
     ink_change(a, ink_all(a));
     tick(a);
@@ -230,11 +285,11 @@ static int same(ink_app *a) {
     face *c = a->me;
     char t[16], date[40];
     now_text(t, date);
-    return c->page == P_EDIT || (c->page == P_MAIN && c->s.timer == TIMER_IDLE && !strcmp(t, c->shown_time));
+    return c->page == P_EDIT || (c->page == P_MAIN && !number_goes(c) && !strcmp(t, c->shown_time));
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     face *c = a->me;
-    (void)place, ink_timer(a, -1), c->party.act = 0;
+    snprintf(place, WIRE_TEXT, "%d", c->tab), ink_timer(a, -1), c->party.act = 0;
     if (c->menu >= 0) c->menu = -1, ink_leaves(a);
 }
 static void rang(ink_app *a, int id, long when, const char *text) {
@@ -264,7 +319,7 @@ static box thing(ink_app *a, int x, int y, int row) {
     if (c->page != P_RING && kit_header_hit(&head, x, y, &dark) >= 0) return dark;
     if (c->menu >= 0) { paper p = page_paper(a, ink_all(a).h); kit_menu m = menu_of(c); return kit_menu_hit(&p, &m, x, y, &dark) >= 0 ? dark : (box){0, 0, 0, 0}; }
     if (!hit_at(c, x, y, &h)) return (box){0, 0, 0, 0};
-    if (h.act == A_TOGGLE) return kit_switch_box(page_w(c) - KIT.right - SWITCH_W, row_y(c, h.arg) + KIT.row_one / 2 + 1, 0, "");
+    if (h.act == A_TOGGLE) return kit_switch_box(page_w(c) - KIT.right - SWITCH_W, row_of(c, h.arg).y + row_h(c) / 2 + 1, 0, "");
     return h.at;
 }
 static int back(ink_app *a) {
@@ -274,6 +329,7 @@ static int back(ink_app *a) {
     else return 0;
     return 1;
 }
+static void turn_to(face *c, int tab) { if (tab >= 0 && tab < TABS && tab != c->tab) c->tab = tab, c->menu = -1, ink_change(c->a, ink_all(c->a)), tick(c->a); }
 static void delete_alarm(face *c, int i) {
     memmove(c->s.alarm + i, c->s.alarm + i + 1, (size_t)(--c->s.n - i) * sizeof *c->s.alarm);
     alarms_set_from(c, i), keep(c);
@@ -314,6 +370,9 @@ static void tapped(ink_app *a, int x, int y, int row) {
         timer_set(c);
         break;
     case A_STOP: c->s.timer = TIMER_IDLE, timer_set(c); break;
+    case A_TAB: turn_to(c, h.arg); return;
+    case A_WATCH: { const long long now = wall_ms(); c->s.ran = rules_watch_ms(&c->s, now), c->s.since = now, c->s.watch = c->s.watch == TIMER_RUNNING ? TIMER_PAUSED : TIMER_RUNNING; break; }
+    case A_RESET: c->s.watch = TIMER_IDLE, c->s.ran = 0; break;
     case A_TOGGLE: al->on = !al->on, alarm_set(c, h.arg); break;
     case A_OPEN: c->editing = h.arg, c->page = P_EDIT; break;
     case A_NEW: c->s.alarm[c->s.n] = (alarm_def){1, 7, 0, REPEAT_ONCE}, c->editing = c->s.n++, c->page = P_EDIT, alarm_set(c, c->editing); break;
@@ -332,6 +391,13 @@ static void held(ink_app *a, int x, int y, int row) {
     if (c->page != P_MAIN || c->menu >= 0 || !hit_at(c, x, y, &h) || (h.act != A_OPEN && h.act != A_TOGGLE)) return;
     c->menu = h.arg, ink_change(a, ink_all(a));
 }
+/* A swipe to the left shows the page at the right, and the other way round; so does Next from the right edge. */
+static void other(ink_app *a, const wire *m) {
+    face *c = a->me;
+    if (c->page != P_MAIN || c->menu >= 0) return;
+    if (m->kind == WIRE_FORWARD) turn_to(c, c->tab + 1);
+    else if (m->kind == WIRE_DRAG_END && abs(m->at.w) >= 80 && abs(m->at.w) > 2 * abs(m->at.h)) turn_to(c, c->tab + (m->at.w < 0 ? 1 : -1));
+}
 
 int main(void) {
     static ink_app app;
@@ -340,5 +406,5 @@ int main(void) {
     c.a = &app, c.menu = -1;
     snprintf(c.file, sizeof c.file, "%s", file ? file : "/root/chalk/alarms");
     rules_load(&c.s, c.file);
-    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .back = back, .same = same, .hide = hide, .timer = tick, .rang = rang}, &c);
+    return ink_run(&app, &(ink_calls){.show = show, .draw = draw, .thing = thing, .tapped = tapped, .held = held, .other = other, .back = back, .same = same, .hide = hide, .timer = tick, .rang = rang}, &c);
 }
