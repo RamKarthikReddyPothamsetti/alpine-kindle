@@ -129,6 +129,12 @@ static void all_of_it(int turned) {
     pull(-300), ok(h.page == PAGE_CELLAR && right(), "pulled up: the cellar", 0), pull(-300), ok(h.page == PAGE_CELLAR, "there is nothing below it", 0), pull(300), ok(h.page == PAGE_DAY && right(), "pulled down: the house", 0);
     pull(-300), back(&a), paint(), ok(h.page == PAGE_DAY && right(), "Back, too", 0), pull(-300), go(), come(WIRE_AGAIN), ok(h.page == PAGE_DAY && right(), "from another app always to the house", 0);
     pass(12000), held(&a, house_room(&h.house, SONNET).x + 100, house_room(&h.house, SONNET).y + 90, -1), ok(h.house.until == 17, "the crab held: he waves", h.house.until), pass(4000), ok(right() && at_rest(), "and rests", 0);
+    for (int i = WEB; i <= DATE; i++) for (int k = 0; k < 2; k++) { /* every room answers, also in the middle of another answer */
+        box r = house_room(&h.house, i); int p2 = paints; h.next_piece = 1e18;
+        held(&a, k ? r.x + 9 : r.x + r.w - 40, r.y + (i == SKY ? 60 : r.h / 2), -1), ok(h.house.until > 2, "held: it answers", i * 10 + k), pass(i % 2 ? 500 : 12000); if (i % 2) continue;
+        ok(right() && at_rest() && paints > p2 && h.house.at[0].stands == 9, "and all is as before", i * 10 + k);
+    }
+    pass(12000), ok(right() && at_rest(), "all rooms at rest", 0);
 
     wish = !turned, come(WIRE_AGAIN), ok(right() && at_rest() && h.house.w == (turned ? 1072 : 1448), "Rotate, while he looks at it", h.house.w), wish = turned, come(WIRE_AGAIN), ok(right() && at_rest(), "and back", 0);
     come(WIRE_NIGHT), ok(right() && alarms_off && h.house.page[60 * h.house.w + 2] == 0, "asleep", 0), pass(3600e3), come(WIRE_AGAIN), ok(right() && h.house.at[0].stands == 0 && h.house.piled, "awake: the clock lies in pieces", 0), pass(2500), ok(h.house.at[0].stands == 9 && right(), "and is built", 0), pass(9000), ok(at_rest() && right(), "all in its place", 0);

@@ -44,5 +44,5 @@ function draw(o = {}) {
   if (night) { invert(0, 0, W, H); const [x, y, w, h] = BOX.Books; invert(x + 4, y + 3, w - 8, h - 6); } // the reader's lamp is still on
   return P.grid; }
 const NIGHT = { night: 1, pile: 'bricks planks', people: 0, parts: [0, 0, 0, 0], more: 0, date: '' };
-module.exports = { PIECES, P, W, H, WIDE, L, R, ROOF, BAND, GROUND, LOW, SIGN, CLOCK, SECONDS, BOX, NIGHT, draw, invert };
+module.exports = { clock, above, PIECES, P, W, H, WIDE, L, R, ROOF, BAND, GROUND, LOW, SIGN, CLOCK, SECONDS, BOX, NIGHT, draw, invert };
 if (require.main === module) { const f = WIDE ? 'wide' : 'tall', all = [[{ time: '9:41' }, 'day'], [{ time: '10:28' }, '10-28'], [NIGHT, 'night']]; for (const [o, n] of all) { draw(o); P.png(P.dir + f + '-' + n + '.png'); } }

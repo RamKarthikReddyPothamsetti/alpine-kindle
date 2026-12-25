@@ -197,13 +197,19 @@ static void tapped(ink_app *a, int x, int y, int row) {
     else if (i == LADDER) back(a);
     else if (i == DIGGER) dig(a, h, now);
 }
+/* His finger rests on something: whoever lives there answers. On the first digit it is the sleeper, on the others the clock falls down and is built again, on the date all of them move. */
 static void held(ink_app *a, int x, int y, int row) {
+    static const signed char answer[ROOMS] = {[WEB] = HS_GLOBE, [SONNET] = HS_WAVE, [BOOKS] = HS_READER, [NOTES] = HS_PENCIL, [TERMINAL] = HS_SCREEN, [FILES] = HS_DRAWER, [SETTINGS] = HS_GEARS, [SIGN] = HS_RUNNER, [SKY] = HS_BUILD};
     home *h = a->me;
     double now = facts_steady(&h->facts);
+    int i = house_hit(&h->house, x, y);
     (void)row, h->active = now;
-    if (h->page != PAGE_DAY || house_hit(&h->house, x, y) != SONNET) return;
-    if (h->house.until) settle(a, h, 0); /* something else was moving */
-    house_play(&h->house, HS_WAVE), h->next_step = now, piece_later(h, now), sleep_until_next(a, h, now);
+    if (h->page != PAGE_DAY || i < 0 || i > DATE || y < HOUSE_BAR || !h->house.file) return;
+    box sky = house_room(&h->house, SKY);
+    int what = i == SKY && x < sky.x + sky.w / 4 ? HS_SLEEPER : answer[i];
+    if (h->house.until || what == HS_BUILD) settle(a, h, what == HS_BUILD); /* something else was moving */
+    if (i == DATE) house_come(&h->house, 0); else house_play(&h->house, what);
+    h->next_step = now, piece_later(h, now), sleep_until_next(a, h, now);
 }
 /* He pulls the page up: under the house is the cellar. And down again. */
 static void other(ink_app *a, const wire *m) {
