@@ -70,6 +70,7 @@ def test_ludo_moves():
     s = Play('ludo', 'ludo 1 options 3 0 0 moves 106 0 105 0 106 0 103 0 106'); time.sleep(1.6); s.png('ludo-choice'); d = s.settled(); n = len(s.did())
     for c, r in ((4.25, 9.7), (.75, 13.2), (4.25, 13.2)): x, y = int(41 + c * 66) + 6, int(336 + r * 66) + 6; dark = sum(v < 128 for l in range(56) for v in d[(y + l) * 1072 + x:(y + l) * 1072 + x + 56]); ok(dark > 250, 'a piece that may go is still seen in its frame: %d dark dots' % dark)
     s.tap(int(41 + 4.75 * 66), int(336 + 13.7 * 66)); ok(s.did()[n:] == [3], 'a tap on it moves it'); s.png('ludo-chosen'); s.end()
+    s = Play('ludo', 'ludo 1 options 3 0 0 moves 106 0 106 1 105 0 106 0 103 0 105 1 101 0 106'); time.sleep(1.6); s.png('ludo-tower'); s.end()
 def test_games(): s = Play('games'); s.png('games'); s.tap(536, 440); s.there('cows'); s.tap(*start(3, 3)); s.tap(*BACK); s.there('games'); s.end()
 def test_dark():
     for n, m in (('cows', 'cows 1 options 1 1 1 moves 1004567 1001234 9876 1357 4576 2345'), ('boxes', 'boxes 1 options 5 0 0 moves 0 20 21 4 1 22 5 2 3 6 23 24'), ('barrier', 'barrier 1 options 3 0 0 moves 67 13 58 22 49 31 40 104 206'), ('ludo', 'ludo 1 options 5 0 0 moves 106 0 105 0 101 102 106 0 103 0 104'), ('games', None)):

@@ -93,12 +93,12 @@ static box piece_place(const table *t, int player, int i) {
         const float *q = SIDE[seat];
         return squares(t, q[0] + q[2] * (float)i, q[1] + q[3] * (float)i, .68f, .68f);
     }
-    int r, c, here = 0, before = 0;
+    int r, c, here = 0, before = 0, others = 0;
     const int thrown = V.does == STRIKES || V.does == RUNS ? V.hit : 0; /* these have no place there any more: nobody makes room for them */
     on_way(seat, at, &r, &c);
     if (thrown >> (player * 4 + i) & 1) here = 1;
-    else for (int o = 0; o < S.n; o++) for (int k = 0; k < 4; k++) if (!(thrown >> (o * 4 + k) & 1) && V.at[o][k] != YARD && V.at[o][k] != HOME) { int r2, c2; on_way(S.seat[o], V.at[o][k], &r2, &c2); if (r2 == r && c2 == c) here++, before += o * 4 + k < player * 4 + i; }
-    if (here == 1) return squares(t, (float)c + .1f, (float)r + .08f, .84f, .84f);
+    else for (int o = 0; o < S.n; o++) for (int k = 0; k < 4; k++) if (!(thrown >> (o * 4 + k) & 1) && V.at[o][k] != YARD && V.at[o][k] != HOME) { int r2, c2; on_way(S.seat[o], V.at[o][k], &r2, &c2); if (r2 == r && c2 == c) here++, others += o != player, before += o * 4 + k < player * 4 + i; }
+    if (!others) return squares(t, (float)c + .1f, (float)r + .08f - .24f * (float)before, .84f, .84f); /* one player's pieces stand on each other */
     return here <= 4 ? squares(t, (float)c + .02f + .48f * (float)(before % 2), (float)r + .02f + .48f * (float)(before / 2), .5f, .5f) : squares(t, (float)c + .02f + .32f * (float)(before % 3), (float)r + .02f + .32f * (float)(before / 3 % 3), .36f, .36f);
 }
 static box piece_box(const table *t, int player, int i) { box b = piece_place(t, player, i); if (V.up >> (player * 4 + i) & 1) b.y -= cell(t) / 4; return b; }
@@ -124,6 +124,7 @@ static void sign(kit_pen *k, box b, int who) { /* whose square it is */
     if (who == DOTS) for (int i = 0; i < 4; i++) kit_disc(k, x + s * (i & 1 ? .64f : .36f), y + s * (i & 2 ? .64f : .36f), s * .075f, 1);
 }
 static int look_of(int player) { static const int SEEN[4] = {WHITE, STRIPES, BLACK, DOTS}; return SEEN[S.seat[player]]; }
+static int stack(int player, int from, int to, int at) { int n = 0; for (int k = from; k < to; k++) n += at >= BEGIN && at < HOME && S.at[player][k] == at; return n; } /* how many of his pieces from..to stand there */
 static void words(const table *t, char line[96], char right[40]) { /* on top: whose turn it is, and what has just happened */
     const int alone = S.people == 1, end = over() && V.does == RESTS, who = end ? S.won : V.who, his = who < S.people;
     const char *name = TABLE_NAME[look_of(who)];
@@ -178,7 +179,7 @@ static void draw(table *t, paper *p) {
         const box b = piece_box(t, o, i);
         if ((runs >> (o * 4 + i) & 1) != pass) continue; /* who is sent home runs in front of the others */
         table_block(p, b, b.w / 6 + 2, look_of(o), 500 + (unsigned)(o * 4 + i));
-        if (o == S.who && table_may(t) && S.die && can(o, i, S.die)) around(&k, (box){b.x - 7, b.y - 7, b.w + 14, b.h + 14}, 5); /* this one may go */
+        if (o == S.who && table_may(t) && S.die && can(o, i, S.die) && !stack(o, i + 1, 4, S.at[o][i])) around(&k, (box){b.x - 7, b.y - 7, b.w + 14, b.h + 14 + stack(o, 0, i, S.at[o][i]) * cell(t) / 4}, 5); /* this one may go; a tower has one frame */
     }
     if (!over() || V.does != RESTS) die_draw(t, p);
     if (V.does != RESTS) ink_look(t->a, INK_FILM, (box){all.x - 6, all.y - 6, all.w + 12, all.h + 12});
