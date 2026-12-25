@@ -48,7 +48,7 @@ static void page_says(web *w, bytes *b) {
     if (b->is_short || !edition || rows > ROW_MOST || wide < 8 || wide > WIDEST || place < -ROW_MOST || place > ROW_MOST) return;
     const int other = edition != w->s.edition || wide != w->s.wide, along = other && store_turns(&w->s, edition, wide);
     if (other && !along) {
-        if (!w->s.edition) w->s.layers = 0;         /* of another shape */
+        if (!w->s.edition || w->alone) w->s.layers = 0; /* of another shape; or the browser on the Kindle has none, and these are the computer's last ones */
         store_new(&w->s, edition, wide), w->inside_out = 0, w->many_grabs = 0;
     }
     if (other) sel_off(w);

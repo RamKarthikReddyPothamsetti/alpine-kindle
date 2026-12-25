@@ -578,7 +578,8 @@ static gboolean on_fail(WebKitWebView *v, WebKitLoadEvent w, char *url, GError *
     char line[400];
     (void)v, (void)w, (void)url;
     if (g_error_matches(err, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) || g_error_matches(err, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)) return TRUE;
-    snprintf(line, sizeof line, "This page didn't open: %s.", err->message);
+    const size_t n = strlen(err->message);
+    snprintf(line, sizeof line, "This page didn't open: %s%s", err->message, n && err->message[n - 1] == '.' ? "" : ".");
     sentence(!g_network_monitor_get_network_available(g_network_monitor_get_default()) ? "There is no Wi-Fi. Connect the Kindle and open the page again."
            : g_error_matches(err, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND) ? "This address was not found. Is it spelled correctly?"
            : err->domain == G_RESOLVER_ERROR ? "This address could not be looked up. The Wi-Fi may have no internet." : line, !e->seen);

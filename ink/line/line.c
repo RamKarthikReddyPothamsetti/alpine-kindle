@@ -381,7 +381,11 @@ for (int i = 0; i < 8 && c->fd >= 0 && fill(l, now); i++) {
     }
     if (l->up_due && to_keeper(l, KEEP_UP, 0, 0, 0)) l->up_due = 0;
     int here = l->computer && now <= (c->fd >= 0 ? silent_from(c) : l->heard + 5000);
-    if (here != l->here) l->here = here, tell(l, here ? LINE_HERE : LINE_AWAY);
+    if (here != l->here) {
+        l->here = here;
+        if (!here) unlink(l->r.link ? l->r.link : "/run/own/mac-link"); /* who only looks at the file knows it at once, too */
+        tell(l, here ? LINE_HERE : LINE_AWAY);
+    }
     if (l->here && now - l->linked >= LINK_MS) { /* RAM only, so it does not wait for a disk */
         int fd = open(l->r.link ? l->r.link : "/run/own/mac-link", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
         l->linked = now;
