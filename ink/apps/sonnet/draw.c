@@ -5,7 +5,7 @@
 #include <string.h>
 #include <time.h>
 enum { UNDO_W = 170, SAYS_PX = 30, NAME_Y = TOP + LINE_H + 40 };
-static const char *const tool_name[DOS] = {"Copy", "Ask", "Share", "Rename", "Share", "Remove"};
+static const char *const tool_name[DOS] = {"Copy", "Ask", "Share", "Rename", "Share", "Delete"};
 
 /* ---- where things are ---- */
 

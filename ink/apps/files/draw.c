@@ -83,6 +83,11 @@ box over_changed(const files *n) {
     kit_ask q = ask_of(n);
     return n->over == OVER_MENU ? kit_menu_changed(&p, &n->menu) : n->over == OVER_ASK ? kit_ask_changed(&p, &q) : (box){0, 0, 0, 0};
 }
+box over_header(const files *n) { /* what of it lies above the paper, on the page */
+    const int y = files_window(n).y;
+    if (n->over != OVER_ASK || n->over_thing.y >= n->a->place) return (box){0, 0, 0, 0};
+    return (box){n->over_thing.x - 16, n->over_thing.y - n->a->place + y - 16, n->over_thing.w + 48, n->a->place - n->over_thing.y + 16};
+}
 static void over_draw(const files *n, paper *p, int from) {
     paper q = *p;
     q.px = p->px - (ptrdiff_t)from * p->stride, q.h = n->over_h, q.clip.y += from;
@@ -199,6 +204,12 @@ void files_draw(ink_app *a, paper *p, box part) {
     if (n->line[0] && part.y < files_window(n).y && part.y + part.h > TOP) {
         kit_says(p, line_box(n), n->line, wide(n) - (n->undo ? UNDO_W + 20 : 0));
         if (n->undo) kit_button(p, undo_box(n), "Undo", KIT_FREE);
+    }
+    if (!box_empty(box_cut(part, over_header(n)))) { /* its tip, up to the button: the same question, counted in rows of the page */
+        paper q = *p;
+        kit_ask s = ask_of(n);
+        const int y = files_window(n).y;
+        q.clip = box_cut(p->clip, over_header(n)), s.thing.y += y - n->a->place, s.top = y, kit_ask_draw(&q, &s);
     }
     if (n->page == RENAME) {
         kit_field_draw(p, &(kit_field){.at = field_box(n), .text = n->typed, .cursor = n->edit.cur});

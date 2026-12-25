@@ -136,13 +136,13 @@ void kit_sheet(paper *, box);                                  /* frame and grou
 void kit_shadow(paper *, box);                                 /* a small shadow below a sheet that lies over the page: draw it first */
 box  kit_shadow_box(box);                                      /* the sheet with its shadow */
 
-typedef struct { box thing; const char *const *tool; int n, w, where, top; } kit_menu; /* for this thing; w 0: the usual width; where: the x its tip points at, 0: the middle; top: the first row that he sees of a paper that scrolls */
+typedef struct { box thing; const char *const *tool; int n, w, where, top, line; } kit_menu; /* line 1: the tools for marked words, all in one row, as wide as they are, and without the ring: what is marked shows that already; else a list. for this thing; w 0: the usual width; where: the x its tip points at, 0: the middle; top: the first row that he sees of a paper that scrolls */
 box  kit_menu_box(const paper *, const kit_menu *);
 void kit_menu_draw(paper *, const kit_menu *);
 int  kit_menu_hit(const paper *, const kit_menu *, int x, int y, box *dark);
 box  kit_menu_changed(const paper *, const kit_menu *);        /* everything it drew on, thing and tip included */
 
-typedef struct { box thing; const char *question, *yes, *no; int top; } kit_ask; /* top: as above. 0: "Are you sure?", "Remove", "Cancel" */
+typedef struct { box thing; const char *question, *yes, *no; int top; } kit_ask; /* top: as above. 0: "Are you sure?", "Delete", "Cancel" */
 void kit_ask_draw(paper *, const kit_ask *);
 int  kit_ask_hit(const paper *, const kit_ask *, int x, int y, box *dark); /* 1 yes, 0 no */
 box  kit_ask_changed(const paper *, const kit_ask *);

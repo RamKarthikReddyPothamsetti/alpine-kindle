@@ -246,7 +246,9 @@ int kit_row_hit(const paper *p, int y, const kit_row *r, int x, int at_y, box *d
 }
 
 /* ---- slider ---- */
-static void track(const kit_slide *s, float *x0, float *x1, float *y) { *x0 = s->at.x + (s->suns ? 104 : 26), *x1 = s->at.x + s->at.w - (s->suns ? 168 : 26), *y = s->at.y + s->at.h / 2.f; }
+/* Where the middle of the knob goes. The knob itself never stands out over the ends of the line. */
+enum { KNOB_LEFT = 20, KNOB_RIGHT = 32 };
+static void track(const kit_slide *s, float *x0, float *x1, float *y) { *x0 = s->at.x + (s->suns ? 104 : 26 + KNOB_LEFT), *x1 = s->at.x + s->at.w - (s->suns ? 168 : 26 + KNOB_RIGHT), *y = s->at.y + s->at.h / 2.f; }
 void kit_slider(paper *p, const kit_slide *s) {
     float a, b, y;
     track(s, &a, &b, &y);
@@ -254,9 +256,10 @@ void kit_slider(paper *p, const kit_slide *s) {
     float x = a + (b - a) * l / n;
     kit_pen k = kit_take(p, 100), big = kit_take(p, 110);
     if (!s->suns) {
+        a -= KNOB_LEFT, b += KNOB_RIGHT;
         kit_line(&k, KIT_P({a, y}, {(a + b) / 2, y + 2}, {b, y - 1}), KIT.pen_hold, 1.3f, 1);
         if (l) kit_line(&k, KIT_P({a, y}, {(a + x) / 2, y + 1}, {x, y}), 11, 1.3f, 1);
-        kit_block(&k, (box){(int)x - 20, (int)y - 28, 46, 54}, 6, 3.6f, 0);
+        kit_block(&k, (box){(int)x - KNOB_LEFT, (int)y - 28, 46, 54}, 6, 3.6f, 0);
         return;
     }
     kit_sign(&k, SIGN_SUN, s->at.x + 34, y);
@@ -318,12 +321,33 @@ static void bubble(paper *p, box b, box thing, int where) {
     kit_lines(&k, KIT_P({t - e, y}, {(float)where, far}, {t + e, y}), KIT.pen_sheet * .9f, 1, 1);
 }
 static int points_at(int where, box thing) { return where ? where : thing.x + thing.w / 2; }
-box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, rows_high(m->n), m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing), m->top); }
+enum { LINE_PX = 34, LINE_PAD = 28, LINE_END = 10 };
+static int line_pad(const paper *p, const kit_menu *m) { /* on both sides of each word: less if many long ones must fit */
+    int words = 2 * LINE_END;
+    for (int i = 0; i < m->n; i++) words += (int)kit_hand_width(m->tool[i], LINE_PX);
+    int pad = m->n ? (p->w - 2 * KIT.edge - words) / (2 * m->n) : 0;
+    return pad > LINE_PAD ? LINE_PAD : pad < 8 ? 8 : pad;
+}
+static int line_part(const kit_menu *m, int pad, int i) { return (int)kit_hand_width(m->tool[i], LINE_PX) + 2 * pad; }
+static int line_wide(const paper *p, const kit_menu *m) { int w = 2 * LINE_END; for (int i = 0, pad = line_pad(p, m); i < m->n; i++) w += line_part(m, pad, i); return w; }
+box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, rows_high(m->line ? 1 : m->n), m->line ? line_wide(p, m) : m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing), m->top); }
 static box changed(const paper *p, box b, box thing) { return box_cut(grown(box_join(b, thing), 14), (box){0, 0, p->w, p->h}); }
 box kit_menu_changed(const paper *p, const kit_menu *m) { return changed(p, kit_menu_box(p, m), m->thing); }
 void kit_menu_draw(paper *p, const kit_menu *m) {
-    box b = kit_menu_box(p, m);
-    bubble(p, b, m->thing, points_at(m->where, m->thing));
+    box b = kit_menu_box(p, m), t = m->thing;
+    if (m->line) {
+        paper q = *p;
+        if (b.y >= t.y + t.h) q.clip = box_cut(p->clip, (box){0, t.y + t.h, p->w, p->h - t.y - t.h});
+        else if (b.y + b.h <= t.y) q.clip = box_cut(p->clip, (box){0, 0, p->w, t.y});
+        bubble(&q, b, t, points_at(m->where, t));
+        kit_pen k = kit_take(&q, 650);
+        for (int i = 0, x = b.x + LINE_END, pad = line_pad(p, m), w; i < m->n; i++) {
+            w = line_part(m, pad, i), kit_write(&k, m->tool[i], x + w / 2.f, b.y + b.h / 2.f + LINE_PX * .4125f, LINE_PX, KIT_MIDDLE, 0, 1), x += w;
+            if (i < m->n - 1) kit_lines(&k, KIT_P({(float)x, b.y + 26.f}, {(float)x, b.y + b.h - 26.f}), KIT.pen_part, .8f, 1);
+        }
+        return;
+    }
+    bubble(p, b, t, points_at(m->where, t));
     for (int i = 0; i < m->n; i++) {
         char fit[96];
         int y = b.y + KIT.menu_pad + i * KIT.menu_row;
@@ -334,13 +358,24 @@ void kit_menu_draw(paper *p, const kit_menu *m) {
 int kit_menu_hit(const paper *p, const kit_menu *m, int x, int y, box *dark) {
     box b = kit_menu_box(p, m);
     if (!box_has(b, x, y) || m->n < 1) return -1;
+    if (m->line) for (int i = 0, l = b.x + LINE_END, pad = line_pad(p, m), w;; i++, l += w) {
+        w = line_part(m, pad, i);
+        if (x >= l + w && i < m->n - 1) continue;
+        tell(dark, (box){l + 4, b.y + 12, w - 8, b.h - 24});
+        return i;
+    }
     int i = y < b.y + KIT.menu_pad ? 0 : (y - b.y - KIT.menu_pad) / KIT.menu_row;
     if (i >= m->n) i = m->n - 1;
     tell(dark, (box){b.x + 8, b.y + KIT.menu_pad + i * KIT.menu_row + 5, b.w - 16, KIT.menu_row - 7});
     return i;
 }
 static const char *asks(const kit_ask *a) { return a->question ? a->question : "Are you sure?"; }
-static box ask_box(const paper *p, const kit_ask *a) { const int need = kit_width(KIT_BOLD, 34, asks(a)) + 72; return beside(p, a->thing, rows_high(2), need > KIT.menu_w ? need : KIT.menu_w, points_at(0, a->thing), a->top); }
+static const char *yes_of(const kit_ask *a) { return a->yes ? a->yes : "Delete"; }
+static const char *no_of(const kit_ask *a) { return a->no ? a->no : "Cancel"; }
+static box ask_box(const paper *p, const kit_ask *a) { /* as wide as the question, or as two buttons of the same size with these words */
+    const int yes = (int)kit_hand_width(yes_of(a), KIT.label), no = (int)kit_hand_width(no_of(a), KIT.label), two = 2 * (yes > no ? yes : no) + 230, words = kit_width(KIT_BOLD, 34, asks(a)) + 72, need = two > words ? two : words;
+    return beside(p, a->thing, rows_high(2), need > KIT.menu_w ? need : KIT.menu_w, points_at(0, a->thing), a->top);
+}
 static void ask_buttons(box b, box two[2]) { int w = (b.w - 68) / 2; two[0] = (box){b.x + 26, b.y + 96, w, 82}, two[1] = (box){b.x + 42 + w, b.y + 96, w, 82}; }
 box kit_ask_changed(const paper *p, const kit_ask *a) { return changed(p, ask_box(p, a), a->thing); }
 void kit_ask_draw(paper *p, const kit_ask *a) {
@@ -349,7 +384,7 @@ void kit_ask_draw(paper *p, const kit_ask *a) {
     ask_buttons(b, two), bubble(p, b, a->thing, points_at(0, a->thing));
     kit_fit(KIT_BOLD, 34, asks(a), b.w - 52, fit, sizeof fit);
     kit_text(p, KIT_BOLD, 34, b.x + (b.w - kit_width(KIT_BOLD, 34, fit)) / 2, b.y + 28, fit, kit_now()->text);
-    kit_button(p, two[0], a->yes ? a->yes : "Remove", KIT_FREE), kit_button(p, two[1], a->no ? a->no : "Cancel", KIT_FREE);
+    kit_button(p, two[0], yes_of(a), KIT_FREE), kit_button(p, two[1], no_of(a), KIT_FREE);
 }
 int kit_ask_hit(const paper *p, const kit_ask *a, int x, int y, box *dark) {
     box two[2];

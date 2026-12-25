@@ -68,6 +68,7 @@ typedef struct { hit hit[HITS_MOST]; int hits, used, next, letters; char text[WO
 enum { OVER_NONE, OVER_TOP, OVER_LETTERS, OVER_WORDS, OVER_MARK, OVER_CARD, OVER_NOTE }; /* the menu at the top; Aa; beside chosen words; beside a highlight; the dictionary; what a link leads to */
 enum { DO_COPY, DO_ASK, DO_SHARE, DO_DICTIONARY, DO_HIGHLIGHT, DO_NOTE, DO_REMOVE, DO_OPEN, DO_DELETE, DOINGS };
 enum { ASK_NONE, ASK_REMOVE, ASK_DELETE };
+#define DEHIGHLIGHT "Dehighlight" /* his word (25 Dec 2026): on the button and in the question */
 enum { FOR_WORD, FOR_NOTE, FOR_FIND };                       /* what he types */
 enum { HIT_NONE, HIT_BACK, HIT_ROW, HIT_MENU, HIT_YES, HIT_NO, HIT_SHARE_ALL, HIT_SAVE, HIT_FIELD, HIT_DICTIONARY, HIT_LETTERS, HIT_RIBBON, HIT_SLIDER, HIT_MARKS, HIT_FIND, HIT_SCROLL, HIT_CHAPTERS, HIT_GO, HIT_LESS, HIT_MORE, HIT_TYPE, HIT_CARD, HIT_INSIDE };
 

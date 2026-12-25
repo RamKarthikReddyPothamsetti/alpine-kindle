@@ -72,11 +72,28 @@ static void boxes(void) {
             STAYS(kit_switch(&p, 300, 500, s % 2 * 400, "Wi-Fi", s), kit_switch_box(300, 500, s % 2 * 400, "Wi-Fi"));
         }
         for (int y = 0; y < 1400; y += 280) {
-            kit_menu m = {{34, y, 1004, 120}, scene_tools, 3, 0, 40 + y / 2, 0};
+            kit_menu m = {{34, y, 1004, 120}, scene_tools, 3, 0, 40 + y / 2, 0, 0};
             kit_ask a = {.thing = {200 + y / 3, y, 300, 90}};
             STAYS(kit_menu_draw(&p, &m), kit_menu_changed(&p, &m)), STAYS(kit_ask_draw(&p, &a), kit_ask_changed(&p, &a));
             box b = kit_menu_box(&p, &m), over = box_cut(b, m.thing);
             CHECK(box_empty(over)), CHECK(within(b, all(&p)));
+        }
+        for (int y = 40; y < 1400; y += 190) for (int n = 1; n < 6; n++) { /* the tools for marked words in one row: up to five, the longest ones, within the edges; and each part of the row is one of them */
+            static const char *const five[5] = {"Copy", "Ask", "Share", "Dictionary", "Dehighlight"};
+            kit_menu m = {.thing = {100 + y / 2, y, 90, 40}, .tool = five, .n = n, .line = 1};
+            box b = kit_menu_box(&p, &m), dark, covers = kit_menu_changed(&p, &m);
+            int was_i = 0, all_of = 1;
+            STAYS(kit_menu_draw(&p, &m), covers), CHECK(b.x >= KIT.edge && b.x + b.w <= 1072 - KIT.edge && b.h == KIT.menu_row + 2 * KIT.menu_pad), CHECK(box_empty(box_cut(b, m.thing)));
+            CHECK(kit_menu_hit(&p, &m, b.x - 1, b.y + 50, &dark) == -1 && kit_menu_hit(&p, &m, b.x + 1, b.y + 50, &dark) == 0 && kit_menu_hit(&p, &m, b.x + b.w - 1, b.y + 50, &dark) == n - 1);
+            for (int x = b.x; x < b.x + b.w; x++) { int i = kit_menu_hit(&p, &m, x, b.y + 50, &dark); all_of &= (i == was_i || i == was_i + 1) && within(dark, b) && dark.w > 60; was_i = i; }
+            CHECK(all_of && was_i == n - 1);
+        }
+        for (int l = 0; l < 13; l++) { /* the knob never stands out over the ends of its line, and where he puts his finger is where it goes */
+            kit_slide s = {{30, 134, 1012, 88}, l, 12, 0};
+            memcpy(p.px, was.px, 1072 * 1448), kit_slider(&p, &s);
+            box t = touched(&p, &was);
+            CHECK(t.x >= 56 - 8 && t.x + t.w <= 1016 + 8), /* the round ends of the line itself */
+            CHECK(kit_slider_level(&s, 30) == 0 && kit_slider_level(&s, 1042) == 12);
         }
         for (int y = 1000; y < 1856; y += 60) { /* five tools on a turned page that has scrolled: always where he sees them, and with nothing drawn through them */
             static const char *const five[5] = {"Open", "Rename", "Move", "Share", "Delete"};

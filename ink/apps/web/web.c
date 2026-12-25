@@ -163,7 +163,7 @@ static void act(web *w, int what) {
 
 /* ---- the keyboard, and an address ---- */
 
-static void bar_new(web *w) { ink_change(w->a, (box){0, 0, WIRE_H, BAR_H}); }
+static void bar_new(web *w) { ink_change(w->a, (box){0, 0, WIRE_H, w->shows == FAVS ? KIT.header : BAR_H}); } /* with the title of the favourites, which goes and comes */
 void fingers_new(web *w) { ink_can_turn(w->a, 1), ink_can_pinch(w->a, w->shows == PAGE && !w->keys && w->there && !w->film.full ? ink_all(w->a) : (box){0, 0, 0, 0}); }
 void keys_tell(web *w) {
     char before[WIRE_TEXT] = "", after[WIRE_TEXT] = "";

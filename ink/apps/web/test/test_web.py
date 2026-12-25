@@ -199,7 +199,7 @@ def test_looks():
 
 def test_turned():
     """32: Rotate, on a page that we move ourselves"""
-    h = Half(Page(1, 8 * H)); h.layers = [Layer(1, 0, 0, 0, W, 88), Layer(2, 2, 800, 1100, 200, 160, 0x99)]; s = web(h); s.swipe(900, 30, 900, 400); s.tap(404, 330); s.tap(1000, 700); s.settled(.6); same(s.state()['turned'], '1', 'Rotate turns the page'); same([m for m in h.said if m[0] == 'here'][-1][4:6], (H, W), 'the computer hears of the new shape'); a = s.page()
+    h = Half(Page(1, 8 * H)); h.layers = [Layer(1, 0, 0, 0, W, 88), Layer(2, 2, 800, 1100, 200, 160, 0x99)]; s = web(h); s.swipe(900, 30, 900, 400); s.tap(880, 372); s.tap(1000, 1300); s.settled(.6); same(s.state()['turned'], '1', 'Rotate turns the page'); same([m for m in h.said if m[0] == 'here'][-1][4:6], (H, W), 'the computer hears of the new shape'); a = s.page()
     s.swipe(300, 700, 700, 700); s.settled(); ok(place(h) > 300, 'he scrolls it as he holds it: %d' % place(h)); s.swipe(1040, 900, 640, 900); time.sleep(.3); over(s)
 
 # ---- what he taps and holds ----
@@ -284,7 +284,7 @@ def test_other_mind():
         if name == 'type': v = [v[0], v[1].upper()]
         return usual(h, name, v)
     h.answer = shouts; s.tap(300, 330); s.settled(); s.type('abc'); until(lambda: f.before == 'ABC', 'it takes capitals'); s.settled(); same(wrong(s, h, 0, y0=0, y1=310) + [r for r in wrong(s, h, 0, y0=310, y1=360) if s.bits(r, r + 1)[:f.x // 8 + 5] != h.page.row(r)[:f.x // 8 + 5]], [], 'and that is what he sees')
-    h.answer = usual; f.on = False; f.tell(); s.settled(); f.kind, f.before = 5, ''; s.tap(300, 330); s.settled(); f.slow = .6; n = s.page()[300 * W:360 * W]; s.type('Q'); time.sleep(.3); same([r for r in range(60) if n[r * W + f.x + 6:r * W + f.x + 40] != s.page()[(300 + r) * W + f.x + 6:(300 + r) * W + f.x + 40]], [], 'a password: we show no letter of it'); time.sleep(.7); f.slow = 0
+    h.answer = usual; f.on = False; f.tell(); s.settled(); f.kind, f.before = 5, ''; s.tap(300, 330); s.settled(); f.slow = .6; n = s.page()[300 * W:360 * W]; s.type('Q'); time.sleep(.3); now = s.page(); same([r for r in range(60) if n[r * W + f.x + 6:r * W + f.x + 40] != now[(300 + r) * W + f.x + 6:(300 + r) * W + f.x + 40]], [], 'a password: we show no letter of it'); time.sleep(.7); f.slow = 0
     f.on = False; f.tell(); s.settled(); f.kind, f.before = 2, ''; s.tap(300, 330); s.settled(); s.type('ab'); s.key(ENTER); s.type('cd'); until(lambda: f.before == 'ab\ncd', 'a large field: %r' % f.before); s.settled(); over(s)
 
 def test_address():
@@ -390,7 +390,7 @@ def test_large():
     h = Half(Page(1, 8 * H)); s = web(h); s.swipe(500, 900, 500, 800); y = place(h); f = film(s, h, row=y + 300); n = len(h.heard('here')); s.tap(500, 880); s.tap(1020, 854); until(lambda: parts(h)[-1] == [0, 0, W, H, 1], 'the button'); until(lambda: s.film()['whole'] == 15 and black(s, 0, 424, W, 600) > .99, 'it stands in the middle'); same(black(s, 0, 0, W, 400) + black(s, 0, 1150, W, 290), 0, 'on nothing')
     s.swipe(500, 1200, 500, 600); s.tap(500, 700); same(f.happened[-1][0], 2, 'a tap stops it'); s.tap(500, 700); s.back(); until(lambda: parts(h)[-1] == [0, 0, W, 600, 0], 'back: it lies in the page again: %s' % parts(h)[-1]); s.settled(); same((place(h), wrong(s, h, y, y1=300) + wrong(s, h, y, y0=900)), (y, []), 'which is as it was'); same([a for a, b in f.happened], [2, 1], 'the page need not hear of that')
     f.flags |= LARGE; f.tells(); until(lambda: parts(h)[-1] == [0, 0, W, H, 1], 'the page shows it large: so do we'); s.back(); until(lambda: f.happened[-1] == (7, 0), 'back: the page has to do it, too'); until(lambda: parts(h)[-1] == [0, 0, W, 600, 0], 'and it lies in it')
-    s.swipe(900, 30, 900, 400); s.tap(404, 330); until(lambda: s.film()['turned'] and parts(h)[-1] == [0, 0, H, W, 1], 'Rotate turns the film, and it is large: %s' % parts(h)[-1]); until(lambda: s.film()['whole'] == 15, 'its picture'); same(len(h.heard('here')), n, 'the page has not changed its shape'); s.swipe(536, 5, 536, 420); until(lambda: parts(h)[-1][4] == 0, 'back, from the left edge as he holds it now: %s' % parts(h)[-1]); s.settled(); same(s.state()['turned'], '1', 'Rotate is one switch: the page lies sideways, too'); s.say('rotate'); s.settled(.6); y = place(h); f = s.film(); same((s.state()['turned'], wrong(s, h, y, y1=max(0, parts(h)[-1][1]))), ('0', []), 'and upright again: %s, %s' % (parts(h)[-1], y)); over(s)
+    s.swipe(900, 30, 900, 400); s.tap(880, 372); until(lambda: s.film()['turned'] and parts(h)[-1] == [0, 0, H, W, 1], 'Rotate turns the film, and it is large: %s' % parts(h)[-1]); until(lambda: s.film()['whole'] == 15, 'its picture'); same(len(h.heard('here')), n, 'the page has not changed its shape'); s.swipe(536, 5, 536, 420); until(lambda: parts(h)[-1][4] == 0, 'back, from the left edge as he holds it now: %s' % parts(h)[-1]); s.settled(); same(s.state()['turned'], '1', 'Rotate is one switch: the page lies sideways, too'); s.say('rotate'); s.settled(.6); y = place(h); f = s.film(); same((s.state()['turned'], wrong(s, h, y, y1=max(0, parts(h)[-1][1]))), ('0', []), 'and upright again: %s, %s' % (parts(h)[-1], y)); over(s)
 
 def test_said():
     """62: what is said in it"""

@@ -208,7 +208,10 @@ void web_draw(ink_app *a, paper *p, box part) {
     const kit_head h = head(w);
     if (w->shows == OFFLINE) kit_header(p, &h), offline_draw(w, p);
     else if (w->film.full) kit_fill(p, part, kit_now()->board), film_draw(w, p);
-    else if (w->shows == FAVS) kit_header(p, &h), way_sign(p, 560, 100, w->there && !w->alone), loading_draw(w, p), favs_draw(p);
+    else if (w->shows == FAVS) {
+        if (!w->bar) kit_header(p, &h), way_sign(p, 560, 100, w->there && !w->alone), loading_draw(w, p); /* the open bar has the arrow, the sign and the line */
+        favs_draw(p);
+    }
     else if (w->shows == SAYS || !w->have) kit_fill(p, part, kit_now()->board), middle(p, w->shows == SAYS ? w->says : "Waiting for your computer");
     else if (w->laid.h) for (int i = 0; i < 2; i++) { /* bars that stay above and below Ink's paper */
         paper q = *p;
@@ -246,7 +249,7 @@ int web_hit(web *w, int x, int y, int row, box *dark, int *which) {
     if (film_has(w, x, y, dark)) return HIT_FILM;
     if (w->shows == PAGE || w->shows == SAYS) return w->shows == PAGE && w->have ? HIT_PAGE : HIT_NONE;
     const kit_head h = head(w);
-    if (row < 0 && !kit_header_hit(&h, x, y, dark)) return HIT_LEAVE;
+    if (row < 0 && !w->bar && !kit_header_hit(&h, x, y, dark)) return HIT_LEAVE;
     if (w->shows == FAVS) return favs_at(all.w, x, y, dark) ? HIT_FAV : HIT_NONE;
     if (row < 0) { if (kit_hit(try_button(w), x, y)) return HIT_NONE; *dark = try_button(w); return HIT_TRY; }
     if ((*which = row / KIT.row_one) >= w->saved) return HIT_NONE;

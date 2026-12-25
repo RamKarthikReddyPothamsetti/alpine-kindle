@@ -9,7 +9,7 @@
 #include <time.h>
 
 int trash_put(const char *trash, const char *dir, const char *const *file, int n); /* the trash of the whole Kindle, from ink/apps/notes/files.c */
-static const char *const doing_name[DOINGS] = {[DO_COPY] = "Copy", [DO_ASK] = "Ask", [DO_SHARE] = "Share", [DO_DICTIONARY] = "Dictionary", [DO_HIGHLIGHT] = "Highlight", [DO_NOTE] = "Note", [DO_REMOVE] = "Remove", [DO_OPEN] = "Open", [DO_DELETE] = "Delete"};
+static const char *const doing_name[DOINGS] = {[DO_COPY] = "Copy", [DO_ASK] = "Ask", [DO_SHARE] = "Share", [DO_DICTIONARY] = "Dictionary", [DO_HIGHLIGHT] = "Highlight", [DO_NOTE] = "Note", [DO_REMOVE] = DEHIGHLIGHT, [DO_OPEN] = "Open", [DO_DELETE] = "Delete"};
 static const run no_words = {0, -1};
 
 double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
@@ -180,15 +180,16 @@ static void jump(books *n, int page, double part) { /* along a link; Back leads 
 
 /* ---- menus beside a thing ---- */
 
-static void menu_make(books *n, box thing, const int *doing, int many, int width) {
+static void menu_make(books *n, box thing, const int *doing, int many, int line) { /* line: all in one row, beside words (his, 25 Dec 2026) */
     n->doings = many;
     for (int i = 0; i < many; i++) n->doing[i] = doing[i], n->tool[i] = doing_name[doing[i]];
-    n->menu = (kit_menu){.thing = thing, .tool = n->tool, .n = many, .w = width};
+    n->menu = (kit_menu){.thing = thing, .tool = n->tool, .n = many, .line = line};
 }
 static void menu_row(books *n, int row) {
     static const int file[] = {DO_OPEN, DO_SHARE, DO_DELETE}, mark[] = {DO_SHARE, DO_REMOVE};
     n->row = row, n->row_menu = 1, n->thing = row_on_page(n, row);
     if (n->where == SHELF) menu_make(n, n->thing, file, 3, 0); else menu_make(n, n->thing, mark, 2, 0);
+    if (n->where == MARKS && n->k.mark[row].kind == MARK_RIBBON) n->tool[1] = "Delete"; /* a bookmark was never a highlight */
     ink_over(n->a, menu_box(n));
 }
 static void row_ends(books *n) { n->row_menu = n->asks = 0, ink_over(n->a, (box){0, 0, 0, 0}); }
@@ -230,11 +231,11 @@ static void choice_ends(books *n) {
     run one = word_whole(s, n->chosen.a);
     int single = one.b == n->chosen.b;
     box thing = part_seen(n, run_box(s, n->chosen)), all = ink_all(n->a);
-    int need = 5 * KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
+    int need = KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away + 24;
     if (thing.y < need && thing.y + thing.h + need > all.h) thing = part_seen(n, run_box(s, word_whole(s, n->chosen.b))); /* more is chosen than leaves room beside it: at its end */
     if (single) tools[many++] = DO_DICTIONARY;
     tools[many++] = marked < 0 ? DO_HIGHLIGHT : DO_REMOVE, n->mark = marked; /* all of it is a highlight already */
-    menu_make(n, thing, tools, many, 400), n->over = OVER_WORDS, look_new(n);
+    menu_make(n, thing, tools, many, 1), n->over = OVER_WORDS, look_new(n);
 }
 static void clip_fill(books *n, run r, const char *text) { /* the passage, where it is from, and what stands around it */
     static const int around = 300; /* words */
@@ -296,7 +297,7 @@ static int mark_at(const books *n, int x, int y) { /* the highlight his finger m
 static void mark_menu(books *n, int i) {
     static const int tools[] = {DO_NOTE, DO_SHARE, DO_REMOVE};
     n->mark = i, n->over = OVER_MARK;
-    menu_make(n, part_seen(n, run_box(n->b.shown, mark_run(n, n->b.shown, i))), tools, 3, 400), look_new(n);
+    menu_make(n, part_seen(n, run_box(n->b.shown, mark_run(n, n->b.shown, i))), tools, 3, 1), look_new(n);
 }
 static void mark_drop(books *n, int i) { kept_drop(&n->k, i), changed(n, 2); if (n->where == MARKS) rows_show(n, n->k.marks, INK_STAY); else n->stale = 1, n->over = OVER_NONE, look_new(n); }
 static void mark_remove(books *n, int i, box thing) { /* what he wrote himself cannot be made again with one finger: then it asks */
@@ -411,7 +412,7 @@ static void do_words(books *n, int what) { /* with the words he chose, or a high
     else unchoose(n);
     if (n->where == READ) look_new(n);
 }
-static void answered(books *n) { /* "Remove" */
+static void answered(books *n) { /* "Delete" */
     int what = n->asks;
     char *path = n->file[n->row].path, *name;
     row_ends(n);

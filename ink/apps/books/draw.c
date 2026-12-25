@@ -35,7 +35,7 @@ static int lines(paper *p, int px, box at, int row, const char *text, int from) 
 box rows_window(const books *n) { int y = TOP + (n->line[0] ? LINE_H : 0); return (box){0, y, page_w(n), ink_all(n->a).h - y}; }
 int row_high(const books *n) { return n->where == CHAPTERS ? KIT.row_one : KIT.row_two; }
 box row_on_page(const books *n, int i) { return kit_row_face((box){0, i * KIT.row_two + rows_window(n).y - n->a->place, page_w(n), KIT.row_two}); }
-box ask_box(const books *n) { paper p = page_size(n); return kit_ask_changed(&p, &(kit_ask){.thing = n->thing}); }
+box ask_box(const books *n) { paper p = page_size(n); return kit_ask_changed(&p, &(kit_ask){.thing = n->thing, .yes = n->asks == ASK_REMOVE ? DEHIGHLIGHT : 0}); }
 box menu_box(const books *n) { paper p = page_size(n); return kit_menu_changed(&p, &n->menu); }
 /* Its three signs: all of them as high as each other (SIGN_TOP to SIGN_FOOT), 44 between them, and the last one ends at the edge of the page. The answer: the middle of one. */
 enum { SIGN_TOP = 47, SIGN_FOOT = 102, SIGN_AWAY = 44, BOOK_W = 46, RIBBON_W = 36, AA = 54 };
@@ -133,7 +133,7 @@ int rows_many(const books *n) { return n->where == SHELF ? n->files : n->where =
 int books_hit(books *n, int x, int y, int row, box *dark, int *which) {
     paper p = page_size(n);
     *dark = (box){0, 0, 0, 0}, *which = -1;
-    if (n->asks) return (int[]){HIT_NONE, HIT_NO, HIT_YES}[1 + kit_ask_hit(&p, &(kit_ask){.thing = n->thing}, x, y, dark)];
+    if (n->asks) return (int[]){HIT_NONE, HIT_NO, HIT_YES}[1 + kit_ask_hit(&p, &(kit_ask){.thing = n->thing, .yes = n->asks == ASK_REMOVE ? DEHIGHLIGHT : 0}, x, y, dark)];
     if (n->where == READ) return reading_hit(n, x, y, dark, which);
     if (n->row_menu) return (*which = kit_menu_hit(&p, &n->menu, x, y, dark)) >= 0 ? HIT_MENU : HIT_NONE;
     if (row >= 0) {
@@ -347,13 +347,6 @@ static void letters_sheet(const books *n, paper *p) {
         kit_text(p, KIT_BOLD, 38, p->w - KIT.edge - 255 - kit_width(KIT_BOLD, 38, says) / 2, y + 34, says, kit_now()->text);
     }
 }
-static void words_menu(const books *n, paper *p) { /* without the ring: the marker shows already what it is about */
-    paper q = *p;
-    box b = kit_menu_box(p, &n->menu), t = n->menu.thing;
-    if (b.y >= t.y + t.h) q.clip = box_cut(p->clip, (box){0, t.y + t.h, p->w, p->h});
-    else if (b.y + b.h <= t.y) q.clip = box_cut(p->clip, (box){0, 0, p->w, t.y});
-    kit_menu_draw(&q, &n->menu);
-}
 static void card(books *n, paper *p) {
     box c = card_box(n), t = card_text(n), shut = card_button(n, HIT_CARD);
     char word[WORD_LETTERS * 2], line[200];
@@ -388,7 +381,7 @@ void books_draw(ink_app *a, paper *p, box part) {
         if (!book_scrolls(n)) page_draw(n, p, part);
         if (n->over == OVER_TOP) top_menu(n, p);
         if (n->over == OVER_LETTERS) letters_sheet(n, p);
-        if (n->over == OVER_WORDS || n->over == OVER_MARK) words_menu(n, p);
+        if (n->over == OVER_WORDS || n->over == OVER_MARK) kit_menu_draw(p, &n->menu);
         if (n->over == OVER_CARD || n->over == OVER_NOTE) card(n, p);
     } else {
         kit_head h = head(n);
@@ -402,6 +395,6 @@ void books_draw(ink_app *a, paper *p, box part) {
         }
         if (n->row_menu && !n->asks) kit_menu_draw(p, &n->menu);
     }
-    if (n->asks) kit_ask_draw(p, &(kit_ask){.thing = n->thing});
+    if (n->asks) kit_ask_draw(p, &(kit_ask){.thing = n->thing, .yes = n->asks == ASK_REMOVE ? DEHIGHLIGHT : 0});
     if (n->word[0]) kit_words(p, n->word, n->word_x, n->word_y);
 }

@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { WHO_X = 610, SIGN_Y = 119, UNDO_X = 384, REDO_X = 474, MENU_SIZE = 34, MENU_PAD = 28 };
+enum { WHO_X = 610, SIGN_Y = 119, UNDO_X = 384, REDO_X = 474 };
 static const char *const item_name[ITEMS] = {[COPY] = "Copy", [CUT] = "Cut", [PASTE] = "Paste", [ASK] = "Ask", [SHARE] = "Share", [ALL] = "Select all"};
 
 int letter_wide(void *me, uint32_t c) { return me ? text_letter(KIT_BOLD, TITLE_PX, c) : text_letter(KIT_PLAIN, TEXT_PX, c); } /* me: the title is bold and larger */
@@ -41,32 +41,20 @@ box tool_box(const notes *n, int tool) { char t[40]; kit_head h = head(n, t); re
 
 box ask_box(const notes *n) { paper page = page_paper(n->a, ink_all(n->a).h); return kit_ask_changed(&page, &(kit_ask){.thing = n->ask_at}); }
 
-static int item_wide(int item) { return (int)kit_hand_width(item_name[item], MENU_SIZE) + 2 * MENU_PAD; }
 /* One line of words beside what is marked: below it, above it without room, and only if there is none at all over its beginning. */
 void menu_place(notes *n, int rests) {
     text *t = n->on;
-    int y0 = t == &n->title ? PAD : body_top(n), h = t->row_h, a = text_row_of(t, t->mark_a), b = text_row_of(t, t->mark_b > t->mark_a ? t->mark_b - 1 : t->mark_b), x0, x1, w = 20, top = n->a->place, left = text_left(n->a);
+    int y0 = t == &n->title ? PAD : body_top(n), h = t->row_h, a = text_row_of(t, t->mark_a), b = text_row_of(t, t->mark_b > t->mark_a ? t->mark_b - 1 : t->mark_b), x0, x1, top = n->a->place, left = text_left(n->a);
     int need = KIT.menu_row + 2 * KIT.menu_pad + KIT.menu_away;
     n->menu_h = top + notes_window(n).h;
     int last = y0 + (b + 1) * h, first = y0 + a * h, at = b;
     if (last + need + 12 > n->menu_h && first - need < top) at = (rests - y0) / h, at = at < a ? a : at > b ? b : at, first = y0 + at * h, last = first + h; /* more is marked than he sees */
     else if (last + need + 12 > n->menu_h) at = a;
     if (!text_row_mark(t, at, &x0, &x1)) { box c = cursor_box(n); x0 = c.x - left, x1 = x0 + 4; }
-    for (int i = 0; i < n->menu_n; i++) w += item_wide(n->menu[i]);
-    n->menu_at = (kit_menu){.thing = {left + x0, first, x1 - x0, last - first}, .n = 1, .w = w, .where = left + (x0 + x1) / 2};
+    for (int i = 0; i < n->menu_n; i++) n->menu_says[i] = item_name[n->menu[i]];
+    n->menu_at = (kit_menu){.thing = {left + x0, first, x1 - x0, last - first}, .tool = n->menu_says, .n = n->menu_n, .line = 1, .where = left + (x0 + x1) / 2};
 }
-static int menu_hit(const notes *n, int x, int row, box *dark) {
-    paper p = page_paper(n->a, n->menu_h);
-    box b = kit_menu_box(&p, &n->menu_at);
-    if (!box_has(b, x, row)) return -1;
-    for (int i = 0, l = b.x + 10, w; i < n->menu_n; i++, l += w) {
-        w = item_wide(n->menu[i]);
-        if (x >= l + w && i < n->menu_n - 1) continue;
-        *dark = (box){l + 4, b.y + 12, w - 8, b.h - 24};
-        return i;
-    }
-    return -2;
-}
+static int menu_hit(const notes *n, int x, int row, box *dark) { paper p = page_paper(n->a, n->menu_h); return kit_menu_hit(&p, &n->menu_at, x, row, dark); }
 
 int notes_hit(notes *n, int x, int y, int row, box *dark, int *which) {
     char title[40];
@@ -81,7 +69,7 @@ int notes_hit(notes *n, int x, int y, int row, box *dark, int *which) {
         return part < 0 ? HIT_NONE : HIT_BACK + part;
     }
     if (n->page == NOTE) {
-        if (n->menu_n && (*which = menu_hit(n, x, row, dark)) != -1) return *which < 0 ? HIT_NONE : HIT_MENU;
+        if (n->menu_n && (*which = menu_hit(n, x, row, dark)) >= 0) return HIT_MENU;
         return HIT_WORDS;
     }
     int i = (row - LIST_PAD) / KIT.row_two;
@@ -148,21 +136,7 @@ static void text_rows_draw(text *t, paper *p, int left, int y0, int from, int to
 static void menu_draw(const notes *n, paper *p, int from) {
     paper q = *p; /* the same dots, counted in rows of the paper: so it is drawn whole, however the strips cut it */
     q.px = p->px - (ptrdiff_t)from * p->stride, q.h = n->menu_h, q.clip = p->clip, q.clip.y += from;
-    if (n->menu_n) {
-        kit_menu m = n->menu_at;
-        box b = kit_menu_box(&q, &m), whole = q.clip;
-        m.tool = (const char *const[]){""};
-        if (b.y > m.thing.y) q.clip = box_cut(whole, (box){0, m.thing.y + m.thing.h, p->w, b.y + b.h + 20 - m.thing.y - m.thing.h}); /* without the ring: what is marked shows that already */
-        else q.clip = box_cut(whole, (box){0, b.y - 20, p->w, m.thing.y - b.y + 20});
-        kit_menu_draw(&q, &m), q.clip = whole;
-        kit_pen k = kit_take(&q, 650);
-        for (int i = 0, x = b.x + 10; i < n->menu_n; i++) {
-            int w = item_wide(n->menu[i]);
-            kit_write(&k, item_name[n->menu[i]], x + w / 2.f, b.y + b.h / 2.f + MENU_SIZE * .4125f, MENU_SIZE, KIT_MIDDLE, 0, 1);
-            k.pale = 0, x += w;
-            if (i < n->menu_n - 1) kit_lines(&k, KIT_P({(float)x, b.y + 26.f}, {(float)x, b.y + b.h - 26.f}), KIT.pen_part, .8f, 1);
-        }
-    }
+    if (n->menu_n) kit_menu_draw(&q, &n->menu_at);
     if (n->word[0]) kit_words(&q, n->word, n->word_at.x + n->word_at.w / 2, n->word_at.y + n->word_at.h / 2);
 }
 static void note_rows(notes *n, paper *p, int from, int to) {

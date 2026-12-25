@@ -58,17 +58,19 @@ static void tell(files *n, const char *words) { line_say(n, words, LINE_MS, 0); 
 
 static void over_away(files *n) {
     if (!n->over) return;
-    box b = over_changed(n);
+    box b = over_changed(n), up = over_header(n);
     n->over = OVER_NONE, ink_rows(n->a, b.y, b.y + b.h);
+    if (!box_empty(up)) ink_change(n->a, up);
 }
 static void over_show(files *n, int over, box thing, int row) {
     over_away(n);
     n->over = over, n->over_thing = n->menu.thing = thing, n->over_row = row, n->menu.top = n->a->place, n->over_h = n->a->place + files_window(n).h;
-    box b = over_changed(n);
+    box b = over_changed(n), up = over_header(n);
     ink_rows(n->a, b.y, b.y + b.h);
+    if (!box_empty(up)) ink_change(n->a, up);
 }
 static box row_thing(const files *n, int i) { return kit_row_face(row_box(n, i)); }
-static box header_thing(const files *n, int tool) { box b = tool_box(n, tool); return (box){b.x, n->a->place - 100, b.w, 78}; } /* above the paper: only its tip shows, under the button */
+static box header_thing(const files *n, int tool) { box b = tool_box(n, tool); b.y += n->a->place - files_window(n).y; return b; } /* counted in rows of the paper, like all that lies over it; it is above its first row */
 static void ask_open(files *n, int ask, box thing, int row) { n->ask = ask, over_show(n, OVER_ASK, thing, row); }
 
 /* ---- the list ---- */

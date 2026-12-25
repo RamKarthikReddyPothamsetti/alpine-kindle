@@ -41,7 +41,7 @@ typedef struct {
     int slot; unsigned kept_edits; char kept[NOTE_NAME]; /* the copy of a note that found no room (files.c); slot -1: none */
     long long disk_time, disk_size;
 
-    int menu[ITEMS], menu_n; kit_menu menu_at; int menu_h; /* menu_n 0: closed. menu_h: the last row he saw when it opened; it decides whether it stands above or below */
+    int menu[ITEMS], menu_n; const char *menu_says[ITEMS]; kit_menu menu_at; int menu_h; /* menu_n 0: closed. menu_h: the last row he saw when it opened; it decides whether it stands above or below */
     char word[40]; box word_at;                     /* "Copied", and where */
     int asks, ask_row; box ask_at;                  /* "Are you sure?" beside this thing of the page. ask_row: which note; -1: all chosen, or the open one */
     int holds;                                      /* a finger rests on the words, and marks them */

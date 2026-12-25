@@ -68,6 +68,7 @@ box  row_box(const files *, int i);                 /* of the list, on the paper
 box  tool_box(const files *, int tool);             /* in the header, 1 to 3 */
 box  line_box(const files *);
 box  field_box(const files *);
+box  over_header(const files *);                      /* what of it lies above the paper, in dots of the page */
 box  over_changed(const files *);                   /* what a menu or question lies on */
 int  rows_of_list(const files *);                   /* things in the list, with the Trash row at the end of the first page */
 int  trash_row(const files *, int i);               /* 1: row i is the Trash */

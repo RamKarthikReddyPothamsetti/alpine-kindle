@@ -50,7 +50,7 @@ def test_given():
 def test_delete():
     s = Books(BIN, two); s.open(); a = s.page(); s.hold(400, s.row(0)); m = s.page(); ok(m != a, 'holding a row opens its menu'); s.tap(400, 1300); ok(s.page() == a, 'a tap beside it puts it away')
     s.hold(400, s.row(0)); s.tap(400, s.row(0) + 390); ok(s.page() not in (a, m) and len(os.listdir(s.docs)) == 2, 'Delete asks first'); s.tap(660, s.row(0) + 250); ok(s.page() == a and len(os.listdir(s.docs)) == 2, 'Cancel')
-    s.hold(400, s.row(0)); s.tap(400, s.row(0) + 390); s.tap(420, s.row(0) + 250); same(os.listdir(s.docs), ['Notes.pdf'], 'Remove'); i = open(s.trash + '/.index').read().rstrip('\n').split('\t'); same(i[2:], [s.docs, 'A slides.pdf'], 'the trash knows where it came from'); ok(os.path.getsize(s.trash + '/' + i[0]) > 5000, 'and has it whole')
+    s.hold(400, s.row(0)); s.tap(400, s.row(0) + 390); s.tap(420, s.row(0) + 250); same(os.listdir(s.docs), ['Notes.pdf'], 'Delete'); i = open(s.trash + '/.index').read().rstrip('\n').split('\t'); same(i[2:], [s.docs, 'A slides.pdf'], 'the trash knows where it came from'); ok(os.path.getsize(s.trash + '/' + i[0]) > 5000, 'and has it whole')
     s.hold(400, s.row(0)); s.tap(400, s.row(0) + 200); s.settled(); same(s.saved('Notes.pdf').get('page'), '0', 'Open'); over(s)
 
 def test_pages():
@@ -98,19 +98,19 @@ def test_one_switch():
 def test_words():
     s = Books(BIN, notes, env={}); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); clip = lambda: open(s.dir + '/clip', 'rb').read().decode() if os.path.exists(s.dir + '/clip') else ''
     s.hold(548, 497); b = s.page(); ok(greys(b) > 600 and sum(x != y for x, y in zip(a[540 * W:900 * W], b[540 * W:900 * W])) > 9000, 'a word that is held turns grey, with a menu beside it'); s.tap(500, 1300); ok(s.page() == a, 'beside it: away')
-    s.hold(548, 497); s.tap(500, 600); until(lambda: 'processor' in clip() or 'The' in clip(), 'Copy: %r' % clip()[:200]); c = clip(); ok('app Books' in c and 'title Notes' in c and 'from page 2' in c and 'touches memory' in c, 'with where it is from and what stands around it: %r' % c[:300]); time.sleep(1.8); s.rests(); ok(s.page() == a, '"Copied" goes by itself')
+    s.hold(548, 497); tool(s, WORD, 'Copy', 497, 548); until(lambda: 'processor' in clip() or 'The' in clip(), 'Copy: %r' % clip()[:200]); c = clip(); ok('app Books' in c and 'title Notes' in c and 'from page 2' in c and 'touches memory' in c, 'with where it is from and what stands around it: %r' % c[:300]); time.sleep(1.8); s.rests(); ok(s.page() == a, '"Copied" goes by itself')
     s.say('down 300 607'); time.sleep(.75); seen = []
     for way in range(607, 670, 6), range(664, 606, -6):
         for y in way: s.say('move 500 %d' % y); time.sleep(.03)
         s.rests(); seen.append(greys(s.page()))
     ok(seen[0] > 20000 and seen[1] < 9000, 'the grey follows the finger, forward and back: %s' % seen); s.say('up'); s.rests(); s.tap(500, 1300)
-    s.swipe(300, 600, 700, 660, 300, hold=.75); b = s.page(); ok(greys(b) > 20000, 'held and slid on: a passage'); whole(s, 'with a passage'); s.tap(520, 750); until(lambda: c != clip(), 'copied'); t = clip().split('\n\n', 1)[1].split('\n')[0]; ok(len(t.split()) > 15 and ' '.join(files.LOREM * 3).find(t) >= 0, 'whole words in their order: %r' % t)
-    s.hold(200, 107); s.rests(); s.tap(200, 470); s.rests(); ok(s.page()[1300 * W:] != a[1300 * W:] and s.page()[100 * W:110 * W] != a[100 * W:110 * W], 'the dictionary opens in the other half, the word stays marked'); s.back(); ok(s.page() == a, 'back: away')
+    s.swipe(300, 600, 700, 660, 300, hold=.75); b = s.page(); ok(greys(b) > 20000, 'held and slid on: a passage'); whole(s, 'with a passage'); tool(s, WORDS, 'Copy', 660); until(lambda: c != clip(), 'copied'); t = clip().split('\n\n', 1)[1].split('\n')[0]; ok(len(t.split()) > 15 and ' '.join(files.LOREM * 3).find(t) >= 0, 'whole words in their order: %r' % t)
+    s.hold(200, 107); s.rests(); tool(s, WORD, 'Dictionary', 107, 200); s.rests(); ok(s.page()[1300 * W:] != a[1300 * W:] and s.page()[100 * W:110 * W] != a[100 * W:110 * W], 'the dictionary opens in the other half, the word stays marked'); s.back(); ok(s.page() == a, 'back: away')
     s.tap(*MENU); s.tap(790, 70); s.type('pages'); s.rests(); s.key(ENTER); s.rests(); d = s.page(); s.tap(130, 180); s.rests(); s.back(); s.settled(.3); ok(d != a and s.page() == a, 'a word can be typed, too, and nothing stays behind'); over(s)
 
 def test_ask():
     sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port, claude=True)
-    s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); s.swipe(300, 607, 700, 663, 300, hold=.75); s.tap(500, 850); s.rests(); ok(s.page() != a and s.state()['sheet'] == '1', 'Ask in the menu opens the sheet'); s.tap(210, 290)
+    s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); s.swipe(300, 607, 700, 663, 300, hold=.75); tool(s, WORDS, 'Ask', 663); s.rests(); ok(s.page() != a and s.state()['sheet'] == '1', 'Ask in the menu opens the sheet'); s.tap(210, 290)
     until(lambda: any(t[0] == 'sent' for t in c.told), 'Explain is answered', 12); t = c.asked()[0]; ok('sure that it is asked' in t['text'].split('<passage>')[1] and 'Notes, page 2' in t['text'] and len(t['text'].split('<page>')[1].split('</page>')[0]) > 200 and len(t['pictures']) == 1, 'the words, the book, the page, what is around them and a picture go along: %r' % t['text'][:400])
     s.rests(); s.tap(500, 1300); s.rests(); ok(s.page() == a, 'beside it: the same page, nothing is marked'); c.end(); over(s)
 
@@ -135,25 +135,30 @@ def test_send_and_close():
     s.say('up 0'); s.say('up 1'); s.say('down 5 700'); time.sleep(.03); [(s.say('move %d 700' % (5 + 60 * i)), time.sleep(.015)) for i in range(1, 8)]; s.say('up'); until(lambda: len(c.notes()) == 2, 'the book is closed at once: it still goes', 18); note = c.notes().get(next((n for n in c.notes() if n not in was), ''), '## On the screen'); ok('Section 1' in note.split('## On the screen')[1], 'with what he saw: %r' % note[:300]); ok('[Page 60]' in note or ' missing: there was no time' in note, 'and it says if something is missing'); shutil.rmtree(os.path.dirname(slow)); c.end(); over(s)
 
 def marks(s, name='Notes.pdf'): return s.kept(name)['marks']
-def highlight(s, x0, y0, x1, y1): s.swipe(x0, y0, x1, y1, 300, hold=.75); s.tap(520, y1 + 365); s.rests()
+PART = {'Copy': 141, 'Ask': 118, 'Share': 164, 'Dictionary': 260, 'Highlight': 217, 'Note': 141, 'Dehighlight': 262} # so wide are the tools beside marked words, all in one row
+def tool(s, names, name, foot, middle=526):
+    """Taps one of them: names is all the row has, foot where the finger lifted, middle that of what is marked."""
+    names = names.split(); w = 20 + sum(PART[n] for n in names); w = min(w, 960); x = max(56, min(middle - w // 2, W - 56 - w)) + 10 + sum(PART[n] for n in names[:names.index(name)]) + PART[name] // 2; s.tap(x, foot + 105)
+WORDS, WORD, MARK = 'Copy Ask Share Highlight', 'Copy Ask Share Dictionary Highlight', 'Note Share Dehighlight'
+def highlight(s, x0, y0, x1, y1): s.swipe(x0, y0, x1, y1, 300, hold=.75); tool(s, WORDS, 'Highlight', y1); s.rests()
 def test_marks():
     s = Books(BIN, notes); s.open(); s.book('Notes.pdf'); s.next(); a = s.page()
     highlight(s, 300, 607, 700, 663); b = s.page(); ok(greys(b) > 20000 and len(marks(s)) == 1, 'a highlight stays on the page'); whole(s, 'with a highlight'); s.next(); s.prev(); ok(s.page() == b, 'also when he comes back to the page')
-    s.tap(400, 635); m = s.page(); ok(m != b and greys(m) > 15000, 'a tap on it opens its menu'); s.tap(500, 940); s.rests(); same(marks(s), [], 'Remove takes it away'); ok(s.page() == a, 'and the page is clean')
-    highlight(s, 300, 607, 700, 663); s.tap(400, 712); m = s.page(); ok(s.saved('Notes.pdf')['page'] == '1' and greys(m) > 15000 and m != b, 'a thumb that lands under it means it, too'); s.tap(500, 940); s.rests(); same(marks(s), [], 'and Remove takes it away')
-    highlight(s, 300, 607, 700, 663); s.hold(400, 663); s.tap(520, 663 + 455); s.rests(); same(marks(s), [], 'holding a word of it offers Remove in the place of Highlight'); ok(s.page() == a, 'and the page is clean again')
+    s.tap(400, 635); m = s.page(); ok(m != b and greys(m) > 15000, 'a tap on it opens its menu'); tool(s, MARK, 'Dehighlight', 663); s.rests(); same(marks(s), [], 'Dehighlight takes it away'); ok(s.page() == a, 'and the page is clean')
+    highlight(s, 300, 607, 700, 663); s.tap(400, 712); m = s.page(); ok(s.saved('Notes.pdf')['page'] == '1' and greys(m) > 15000 and m != b, 'a thumb that lands under it means it, too'); tool(s, MARK, 'Dehighlight', 663); s.rests(); same(marks(s), [], 'and Dehighlight takes it away')
+    highlight(s, 300, 607, 700, 663); s.hold(400, 663); tool(s, 'Copy Ask Share Dictionary Dehighlight', 'Dehighlight', 663, 400); s.rests(); same(marks(s), [], 'holding a word of it offers Dehighlight in the place of Highlight'); ok(s.page() == a, 'and the page is clean again')
     highlight(s, 300, 607, 700, 663); one = marks(s)[0][3]; highlight(s, 200, 663, 600, 690); same(len(marks(s)), 1, 'one that touches it joins it'); ok(marks(s)[0][3].startswith(one) and len(marks(s)[0][3]) > len(one) + 20, 'with all the words: %r' % marks(s)); over(s)
 
 def test_notes():
     s = Books(BIN, notes); s.open(); s.book('Notes.pdf'); s.next(); a = s.page(); highlight(s, 300, 607, 700, 663)
-    s.tap(400, 635); s.tap(500, 760); s.rests(); s.type('Ask'); s.rests(); s.back(); s.settled(.3); same(marks(s)[0][4], 'Ask', 'a note, kept when he goes back'); s.tap(400, 635); s.tap(500, 760); s.rests(); s.type('Again'); s.rests(); s.home(); os.kill(s.pid('books')[0], signal.SIGKILL); s.rests(); same(marks(s)[0][4], 'AskAgain', 'and also when he leaves in the middle of it'); s.open(); s.settled()
+    s.tap(400, 635); tool(s, MARK, 'Note', 663); s.rests(); s.type('Ask'); s.rests(); s.back(); s.settled(.3); same(marks(s)[0][4], 'Ask', 'a note, kept when he goes back'); s.tap(400, 635); tool(s, MARK, 'Note', 663); s.rests(); s.type('Again'); s.rests(); s.home(); os.kill(s.pid('books')[0], signal.SIGKILL); s.rests(); same(marks(s)[0][4], 'AskAgain', 'and also when he leaves in the middle of it'); s.open(); s.settled()
     s.next(); s.next(); s.tap(*MENU); s.tap(*RIBBON); s.tap(*MARKS); s.rests(); ok(s.page() != a, 'the list'); s.tap(400, s.row(0)); s.settled(.5); s.rests(); ok(greys(s.page()) > 15000, 'a tap goes to the highlight'); s.tap(*MENU); s.tap(*MARKS); s.rests(); s.hold(400, s.row(1)); s.tap(400, s.row(1) + 290); same([m[0] for m in marks(s)], ['h'], 'the bookmark is removed from the list')
     s.hold(400, s.row(0)); s.tap(400, s.row(0) + 290); same(len(marks(s)), 1, 'a highlight with a note: it asks'); s.tap(420, s.row(0) + 250); same(marks(s), [], 'then it goes'); s.back(); s.settled(.3); ok(greys(s.page()) == greys(a), 'from the page, too'); over(s)
 
 def test_share():
     sys.path.insert(0, INK + '/line/test'); from computer import Computer, free_port; port = free_port(); c = Computer(port); import keep
-    s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); s.next(); s.swipe(300, 607, 700, 663, 300, hold=.75); s.tap(500, 940); until(lambda: len(c.notes()) == 1, 'chosen words go to the computer', 8); t = ''.join(c.notes().values()); ok(t.startswith('# Notes\n') and '- source: page 2' in t and 'sure that it is asked' in t, 'with title and page: %r' % t); time.sleep(1.8); s.rests()
-    s.swipe(300, 607, 700, 663, 300, hold=.75); s.tap(500, 1030); s.rests(); s.next(); s.tap(*MENU); s.tap(*RIBBON); s.tap(*MARKS); s.rests(); time.sleep(1); s.tap(920, 119); until(lambda: any('**Page 2**\n\n> ' in v and '**Page 3**: bookmark' in v for v in c.notes().values()), 'all marks as Markdown: %r' % list(c.notes().values()), 8); s.back(); s.back(); s.rests(); time.sleep(1.8)
+    s = Books(BIN, notes, env={'INK_LINE_PORT': str(port)}); s.open(); s.book('Notes.pdf'); s.next(); s.swipe(300, 607, 700, 663, 300, hold=.75); tool(s, WORDS, 'Share', 663); until(lambda: len(c.notes()) == 1, 'chosen words go to the computer', 8); t = ''.join(c.notes().values()); ok(t.startswith('# Notes\n') and '- source: page 2' in t and 'sure that it is asked' in t, 'with title and page: %r' % t); time.sleep(1.8); s.rests()
+    s.swipe(300, 607, 700, 663, 300, hold=.75); tool(s, WORDS, 'Highlight', 663); s.rests(); s.next(); s.tap(*MENU); s.tap(*RIBBON); s.tap(*MARKS); s.rests(); time.sleep(1); s.tap(920, 119); until(lambda: any('**Page 2**\n\n> ' in v and '**Page 3**: bookmark' in v for v in c.notes().values()), 'all marks as Markdown: %r' % list(c.notes().values()), 8); s.back(); s.back(); s.rests(); time.sleep(1.8)
     s.hold(400, s.row(0)); s.tap(400, s.row(0) + 290); until(lambda: os.path.exists(c.files + '/Notes.pdf') and os.path.getsize(c.files + '/Notes.pdf') == os.path.getsize(s.docs + '/Notes.pdf'), 'a book as the file it is', 8); time.sleep(1.8); s.rests()
     a = s.page(); files.article(s.dir + '/new.epub'); keep.put(c.state, keep.FILE, 'From there.epub', open(s.dir + '/new.epub', 'rb').read()); c.line.wake(); until(lambda: os.path.exists(s.docs + '/From there.epub'), 'a new book comes', 8); time.sleep(.6); s.rests(); ok(s.page() != a, 'and appears on the shelf by itself'); c.end(); over(s)
 
@@ -175,7 +180,7 @@ def test_moved():
 
 def test_locked():
     """The folder cannot be written: he hears of it, and does not lose the mark by leaving."""
-    s = Books(BIN, notes); s.open(); s.book('Notes.pdf'); s.next(); s.settled(); time.sleep(2.3); os.chmod(s.own, 0o500); a = s.page(); s.swipe(300, 607, 700, 663, 300, hold=.75); s.tap(520, 1030); s.rests(); ok(greys(s.page()) > 15000, 'the highlight is there'); b = s.page(); time.sleep(4.8); s.rests(); ok(s.page() != b, 'and a word says that it is not saved'); s.back(); s.rests(); ok(greys(s.page()) > 15000, 'he stays in the book'); os.chmod(s.own, 0o700); s.back(); s.rests(); same(len(s.kept('Notes.pdf')['marks']), 1, 'then it is saved'); over(s)
+    s = Books(BIN, notes); s.open(); s.book('Notes.pdf'); s.next(); s.settled(); time.sleep(2.3); os.chmod(s.own, 0o500); a = s.page(); s.swipe(300, 607, 700, 663, 300, hold=.75); tool(s, WORDS, 'Highlight', 663); s.rests(); ok(greys(s.page()) > 15000, 'the highlight is there'); b = s.page(); time.sleep(4.8); s.rests(); ok(s.page() != b, 'and a word says that it is not saved'); s.back(); s.rests(); ok(greys(s.page()) > 15000, 'he stays in the book'); os.chmod(s.own, 0o700); s.back(); s.rests(); same(len(s.kept('Notes.pdf')['marks']), 1, 'then it is saved'); over(s)
 
 def test_dark():
     s = Books(BIN, slides); s.open(); s.book('A slides.pdf'); [s.next() for i in range(3)]; a = s.page(); s.dark(); s.settled(.3); p = s.page(); ok(p[10] == 0 and sum(p) < sum(a) / 2, 'a dark page'); box = lambda q: [q[y * W + 700:y * W + 970] for y in range(800, 960)]; ok(box(p) == box(a), 'a photo stays a photo'); ok(s.page('glass') != b'', 'shown'); s.next(); s.prev(); ok(s.page() == p, 'the same when he comes back'); s.dark(); s.settled(.3); ok(s.page() == a, 'light again: as it was'); over(s)
@@ -209,7 +214,7 @@ def test_scroll():
 
 def test_scroll_words():
     s = Books(BIN, long); paper(s); s.swipe(500, 1200, 500, 700, 300, rest=.3); s.settled(); k = s.saved('Notes.pdf')
-    p = s.page(); y = next(y for y in range(500, 900) if p[y * W:y * W + W].count(0) > 60) + 8; s.swipe(300, y, 700, y + 60, 300, hold=.75); c = s.page(); ok(greys(c) > 9000, 'words are chosen on the paper: %d' % greys(c)); s.back(); ok(s.page() == p, 'and left again'); s.swipe(300, y, 700, y + 60, 300, hold=.75); g = s.page(); foot = max(r for r in range(H) if g[r * W:r * W + W].count(b'\0\xff' * 4) > 30); s.tap(520, foot + 366); s.rests(); same(len(marks(s, 'Notes.pdf')), 1, 'a highlight on the paper'); d = s.page(); ok(greys(d) > 9000, 'which stays'); whole(s, 'with a highlight'); s.tap(420, y + 4); ok(s.page() != d, 'a tap on it: its menu'); s.back()
+    p = s.page(); y = next(y for y in range(500, 900) if p[y * W:y * W + W].count(0) > 60) + 8; s.swipe(300, y, 700, y + 60, 300, hold=.75); c = s.page(); ok(greys(c) > 9000, 'words are chosen on the paper: %d' % greys(c)); s.back(); ok(s.page() == p, 'and left again'); s.swipe(300, y, 700, y + 60, 300, hold=.75); g = s.page(); foot = max(r for r in range(H) if g[r * W:r * W + W].count(b'\0\xff' * 4) > 30); tool(s, WORDS, 'Highlight', foot - 14); s.rests(); same(len(marks(s, 'Notes.pdf')), 1, 'a highlight on the paper'); d = s.page(); ok(greys(d) > 9000, 'which stays'); whole(s, 'with a highlight'); s.tap(420, y + 4); ok(s.page() != d, 'a tap on it: its menu'); s.back()
     s.tap(*MENU); s.tap(*SCROLL); s.settled(); same(look(s, 'Notes.pdf')[2], 0, 'page by page again'); same(s.saved('Notes.pdf')['page'], k['page'], 'the same page'); over(s)
 
 def test_slides_scroll():
