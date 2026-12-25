@@ -31,7 +31,8 @@ void kit_smooth(const uint8_t *up, const uint8_t *at, const uint8_t *down, int x
 /* A page that scrolls is black and white, and so is what stands round it, as a website is: then what moves under his finger is what stays, dot for dot. A grey would have
  * to go before the first step (he waits for that refresh), would be missing on the way, and would come back at the end. At the edge of a letter or a line a grey becomes
  * ink or ground, whichever is nearer: that keeps their weight. A plain grey, as a pale name has it, becomes every second dot; so do the squares of the dark paper, dots
- * of their own that lie four apart. The pattern hangs on the row of the page, so it goes along. */
+ * of their own that lie four apart. The pattern hangs on the row of the page, so it goes along. Only those dots may ask whether they stand alone: at the first and the
+ * last row of a strip the rows beside it are not known, and a pale dot of a letter would be black or white by where the strip happens to begin. */
 static int faint(int v) { return v >= 0x2B && v < 0x80; }
 /* The ground under chosen words is one dot in four: it is seen, and the words on it are read. Who paints one says where, and only for the painting that goes on. */
 enum { MARKS = 64 };
@@ -66,7 +67,7 @@ void kit_pure(paper *p, box b, long from, box keep) {
             else if (faint(was[x])) {
                 const int l = x ? was[x - 1] : 0, r = x + 1 < b.w ? was[x + 1] : 0, u = y > b.y ? up[x] : 0, d = down ? down[x] ^ turned : 0;
                 if ((faint(l) || faint(r)) && (faint(u) || faint(d))) ink = (b.x + x + row) & 1;
-                else if ((l | r | u | d) < 0x2B) ink = ((b.x + x) / 4 + row / 4) & 1;
+                else if (!turned && !(b.x + x & 3) && (l | r | u | d) < 0x2B) ink = ((b.x + x) / 4 + row / 4) & 1;
             }
             at[x] = (uint8_t)(ink ? ~turned : turned);
         }

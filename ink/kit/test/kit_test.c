@@ -251,6 +251,31 @@ static void hits(void) {
     free(q.px);
 }
 /* The edge of a line has greys, but only one dot of them on each side; and it does not matter in how many strips it is drawn (strips()). A small drawing has no steps. */
+static void words(paper *p, long from) {
+    static const char *const say[4] = {"Line number 53", "Line number 54, quick brown fox", "jumps over the lazy dog 0123456789", "WAVES, kisses; (brackets) & more?"};
+    kit_ground(p, p->clip, from);
+    for (int i = 0; i < 4; i++) kit_type(p, i & 1, 28 + 3 * i, 56, 50 + 54 * i - (int)from, say[i], kit_now()->text);
+    kit_pure(p, p->clip, from, (box){0, 0, 0, 0});
+}
+static void pure(void) { /* a page that scrolls is the same, wherever its strips begin */
+    enum { WIDE = 1072, HIGH = 260 };
+    static uint8_t a[WIDE * HIGH], b[WIDE * HIGH];
+    for (int i = 0; i < 2; i++) {
+        long off = 0;
+        int most = 0, grey = 0;
+        paper p = {a, WIDE, HIGH, WIDE, {0, 0, WIDE, HIGH}};
+        kit_use(i), words(&p, 0);
+        for (int c = 1; c < HIGH; c++) {
+            paper up = {b, WIDE, c, WIDE, {0, 0, WIDE, c}}, down = {b + c * WIDE, WIDE, HIGH - c, WIDE, {0, 0, WIDE, HIGH - c}};
+            int n = 0;
+            words(&up, 0), words(&down, c);
+            for (int k = 0; k < WIDE * HIGH; k++) n += a[k] != b[k], grey += b[k] && b[k] != 255;
+            off += n, most = n > most ? n : most;
+        }
+        CHECK(!grey && most <= 2 && off <= 12);
+    }
+    kit_use(KIT_DAY);
+}
 static void smooth(void) {
     paper p = sheet(400, 300);
     for (int look = 0; look < 2; look++) {
@@ -312,7 +337,7 @@ static void anywhere(void) {
 int main(void) {
     CHECK(kit_open("/nowhere") == -1), CHECK(kit_width(0, 40, "a") == 0), CHECK(kit_open(FONTS) == 0), CHECK(kit_open(FONTS) == 0);
     CHECK(kit_now() == kit_use(KIT_DAY)), CHECK(kit_use(77) == kit_now());
-    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), smooth(), anywhere();
+    clips(), edges(), boxes(), not_available(), strips(), type(), hits(), smooth(), pure(), anywhere();
     kit_close(), CHECK(kit_width(0, 40, "a") == 0);
     printf("kit: %d checks, %d failed\n", checks, failed);
     return failed > 0;

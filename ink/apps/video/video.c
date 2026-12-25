@@ -59,7 +59,7 @@ static box key(const ink_app *a, int act) {
 static kit_head head(const video *v) { return (kit_head){.title = v->player ? v->title[0] ? v->title : "Video" : "Video"}; }
 static box list_window(const ink_app *a) { box all = ink_all(a); return (box){0, header(), all.w, all.h - header()}; }
 static int row_height(void) { return kit_row_height(&(kit_row){.name = "", .second = ""}); }
-static kit_ask question(const video *v) { return (kit_ask){.thing = {0, v->removes * row_height() - v->a->place + list_window(v->a).y, ink_all(v->a).w, row_height()}, .question = "Remove it from the list?", .yes = "Remove"}; }
+static kit_ask question(const video *v) { return (kit_ask){.thing = kit_row_face((box){0, v->removes * row_height() - v->a->place + list_window(v->a).y, ink_all(v->a).w, row_height()}), .question = "Remove it from the list?", .yes = "Remove"}; }
 static paper measure(const ink_app *a) { box all = ink_all(a); return (paper){0, all.w, all.h, wire_stride(a->turned), {0, 0, 0, 0}}; }
 
 /* ---- drawing ---- */

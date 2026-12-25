@@ -65,6 +65,7 @@ int  files_hit(files *, int x, int y, int row, box *dark, int *which); /* HIT_..
 box  files_window(const files *);                   /* where the paper lies */
 int  files_rows(const files *);                     /* how long it is */
 box  row_box(const files *, int i);                 /* of the list, on the paper */
+box   row_face(const files *, int i);              /* what one sees of it: a menu belongs to that */
 box  tool_box(const files *, int tool);             /* in the header, 1 to 3 */
 box  line_box(const files *);
 box  field_box(const files *);

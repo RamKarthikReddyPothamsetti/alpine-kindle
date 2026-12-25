@@ -69,7 +69,6 @@ static void over_show(files *n, int over, box thing, int row) {
     ink_rows(n->a, b.y, b.y + b.h);
     if (!box_empty(up)) ink_change(n->a, up);
 }
-static box row_thing(const files *n, int i) { return kit_row_face(row_box(n, i)); }
 static box header_thing(const files *n, int tool) { box b = tool_box(n, tool); b.y += n->a->place - files_window(n).y; return b; } /* counted in rows of the paper, like all that lies over it; it is above its first row */
 static void ask_open(files *n, int ask, box thing, int row) { n->ask = ask, over_show(n, OVER_ASK, thing, row); }
 
@@ -304,7 +303,7 @@ static void menu_open(files *n, int i) {
     if (!k) return;
     for (int j = 0; j < k; j++) n->menu_act[j] = acts[j], n->menu_words[j] = ACT_NAME[acts[j]];
     n->menu = (kit_menu){.tool = n->menu_words, .n = k};
-    over_show(n, OVER_MENU, row_thing(n, i), i);
+    over_show(n, OVER_MENU, row_face(n, i), i);
 }
 static void rename_start(files *n, int i);
 static void do_act(files *n, int act, int row) {
@@ -313,7 +312,7 @@ static void do_act(files *n, int act, int row) {
     else if (act == ACT_RENAME) rename_start(n, row);
     else if (act == ACT_MOVE) move_start(n, row);
     else if (act == ACT_SHARE) share_do(n, row);
-    else if (act == ACT_DELETE) ask_open(n, ASK_DELETE, row_thing(n, row), row);
+    else if (act == ACT_DELETE) ask_open(n, ASK_DELETE, row_face(n, row), row);
 }
 
 /* ---- a new name ---- */
@@ -410,7 +409,7 @@ static void tapped(ink_app *a, int x, int y, int row) {
     case HIT_UNDO: undo_do(n); break;
     case HIT_FIELD: text_unmark(&n->edit), text_place(&n->edit, which), typed_new(n); break;
     case HIT_ROW_SHARE: share_do(n, which); break;
-    case HIT_ROW_DELETE: ask_open(n, ASK_DELETE, row_thing(n, which), which); break;
+    case HIT_ROW_DELETE: ask_open(n, ASK_DELETE, row_face(n, which), which); break;
     case HIT_ROW:
         if (n->page == TRASH || (n->choosing && !trash_row(n, which))) choose(n, which);
         else if (trash_row(n, which)) n->list_place = a->place, line_set(n, "", 0, 0), trash_show(n, 0);

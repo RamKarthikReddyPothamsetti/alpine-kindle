@@ -100,6 +100,7 @@ static void over_draw(const files *n, paper *p, int from) {
 /* A folder is a drawer (below), until he has swiped it. */
 static int is_drawer(const files *n, int i) { return n->page == LIST && !trash_row(n, i) && n->item[i].kind == KIND_FOLDER && i != n->swiped; }
 static box drawer_box(const files *n, int i) { const int up = i ? 0 : 8; box b = row_box(n, i); return (box){KIT.edge, b.y + up, b.w - 2 * KIT.edge, b.h - up}; }
+box row_face(const files *n, int i) { return is_drawer(n, i) ? drawer_box(n, i) : kit_row_face(row_box(n, i)); }
 int files_hit(files *n, int x, int y, int row, box *dark, int *which) {
     char t[FS_NAME * 3];
     paper page = over_paper(n);

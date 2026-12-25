@@ -400,7 +400,7 @@ static void held(ink_app *a, int x, int y, int row) {
     int which, hit = sonnet_hit(s, x, y, row, &dark, &which), a_, b_, c_;
     if (s->menu_n || s->holds || s->picks) return;
     word_away(s);
-    if (hit == HIT_ROW) { menu_open(s, box_cut((box){KIT.edge, dark.y + w.y - a->place + 3, dark.w - 2 * KIT.edge, dark.h - 6}, w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
+    if (hit == HIT_ROW) { menu_open(s, box_cut(kit_row_face((box){0, dark.y + w.y - a->place, ink_all(a).w, dark.h}), w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
     if (hit != HIT_PAPER || !s->said.t.len) return;
     text_news(&s->said.t, &a_, &b_, &c_), spot(s, &x, &row); /* what is old news is on the paper already */
     if (row >= 0 && text_hold(&s->said.t, x, row)) s->holds = 1, marks_new(s);
