@@ -1,4 +1,6 @@
-# desk: Home and everything the apps share
+# desk: Home of the first version (v1.0)
+
+**Since 24 Dec 2026 InkOS (`../ink/`) is Home.** Desk comes up only when `/mnt/us/linux/inkos.on` is gone or InkOS cannot start. `panel.h` and `boot/` are still in use.
 
 Desk is the Home screen: a house cut open, where each room is an app. The same folder holds the "shell" that is compiled into
 every app: the Control Panel, the top-left sheet, the gestures and screenshots.

@@ -1,4 +1,6 @@
-# apps: the programs on the Kindle
+# apps: the programs of the first version (v1.0)
+
+**Since 24 Dec 2026 the Kindle runs InkOS (`../ink/`).** Of this folder only Web is still in daily use, while the Mac is there; the rest is kept as the way back.
 
 Books, Notes, Terminal, Sketch, Settings and Wi-Fi are Inkwell's apps with our patches. Web, Video, Sonnet (`ai/`), Files and
 More are our own. All are single C programs without libraries, about one file each.
@@ -44,4 +46,4 @@ it is closed.
 
 `SPEC.md` (the shell in every app), `SPEC-1B.md` (Books, Notes, Files, Settings, Wi-Fi), and one for each part: `SPEC-keys.md`,
 `SPEC-space.md`, `SPEC-session.md`, `SPEC-share.md`, `SPEC-video.md`, `SPEC-live.md`, `SPEC-ai.md`, `SPEC-mackeys.md`.
-`../desk/SPEC-shell2.md` beats older gesture rules. `STATE*.md`, `PORTING-neon.md` and `REVIEW-neon.md` are work notes of that time.
+`../desk/SPEC-shell2.md` beats older gesture rules.

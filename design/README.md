@@ -2,7 +2,7 @@
 
 | Folder | When | What |
 |---|---|---|
-| `inkos/` | 20 and 21 Dec 2026 | **The look in use:** hand-drawn, doodled. `round2/src` draws the house and makes the pictures for the Kindle |
+| `inkos/` | since 20 Dec 2026 | **The look in use:** hand-drawn, with things built of blocks. `home/src` draws Home, its night and the last screen; `games`, `crab`, `round8` are later ideas; `round2` is the first house |
 | `keyboard/` | 21 Dec 2026 | Keyboard: straight keys with handwritten letters |
 | `art/` | 20 Dec 2026 | Dithered pictures and short clips for an earlier Home; not in use |
 | `retro/` | 18 and 19 Dec 2026 | The old-Mac look that ran on the Kindle first; `desk/build.sh` still makes test pictures from it |
@@ -11,5 +11,4 @@
 
 ![Four Homes in three days](look-back.png)
 
-Only `inkos/` counts for new work. Its rules are in `inkos/README.md` and `inkos/round2/README.md`: few big things, much white,
-black only as shadow, tools beside the thing they change.
+Only `inkos/` counts for new work: few big things, much white, straight shapes, thin lines, white fronts with black sides, tools beside the thing they change.
