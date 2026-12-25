@@ -8,6 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "ink.h"
+#include "../line/choice.h"
 enum { EDGE_T = 64, SMALL = 412, LARGE = 1010, LEFT = 60, WIDE = 952, PASSAGE_Y = 94, PASSAGE_ROW = 46, SOURCE_Y = 194, TOOLS_Y = 252, FIELD_Y = 356, ANSWER_Y = 356, BUTTON_W = 304, BUTTON_STEP = 324, FIELD_H = 84,
        SHOWS_MS = 300 }; /* the display follows no quicker */
 enum { NO = 0x15 }; /* line/PROTOCOL.md: here the answer ends, and the rest says why */
@@ -45,7 +46,7 @@ static void answer_shows(ink *k) { /* what is there now, as a text */
     if (s->own) say(s, TALK_HEAD, s->question);
     if (n) talk_add(&s->said, TALK_SAYS, s->raw, s->is == SONNET_WRITES ? whole : n);
     if (n < s->raw_n) s->raw[s->raw_n] = 0, say(s, TALK_NOTE, s->raw + n + 1);
-    if (s->is == SONNET_WAITS) say(s, TALK_NOTE, !here(k) ? "Your computer isn't connected. The question waits, and goes as soon as it is." : "Sonnet is thinking.");
+    if (s->is == SONNET_WAITS) say(s, TALK_NOTE, !here(k) ? "Your computer isn't connected. The question waits, and goes as soon as it is." : "Claude is thinking.");
     int rows = talk_rows(&s->said) * TALK_ROW;
     roll_paper(&s->roll, answer_box(k), rows, -1, 0), s->roll.lo = 0, s->roll.hi = s->roll.rows; /* every row is always there */
 }
@@ -68,6 +69,8 @@ static void sends(ink *k, int picture) {
     source_of(c, from, sizeof from), picture_path(k, path);
     int n = part(s, 0, "talk", s->id, (int)strlen(s->id)), m = snprintf(around, sizeof around, "%.*s [...] %.*s", c->before_n, c->before, c->after_n, c->after);
     n = part(s, n, "question", s->question, (int)strlen(s->question));
+    const choice by = choice_read();
+    n = part(s, n, "model", model_word[by.model], (int)strlen(model_word[by.model])), n = part(s, n, "effort", effort_word[by.effort], (int)strlen(effort_word[by.effort]));
     n = part(s, n, "source", from, (int)strlen(from)), n = part(s, n, "passage", c->text, c->n);
     n = part(s, n, "around", around, c->before_n + c->after_n ? m : 0);
     if (picture && n >= 0) m = line_part(s->parts + n, (int)sizeof s->parts - n, "picture", 0, 0), n = m < 0 ? m : n + m; /* what follows is the file */
@@ -160,7 +163,7 @@ static int tapped(ink *k, int x, int y, box *changed) {
     else if (i == 2) { to_the_app(k); return k->sheet ? SHEET_CLOSES : SHEET_STAYS; }
     else {
         source_of(&s->clip, from, sizeof from), snprintf(title, sizeof title, "%s: %.120s", s->question, s->clip.text);
-        if (i) share_note(k, "Sonnet", title, from, s->raw, n); else share_copy(k, "Sonnet", title, from, s->raw, n);
+        if (i) share_note(k, "Claude", title, from, s->raw, n); else share_copy(k, "Claude", title, from, s->raw, n);
     }
     return SHEET_STAYS;
 }

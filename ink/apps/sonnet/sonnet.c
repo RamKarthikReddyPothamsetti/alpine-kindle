@@ -1,6 +1,6 @@
 /* sonnet.c: what he does in Sonnet, and what the computer says to it. */
 #include "sonnet.h"
-#include "crab.h"
+#include "../../crab/crab.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,20 +12,22 @@ enum { NO = 0x15, PIECE = 16, STOP, SAY_TALKS, SAY_TALK }; /* line/PROTOCOL.md: 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static const char *from_env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
 static void alarm_set(sonnet *s) {
-    double t = 0, all[] = {s->due, s->says_until, s->word_until, s->wave_at, s->act.at, s->hunt.at}, now = now_ms();
+    double t = 0, all[] = {s->due, s->says_until, s->word_until, s->crab.at, s->hunt.at, s->nap}, now = now_ms();
     for (int i = 0; i < 6; i++) if (all[i] && (!t || all[i] < t)) t = all[i];
     ink_timer(s->a, !t ? -1 : t > now ? (int)(t - now) + 1 : 0);
 }
 
-static void wave(sonnet *s, int picture) { s->waves = picture > CRAB_PICTURES ? 0 : picture, s->wave_at = s->waves ? now_ms() + CRAB_MS : 0, ink_change(s->a, crab_box()); }
-
-static void act_change(sonnet *s, int act) { ink_change(s->a, act_box(act, CRAB_X, crab_feet(), ACT_DOT)); }
-static void hunt_change(sonnet *s) { const box b = act_box(ACT_WIFI, 0, HUNT_FOOT, HUNT_DOT); ink_rows(s->a, b.y, b.y + b.h); }
-static void crab_acts(sonnet *s) { /* each tap: another act, never the same twice in a row */
-    if (s->act.act) act_change(s, s->act.act - 1);
-    if (s->waves) s->waves = 0, s->wave_at = 0;
-    act_begin(&s->act, s->next_act, now_ms()), act_change(s, s->next_act), ink_change(s->a, crab_box()), s->next_act = (s->next_act + 1) % ACTS_OF_HIS;
-    alarm_set(s);
+static void crab_does(sonnet *s, int move) {
+    if (s->asleep) s->asleep = 0, ink_change(s->a, crab_box(CRAB_SLEEPS));
+    if (s->crab.move) ink_change(s->a, crab_box(s->crab.move - 1));
+    crab_begin(&s->crab, move, 1, now_ms()), ink_change(s->a, crab_box(move)), alarm_set(s);
+}
+static void crab_tapped(sonnet *s) { crab_does(s, CRAB_WALKS + s->next_move), s->next_move = (s->next_move + 1) % (CRAB_SLEEPS - CRAB_WALKS); } /* each tap something else; it waves when he comes in, and sleeps by itself */
+/* He does something: it wakes up, and falls asleep when nothing has happened for a while. */
+static void awake(sonnet *s) {
+    if (s->crab.move == CRAB_SLEEPS + 1) s->asleep = 1, s->crab = (crab_play){0};
+    if (s->asleep) s->asleep = 0, ink_change(s->a, crab_box(CRAB_SLEEPS));
+    s->nap = ink_saver(s->a) ? 0 : now_ms() + NAP_MS, alarm_set(s);
 }
 
 /* ---- the paper ---- */
@@ -85,7 +87,7 @@ static void answer_said(sonnet *s, question *q) { /* the end of what belongs to 
         else if (!q->ask) note(s, "This question has no answer."); /* from before v1.0 gave them numbers */
         else if (!s->computer) note(s, n ? "Your computer isn't connected. The rest comes as soon as it is." : "Your computer isn't connected. The question waits, and goes as soon as it is.");
         else if (n) s->tail = 1;
-        else note(s, "Sonnet is thinking.");
+        else note(s, "Claude is thinking.");
     } else if (q->ask == s->live) s->live = 0, s->now_n = 0; /* the talk has it now */
     if (q->why_n) talk_add(&s->said, TALK_NOTE, q->why, q->why_n);
     *q = (question){0};
@@ -118,13 +120,13 @@ static void said_make(sonnet *s) {
 static void refresh(sonnet *s) { /* the talk is another one now, but he stays where he is */
     uint64_t was = s->answering;
     if (s->page != TALK) return;
-    if (s->holds || s->menu_n) { s->stale = 1; return; } /* what he chooses must not run away */
+    if (s->holds || s->menu_n || s->picks) { s->stale = 1; return; } /* what he chooses must not run away */
     said_make(s), paper_new(s, INK_STAY);
     if (!was != !s->answering) ink_change(s->a, (box){0, 0, ink_all(s->a).w, TOP});
 }
 static void grows(sonnet *s) { /* a bit more of the answer */
     s->due = 0;
-    if (s->holds || s->menu_n) { s->stale = 1; return; }
+    if (s->holds || s->menu_n || s->picks) { s->stale = 1; return; }
     if (!s->tail || now_text(s) < s->now_n - 3) { refresh(s); return; }
     int from = PAD + (talk_rows(&s->said) - 1) * TALK_ROW;
     talk_answer(&s->said, s->now, now_text(s)), s->rows = paper_rows(s), ink_grow(s->a, s->rows), ink_rows(s->a, from, s->rows);
@@ -164,6 +166,7 @@ static void ask(sonnet *s) {
     if (s->k.asks == ASKED_MOST) { say(s, "Too many questions are waiting for your computer.", ""); return; }
     memcpy(s->sent_id, s->id, ID), snprintf(s->sent, sizeof s->sent, "%s", q + a); /* it stays in the line until Ink has it: so it is never lost */
     n = part_put(s->work, "talk", s->id), n += part_put(s->work + n, "question", s->sent);
+    n += part_put(s->work + n, "model", model_word[s->which.model]), n += part_put(s->work + n, "effort", effort_word[s->which.effort]);
     if (!ink_ask_this(s->a, s->work, n)) s->sent[0] = 0, say(s, "This couldn't be sent. Please try again.", "");
 }
 
@@ -183,8 +186,8 @@ static void keys_set(sonnet *s, int on) { /* what he read last stays over the li
 }
 static void marks_new(sonnet *s) { int a, b, shift; if (text_news(&s->said.t, &a, &b, &shift)) ink_rows(s->a, PAD + a * TALK_ROW, PAD + b * TALK_ROW); }
 static void menu_away(sonnet *s) {
-    if (!s->menu_n && !s->holds) return;
-    s->menu_n = s->holds = s->asks = 0, ink_over(s->a, over_box(s)), text_unmark(&s->said.t), marks_new(s);
+    if (!s->menu_n && !s->holds && !s->picks) return;
+    s->menu_n = s->holds = s->asks = s->picks = 0, ink_over(s->a, over_box(s)), text_unmark(&s->said.t), marks_new(s);
     if (s->stale) refresh(s);
 }
 static void word_away(sonnet *s) { if (s->word_until) s->word_until = 0, ink_over(s->a, over_box(s)); }
@@ -261,7 +264,7 @@ static int talk_words(sonnet *s, const char *doc, int n, int *left) { /* into `s
         if (!strcmp(name, "left")) *left = atoi(data);
         if (!strcmp(name, "passage")) out = add(s->spare, out, s->room, "> ", data, k);
         if (!strcmp(name, "me")) out = add(s->spare, out, s->room, "Me: ", data, k);
-        if (!strcmp(name, "ai")) out = add(s->spare, out, s->room, "Sonnet: ", data, k);
+        if (!strcmp(name, "ai")) out = add(s->spare, out, s->room, "Claude: ", data, k);
     }
     return out;
 }
@@ -273,18 +276,18 @@ static void send_page(ink_app *a, int id) { /* two fingers up: the open talk, wi
     last = last < rows ? last : rows - 1, first = first < 0 ? 0 : first < last ? first : last;
     text_row(t, first, &from, &x), text_row(t, last, &x, &to);
     int seen = text_read(t, from, to, s->work, s->room), n = talk_words(s, s->doc, s->doc_n, &left);
-    if (s->live && s->now_n) n = add(s->spare, n, s->room, "Sonnet: ", s->now, s->now_n);
+    if (s->live && s->now_n) n = add(s->spare, n, s->room, "Claude: ", s->now, s->now_n);
     if (!n) n = text_read(t, 0, t->len, s->spare, s->room); /* a talk the computer has not told us yet: as it stands here */
-    ink_send(a, id, &(ink_seen){.title = row >= 0 ? s->k.item[row].title : "A talk with Sonnet", .seen = s->work, .seen_n = seen, .text = s->spare, .text_n = n, .missing = left ? "The talk began earlier; all of it is in Sonnet on the computer." : ""});
+    ink_send(a, id, &(ink_seen){.title = row >= 0 ? s->k.item[row].title : "A talk with Claude", .seen = s->work, .seen_n = seen, .text = s->spare, .text_n = n, .missing = left ? "The talk began earlier; all of it is in Claude on the computer." : ""});
 }
 static void share_talk(sonnet *s, const char *id, const char *doc, int n) { /* all of it, as a note. n 0: it is not here */
-    char title[TITLE] = "A talk with Sonnet";
+    char title[TITLE] = "A talk with Claude";
     int left = 0, row = keep_find(&s->k, id);
     if (!n && s->computer) { snprintf(s->share, sizeof s->share, "%s", id), tell(s, SAY_TALK, id); return; }
     if (!n) { say(s, "This talk is on your computer. It isn't connected.", ""); return; }
     if (row >= 0) memcpy(title, s->k.item[row].title, TITLE);
     int out = talk_words(s, doc, n, &left);
-    if (out && clip_set(&s->out, "Sonnet", title, "", time(0), s->spare, out - 2, "", 0, "", 0) && (n = clip_write(&s->out, s->work, s->room)) <= s->room) ink_share(s->a, s->work, n, 0);
+    if (out && clip_set(&s->out, "Claude", title, "", time(0), s->spare, out - 2, "", 0, "", 0) && (n = clip_write(&s->out, s->work, s->room)) <= s->room) ink_share(s->a, s->work, n, 0);
 }
 static int marked_clip(sonnet *s) { /* the marked words, and what stands around them */
     const text *t = &s->said.t;
@@ -295,7 +298,7 @@ static int marked_clip(sonnet *s) { /* the marked words, and what stands around 
     int n = text_read(t, t->mark_a, t->mark_b, words, s->room - 2 * CLIP_SIDE - 4);
     after = words + n + 1;
     int k = text_read(t, t->mark_b, to, after, CLIP_SIDE + 1);
-    return n && clip_set(&s->out, "Sonnet", row >= 0 ? s->k.item[row].title : "Sonnet", "", time(0), words, n, before, b, after, k);
+    return n && clip_set(&s->out, "Claude", row >= 0 ? s->k.item[row].title : "Claude", "", time(0), words, n, before, b, after, k);
 }
 static void words_do(sonnet *s, int what) {
     int n = marked_clip(s) ? clip_write(&s->out, s->work, s->room) : 0, copied = 0;
@@ -327,6 +330,7 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *t
     sonnet *s = a->me;
     int n = (int)strlen(t), did = 1;
     double now = now_ms();
+    awake(s);
     if (s->page == LIST) return;
     if (what == TYPED_KEY && !strcmp(t, "Cmd+c")) { if (s->menu_n && s->row < 0) words_do(s, DO_COPY); return; }
     menu_away(s);
@@ -347,26 +351,35 @@ static void typed(ink_app *a, int what, int count, int dx, int dy, const char *t
 
 static int back(ink_app *a) { /* one thing at a time, the last one first */
     sonnet *s = a->me;
-    if (s->menu_n || s->holds) menu_away(s);
+    if (s->menu_n || s->holds || s->picks) menu_away(s);
     else if (s->page == RENAME) rename_ends(s, 0);
     else if (s->keys) keys_set(s, 0);
     else if (s->page == TALK && !s->from_outside) list_open(s);
     else return 0;
     return 1;
 }
+static void picked(sonnet *s, int which) { /* it stays open: often he changes both */
+    if (which < 0) return;
+    if (which < 16) s->which.model = which; else s->which.effort = which - 16;
+    if (!choice_write(s->which)) fprintf(stderr, "claude: cannot keep what was chosen\n");
+    ink_change(s->a, over_box(s)), ink_change(s->a, choice_box(s));
+}
 static void tapped(ink_app *a, int x, int y, int row) {
     sonnet *s = a->me;
+    awake(s);
     box dark;
     int which, hit = sonnet_hit(s, x, y, row, &dark, &which);
     char id[ID];
     if (hit == HIT_YES) { do_item(s, DO_REMOVE); return; }
-    if (hit != HIT_MENU && (s->menu_n || s->holds)) { menu_away(s); return; }
+    if (hit == HIT_PICK) { picked(s, which); return; }
+    if (hit != HIT_MENU && (s->menu_n || s->holds || s->picks)) { menu_away(s); return; }
     if (hit == HIT_UNDO) { memcpy(id, s->undo, ID), says_away(s), wishes(s, BACK, id, ""), page_new(s, INK_STAY); return; }
     if (hit != HIT_NONE) says_away(s);
     switch (hit) {
     case HIT_BACK: if (s->page == TALK && !s->from_outside) list_open(s); else if (s->page == RENAME) rename_ends(s, 0); else ink_leave(a); break;
     case HIT_NEW: talk_new(s); break;
-    case HIT_CRAB: crab_acts(s); break;
+    case HIT_CRAB: crab_tapped(s); break;
+    case HIT_CHOICE: s->picks = 1, ink_over(a, over_box(s)); break;
     case HIT_STOP: snprintf(id, sizeof id, "%016llx", (unsigned long long)s->answering), tell(s, STOP, id); break;
     case HIT_CANCEL: case HIT_SAVE: rename_ends(s, hit == HIT_SAVE); break;
     case HIT_ROW: talk_opens(s, s->k.item[which].id, 0); break;
@@ -382,9 +395,10 @@ static void menu_open(sonnet *s, box thing, int row, const int *what, int n) { s
 static void spot(const sonnet *s, int *x, int *row) { *row -= PAD, *x -= text_left(s->a) + talk_aside(&s->said, *row / TALK_ROW); }
 static void held(ink_app *a, int x, int y, int row) {
     sonnet *s = a->me;
+    awake(s);
     box dark, w = window_box(s);
     int which, hit = sonnet_hit(s, x, y, row, &dark, &which), a_, b_, c_;
-    if (s->menu_n || s->holds) return;
+    if (s->menu_n || s->holds || s->picks) return;
     word_away(s);
     if (hit == HIT_ROW) { menu_open(s, box_cut((box){KIT.edge, dark.y + w.y - a->place + 3, dark.w - 2 * KIT.edge, dark.h - 6}, w), which, (const int[]){DO_RENAME, DO_SHARE_ALL, DO_REMOVE}, 3); return; }
     if (hit != HIT_PAPER || !s->said.t.len) return;
@@ -403,6 +417,7 @@ static box marked_box(const sonnet *s) { /* on the page, as far as he sees it */
 }
 static void other(ink_app *a, const wire *m) {
     sonnet *s = a->me;
+    awake(s);
     int x = m->at.x, row = m->at.y - window_box(s).y + a->place, ends = m->kind == WIRE_DRAG_END || m->kind == WIRE_CANCEL;
     if (s->holds) {
         spot(s, &x, &row);
@@ -416,7 +431,7 @@ static void other(ink_app *a, const wire *m) {
     if (m->kind == WIRE_FORWARD) talk_beside(s, 1);
     if (m->kind == WIRE_DRAG_END && abs(m->at.w) >= 80 && abs(m->at.w) > 2 * abs(m->at.h)) talk_beside(s, m->at.w < 0 ? 1 : -1);
 }
-static void moved(ink_app *a, int place) { sonnet *s = a->me; if (s->page == TALK && place != s->went) s->follow = -1; }
+static void moved(ink_app *a, int place) { sonnet *s = a->me; awake(s); if (s->page == TALK && place != s->went) s->follow = -1; }
 
 /* ---- from the computer ---- */
 
@@ -500,7 +515,7 @@ static void clip(ink_app *a, int fd) { sonnet *s = a->me; int n = take(fd, s->wo
 /* "talk LIST_PLACE KEYS OUTSIDE ID", or "list" */
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     sonnet *s = a->me;
-    s->here = s->waves = 0, s->wave_at = 0, s->act = s->hunt = (act_play){0}, draft_keep(s);
+    s->here = s->asleep = s->picks = 0, s->nap = 0, s->crab = s->hunt = (crab_play){0}, draft_keep(s);
     if (s->page == TALK && (!s->fresh || s->line.len || s->k.asks)) snprintf(place, WIRE_TEXT, "talk %d %d %d %s", s->list_place, s->keys, s->from_outside, s->id);
     else snprintf(place, WIRE_TEXT, "list");
 }
@@ -527,17 +542,17 @@ static void show(ink_app *a, const char *place, int kind) {
         if (here != s->went) s->follow = -1, page_new(s, here);
     } else if (kind == WIRE_NEW) page_new(s, here);
     else if (s->keys) keys_tell(s);
-    if (!s->here && !ink_saver(a)) { wave(s, 1); if (hunts(s)) act_begin(&s->hunt, ACT_WIFI, now_ms()); alarm_set(s); }
-    s->here = 1;
+    if (!s->here && !ink_saver(a)) { crab_does(s, CRAB_WAVES); if (hunts(s)) crab_begin(&s->hunt, CRAB_SEARCHES, 3, now_ms()); alarm_set(s); }
+    s->here = 1, awake(s);
     ink_talk(a, LINE_ASK, 0, ""); /* the answer says whether the computer is there, and then we ask it for all that may have changed */
 }
 static void timer(ink_app *a) {
     sonnet *s = a->me;
     double now = now_ms();
-    if (s->wave_at && now >= s->wave_at) wave(s, s->waves + 1);
-    const int act = s->act.act - 1;
-    if (act_goes(&s->act, now)) { act_change(s, act); if (!s->act.act) ink_change(a, crab_box()); }
-    if (act_goes(&s->hunt, now)) hunt_change(s);
+    const int move = s->crab.move - 1;
+    if (crab_goes(&s->crab, now)) ink_change(a, crab_box(move)), s->asleep = move == CRAB_SLEEPS && !s->crab.move;
+    if (s->nap && now >= s->nap) { s->nap = 0; if (s->page != RENAME) crab_does(s, CRAB_SLEEPS); }
+    if (crab_goes(&s->hunt, now)) { const box b = hunt_box(s); ink_rows(a, b.y, b.y + b.h); }
     if (s->word_until && now >= s->word_until) word_away(s);
     if (s->says_until && now >= s->says_until) says_away(s);
     if (s->due && now >= s->due) grows(s);
@@ -548,7 +563,7 @@ static void quit(ink_app *a) { draft_keep(a->me); }
 int main(void) {
     static ink_app a;
     static sonnet s;
-    s.a = &a, s.room = TEXT_MOST + 2 * CLIP_SIDE + 4096;
+    s.a = &a, s.which = choice_read(), s.room = TEXT_MOST + 2 * CLIP_SIDE + 4096;
     kit_open(from_env("INK_FONTS", "/root/chalk/fonts")); /* the rows of a talk are measured before ink_run() */
     if (!keep_open(&s.k, from_env("INK_SONNET_OWN", "/root/chalk/sonnet-own")) || !talk_open(&s.said, TEXT_MOST) || !text_open(&s.line, ASK_MOST, TEXT_ONE_LINE) || !clip_open(&s.clip, TEXT_MOST) || !clip_open(&s.out, TEXT_MOST)) return 1;
     if (!(s.doc = malloc(DOC)) || !(s.now = malloc(ANSWER)) || !(s.work = malloc((size_t)s.room)) || !(s.spare = malloc((size_t)s.room))) return 1;

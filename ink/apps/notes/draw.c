@@ -27,7 +27,8 @@ box cursor_box(notes *n) {
 box signs_box(void) { return (box){UNDO_X - 40, SIGN_Y - 40, REDO_X - UNDO_X + 80, 80}; }
 static box sign_box(int redo) { return (box){(redo ? REDO_X : UNDO_X) - 40, SIGN_Y - 40, 80, 80}; }
 box row_box(const notes *n, int i) { return (box){0, LIST_PAD + i * KIT.row_two, ink_all(n->a).w, KIT.row_two}; }
-static box row_tool(const notes *n, int i, int delete) { return (box){ink_all(n->a).w - (delete ? 246 : 450), LIST_PAD + i * KIT.row_two + 44, 190, 90}; }
+/* The buttons of a swiped row end where every row ends, as in Files. */
+static box row_tool(const notes *n, int i, int delete) { return (box){ink_all(n->a).w - KIT.right - (delete ? 190 : 394), LIST_PAD + i * KIT.row_two + KIT.row_two / 2 - 42, 190, 90}; }
 
 static kit_head head(const notes *n, char title[40]) {
     const int w = ink_all(n->a).w;
@@ -127,7 +128,7 @@ static void list_rows(const notes *n, paper *p, int from, int to) {
         int y = row_box(n, i).y - from, tools = i == n->swiped;
         when_words(when, sizeof when, (time_t)t->time, now);
         kit_row r = {.name = t->title[0] ? t->title : "Untitled", .second = t->line, .right = when, .last = i == n->many - 1, .pic = n->choosing ? &no_pic : 0};
-        if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, p->w - TOOLS_W - 74, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, p->w - TOOLS_W - 74, line, sizeof line), r.name = title, r.second = line, r.right = 0;
+        if (tools) kit_fit(KIT_BOLD, KIT.name_px, r.name, row_tool(n, i, 0).x - KIT.edge - 28 - 24, title, sizeof title), kit_fit(KIT_PLAIN, KIT.second_px, r.second, row_tool(n, i, 0).x - KIT.edge - 28 - 24, line, sizeof line), r.name = title, r.second = line, r.right = 0;
         kit_row_draw(p, y, from, &r);
         if (n->choosing) choose_mark(p, y + KIT.row_two / 2 + 3, n->chosen[i]);
         for (int k = 0; tools && k < 2; k++) { box b = row_tool(n, i, k); b.y -= from, kit_button(p, b, k ? "Delete" : "Share", KIT_FREE); }

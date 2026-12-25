@@ -5,7 +5,7 @@
 #include "app.h"
 #include "shape.h"
 #include "rules.h"
-#include "../../acts/acts.h"
+#include "../../crab/crab.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +27,7 @@ typedef struct {
     int turned;                                          /* how the page was at the last `show` */
     int editing, menu;                                   /* the alarm that is edited; the alarm whose menu is open, -1 none */
     struct ringing { int id, late; long when; char text[96]; } ringing[SLOTS + 1]; /* the alarms, and last the timer: several may ring at once. id 0: this one does not */
-    act_play party;                                      /* the timer is over, and somebody is glad about it */
+    crab_play party;                                     /* the timer is over, and somebody is glad about it */
     char shown_time[16], shown_number[16];               /* as painted: only what differs is painted again */
 } face;
 
@@ -225,8 +225,9 @@ static void draw_edit(face *c, paper *p) {
     hit h[HITS];
     for (int i = 0, n = places(c, h); i < n; i++) kit_button(p, h[i].at, h[i].label, h[i].state);
 }
-enum { PARTY_FOOT = 676, PARTY_DOT = 8, PARTY_WAITS = 6000 };
-static box party_box(const face *c) { return act_box(ACT_PARTY, page_w(c) / 2, PARTY_FOOT, PARTY_DOT); }
+enum { PARTY_FOOT = 670, PARTY_WAITS = 6000 };
+#define PARTY_BIG 1.5f
+static box party_box(const face *c) { return crab_covers(CRAB_WAVES, page_w(c) / 2, PARTY_FOOT, PARTY_BIG); }
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static void draw_ring(face *c, paper *p) {
     char t[16];
@@ -237,8 +238,8 @@ static void draw_ring(face *c, paper *p) {
     rules_time_text(tm.tm_hour, tm.tm_min, t);
     if (r->id == TIMER_ID) {
         kit_title(p, "Timer finished", p->w / 2, 300, 100, p->w - 2 * EDGE, KIT_MIDDLE);
-        if (!r->late) act_draw(p, ACT_PARTY, c->party.picture, p->w / 2, PARTY_FOOT, PARTY_DOT);
-        if (c->party.act) ink_look(c->a, INK_FILM, party_box(c));
+        if (!r->late) crab_draw(p, c->party.move ? CRAB_WAVES : -1, c->party.picture, p->w / 2, PARTY_FOOT, PARTY_BIG);
+        if (c->party.move) ink_look(c->a, INK_FILM, party_box(c));
     }
     else by_hand(p, t, p->w / 2, 420, 230), kit_title(p, "Alarm", p->w / 2, 524, 60, 600, KIT_MIDDLE);
     if (r->late) { /* it was off, or an old app had the screen */
@@ -265,9 +266,9 @@ static void tick(ink_app *a) {
     if (c->s.timer == TIMER_RUNNING && timer_left(c) <= 0) c->s.timer = TIMER_IDLE, keep(c), ink_change(a, ink_all(a)); /* it rang while we were not here, or Ink gave up on it */
     else if (number_goes(c)) number_runs(c);
     if (!a->visible) { ink_timer(a, -1); return; }
-    if (c->page != P_RING) c->party.act = 0;
-    if (c->party.act && act_goes(&c->party, now_ms())) ink_change(a, party_box(c));
-    if (c->party.act) { const double left_ms = c->party.at - now_ms(); ink_timer(a, left_ms > 0 ? (int)left_ms + 1 : 0); return; }
+    if (c->page != P_RING) c->party.move = 0;
+    if (c->party.move && crab_goes(&c->party, now_ms())) ink_change(a, party_box(c));
+    if (c->party.move) { const double left_ms = c->party.at - now_ms(); ink_timer(a, left_ms > 0 ? (int)left_ms + 1 : 0); return; }
     const long long now = wall_ms(), since = c->tab == T_WATCH ? rules_watch_ms(&c->s, now) : now; /* the stopwatch has seconds of its own */
     ink_timer(a, (int)(number_goes(c) ? 1000 - since % 1000 : 60000 - now % 60000) + 15);
 }
@@ -289,7 +290,7 @@ static int same(ink_app *a) {
 }
 static void hide(ink_app *a, char place[WIRE_TEXT]) {
     face *c = a->me;
-    snprintf(place, WIRE_TEXT, "%d", c->tab), ink_timer(a, -1), c->party.act = 0;
+    snprintf(place, WIRE_TEXT, "%d", c->tab), ink_timer(a, -1), c->party.move = 0;
     if (c->menu >= 0) c->menu = -1, ink_leaves(a);
 }
 static void rang(ink_app *a, int id, long when, const char *text) {
@@ -305,7 +306,7 @@ static void rang(ink_app *a, int id, long when, const char *text) {
     keep(c);
     c->ringing[i] = (struct ringing){.id = id, .late = wall() - when > LATE_S, .when = when}, snprintf(c->ringing[i].text, sizeof c->ringing[i].text, "%s", text);
     c->page = P_RING, c->menu = -1;
-    if (i == SLOTS && !c->ringing[i].late) act_begin(&c->party, ACT_PARTY, now_ms() + PARTY_WAITS); /* the screen flashes three times first */
+    if (i == SLOTS && !c->ringing[i].late) crab_begin(&c->party, CRAB_WAVES, 6, now_ms() + PARTY_WAITS); /* the screen flashes three times first */
     ink_change(a, ink_all(a)), tick(a);
 }
 

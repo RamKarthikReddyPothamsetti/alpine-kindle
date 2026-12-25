@@ -55,13 +55,16 @@ class Answer:
         sys.stdout.buffer.write(self.text[self.sent:].encode("utf-8", "replace")); sys.stdout.buffer.flush(); self.sent, self.at = len(self.text), now
 
 
-def run(line, answer, stopped):
+MODELS, EFFORTS = ("haiku", "sonnet", "opus"), ("low", "medium", "high", "xhigh", "max")     # what the Kindle may ask for (ink/line/choice.h); anything else is left out
+
+
+def run(line, answer, stopped, model="", effort=""):
     """Claude's answer into `answer`. Gives "" or why it ended early."""
     claude = program()
     if not claude: return "The Claude program isn't on your computer."
     os.makedirs("work", exist_ok=True)
     try:
-        p = subprocess.Popen([claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", os.environ.get("ASK_MODEL") or "sonnet",
+        p = subprocess.Popen([claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", model or os.environ.get("ASK_MODEL") or "sonnet", *(["--effort", effort] if effort else []),
                               "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", SYSTEM], cwd="work", env={k: os.environ[k] for k in ("HOME", "PATH", "USER", "LANG") if k in os.environ},
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError: return "The Claude program couldn't be started on your computer."
@@ -116,7 +119,7 @@ def main():
     if at + 1 < len(turns) and turns[at + 1]["who"] == "ai": sys.stdout.buffer.write(turns[at + 1]["text"].encode()); return 0     # answered already; only the way to the Kindle broke
     try: picture = open(talks.path(id, ".png"), "rb").read()                                                                 # it belongs to the whole talk
     except OSError: picture = b""
-    answer = Answer(); why = run(message(prompt(turns[:at + 1]), picture), answer, stopped)
+    answer = Answer(); why = run(message(prompt(turns[:at + 1]), picture), answer, stopped, *(w if w in known else "" for w, known in ((text("model"), MODELS), (text("effort"), EFFORTS))))
     talks.answer(id, ask, answer.text, why)
     answer.go(True); sys.stdout.buffer.write((NO + why if why else "").encode()); sys.stdout.buffer.flush(); return 0
 

@@ -14,7 +14,6 @@
 enum { TOP = 216,                                   /* the paper begins under the feet of the person on the header's line (as in Notes) */
        LINE_H = 76,                                 /* a line that tells him something, between the header and the paper */
        LIST_PAD = -2, EDGE = 56,
-       TOOLS_W = 472,                               /* a swiped row: so much at its right belongs to its tools */
        READ_PX = 34, READ_ROW = 46, READ_MOST = 128 << 10, READ_LINES = 20000, /* the most of a text that is read, and of its rows */
        MOVE_MOST = 512,                             /* things that can be moved at once */
        LINE_MS = 8000, WATCH_MS = 2000 };

@@ -1,4 +1,4 @@
-"""Sonnet inside the real Ink on a pretend screen, over the real line to a real computer's side with a stand-in for Claude: one test for each situation it meets.
+"""Claude (the program is called sonnet) inside the real Ink on a pretend screen, over the real line to a real computer's side with a stand-in for Claude: one test for each situation it meets.
    python3 test_sonnet.py BIN_FOLDER [only THIS]      ends with "N checks, M failed" """
 import json, os, re, signal, sys, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from rig import *
@@ -126,7 +126,7 @@ def test_sleep():
 # ---- from the sheet "Ask" ----
 
 def test_from_sheet():
-    s, c, w = started(open=False); s.open('notes'); s.tap(400, 290); a = s.page(); s.swipe(180, 325, 600, 330, 200, hold=.75); s.tap(360, 440); s.rests(); s.tap(210, 290); until(lambda: c.answers() == 1, 'asked in the sheet'); s.rests(still=.6); s.tap(860, 290); s.rests(still=.8); same(s.state()['front'], 'sonnet', 'Continue leads here'); p = s.page(); ok(ink_in(p, 280, 1300) > 2500, 'the passage, the question and the answer')
+    s, c, w = started(open=False); s.open('notes'); s.tap(400, 290); a = s.page(); s.swipe(180, 325, 600, 330, 200, hold=.75); s.tap(360, 440); s.rests(); open(s.dir + '/claude', 'w').write('haiku low\n'); s.tap(210, 290); until(lambda: c.answers() == 1, 'asked in the sheet'); l = c.asked()[0]['args']; same((l[l.index('--model') + 1], l[l.index('--effort') + 1]), ('haiku', 'low'), 'the sheet takes along what he chose in Claude'); s.rests(still=.6); s.tap(860, 290); s.rests(still=.8); same(s.state()['front'], 'sonnet', 'Continue leads here'); p = s.page(); ok(ink_in(p, 280, 1300) > 2500, 'the passage, the question and the answer')
     s.ask('And then'); until(lambda: c.answers() == 2, 'it goes on here'); ok('<passage>\nspring the ferry carried' in c.asked()[1]['text'] and len(c.asked()[1]['pictures']) == 1, 'with the passage and the picture of the beginning'); s.rests(still=.6); s.back(); s.back(); s.rests(); same(s.state()['front'], 'notes', 'and back leads to the note'); ok(open(s.dir + '/n/a.txt').read().startswith('The river\nEvery spring'), 'as it was')
     s.home(); s.open(); s.rests(still=.6); ok(s.pid(), 'from Home it is there as well'); over(s, c)
 
@@ -137,6 +137,28 @@ def test_rename():
     until(lambda: c.talks.load('two')['title'] == 'The second talk of bread', 'the computer has the new name'); s.rests(still=.5); ok(s.page() != a, 'and the list'); s.hold(400, s.row(1)); s.tap(500, s.row(1) + 150); s.type('zzz'); s.back(); same(c.talks.load('two')['title'], 'The second talk of bread', 'back changes nothing'); b = s.page(); s.hold(400, s.row(1)); s.tap(500, s.row(1) + 150)
     for _ in range(26): s.say('down 980 1172'); time.sleep(.04); s.say('up'); time.sleep(.08)
     s.rests(); s.tap(*ENTER); same(c.talks.load('two')['title'], 'The second talk of bread', 'a talk needs a name'); s.back(); s.rests(); time.sleep(.3); alike(s.page(), b, 'and all is as before'); over(s, c)
+
+def test_choice():
+    """Which model answers and how long it may think: chosen beside the line he types in, kept, and taken along with every question."""
+    s, c, w = started(ONE); s.tap(400, s.row(0)); a = s.page(); chosen = lambda: open(s.dir + '/claude').read(); given = lambda: (lambda l: (l[l.index('--model') + 1], l[l.index('--effort') + 1]))(c.asked()[-1]['args'])
+    s.ask('First'); until(lambda: c.answers() == 1, 'answered'); same(given(), ('sonnet', 'medium'), 'nothing chosen yet'); s.back(); s.rests(still=.6); a = s.page()
+    s.tap(*CHOICE); p = s.page(); ok(p != a and ink_in(p, 980, 1320) > 5000 and p[:900 * W] == a[:900 * W], 'the buttons open above it, and nothing else changes'); s.tap(*MODEL[2]); same(chosen(), 'opus medium\n', 'Opus'); s.tap(*EFFORT[2]); same(chosen(), 'opus high\n', 'High; it stays open for both')
+    s.tap(500, 1000); same(chosen(), 'opus high\n', 'a tap between the buttons changes nothing'); s.tap(500, 500); q = s.page(); ok(ink_in(q, 980, 1320) == ink_in(a, 980, 1320) and q != a, 'a tap beside it closes it, and the line shows what was chosen')
+    s.ask('Second'); until(lambda: c.answers() == 2, 'answered'); same(given(), ('opus', 'high'), 'the question takes it along'); s.back(); s.rests(still=.6)
+    s.home(); [os.kill(i, signal.SIGKILL) for i in s.pid()]; s.open(); s.tap(400, s.row(0)); s.tap(*CHOICE); s.tap(*EFFORT[4]); same(chosen(), 'opus max\n', 'it is still there when the app is started anew'); s.back(); w.cut(); time.sleep(.5)
+    s.tap(*CHOICE); s.tap(*MODEL[0]); s.back(); s.ask('Third'); s.back(); s.tap(*CHOICE); s.tap(*MODEL[1]); s.back(); w.mend(); until(lambda: c.answers() == 3, 'it waited for the computer', 25); same(given(), ('haiku', 'max'), 'a question that waited keeps what was chosen for it'); over(s, c)
+
+def test_nap():
+    """The crab falls asleep when nothing has happened for a minute, lies still, and wakes when he does something."""
+    s, c, w = started(ONE, TWO); crab = lambda: b''.join(p[y * W + 500:y * W + 700] for p in [s.page()] for y in range(20, 190)); time.sleep(4); up = crab(); time.sleep(45); same(crab(), up, 'after three quarters of a minute it still stands')
+    until(lambda: crab() != up, 'then it lies down', 25); time.sleep(11); down = crab(); ok(down != up, 'it sleeps'); time.sleep(2); same(crab(), down, 'and lies still: the display rests'); s.tap(400, 1200); s.rests(still=.6); same(crab(), up, 'he touches the page: it stands again'); over(s, c)
+
+def test_taps():
+    """A tap on the crab: it walks, juggles or searches, one after the other, and stands as before."""
+    s, c, w = started(ONE); time.sleep(4); crab = lambda: b''.join(p[y * W + 460:y * W + 730] for p in [s.page()] for y in range(0, 190)); up, seen = crab(), []
+    for i in range(3):
+        time.sleep(.3); s.say('down 600 130'); time.sleep(.07); s.say('up'); time.sleep(1.2); seen.append(crab()); time.sleep(8.6); same(crab(), up, 'then it stands as before')
+    same(len(set(seen + [up])), 4, 'each tap something else'); over(s, c)
 
 def test_wave():
     """The crab greets him when he comes, and stands as before afterwards; it does nothing while he only looks."""
@@ -168,7 +190,7 @@ def test_share():
 def test_send():
     """Two fingers up in a talk: who said what, all of it, and the rows he saw."""
     long = '\n\n'.join('Part %d of a long answer.' % i for i in range(400)); s, c, w = started(('one', 'A "long" talk', 'Tell me', long), TWO); note, p = c.sent(s); ok('only the picture' in note, 'the list'); s.tap(400, s.row(0)); s.rests(still=.6); s.swipe(500, 1200, 500, 500, 200); s.rests(still=.5); a = s.page(); note, p = c.sent(s)
-    ok(note.startswith('# A "long" talk\n') and 'Me: Tell me\n\nSonnet: ' + long in note, 'the whole talk: %r' % note[:300]); seen = re.findall(r'Part (\d+)', note.split('## The whole text')[0]); ok(3 < len(seen) < 30 and seen == [str(int(seen[0]) + i) for i in range(len(seen))], 'what he saw: %s' % seen); alike(p[2], a, 'the picture'); over(s, c)
+    ok(note.startswith('# A "long" talk\n') and 'Me: Tell me\n\nClaude: ' + long in note, 'the whole talk: %r' % note[:300]); seen = re.findall(r'Part (\d+)', note.split('## The whole text')[0]); ok(3 < len(seen) < 30 and seen == [str(int(seen[0]) + i) for i in range(len(seen))], 'what he saw: %s' % seen); alike(p[2], a, 'the picture'); over(s, c)
 
 def test_gone_there():
     s, c, w = started(ONE, TWO); s.tap(400, s.row(0)); c.talks.move('one', False); s.home(); w.cut(); until(lambda: 'no computer' in s.log(), 'the line is cut', 15); w.mend(); until(lambda: s.log().count('the computer is here') == 2, 'and back', 25); s.open(); until(lambda: 'one\t' not in own(s, 'list') and not os.path.exists(s.own + '/one.talk'), 'a talk that was removed elsewhere is gone here'); s.rests(still=.6); s.tap(400, s.row(0)); ok(ink_in(s.page(), 280, 900) > 500, 'he stands in the list, and the other one opens'); over(s, c)

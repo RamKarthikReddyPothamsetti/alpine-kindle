@@ -40,7 +40,7 @@ B=../apps/books; P=../../third_party/puff/puff.c # Books: its other half, MuPDF,
 [ ! -f $B/books.c ] || [ ! -f $P ] || { go $CC -o "$OUT/books" $B/*.c $P ../apps/notes/files.c ../text/text.c ../text/note.c $APP; cp $B/render.js "$OUT/books.js"; }
 S=../apps/sketch; [ ! -f $S/sketch.c ] || go $CC -o "$OUT/sketch" $S/*.c ../apps/notes/files.c ../text/text.c ../text/note.c ../png/png.c $APP # Sketch: the trash is that of Notes, its pictures are PNG
 B=../apps/web; [ ! -f $B/web.c ] || go $CC -o "$OUT/web" $B/*.c ../text/text.c $APP
-[ ! -f ../apps/sonnet/sonnet.c ] || go $CC -o "$OUT/sonnet" ../apps/sonnet/*.c ../acts/acts.c ../text/text.c ../text/draw.c ../text/talk.c $APP # Sonnet
+[ ! -f ../apps/sonnet/sonnet.c ] || go $CC -o "$OUT/sonnet" ../apps/sonnet/*.c ../crab/crab.c ../text/text.c ../text/draw.c ../text/talk.c $APP # Sonnet
 [ ! -f ../apps/sonnet/test/home.c ] || go $CC -o "$OUT/sonnet-home" ../apps/sonnet/test/home.c $APP # a Home for its tests
 H=../apps/home
 if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a copy of ink/ alone (test.sh) does without
@@ -48,7 +48,7 @@ if [ -f ../../desk/pen.h ]; then # Home still draws with the pen of today; a cop
     sh $H/home.sh && cp $H/build/home.bin $H/build/home-wide.bin "$OUT/" # its drawings lie beside it
 fi
 [ ! -f ../apps/illusions/illusions.c ] || go $CC -o "$OUT/illusions" ../apps/illusions/illusions.c ../apps/illusions/art.c $APP # Illusions: the pictures are rules
-[ ! -f ../apps/clock/clock.c ] || go $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c ../acts/acts.c $APP # Clock: the rules of alarms and the page
+[ ! -f ../apps/clock/clock.c ] || go $CC -o "$OUT/clock" ../apps/clock/clock.c ../apps/clock/rules.c ../crab/crab.c $APP # Clock: the rules of alarms and the page
 [ ! -f ../apps/clock/test/home.c ] || go $CC -o "$OUT/clock-home" ../apps/clock/test/home.c $APP # a Home for its tests
 Wi=../apps/wifi; if [ "$1" = mac ]; then DHCP=pretend; else DHCP=kindle; fi # Wi-Fi: the Mac gets a pretend address client
 [ ! -f $Wi/wifi.c ] || go $CC -I../text -o "$OUT/wifi" $Wi/wifi.c $Wi/draw.c $Wi/rules.c $Wi/wpa.c $Wi/join.c $Wi/campus.c $Wi/store.c $Wi/dhcp_$DHCP.c ../text/text.c $APP

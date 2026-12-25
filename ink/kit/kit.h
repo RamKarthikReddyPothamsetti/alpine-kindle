@@ -147,6 +147,12 @@ void kit_ask_draw(paper *, const kit_ask *);
 int  kit_ask_hit(const paper *, const kit_ask *, int x, int y, box *dark); /* 1 yes, 0 no */
 box  kit_ask_changed(const paper *, const kit_ask *);
 
+typedef struct { const char *name; const char *const *label; int n, on; } kit_group;
+typedef struct { box thing; const kit_group *group; int n, top; } kit_pick;      /* beside a thing: groups of buttons, each with its name; of each one is chosen */
+void kit_pick_draw(paper *, const kit_pick *);
+int  kit_pick_hit(const paper *, const kit_pick *, int x, int y, box *dark);      /* 16 * group + button; -1: beside it, -2: in it, but no button */
+box  kit_pick_changed(const paper *, const kit_pick *);
+
 typedef struct { box at; const char *text, *hint; int cursor, secret, state; } kit_field; /* cursor: a byte of text, -1 none. The part around the cursor is shown */
 void kit_field_draw(paper *, const kit_field *);
 int  kit_field_hit(const kit_field *, int x, int y);           /* the byte of the text the finger means. Nothing turns dark */

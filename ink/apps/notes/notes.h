@@ -12,7 +12,6 @@ enum { MOST = 2000,                                 /* notes in the list; of mor
        LIST_PAD = -2, PAD = 4,                      /* v1.0: the first row at 214, a note at 220 */
        TEXT_PX = 40, TEXT_ROW = 54, TITLE_PX = 54, TITLE_ROW = 70, TITLE_GAP = 14,
        TAIL = 3 * TEXT_ROW,                         /* free rows under the text, so that he never writes on the very last one */
-       TOOLS_W = 472,                               /* a swiped row: so much at its right is for its tools */
        SAVE_MS = 2000, AGAIN_MS = 10000, WORD_MS = 1500, LINE_MS = 8000 };
 enum { LIST, NOTE };
 enum { COPY, CUT, PASTE, ASK, SHARE, ALL, ITEMS };       /* the menu of marked words */

@@ -15,7 +15,8 @@ box line_box(const files *n) { return (box){0, TOP, page_w(n), LINE_H}; }
 static box undo_box(const files *n) { return (box){page_w(n) - EDGE - UNDO_W, TOP + 6, UNDO_W, LINE_H - 12}; }
 box field_box(const files *n) { return (box){EDGE, TOP + LINE_H + 40, wide(n), FIELD_H}; }
 box row_box(const files *n, int i) { return (box){0, LIST_PAD + i * KIT.row_two, page_w(n), KIT.row_two}; }
-static box row_tool(const files *n, int i, int delete) { return (box){page_w(n) - (delete ? 246 : 450), LIST_PAD + i * KIT.row_two + 44, 190, 90}; }
+/* The buttons of a swiped row end where every row ends. What is the system's cannot be deleted: there Share stands alone at the right. */
+static box row_tool(const files *n, int i, int delete) { return (box){page_w(n) - KIT.right - (delete || n->item[i].locked ? 190 : 394), LIST_PAD + i * KIT.row_two + KIT.row_two / 2 - 42, 190, 90}; }
 int trash_row(const files *n, int i) { return n->page == LIST && !n->moving && !n->choosing && !strcmp(n->dir, n->fs.root) && i == n->many; }
 int rows_of_list(const files *n) { return n->page == TRASH ? n->junk_many : n->many + (trash_row(n, n->many) ? 1 : 0); }
 int files_rows(const files *n) {
@@ -129,7 +130,7 @@ static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int
     static const kit_pic no_pic = {0, 0, 0, 0, nothing}; /* moves the words aside: the place is for the mark */
     kit_row row = *r;
     char name[200], second[200];
-    int y = row_box(n, i).y - from, room = page_w(n) - TOOLS_W - 74, choosing = n->page == TRASH || n->choosing;
+    int y = row_box(n, i).y - from, room = tools ? row_tool(n, i, 0).x - KIT.words_x - 24 : 0, choosing = n->page == TRASH || n->choosing;
     if (choosing) row.pic = &no_pic, row.sign = 0;
     if (tools) kit_fit(KIT_BOLD, KIT.name_px, row.name, room, name, sizeof name), kit_fit(KIT_PLAIN, KIT.second_px, row.second, room, second, sizeof second), row.name = name, row.second = second, row.right = 0;
     kit_row_draw(p, y, from, &row);

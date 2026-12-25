@@ -42,7 +42,7 @@ box words_seconds(house *h, int second) {
     return b;
 }
 void words_rooms(const house *h, uint8_t *page) {
-    static const char *const name[ROOMS] = {"Web", "Sonnet", "Books", "Notes", "Terminal", "Files", "Settings", "Sketch", "Clock", "Video", "Illusions"};
+    static const char *const name[ROOMS] = {"Web", "Claude", "Books", "Notes", "Terminal", "Files", "Settings", "Sketch", "Clock", "Video", "Illusions"};
     pen_on(page, h->w, h->w, h->h), pen_seed(700);
     for (int i = 0; i < ROOMS; i++) {
         box b = house_room(h, i);

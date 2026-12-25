@@ -1,6 +1,6 @@
 /* draw.c: what he sees of Sonnet, and where each thing is. Places and sizes are those of v1.0; all looks come from kit/ and from text/talk.c. */
 #include "sonnet.h"
-#include "crab.h"
+#include "../../crab/crab.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -17,16 +17,18 @@ box window_box(const sonnet *s) {
     box free = ink_free(s->a);
     return (box){0, y, free.w, free.h - (s->page == TALK ? TYPE_ROOM : 0) - y};
 }
-box type_box(const sonnet *s) { return (box){text_left(s->a), s->page == RENAME ? NAME_Y : ink_free(s->a).h - TYPE_ROOM + 8, text_wide(s->a), TYPE_H}; }
+enum { CHOICE_W = 280 };
+box type_box(const sonnet *s) { return s->page == RENAME ? (box){text_left(s->a), NAME_Y, text_wide(s->a), TYPE_H} : (box){text_left(s->a), ink_free(s->a).h - TYPE_ROOM + 8, text_wide(s->a) - CHOICE_W - 14, TYPE_H}; }
+box choice_box(const sonnet *s) { return (box){text_left(s->a) + text_wide(s->a) - CHOICE_W, ink_free(s->a).h - TYPE_ROOM + 8, CHOICE_W, TYPE_H}; }
 box row_box(const sonnet *s, int i) { return (box){0, i * KIT.row_one, ink_all(s->a).w, KIT.row_one}; }
 int paper_rows(const sonnet *s) {
     int h = window_box(s).h, rows = s->page == LIST ? s->k.many * KIT.row_one : s->page == TALK && s->said.t.len ? 2 * PAD + talk_rows(&s->said) * TALK_ROW : 0;
     return rows > h ? rows : h;
 }
-kit_field type_field(const sonnet *s) { return (kit_field){.at = type_box(s), .text = s->typed, .hint = s->page == RENAME ? "A name for this talk" : "Ask Sonnet", .cursor = s->keys ? s->line.cur : -1}; }
+kit_field type_field(const sonnet *s) { return (kit_field){.at = type_box(s), .text = s->typed, .hint = s->page == RENAME ? "A name for this talk" : "Ask Claude", .cursor = s->keys ? s->line.cur : -1}; }
 static kit_head head(const sonnet *s) {
     if (s->page == RENAME) return (kit_head){.title = "Rename", .tool = {0, "Cancel", "Save"}, .w = ink_all(s->a).w};
-    return (kit_head){.title = "Sonnet", .tool = {0, 0, s->page == TALK && s->answering && s->computer ? "Stop" : "+ New talk"}, .w = ink_all(s->a).w};
+    return (kit_head){.title = "Claude", .tool = {0, 0, s->page == TALK && s->answering && s->computer ? "Stop" : "+ New talk"}, .w = ink_all(s->a).w};
 }
 
 /* ---- what lies over the paper ---- */
@@ -36,9 +38,29 @@ static kit_menu menu_of(const sonnet *s, const char *tool[DOS]) {
     for (int i = 0; i < s->menu_n; i++) tool[i] = tool_name[s->menu[i]];
     return (kit_menu){.thing = s->thing, .tool = tool, .n = s->menu_n, .w = 330};
 }
+static const char *const model_name[MODELS] = {"Haiku", "Sonnet", "Opus"}, *const effort_name[EFFORTS] = {"Low", "Medium", "High", "Extra", "Max"};
+static kit_pick pick_of(const sonnet *s, kit_group g[2]) {
+    g[0] = (kit_group){"Model", model_name, MODELS, s->which.model}, g[1] = (kit_group){"Effort", effort_name, EFFORTS, s->which.effort};
+    return (kit_pick){.thing = choice_box(s), .group = g, .n = 2};
+}
+/* The model's name, and five steps for how long it may think: as many are full as he has chosen. */
+static void choice_draw(const sonnet *s, paper *p) {
+    const box b = choice_box(s), f = kit_front(b, kit_deep(b.h));
+    kit_button(p, b, "", KIT_FREE);
+    kit_hand(p, model_name[s->which.model], (float)f.x + 20, (float)f.y + (float)f.h / 2 + 17, 34, KIT_LEFT);
+    kit_pen k = kit_take(p, 71);
+    k.calm = 1;
+    for (int i = 0; i < EFFORTS; i++) {
+        const float x = (float)(f.x + f.w - 88 + i * 15), foot = (float)f.y + (float)f.h / 2 + 18, h = (float)(10 + i * 7);
+        kit_shape(&k, KIT_P({x, foot - h}, {x + 9, foot - h}, {x + 9, foot}, {x, foot}), 2.4f, i <= s->which.effort);
+    }
+}
 box over_box(const sonnet *s) {
     const char *tool[DOS];
     paper g = glass(s);
+    kit_group two[2];
+    const kit_pick pick = pick_of(s, two);
+    if (s->picks) return kit_pick_changed(&g, &pick);
     kit_menu m = menu_of(s, tool);
     return s->asks ? kit_ask_changed(&g, &(kit_ask){.thing = s->thing}) : s->menu_n ? kit_menu_changed(&g, &m) : s->word_until ? s->word_at : (box){0, 0, 0, 0};
 }
@@ -46,7 +68,8 @@ static void over(const sonnet *s, paper *p) {
     const char *tool[DOS];
     paper q = glass(s);
     q.px = p->px, q.clip = p->clip;
-    if (s->asks) kit_ask_draw(&q, &(kit_ask){.thing = s->thing});
+    if (s->picks) { kit_group two[2]; const kit_pick pick = pick_of(s, two); kit_pick_draw(&q, &pick); }
+    else if (s->asks) kit_ask_draw(&q, &(kit_ask){.thing = s->thing});
     else if (s->menu_n) {
         kit_menu m = menu_of(s, tool);
         box all = q.clip, b = kit_menu_box(&q, &m), t = s->thing;
@@ -65,10 +88,16 @@ static void when_words(char *out, size_t room, time_t t) {
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, room, "yesterday");
     else strftime(out, room, a.tm_year == b.tm_year ? "%-d %b" : "%-d %b %Y", &a);
 }
+box crab_box(int move) { return crab_covers(move, CRAB_X, CRAB_FOOT, CRAB_BIG); }
+box hunt_box(const sonnet *s) { return crab_covers(CRAB_SEARCHES, ink_all(s->a).w / 2, HUNT_FOOT, HUNT_BIG); }
 int hunts(const sonnet *s) { return s->page == LIST && !s->k.many && !s->k.raw_n && !s->computer; }
 static void list_rows(const sonnet *s, paper *p, int from, int to) {
     if (!s->k.many) kit_empty(p, (box){0, -from, p->w, 600}, s->computer || s->k.raw_n ? "No talks yet. Tap + New talk to begin one." : "Your talks are on your computer. It isn't connected.", CRAB_X);
-    if (hunts(s)) act_draw(p, ACT_WIFI, s->hunt.picture, p->w / 2, HUNT_FOOT - from, HUNT_DOT);
+    if (hunts(s)) {
+        const int foot = HUNT_FOOT - from, middle = p->w / 2;
+        kit_rule(p, middle - 300, middle + 300, foot + 3, KIT.pen_hold, 620);
+        crab_draw(p, s->hunt.move ? s->hunt.move - 1 : -1, s->hunt.picture, middle, foot, HUNT_BIG);
+    }
     for (int i = from / KIT.row_one; i < s->k.many && row_box(s, i).y < to; i++) {
         const talk_item *t = &s->k.item[i];
         char when[40];
@@ -92,16 +121,15 @@ static void talk_strip(sonnet *s, paper *p, int from, int to) {
 
 /* ---- both ---- */
 
-void sonnet_strip(ink_app *a, paper *p, int from, int to) { sonnet *s = a->me; if (s->page == LIST) { list_rows(s, p, from, to); if (hunts(s) && s->hunt.act) { box b = act_box(ACT_WIFI, p->w / 2, HUNT_FOOT, HUNT_DOT); ink_look(a, INK_FILM, (box){b.x, b.y - from, b.w, b.h}); } } else if (s->page == TALK) talk_strip(s, p, from, to); }
+void sonnet_strip(ink_app *a, paper *p, int from, int to) { sonnet *s = a->me; if (s->page == LIST) { list_rows(s, p, from, to); if (hunts(s) && s->hunt.move) { box b = hunt_box(s); ink_look(a, INK_FILM, (box){b.x, b.y - from, b.w, b.h}); } } else if (s->page == TALK) talk_strip(s, p, from, to); }
 void sonnet_draw(ink_app *a, paper *p, box part) {
     sonnet *s = a->me;
     char fit[400];
     if (part.y < TOP) {
         kit_head h = head(s);
         kit_header(p, &h);
-        if (s->act.act) act_draw(p, s->act.act - 1, s->act.picture, CRAB_X, crab_feet(), ACT_DOT), ink_look(a, INK_FILM, act_box(s->act.act - 1, CRAB_X, crab_feet(), ACT_DOT));
-        else if (s->page != RENAME) crab_draw(p, s->waves - 1);
-        if (s->waves) ink_look(a, INK_FILM, crab_box());
+        if (s->page != RENAME) crab_draw(p, s->asleep ? CRAB_SLEEPS : s->crab.move - 1, s->asleep ? crab_pictures(CRAB_SLEEPS) - 1 : s->crab.picture, CRAB_X, CRAB_FOOT, CRAB_BIG);
+        if (s->crab.move) ink_look(a, INK_FILM, crab_box(s->crab.move - 1));
     }
     if (has_line(s) && part.y < TOP + LINE_H && part.y + part.h > TOP) {
         int at = keep_find(&s->k, s->id), says = s->says[0] != 0, x = s->page == LIST ? KIT.edge : text_left(a); /* over a talk it stands where its words begin */
@@ -112,12 +140,19 @@ void sonnet_draw(ink_app *a, paper *p, box part) {
     }
     if (s->page == TALK) kit_bare(p, (box){0, ink_free(a).h - TYPE_ROOM, p->w, TYPE_ROOM});
     if (s->page != LIST) { kit_field f = type_field(s); kit_field_draw(p, &f); }
+    if (s->page == TALK) choice_draw(s, p);
     over(s, p);
 }
 int sonnet_hit(sonnet *s, int x, int y, int row, box *dark, int *which) {
     const char *tool[DOS];
     paper g = glass(s);
     *which = 0, *dark = (box){0, 0, 0, 0};
+    if (s->picks) {
+        kit_group two[2];
+        const kit_pick pick = pick_of(s, two);
+        *which = kit_pick_hit(&g, &pick, x, y, dark);
+        return *which == -1 ? HIT_NONE : HIT_PICK;
+    }
     if (s->asks) return kit_ask_hit(&g, &(kit_ask){.thing = s->thing}, x, y, dark) == 1 ? HIT_YES : HIT_NO; /* beside it is no, too */
     if (s->menu_n) { kit_menu m = menu_of(s, tool); return (*which = kit_menu_hit(&g, &m, x, y, dark)) < 0 ? HIT_NONE : HIT_MENU; }
     if (row >= 0) {
@@ -127,10 +162,11 @@ int sonnet_hit(sonnet *s, int x, int y, int row, box *dark, int *which) {
         return HIT_ROW;
     }
     if (s->undo[0] && !kit_hit(undo_box(s), x, y)) { *dark = undo_box(s); return HIT_UNDO; }
+    if (s->page == TALK && !kit_hit(choice_box(s), x, y)) return *dark = choice_box(s), HIT_CHOICE;
     kit_field f = type_field(s);
     if (s->page != LIST && (*which = kit_field_hit(&f, x, y)) >= 0) return HIT_TYPE;
     kit_head h = head(s);
-    if (s->page != RENAME && box_has(crab_box(), x, y)) return HIT_CRAB;
+    if (s->page != RENAME && box_has(crab_box(CRAB_WAVES), x, y)) return HIT_CRAB;
     int part = y < TOP ? kit_header_hit(&h, x, y, dark) : -1;
     if (part < 1) return part ? HIT_NONE : HIT_BACK;
     if (s->page == RENAME) return part == 2 ? HIT_CANCEL : HIT_SAVE;

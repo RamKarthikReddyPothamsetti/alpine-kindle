@@ -292,10 +292,11 @@ void kit_shadow(paper *p, box b) { /* so that he sees where the sheet ends. What
     }
 }
 /* His rule: the tools for one thing open right beside that thing: below it, above it without room. Only where neither has room (many tools on a turned page) they lie at the end of the page. */
-static box beside(const paper *p, box thing, int rows, int w, int where, int top) {
+static int rows_high(int rows) { return rows * KIT.menu_row + 2 * KIT.menu_pad; }
+static box beside(const paper *p, box thing, int h, int w, int where, int top) {
     /* What belongs to a button of the header begins below the feet of whoever sits on it, in every app (his, 25 Dec 2026). */
     const int under = thing.y == KIT.top + 40 && thing.h == KIT.button ? KIT.header + 16 : thing.y + thing.h + KIT.menu_away;
-    int h = rows * KIT.menu_row + 2 * KIT.menu_pad, below = under + h + 12 <= p->h, x = where - w / 2;
+    int below = under + h + 12 <= p->h, x = where - w / 2;
     if (x + w > p->w - KIT.edge) x = p->w - KIT.edge - w;
     if (x < KIT.edge) x = w > p->w - 2 * KIT.edge ? (p->w - w) / 2 : KIT.edge;
     int above = thing.y - KIT.menu_away - h, y = below ? under : above >= top + 8 ? above : p->h - h - 12;
@@ -317,7 +318,7 @@ static void bubble(paper *p, box b, box thing, int where) {
     kit_lines(&k, KIT_P({t - e, y}, {(float)where, far}, {t + e, y}), KIT.pen_sheet * .9f, 1, 1);
 }
 static int points_at(int where, box thing) { return where ? where : thing.x + thing.w / 2; }
-box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, m->n, m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing), m->top); }
+box kit_menu_box(const paper *p, const kit_menu *m) { return beside(p, m->thing, rows_high(m->n), m->w ? m->w : KIT.menu_w, points_at(m->where, m->thing), m->top); }
 static box changed(const paper *p, box b, box thing) { return box_cut(grown(box_join(b, thing), 14), (box){0, 0, p->w, p->h}); }
 box kit_menu_changed(const paper *p, const kit_menu *m) { return changed(p, kit_menu_box(p, m), m->thing); }
 void kit_menu_draw(paper *p, const kit_menu *m) {
@@ -339,7 +340,7 @@ int kit_menu_hit(const paper *p, const kit_menu *m, int x, int y, box *dark) {
     return i;
 }
 static const char *asks(const kit_ask *a) { return a->question ? a->question : "Are you sure?"; }
-static box ask_box(const paper *p, const kit_ask *a) { const int need = kit_width(KIT_BOLD, 34, asks(a)) + 72; return beside(p, a->thing, 2, need > KIT.menu_w ? need : KIT.menu_w, points_at(0, a->thing), a->top); }
+static box ask_box(const paper *p, const kit_ask *a) { const int need = kit_width(KIT_BOLD, 34, asks(a)) + 72; return beside(p, a->thing, rows_high(2), need > KIT.menu_w ? need : KIT.menu_w, points_at(0, a->thing), a->top); }
 static void ask_buttons(box b, box two[2]) { int w = (b.w - 68) / 2; two[0] = (box){b.x + 26, b.y + 96, w, 82}, two[1] = (box){b.x + 42 + w, b.y + 96, w, 82}; }
 box kit_ask_changed(const paper *p, const kit_ask *a) { return changed(p, ask_box(p, a), a->thing); }
 void kit_ask_draw(paper *p, const kit_ask *a) {
@@ -357,6 +358,30 @@ int kit_ask_hit(const paper *p, const kit_ask *a, int x, int y, box *dark) {
     if (n < 0) return -1;
     tell(dark, two[n]);
     return !n;
+}
+
+enum { GROUP_NAME = 62, GROUP_H = 84, GROUP_ALL = GROUP_NAME + GROUP_H + 14, GROUP_GAP = 14 };
+static box pick_box(const paper *p, const kit_pick *k) { const int w = p->w - 2 * KIT.edge; return beside(p, k->thing, k->n * GROUP_ALL + 44, w < 960 ? w : 960, points_at(0, k->thing), k->top); }
+static box pick_button(box b, const kit_group *g, int of, int i) { const int all = b.w - 56 - DEEP_MENU, w = (all - (g->n - 1) * GROUP_GAP) / g->n; return (box){b.x + 28 + i * (w + GROUP_GAP), b.y + 18 + of * GROUP_ALL + GROUP_NAME, w, GROUP_H}; }
+box kit_pick_changed(const paper *p, const kit_pick *k) { return changed(p, pick_box(p, k), k->thing); }
+void kit_pick_draw(paper *p, const kit_pick *k) {
+    const box b = pick_box(p, k);
+    bubble(p, b, k->thing, points_at(0, k->thing));
+    for (int g = 0; g < k->n; g++) {
+        kit_hand(p, k->group[g].name, (float)b.x + 30, (float)(b.y + 18 + g * GROUP_ALL + GROUP_NAME - 14), 32, KIT_LEFT);
+        for (int i = 0; i < k->group[g].n; i++) kit_button(p, pick_button(b, k->group + g, g, i), k->group[g].label[i], i == k->group[g].on ? KIT_ON : KIT_FREE);
+    }
+}
+int kit_pick_hit(const paper *p, const kit_pick *k, int x, int y, box *dark) {
+    const box b = pick_box(p, k);
+    if (!box_has(b, x, y)) return -1;
+    for (int g = 0; g < k->n; g++) {
+        box all[16];
+        for (int i = 0; i < k->group[g].n; i++) all[i] = pick_button(b, k->group + g, g, i);
+        const int i = kit_nearest(all, k->group[g].n, x, y);
+        if (i >= 0) return tell(dark, all[i]), 16 * g + i;
+    }
+    return -2;
 }
 
 /* ---- text field ---- */

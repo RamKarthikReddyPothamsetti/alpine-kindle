@@ -209,7 +209,7 @@ def test_protected():
     name_it(s, 0, 'Docs', 'Papers'); same(s.names()[1], 'Docs', 'the folder with a key in it is not renamed'); ok(told(s), 'and he is told')
     quiet(s); a = s.page(); s.hold(400, ROW(1)); s.rests(); s.tap(*MENU(1, 1)); s.rests(); ok(s.page() == a, 'the system\'s folder has no Rename in its menu: where it would be, nothing happens')
     s.tap(536, ROW(5)); s.rests(); same(s.where(), 'list ~', 'a key is not opened'); same(keep(), before, 'nothing of the system\'s was touched')
-    quiet(s); s.swipe(900, ROW(2), 500, ROW(2)); s.rests(); p = s.page(); ok(dark(p, 626, 640, 806, 706) > 600 and dark(p, 830, 640, 1010, 706) < 300, 'a swiped system folder shows Share and no Delete (the squares of the paper are about 150 dots here)'); quiet(s)
+    quiet(s); s.swipe(900, ROW(2), 500, ROW(2)); s.rests(); p = s.page(); ok(dark(p, 806, 640, 984, 706) > 600 and dark(p, 560, 640, 780, 706) < 20, 'a swiped system folder shows Share at the right, and no Delete'); quiet(s)
     s.make('mine.txt', 'm'); quiet(s); s.rests(); s.hold_menu(3, MOVE); s.rests(); s.tap(400, ROW(2)); s.rests(); s.tap(*HERE); s.rests(); same(s.read('mine.txt'), 'm', 'nothing can be moved into it'); over(s)
 
 def test_arrive():

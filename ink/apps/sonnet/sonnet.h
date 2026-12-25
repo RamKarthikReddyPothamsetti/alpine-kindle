@@ -4,9 +4,10 @@
  * How a talk looks is text/talk.c, as in the sheet "Ask". The computer answers: Ink passes on what we say (ASK and ASKED, app/PROTOCOL.md). */
 #ifndef SONNET_H
 #define SONNET_H
-#include "../../acts/acts.h"
+#include "../../crab/crab.h"
 #include "shape.h"
 #include "../../line/line.h"
+#include "../../line/choice.h"
 #include "../../text/talk.h"
 #include "keep.h"
 
@@ -16,10 +17,11 @@ enum { TOP = 216, LINE_H = 58,                 /* the paper begins under the fee
        TYPE_H = 84, TYPE_ROOM = 104,           /* the line to type in, and the room it takes with what is around it */
        ANSWER = 1 << 18,                       /* bytes of an answer that is being written */
        QUOTE = 240,                            /* bytes of a passage that are shown; the computer has all of it */
+       NAP_MS = 60000,                          /* so long nobody touches the page, and the crab falls asleep */
        SHOWS_MS = 300, SAVER_MS = 1500, WORD_MS = 1500, LINE_MS = 8000 };
 enum { LIST, TALK, RENAME };
 enum { DO_COPY, DO_ASK, DO_SHARE, DO_RENAME, DO_SHARE_ALL, DO_REMOVE, DOS };
-enum { HIT_NONE, HIT_BACK, HIT_NEW, HIT_STOP, HIT_CANCEL, HIT_SAVE, HIT_ROW, HIT_TYPE, HIT_PAPER, HIT_MENU, HIT_UNDO, HIT_YES, HIT_NO, HIT_CRAB };
+enum { HIT_NONE, HIT_BACK, HIT_NEW, HIT_STOP, HIT_CANCEL, HIT_SAVE, HIT_ROW, HIT_TYPE, HIT_PAPER, HIT_MENU, HIT_UNDO, HIT_YES, HIT_NO, HIT_CRAB, HIT_CHOICE, HIT_PICK };
 
 typedef struct {
     ink_app *a;
@@ -40,8 +42,9 @@ typedef struct {
     char sent_id[ID], sent[ASK_MOST + 1];      /* a question Ink has not given a number yet */
 
     int menu[DOS], menu_n, holds; box thing; int row; /* the open menu and what it belongs to (row: of the list, -1: words); a finger is choosing words */
-    int here, waves; double wave_at; act_play act, hunt; int next_act; /* what a tap on him sets off (acts/), and the crab who looks for the computer */
+    int here; crab_play crab, hunt; int next_move, asleep; double nap; /* the crab in the header, and the one that looks for the computer; what the next tap on it sets off */
               /* he sees Sonnet; the crab on the header greets him: which picture, from 1; 0: it stands. When the next one comes */
+    choice which; int picks;                   /* which Claude, and how long it thinks; the buttons for it are open */
     int asks;                                  /* instead of the menu: whether to remove it */
     char says[160], undo[ID]; double says_until; /* the line under the header, for a while; with "Undo" for this talk */
     box word_at; double word_until;            /* "Copied" */
@@ -53,6 +56,7 @@ typedef struct {
 box  window_box(const sonnet *);
 box  type_box(const sonnet *);
 box  says_box(const sonnet *);
+box  choice_box(const sonnet *);               /* at the end of the line he types in */
 box  over_box(const sonnet *);                 /* the menu, the question or the word, with all it covers; empty: none */
 box  row_box(const sonnet *, int i);                           /* in rows of the paper */
 int  paper_rows(const sonnet *);
@@ -60,5 +64,9 @@ kit_field type_field(const sonnet *);
 int  sonnet_hit(sonnet *, int x, int y, int row, box *dark, int *which); /* HIT_...; which: the row, or the line of the menu */
 void sonnet_draw(ink_app *, paper *, box part);
 void sonnet_strip(ink_app *, paper *, int from, int to);
+enum { CRAB_X = 600, CRAB_FOOT = 183, HUNT_FOOT = 850 };
+#define CRAB_BIG .7f
+#define HUNT_BIG 1.5f
+box  crab_box(int move); box hunt_box(const sonnet *);
 int  hunts(const sonnet *); /* nothing is here, and the computer is not: he looks for it */
 #endif

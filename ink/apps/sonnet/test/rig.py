@@ -1,4 +1,4 @@
-"""One Ink on a pretend screen (core/sim.c) with Sonnet in it, and a computer with a stand-in for Claude whose line can be cut, for the tests and the pictures. All talks are made up."""
+"""One Ink on a pretend screen (core/sim.c) with the app Claude in it, and a computer with a stand-in for Claude whose line can be cut, for the tests and the pictures. All talks are made up."""
 import os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__)); INK = os.path.join(HERE, '../../..'); ROOT = os.path.join(INK, '..')
 sys.path.insert(0, INK + '/line/test')
@@ -6,6 +6,8 @@ import computer, line
 W, H = 1072, 1448
 TOP, NAME, ROW_ONE, ROW, PAD = 216, 58, 112, 54, 24                             # sonnet.h, text/talk.h, kit/parts.c
 TOOL, BACK, ENTER, TYPE, TYPE_KEYS = (920, 119), (80, 119), (910, 1266), (500, 1390), (500, 790)
+CHOICE = (893, 1394)                                                            # the model and its steps, at the end of the line he types in; above it the buttons
+MODEL, EFFORT = [(x, 1076) for x in (228, 531, 834)], [(x, 1236) for x in (168, 350, 532, 714, 896)]
 free_port = computer.free_port
 
 class Wire:
@@ -65,7 +67,7 @@ class Sim:
             with open(self.dir + '/apps.txt', 'w') as f: f.write(''.join('%s new %s/%s\n' % (a, self.dir, a) for a, b in apps))
             open(self.dir + '/panel', 'w').close(); os.mkdir(self.dir + '/n'); open(self.dir + '/n/a.txt', 'w').write('The river\nEvery spring the ferry carried bread across the river.\nNobody rowed it but Orla, who knew each stone.')
         self.own = self.dir + '/own'
-        e = dict(os.environ, INK_SONNET_OWN=self.own, INK_NOTES=self.dir + '/n', INK_NOTES_OWN=self.dir + '/no', INK_TRASH=self.dir + '/trash', INK_WORDS=self.dir + '/words', INK_LINE_PORT=str(port), INK_FONTS=os.environ.get('INK_FONTS', ROOT + '/third_party/inkwell-1.2.0/fonts'), **env)
+        e = dict(os.environ, INK_SONNET_OWN=self.own, INK_CLAUDE_FILE=self.dir + '/claude', INK_NOTES=self.dir + '/n', INK_NOTES_OWN=self.dir + '/no', INK_TRASH=self.dir + '/trash', INK_WORDS=self.dir + '/words', INK_LINE_PORT=str(port), INK_FONTS=os.environ.get('INK_FONTS', ROOT + '/third_party/inkwell-1.2.0/fonts'), **env)
         self.p = subprocess.Popen([bin + '/sim', self.dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.dir + '/err', 'a'), text=True, bufsize=1, env=e)
         self.rests()
         if dark: self.dark()
