@@ -97,6 +97,9 @@ static void over_draw(const files *n, paper *p, int from) {
 
 /* ---- what is hit ---- */
 
+/* A folder is a drawer (below), until he has swiped it. */
+static int is_drawer(const files *n, int i) { return n->page == LIST && !trash_row(n, i) && n->item[i].kind == KIND_FOLDER && i != n->swiped; }
+static box drawer_box(const files *n, int i) { const int up = i ? 0 : 8; box b = row_box(n, i); return (box){KIT.edge, b.y + up, b.w - 2 * KIT.edge, b.h - up}; }
 int files_hit(files *n, int x, int y, int row, box *dark, int *which) {
     char t[FS_NAME * 3];
     paper page = over_paper(n);
@@ -123,7 +126,7 @@ int files_hit(files *n, int x, int y, int row, box *dark, int *which) {
         int tool = kit_nearest((box[]){row_tool(n, i, 0), row_tool(n, i, 1)}, n->item[i].locked ? 1 : 2, x, row);
         if (tool >= 0) { *dark = row_tool(n, i, tool); return HIT_ROW_SHARE + tool; }
     }
-    *dark = row_box(n, i);
+    *dark = is_drawer(n, i) ? drawer_box(n, i) : row_box(n, i);
     return HIT_ROW;
 }
 
@@ -146,7 +149,8 @@ static void paint_row(files *n, paper *p, int i, int from, const kit_row *r, int
 static void drawer(files *n, paper *whole, int i, int from, const char *name, const char *many) {
     const box all = row_box(n, i);
     paper q = *whole, *p = &q;
-    box b = {KIT.edge, all.y - from + (i ? 0 : 8), page_w(n) - 2 * KIT.edge, all.h - (i ? 0 : 8)};
+    box b = drawer_box(n, i);
+    b.y -= from;
     const box plate = {b.x + 28, b.y + 26, b.w - 56, 84};
     const float m = b.x + b.w / 2.f, y = plate.y + plate.h + 32.f;
     const int choosing = n->choosing, x = choosing ? KIT.words_x : plate.x + 28, wide = kit_width(KIT_PLAIN, KIT.second_px, many), base = plate.y + plate.h / 2 + 14;
@@ -157,9 +161,10 @@ static void drawer(files *n, paper *whole, int i, int from, const char *name, co
     unsigned seed = 7;
     for (const char *c = name; *c; c++) seed = seed * 31 + (unsigned char)*c;
     kit_pen k = kit_take(p, seed % 4999 + 1);
-    kit_block(&k, b, 11, KIT.pen_hold, 0);
+    kit_block(&k, b, kit_deep(b.h), KIT.pen_hold, 0);
     kit_shape(&k, KIT_P({plate.x, plate.y}, {plate.x + plate.w, plate.y}, {plate.x + plate.w, plate.y + plate.h}, {plate.x, plate.y + plate.h}), 3, -1);
-    kit_shape(&k, KIT_P({m - 60, y - 6}, {m + 60, y - 6}, {m + 60, y + 7}, {m - 60, y + 7}), 2, 1);
+    if (n->item[i].locked) kit_disc(&k, m, y - 5, 10, 1), kit_shape(&k, KIT_P({m - 4, y}, {m + 4, y}, {m + 8, y + 18}, {m - 8, y + 18}), 1, 1); /* a keyhole: it is the system's */
+    else kit_shape(&k, KIT_P({m - 60, y - 6}, {m + 60, y - 6}, {m + 60, y + 7}, {m - 60, y + 7}), 2, 1);
     kit_fit(KIT_BOLD, KIT.name_px, name, plate.x + plate.w - 28 - wide - 30 - x, fit, sizeof fit), kit_type(p, KIT_BOLD, KIT.name_px, x, base, fit, kit_now()->text);
     kit_type(p, KIT_PLAIN, KIT.second_px, plate.x + plate.w - 28 - wide, base - 2, many, kit_now()->text);
     if (choosing) kit_check(p, KIT.picture_x, plate.y + plate.h / 2, n->chosen[i]);
@@ -182,7 +187,7 @@ static void list_rows(files *n, paper *p, int from, int to) {
             if (it->time) when_words(when, sizeof when, (time_t)it->time, now);
             r.name = name, r.second = second, r.right = when, r.sign = sign_of(it->kind, it->locked), tools = i == n->swiped ? (it->locked ? 1 : 2) : 0; /* what is the system's cannot be deleted: only Share */
         }
-        if (!trash_row(n, i) && n->item[i].kind == KIND_FOLDER && !n->item[i].locked && !tools) drawer(n, p, i, from, name, second);
+        if (is_drawer(n, i)) drawer(n, p, i, from, name, second);
         else paint_row(n, p, i, from, &r, tools);
     }
 }

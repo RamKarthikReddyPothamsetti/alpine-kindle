@@ -77,6 +77,11 @@ static int inked(const paper *p, int x0, int x1, int y0, int y1) { /* some dot o
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (abs(p->px[(long)y * p->stride + x] - kit_now()->board) > 120) return 1;
     return 0;
 }
+static int bare(const paper *p, int x0, int x1, int y0, int y1) { /* nothing of the pen in here; a dot of the squares behind it may be */
+    int n = 0;
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) n += inked(p, x, x + 1, y, y + 1);
+    return n * 3 < (x1 - x0) * (y1 - y0);
+}
 int kit_is_block(const paper *p, box b) { /* does a button lie in just this box? Its outer lines are there, and beside its cut corners there is nothing */
     const int d = kit_deep(b.h), n = (int)notch(d), r = b.x + b.w, end = b.y + b.h;
     if (b.w < 40 || b.h < 40 || b.x < 0 || b.y < 0 || r > p->w || end > p->h) return 0;
@@ -84,7 +89,7 @@ int kit_is_block(const paper *p, box b) { /* does a button lie in just this box?
         const int x = b.x + n + d + (b.w - 2 * n - 2 * d) * i / 8, y = b.y + n + d + (b.h - 2 * n - 2 * d) * i / 8;
         if (!inked(p, x, x + 1, b.y, b.y + 7) || !inked(p, x, x + 1, end - 7, end) || !inked(p, b.x, b.x + 7, y, y + 1) || !inked(p, r - 7, r, y, y + 1)) return 0;
     }
-    return !inked(p, b.x, b.x + n + d / 3, b.y, b.y + 2) && !inked(p, r - n - d / 3, r, end - 2, end);
+    return bare(p, b.x, b.x + n + d / 3, b.y, b.y + 2) && bare(p, r - n - d / 3, r, end - 2, end);
 }
 void kit_hollow(kit_pen *k, box b, int deep, float w) {
     const float n = notch(deep), e = w / 2 + .5f, x0 = b.x + e, y0 = b.y + e, x1 = b.x + b.w - e, y1 = b.y + b.h - e, d = deep, u = deep / 2;
