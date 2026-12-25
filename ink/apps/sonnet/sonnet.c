@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-enum { NO = 0x15, PIECE = 16, STOP, SAY_TALKS, SAY_TALK, SAY_USAGE = 23 }; /* line/PROTOCOL.md: here an answer ends, and the rest says why; live messages. The next ones are GONE, BACK and NAMED in keep.h */
+enum { NO = 0x15, LOOKS = 0x16, PIECE = 16, STOP, SAY_TALKS, SAY_TALK, SAY_USAGE = 23 }; /* line/PROTOCOL.md: here an answer ends, and the rest says why; here Claude searches the web; live messages. The next ones are GONE, BACK and NAMED in keep.h */
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static const char *from_env(const char *name, const char *usual) { const char *v = getenv(name); return v && *v ? v : usual; }
@@ -65,6 +65,12 @@ static int whole_letters(const char *t, int n) { /* n, or less when the last let
     return k + (c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1) > n ? k : n;
 }
 static int now_text(const sonnet *s) { const char *no = memchr(s->now, NO, (size_t)s->now_n); return no ? (int)(no - s->now) : whole_letters(s->now, s->now_n); }
+static char *now_seen(const sonnet *s, int n, int *k) { /* the first n bytes as he reads them: without the signs that Claude searches. Yours to free */
+    char *t = malloc((size_t)n + 1);
+    *k = 0;
+    for (int i = 0; t && i < n; i++) if (s->now[i] != LOOKS) t[(*k)++] = s->now[i];
+    return t;
+}
 static void note(sonnet *s, const char *t) { talk_add(&s->said, TALK_NOTE, t, (int)strlen(t)); }
 
 typedef struct { uint64_t ask; const char *text, *passage, *source, *why; int text_n, passage_n, source_n, why_n, open; } question; /* open: it has no answer yet */
@@ -83,11 +89,17 @@ static void answer_said(sonnet *s, question *q) { /* the end of what belongs to 
     if (q->open && !q->why_n) {
         int n = q->ask == s->live && q->ask ? now_text(s) : 0;
         if (!s->answering) s->answering = q->ask;
-        if (n) talk_add(&s->said, TALK_SAYS, s->now, n);
+        const int looks = n && s->now[n - 1] == LOOKS;
+        int k;
+        char *seen = now_seen(s, n, &k);
+        while (looks && k && seen[k - 1] == '\n') k--;
+        if (k) talk_add(&s->said, TALK_SAYS, seen, k);
+        free(seen);
         if (n && n < s->now_n && s->now[n] == NO) talk_add(&s->said, TALK_NOTE, s->now + n + 1, s->now_n - n - 1);
         else if (!q->ask) note(s, "This question has no answer."); /* from before v1.0 gave them numbers */
         else if (!s->computer) note(s, n ? "Your computer isn't connected. The rest comes as soon as it is." : "Your computer isn't connected. The question waits, and goes as soon as it is.");
-        else if (n) s->tail = 1;
+        else if (looks) note(s, "Claude is searching the web.");
+        else if (k) s->tail = 1;
         else note(s, "Claude is thinking.");
     } else if (q->ask == s->live) s->live = 0, s->now_n = 0; /* the talk has it now */
     if (q->why_n) talk_add(&s->said, TALK_NOTE, q->why, q->why_n);
@@ -128,9 +140,12 @@ static void refresh(sonnet *s) { /* the talk is another one now, but he stays wh
 static void grows(sonnet *s) { /* a bit more of the answer */
     s->due = 0;
     if (s->holds || s->menu_n || s->picks) { s->stale = 1; return; }
-    if (!s->tail || now_text(s) < s->now_n - 3) { refresh(s); return; }
+    if (!s->tail || now_text(s) < s->now_n - 3 || s->now[s->now_n - 1] == LOOKS) { refresh(s); return; }
     int from = PAD + (talk_rows(&s->said) - 1) * TALK_ROW;
-    talk_answer(&s->said, s->now, now_text(s)), s->rows = paper_rows(s), ink_grow(s->a, s->rows), ink_rows(s->a, from, s->rows);
+    int k;
+    char *seen = now_seen(s, now_text(s), &k);
+    if (!seen) return;
+    talk_answer(&s->said, seen, k), free(seen), s->rows = paper_rows(s), ink_grow(s->a, s->rows), ink_rows(s->a, from, s->rows);
     int place = place_for(s, s->a->place);
     if (place != s->a->place && s->follow >= 0) s->went = place, ink_go(s->a, place);
 }
@@ -466,6 +481,7 @@ static void piece(sonnet *s, uint64_t number, int at, const char *t) {
     if (number != s->live || !at) s->live = number, s->now_n = 0;
     if (at < 0 || at > s->now_n || at + n > ANSWER) return;
     memcpy(s->now + at, t, (size_t)n), s->now_n = at + n;
+    if (memchr(t, LOOKS, (size_t)n) && ink_saver(s->a) != 2) crab_does(s, CRAB_SEARCHES);
     if (!s->due) s->due = now_ms() + (ink_saver(s->a) ? SAVER_MS : SHOWS_MS), alarm_set(s);
 }
 static void numbered(sonnet *s, uint64_t number) { /* Ink has the question on its disk now, or it could not take it */

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stands in for the `claude` program in the tests: takes what answer.py gives it and answers as `claude -p --output-format stream-json` does. The last word of the
-question says how: limit, nothing, crash, slow (a word every 0.2 s), silent, long, mixed; usage: he says how much of the account is used. What it was given is written to claude.log in its HOME."""
+question says how: search, far (a long search), limit, nothing, crash, slow (a word every 0.2 s), silent, long, mixed; usage: he says how much of the account is used. What it was given is written to claude.log in its HOME."""
 import json, os, sys, time
 def out(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 def bit(t): out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})
@@ -14,6 +14,9 @@ out({"type": "system", "subtype": "init"})
 if act == "usage": out({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.41, "resetsAt": int(time.time()) + 7200}, "seven_day": {"utilization": 0.29, "resetsAt": int(time.time()) + 300000}}}})
 if act == "limit": out({"type": "result", "subtype": "success", "is_error": True, "result": "You have hit your usage limit"}); sys.exit(1)
 if act == "crash": bit("The beginning. "); sys.exit(3)
+if act in ("search", "far"):
+    bit("Let me look."); out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "WebSearch"}}}); time.sleep(.8 if act == "search" else 6)
+    out({"type": "stream_event", "event": {"type": "message_start"}}); bit("It is 7.4, says [LWN](https://lwn.net/x)."); out({"type": "result", "subtype": "success", "is_error": False, "result": "x"}); sys.exit(0)
 if act == "nothing": out({"type": "result", "subtype": "success", "is_error": False, "result": "Only at the end."}); sys.exit(0)
 if act == "silent": time.sleep(60)
 if act == "slow":

@@ -87,6 +87,13 @@ def test_writing():
     time.sleep(1); a = s.page(); time.sleep(1.2); b = s.page(); ok(a != b, 'the answer grows while it is written'); same(a[:TOP * W], b[:TOP * W], 'the header rests'); s.type('next'); ok(s.page() != b, 'he can type meanwhile')
     s.tap(*TOOL); until(lambda: c.answers() == 1, 'Stop ends it'); s.rests(still=.6); ok('word3' in last(c, 'one')['text'] and 'word50' not in last(c, 'one')['text'] and c.talks.load('one')['turns'][-2]['why'] == 'Stopped.', 'what was there is kept: %r' % c.talks.load('one')['turns'][-2:]); over(s, c)
 
+def test_search():
+    s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('Please search far'); until(lambda: c.asked(), 'an answer that needs a search'); time.sleep(3); a = s.page(); early = c.answers()
+    until(lambda: c.answers() == 1, 'it comes', 15); s.rests(still=.8); p = s.page(); same(early, 0, 'the first page was seen while it searched')
+    if os.environ.get('PICTURES'): [open('%s/%s.pgm' % (os.environ['PICTURES'], n), 'wb').write(b'P5 %d %d 255\n' % (W, len(x) // W) + x) for n, x in (('searches', a), ('found', p))]
+    ok(p != a and ink_in(a, 280, 1100) > 500, 'while it searches the page says so'); same(last(c, 'one')['text'], 'Let me look.\n\nIt is 7.4, says LWN.', 'nothing of the sign is in the talk')
+    until(lambda: '7.4, says LWN' in own(s, 'one.talk') and '\x16' not in own(s, 'one.talk'), 'nor here'); over(s, c)
+
 def test_two():
     s, c, w = started(ONE); s.tap(400, s.row(0)); s.ask('First be slow'); s.ask('Then be quick', keys=True); until(lambda: len(c.asked()) == 1, 'two questions, one after the other'); same(own(s, 'asked').count('\nThen be quick\n'), 1, 'the second waits, and is written down'); until(lambda: c.answers() == 2, 'both are answered', 25); s.rests(still=.6)
     same([t['text'][:14] for t in c.talks.load('one')['turns'][2:]], ['First be slow', 'word0 word1 wo', 'Then be quick', '# A short answ'], 'in their order'); ok('word59' in c.asked()[1]['text'], 'the second knows the first answer'); ok(not os.path.exists(s.own + '/asked'), 'nothing waits any more'); over(s, c)
@@ -257,7 +264,7 @@ if __name__ == '__main__':
     def run(name, test):
         t = time.time()
         try: test()
-        except Exception as e: ok(False, '%s: %r, line %s' % (name, e, [f.lineno for f in traceback.extract_tb(e.__traceback__)]))
+        except BaseException as e: ok(False, '%s: %r, line %s' % (name, e, [f.lineno for f in traceback.extract_tb(e.__traceback__)]))
         print('%s: %.1f s' % (name[5:], time.time() - t), flush=True)
     todo, lock = list(reversed(tests)), threading.Lock()
     def worker(): # a few at a time: many look at the clock

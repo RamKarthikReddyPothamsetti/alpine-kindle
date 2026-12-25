@@ -27,10 +27,13 @@ check("the answer, without the marks of Markdown: %r" % out, out == GOOD and cod
 l = log()[0]; import base64
 check("Claude got the picture whole", len(l["pictures"]) == 1 and base64.b64decode(l["pictures"][0]) == picture)
 check("and the passage, what is around it and the source", all(w in l["text"] for w in ("<passage>\nthe passage\n</passage>", "<page>\nwords before", "I am reading: A book, page 3")) and "Me: Explain the passage in plain words" in l["text"])
-check("it has no tools, no settings, no memory", l["args"][l["args"].index("--tools") + 1] == "" and "--strict-mcp-config" in l["args"] and l["args"][l["args"].index("--setting-sources") + 1] == "" and "--no-session-persistence" in l["args"])
+one = lambda w: l["args"].count(w) == 1 and l["args"][l["args"].index(w) + 1]
+check("it may search the web and nothing else; no settings, no memory", one("--tools") == "WebSearch" and one("--allowedTools") == "WebSearch" and one("--permission-mode") == "dontAsk" and not any("bypass" in a or "dangerously" in a for a in l["args"]) and "--strict-mcp-config" in l["args"] and l["args"][l["args"].index("--setting-sources") + 1] == "" and "--no-session-persistence" in l["args"])
 check("nothing of our own world, and an empty folder: %s" % l["env"], "SECRET" not in l["env"] and "ASK_TALKS" not in l["env"] and l["cwd"] == [])
 t = json.load(open(folder + "/aa11.json"))
 check("the talk is kept as v1.0 reads it", t["title"] == "Explain: the passage" and [(n["who"], n["text"]) for n in t["turns"]] == [("me", "Explain"), ("ai", GOOD)] and oct(os.stat(folder + "/aa11.json").st_mode)[-3:] == "600")
+found = ask(77, talk="se77", question="Please search"); at77 = json.load(open(folder + "/se77.json"))["turns"][-1]["text"]
+check("a search: a sign in what goes out, a paragraph of its own behind it: %r" % found[0], found == ("Let me look.\n\x16\nIt is 7.4, says LWN.", 0)); check("and no sign of it in the talk: %r" % at77, at77 == "Let me look.\n\nIt is 7.4, says LWN.")
 n = len(log()); check("the same question again is not asked again", ask(1, talk="aa11", question="Explain", passage="the passage") == (GOOD, 0) and len(log()) == n and len(talks.load("aa11")["turns"]) == 2)
 ask(2, talk="aa11", question="And then?"); l = log()[-1]
 check("the next question carries the talk, the page and the picture", "AI: # A short answer" in l["text"] and "words before" in l["text"] and l["text"].endswith("Me: And then?") and len(l["pictures"]) == 1)

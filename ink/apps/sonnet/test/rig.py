@@ -51,7 +51,7 @@ class Mac(computer.Computer):
         line.Line = noted
         try: super().__init__(port, claude=True)
         finally: line.Line = real
-    def goes(self): self.line.stop(); self.thread.join(8)
+    def goes(self): self.line.stop(); self.thread.join(8); self.line.lock.close() # a real one is a program of its own: its lock goes with it
     def comes(self): a, k = self.made; self.line = line.Line(*a, **k); self.thread = threading.Thread(target=self.line.run, daemon=True); self.thread.start()
     def talk(self, id, title, *said, when=None): # he, Sonnet, he ...
         self.talks.save({'id': id, 'title': title, 'when': int(when or time.time()), 'turns': [{'who': 'ai' if i % 2 else 'me', 'text': t} for i, t in enumerate(said)]})

@@ -18,7 +18,7 @@ RINGS = 3                                       # on STATE: a timer or an alarm 
 CHUNK, FLOOR, TOP, CREDIT, OUT = 4096, 8192, 1 << 20, 65536, 16384
 WEIGHT = {PAGE: 4, FILM: 4, FILE: 1}
 THINGS = (CLIP, ASK, FILE)
-NO = b"\x15"                                    # in an answer: here it ends, and the rest says why
+NO, LOOKS = b"\x15", b"\x16"                      # in an answer: here it ends, and the rest says why; here Claude searches the web
 ROOM = {KEYS: 1 << 16, STATE: 1 << 16, PAGE: 1 << 20, FILM: 1 << 20, ASK: 1 << 18}      # bytes that may wait here, per live channel
 HEAD, BIG = struct.Struct("<HBB"), 1 << 22      # BIG: the longest message we put together
 SYSTEM = os.environ.get("LINE_SYSTEM") or ("mac" if sys.platform == "darwin" else "linux")
@@ -330,6 +330,7 @@ class Line:
         if bad and tries < 3 and not stopped: self.ask_again[n] = now + 5 * tries, tries; return
         self.answered(n, bytes(text) if not bad else bytes(text) + NO + b"Stopped." if stopped else NO + b"Your computer couldn't answer.")
     def answered(self, n, text):
+        text = text.replace(LOOKS, b"")
         keep.put(self.state, ASK, n[:16], text, id=int(n[:16], 16) | 1 << 63)   # always the same id: answered twice after a crash, it arrives once
         keep.step(); os.unlink(os.path.join(self.keeper.asks, n)); shutil.rmtree(os.path.join(self.keeper.asks, n[:-4] + ".d"), ignore_errors=True); self.ask_again.pop(n, None)
 
