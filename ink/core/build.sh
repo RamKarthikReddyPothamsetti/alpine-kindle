@@ -74,6 +74,7 @@ go $CC -o "$OUT/power_test" test/power_test.c power_pretend.c $CORE -lm
 go $CC -I../glass -o "$OUT/leave_test" test/leave_test.c ../glass/glass_sim.c power_pretend.c $CORE -lm
 go $CC -I../glass -o "$OUT/mouse_test" test/mouse_test.c ../glass/glass_sim.c power_pretend.c $CORE -lm
 go $CC -o "$OUT/bench" test/bench.c film.c half.c near.c mouse.c ${GLASS#* } zoom.c view.c turn.c look.c roll.c ../png/png.c ../app/wire.c $KIT -lm
+[ "$1" = mac ] || go $CC -o "$OUT/last" ../last/last.c ${GLASS} ../glass/glass_fb.c -lm # the last screen before a restart or a shutdown; its pictures: last/last.sh
 [ "$1" = mac ] || go $CC -o "$OUT/ink" kindle.c world.c power_kindle.c $CORE ../glass/glass_fb.c ../touch/touch_dev.c -lm
 wait
 rm -f "$OUT"/vterm-*.o "$OUT"/chess-people.o

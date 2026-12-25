@@ -34,7 +34,7 @@ function draw(o = {}) {
   if (o.pile) pile(o.pile); clock(t, o.parts, o.fall); if (night) { P.reseed(620); moon(); }
   P.reseed(610); if (o.top !== null) above(t, Math.min(5, (o.parts || [9])[0]), o.top || {}); // he sleeps through everything; the blocks lift him
   if (o.date !== '') write(o.date || 'Friday 25 December', ...HOUSE.DATE, 1.85, { align: 'center' }); if (o.run) P.reseed(260), o.run();
-  if (night) { invert(0, 0, W, H); const [x, y, w, h] = BOX.Books; invert(x + 5, y + 18, w - 10, h - 35); invert(x + 18, y + 5, w - 36, 13); invert(x + 18, y + h - 17, w - 36, 5); } // the reader's lamp is still on
+  if (night) invert(0, 0, W, H); if (night && o.lamp !== null) { const [x, y, w, h] = BOX[o.lamp || 'Books']; invert(x + 5, y + 18, w - 10, h - 35); invert(x + 18, y + 5, w - 36, 13); invert(x + 18, y + h - 17, w - 36, 5); } // the reader's lamp is still on; lamp: another room, null: none
   return P.grid; }
 const NIGHT = { night: 1, pile: 'bricks planks', people: 0, parts: [0, 0, 0, 0], date: '' };
 module.exports = { HOUSE, SCREEN, STAND, PIECES, P, W, H, WIDE, GROUND, CLOCK, END, SECONDS, BOX, NIGHT, draw };
